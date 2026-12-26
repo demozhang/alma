@@ -221,6 +221,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					a.cosTodoContent(c, s, p)
 				case cosSecBrief:
 					a.cosBriefContent(c, s, p)
+				case cosSecOrders:
+					a.cosordersContent(c, s, p)
 				default:
 					a.cosApprovalsContent(c, s, p)
 				}
@@ -241,6 +243,7 @@ func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 		a.cosNavRow(c, s, p, cosSecTodo, "待办", l2)
 		a.cosNavRow(c, s, p, cosSecBrief, "今日运营", 0)
+		a.cosNavRow(c, s, p, cosSecOrders, "订单监控", 0)
 	})
 }
 
@@ -295,6 +298,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 				})
 			}()
 		}
+	case cosSecOrders:
+		a.cosordersEnsure(s)
 	}
 }
 
