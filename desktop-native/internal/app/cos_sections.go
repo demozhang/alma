@@ -227,6 +227,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					a.cosordersContent(c, s, p)
 				case cosSecAlerts:
 					a.cosalertsContent(c, s, p)
+				case cosSecLedger:
+					a.cosledgerContent(c, s, p)
 				default:
 					a.cosApprovalsContent(c, s, p)
 				}
@@ -258,6 +260,7 @@ func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 		}
 		a.cosNavRow(c, s, p, cosSecAlerts, "报警通知", ab)
+		a.cosNavRow(c, s, p, cosSecLedger, "决策账", 0)
 	})
 }
 
@@ -319,6 +322,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cosordersEnsure(s)
 	case cosSecAlerts:
 		a.cosalertsEnsure(s)
+	case cosSecLedger:
+		a.cosledgerEnsure(s)
 	}
 }
 
