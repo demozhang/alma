@@ -93,12 +93,15 @@ type cosLearningReplay struct {
 }
 
 type cosLearningCapability struct {
-	ID          string             `json:"id"`
-	Name        string             `json:"name"`
-	Version     string             `json:"version"`
-	Status      string             `json:"status"`
-	StatusLabel string             `json:"status_label"`
-	Scope       string             `json:"scope"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Status      string `json:"status"`
+	StatusLabel string `json:"status_label"`
+	// Scope 真值是对象（{"action":…,"kind":…}，2026-12-27 盛包真机实测；
+	// 夹具里是字符串也能解）。UI 不渲染它，用 RawMessage 容忍两种形状，
+	// 不让它炸掉整个 overview 解析。
+	Scope       json.RawMessage    `json:"scope"`
 	ScopeLabel  string             `json:"scope_label"`
 	AutoHandle  bool               `json:"auto_handle"`
 	ActivatedAt string             `json:"activated_at"`

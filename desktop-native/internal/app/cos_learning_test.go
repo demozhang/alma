@@ -42,6 +42,7 @@ const probeLearningOverview = `{
      "eval_cases_total": 2, "capabilities_total": 2, "shadow_decisions_total": 1,
      "active_capability": {"id": "LCP-D4666284F4D74C01", "name": "shengbao.change_order_decide",
        "version": "1.1.0", "status": "active", "status_label": "已受控上线",
+       "scope": "shengbao-waylink:delivery_change",
        "replay": {"replay_id": "LRP-E509315FA2A9434C", "replayed_at": "2026-12-26T09:18:49.664011+00:00",
          "rules_count": 2, "history": {"total": 3, "auto_decided": 2, "matched": 2, "mismatched": 0,
            "manual_routed": 1, "false_accept": 0, "false_reject": 0,
@@ -65,7 +66,12 @@ const probeLearningOverview = `{
      "at": "2026-12-26T09:17:50.701481+00:00",
      "scope": "shengbao-waylink:delivery_change", "scope_label": "盛包 · R7 改交期"}
   ],
-  "capabilities": [],
+  "capabilities": [
+    {"id": "LCP-D4666284F4D74C01", "name": "shengbao.change_order_decide",
+     "version": "1.1.0", "status": "active", "status_label": "已受控上线",
+     "scope": {"action": "shengbao.business_action", "kind": "delivery_change"},
+     "rules": [], "auto_handle": false, "activated_at": "", "replay": null}
+  ],
   "caveats": ["捕获范围：已决定的审批；pending/过期不算人工判断。",
     "能力规则由已确认测试案例按特征签名归纳。",
     "受控上线后的能力只给影子判断，不改审批状态、不写源端。"]
@@ -144,6 +150,15 @@ func TestCosLearningOverviewDecode(t *testing.T) {
 	}
 	if sc0.ActiveCapability == nil || sc0.ActiveCapability.Replay == nil || sc0.ActiveCapability.Replay.History == nil {
 		t.Fatalf("active 能力应带回放：%+v", sc0.ActiveCapability)
+	}
+	// 真值回归：顶层 capabilities[].scope 是对象（2026-12-27 盛包真机实测
+	// json:cannot unmarshal object into ...capabilities.0.scope 炸掉整个 overview），
+	// 必须能解且内容保留；而 scopes/effect/summary 里的 capability.scope 是字符串，也照旧能解。
+	if len(ov.Capabilities) != 1 || !strings.Contains(string(ov.Capabilities[0].Scope), "delivery_change") {
+		t.Fatalf("顶层 capabilities[0].scope 应为对象且保留内容：%s", ov.Capabilities[0].Scope)
+	}
+	if string(ov.Scopes[0].ActiveCapability.Scope) != `"shengbao-waylink:delivery_change"` {
+		t.Fatalf("scopes[0] 能力 scope 应为字符串形状：%s", ov.Scopes[0].ActiveCapability.Scope)
 	}
 	if h := sc0.ActiveCapability.Replay.History; h.AccuracyPct != 100.0 || h.AutoCoveragePct != 66.7 || h.Total != 3 {
 		t.Fatalf("回放分：%+v", h)
