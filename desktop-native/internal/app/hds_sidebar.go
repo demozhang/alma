@@ -1018,6 +1018,7 @@ func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			in.Children(func() {
 				a.bdEntry(c, p, sel)
 				a.lgEntry(c, p, sel)
+				a.cosEntry(c, p) // cos_page.go: 承诺 OS
 				if a.hdsAllHostsOn(sel) {
 					a.hdsAllList(c, p, sel) // hds_allhosts.go
 				} else {

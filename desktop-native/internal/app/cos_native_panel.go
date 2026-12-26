@@ -13,7 +13,7 @@ package app
 //   登录  POST /auth/login {email|phone, password} → Set-Cookie（可能多个，全收）
 //   验身  GET  /auth/me → {authenticated, user:{tenant_id, email}}
 //   列表  GET  /v1/tenants/{tenant}/approvals?status=pending → [ApprovalOut] 或 {approvals:[...]}
-//   决定  POST /v1/tenants/{tenant}/approvals/{id}/approve|reject {reason}
+//   决定  POST /v1/tenants/{tenant}/approvals/{id}/approve|reject {reviewer, reason}（reviewer 必填，缺了 422）
 //   ApprovalOut: id/action/status/payload/reason/requested_at/expires_at
 
 import (
@@ -293,9 +293,19 @@ func (c *cosClient) decide(id string, approve bool, reason string) error {
 		verb = "reject"
 	}
 	c.mu.Lock()
-	tenant := c.tenant
+	tenant, email := c.tenant, c.email
 	c.mu.Unlock()
-	body, _ := json.Marshal(map[string]string{"reason": reason})
+	if tenant == "" {
+		return fmt.Errorf("未登录")
+	}
+	// reviewer 是必填（ApprovalDecisionIn min_length=1，2026-12-27 实测：
+	// 只送 reason 会 422）；登录门开启时服务端用它以外的登录身份记账，
+	// 这里送登录邮箱作自报兜底。
+	reviewer := email
+	if reviewer == "" {
+		reviewer = "alma-client"
+	}
+	body, _ := json.Marshal(map[string]string{"reviewer": reviewer, "reason": reason})
 	resp, err := c.do(http.MethodPost, fmt.Sprintf("/v1/tenants/%s/approvals/%s/%s", tenant, id, verb), body)
 	if err != nil {
 		return err
@@ -352,8 +362,10 @@ func (c *cosClient) loadSession() bool {
 // ---- 原生面板状态 + 视图 ----
 
 type cosPanel struct {
-	win       *mygo.Window
+	win       *mygo.Window // 独立窗（Cmd+Shift+O）时有值；主栏视图（cos_page.go）为 nil
 	client    *cosClient
+	prefix    string // 控件 Key 前缀：独立窗 "cos-"、主栏视图 "cosm-"，同窗内不撞 Key
+	origin    string // 审批理由里署名来源（decide 用）
 	authed    bool
 	emailIn   string
 	passIn    string
@@ -365,12 +377,18 @@ type cosPanel struct {
 
 var cosPanelSt *cosPanel
 
+// key 拼本面板的控件 Key（mygo 规矩：有状态控件的 Key 必须构造前经 Context.Key 设）。
+func (s *cosPanel) key(name string) string { return s.prefix + name }
+
 func (a *App) cosPanelView(c *ui.Context) {
-	s := cosPanelSt
+	a.cosView(c, cosPanelSt, a.palette(c))
+}
+
+// cosView 是登录/列表两态的公共视图，独立窗与主栏视图共用。
+func (a *App) cosView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil {
 		return
 	}
-	p := a.palette(c)
 	if !s.authed {
 		a.cosLoginView(c, s, p)
 		return
@@ -385,13 +403,13 @@ func (a *App) cosLoginView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Text(c, "账号（邮箱）").FontSize(12).TextColor(p.MutedForeground)
 		// TextInput 绑了状态（*string），Key 必须在构造前用 Context.Key 设，
 		// 不能构造后 .Key()——mygo 会 panic（2026-12-27 真机踩坑）。
-		ui.TextInput(c.Key("cos-email"), &s.emailIn).FillWidth()
+		ui.TextInput(c.Key(s.key("email")), &s.emailIn).FillWidth()
 		ui.Text(c, "密码").FontSize(12).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
-		ui.TextInput(c.Key("cos-pass"), &s.passIn).FillWidth()
+		ui.TextInput(c.Key(s.key("pass")), &s.passIn).FillWidth()
 		if s.err != "" {
 			ui.Text(c, s.err).FontSize(12).TextColor(p.Foreground).Margin(8, 0, 0, 0)
 		}
-		ui.PrimaryButton(c, "登录").Key("cos-login").Margin(14, 0, 0, 0).OnClick(func() { a.cosDoLogin() })
+		ui.PrimaryButton(c, "登录").Key(s.key("login")).Margin(14, 0, 0, 0).OnClick(func() { a.cosDoLogin(s) })
 	})
 }
 
@@ -408,11 +426,11 @@ func (a *App) cosListView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			if s.note != "" {
 				ui.Text(c, s.note).FontSize(12).TextColor(p.MutedForeground).Margin(0, 8, 0, 8)
 			}
-			ui.Button(c, "刷新").Key("cos-refresh").OnClick(func() { a.cosRefresh() })
-			ui.Button(c, "退出").Key("cos-logout").Margin(6, 0, 0, 0).OnClick(func() { a.cosLogout() })
+			ui.Button(c, "刷新").Key(s.key("refresh")).OnClick(func() { a.cosRefresh(s) })
+			ui.Button(c, "退出").Key(s.key("logout")).Margin(6, 0, 0, 0).OnClick(func() { a.cosLogout(s) })
 		})
 		if s.err != "" {
-			ui.Text(c, s.err).FontSize(12).TextColor(p.Foreground).Padding(12).Key("cos-err")
+			ui.Text(c, s.err).FontSize(12).TextColor(p.Foreground).Padding(12).Key(s.key("err"))
 		}
 		if s.loading {
 			ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
@@ -425,13 +443,13 @@ func (a *App) cosListView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Text(c, fmt.Sprintf("待批 %d 张", len(s.approvals))).FontSize(12).TextColor(p.MutedForeground).Padding(12, 12, 4, 12)
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			for _, ap := range s.approvals {
-				a.cosApprovalCard(c, ap, p)
+				a.cosApprovalCard(c, s, ap, p)
 			}
 		})
 	})
 }
 
-func (a *App) cosApprovalCard(c *ui.Context, ap cosApproval, p *theme.Palette) {
+func (a *App) cosApprovalCard(c *ui.Context, s *cosPanel, ap cosApproval, p *theme.Palette) {
 	ui.Column(c.Key("ap-"+ap.ID)).FillWidth().Padding(12).Margin(0, 12, 8, 12).
 		BorderWidth(1).BorderColor(p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
@@ -445,8 +463,8 @@ func (a *App) cosApprovalCard(c *ui.Context, ap cosApproval, p *theme.Palette) {
 		}
 		ui.Text(c, ap.describe()).FontSize(12).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		ui.Row(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
-			ui.PrimaryButton(c, "批准").Key("ap-ok-" + ap.ID).OnClick(func() { a.cosDecide(ap.ID, true) })
-			ui.Button(c, "驳回").Key("ap-no-"+ap.ID).Margin(8, 0, 0, 0).OnClick(func() { a.cosDecide(ap.ID, false) })
+			ui.PrimaryButton(c, "批准").Key("ap-ok-" + ap.ID).OnClick(func() { a.cosDecide(s, ap.ID, true) })
+			ui.Button(c, "驳回").Key("ap-no-"+ap.ID).Margin(8, 0, 0, 0).OnClick(func() { a.cosDecide(s, ap.ID, false) })
 		})
 	})
 }
@@ -464,28 +482,29 @@ func riskLabel(r string) string {
 	}
 }
 
-// cosMutate 在主线程改状态并重渲染本窗口（异步回调统一走这里）。
-func (a *App) cosMutate(fn func()) {
-	s := cosPanelSt
-	if s == nil || s.win == nil {
-		return
-	}
-	s.win.Update(func() {
-		fn()
-		s.win.Invalidate()
-	})
-}
-
-func (a *App) cosDoLogin() {
-	s := cosPanelSt
+// cosMutateState 在主线程改状态并重渲染（异步回调统一走这里）：独立窗走
+// 自己的窗口，主栏视图（win == nil）走 App.update（主窗口重画）。
+// postMain 异步入队，嵌套调用安全（mygo/content.go Update 实证）。
+func (a *App) cosMutateState(s *cosPanel, fn func()) {
 	if s == nil {
 		return
 	}
+	if s.win != nil {
+		s.win.Update(func() {
+			fn()
+			s.win.Invalidate()
+		})
+		return
+	}
+	a.update(fn)
+}
+
+func (a *App) cosDoLogin(s *cosPanel) {
 	email, pass := s.emailIn, s.passIn
-	a.cosMutate(func() { s.loading, s.err = true, "" })
+	a.cosMutateState(s, func() { s.loading, s.err = true, "" })
 	go func() {
 		err := s.client.login(email, pass)
-		a.cosMutate(func() {
+		a.cosMutateState(s, func() {
 			s.loading = false
 			if err != nil {
 				s.err, s.authed = err.Error(), false
@@ -498,19 +517,15 @@ func (a *App) cosDoLogin() {
 	}()
 }
 
-func (a *App) cosRefresh() {
-	s := cosPanelSt
-	if s == nil {
-		return
-	}
-	a.cosMutate(func() { s.loading, s.err = true, "" })
+func (a *App) cosRefresh(s *cosPanel) {
+	a.cosMutateState(s, func() { s.loading, s.err = true, "" })
 	go func() { a.cosFetchInto(s) }()
 }
 
 // cosFetchInto 拉待批列表写进状态（调用方已置 loading，在主线程回调里清）。
 func (a *App) cosFetchInto(s *cosPanel) {
 	list, err := s.client.pending()
-	a.cosMutate(func() {
+	a.cosMutateState(s, func() {
 		s.loading = false
 		if err != nil {
 			s.err = err.Error()
@@ -520,16 +535,12 @@ func (a *App) cosFetchInto(s *cosPanel) {
 	})
 }
 
-func (a *App) cosDecide(id string, approve bool) {
-	s := cosPanelSt
-	if s == nil {
-		return
-	}
+func (a *App) cosDecide(s *cosPanel, id string, approve bool) {
 	verb := map[bool]string{true: "批准", false: "驳回"}[approve]
-	a.cosMutate(func() { s.note = verb + "中…" })
+	a.cosMutateState(s, func() { s.note = verb + "中…" })
 	go func() {
-		err := s.client.decide(id, approve, "经 Alma 原生审批面板"+verb)
-		a.cosMutate(func() {
+		err := s.client.decide(id, approve, s.origin+verb)
+		a.cosMutateState(s, func() {
 			if err != nil {
 				s.note, s.err = "", err.Error()
 			} else {
@@ -540,12 +551,8 @@ func (a *App) cosDecide(id string, approve bool) {
 	}()
 }
 
-func (a *App) cosLogout() {
-	s := cosPanelSt
-	if s == nil {
-		return
-	}
-	a.cosMutate(func() {
+func (a *App) cosLogout(s *cosPanel) {
+	a.cosMutateState(s, func() {
 		s.authed, s.approvals, s.err, s.note = false, nil, "", ""
 		s.client.mu.Lock()
 		s.client.cookie, s.client.tenant = "", ""
@@ -561,7 +568,7 @@ func (a *App) OpenCosApprovalsWindow() {
 		cosPanelSt.win.Focus()
 		return
 	}
-	s := &cosPanel{client: newCosClient()}
+	s := &cosPanel{client: newCosClient(), prefix: "cos-", origin: "经 Alma 原生审批面板"}
 	// 先试持久化会话：读回 cookie → whoami 复核；有效则直接已登录。
 	hadSession := s.client.loadSession()
 	win := mygo.NewWindow(mygo.WindowOptions{
@@ -580,10 +587,10 @@ func (a *App) OpenCosApprovalsWindow() {
 	if !hadSession {
 		return // 显示登录表单
 	}
-	a.cosMutate(func() { s.loading = true })
+	a.cosMutateState(s, func() { s.loading = true })
 	go func() {
 		err := s.client.whoami()
-		a.cosMutate(func() {
+		a.cosMutateState(s, func() {
 			s.loading = false
 			if err != nil {
 				s.authed, s.err = false, "" // 会话过期，安静回登录页
