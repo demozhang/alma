@@ -73,3 +73,56 @@ func (a *App) OpenCockpitWindow() {
 	win.Invalidate() // 让 Content 重渲染，把刚建好的 webview 摆上去
 	win.Show()
 }
+
+// ---- 完整 COS 控制台窗口（2026-12-27，Alma 客户端改造第二步）----
+// 驾驶舱是审批小窗；控制台是完整 COS 客户端（今日运营/待办/订单监控/报警/KPI）。
+// 两窗共用同一个持久会话 cos-cockpit：登录一次，两边都认（cookie 按主机共享）。
+
+var cosConsoleWin *mygo.Window
+var cosConsoleView *mygo.WebView
+
+func cosConsoleURL() string {
+	if u := os.Getenv("COS_CONSOLE_URL"); u != "" {
+		return u
+	}
+	return "http://127.0.0.1:8010/console/slack.html"
+}
+
+func (a *App) cosConsoleContentView(c *ui.Context) {
+	if cosConsoleView != nil {
+		ui.WebView(c, cosConsoleView).Grow(1)
+	}
+}
+
+// OpenCosConsoleWindow 打开（或前置）完整 COS 控制台窗口。
+func (a *App) OpenCosConsoleWindow() {
+	if cosConsoleWin != nil {
+		cosConsoleWin.Show()
+		cosConsoleWin.Focus()
+		return
+	}
+	win := mygo.NewWindow(mygo.WindowOptions{
+		Title:           "COS 控制台",
+		Width:           1280,
+		Height:          860,
+		MinWidth:        900,
+		MinHeight:       600,
+		BackgroundColor: "#0f1420",
+		Content:         ui.View(a.cosConsoleContentView),
+	})
+	cosConsoleWin = win
+	win.OnClosed(func() { cosConsoleWin = nil; cosConsoleView = nil })
+	v, err := win.NewWebView(mygo.WebViewOptions{
+		URL: cosConsoleURL(),
+		// 与驾驶舱同一个持久会话：登录态共享。
+		Page: mygo.PageOptions{Session: mygo.NewSession("cos-cockpit")},
+	})
+	if err != nil {
+		cosConsoleWin = nil
+		win.Close()
+		return
+	}
+	cosConsoleView = v
+	win.Invalidate()
+	win.Show()
+}
