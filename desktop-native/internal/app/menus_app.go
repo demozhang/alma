@@ -30,7 +30,7 @@ func (a *App) menusAppMenu() {
 			{Label: "Close Window", Accelerator: "CmdOrCtrl+W", Click: func(_ *mygo.MenuItem, w *mygo.Window) { a.menusCloseKey(w) }},
 		}},
 		{Label: "COS Cockpit", Submenu: []*mygo.MenuItem{
-			{Label: "打开驾驶舱", Accelerator: "CmdOrCtrl+Shift+O", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.OpenCockpitWindow() }},
+			{Label: "打开驾驶舱", Accelerator: "CmdOrCtrl+Shift+O", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.OpenCosApprovalsWindow() }},
 		}},
 		{Label: "COS Console", Submenu: []*mygo.MenuItem{
 			{Label: "打开完整控制台", Accelerator: "CmdOrCtrl+Shift+K", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.OpenCosConsoleWindow() }},
