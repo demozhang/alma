@@ -1090,6 +1090,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 		if !collapsed {
 			a.rcHostBar(c, p, 9.25) // whose chat: this computer or another (rc_host.go); m3: pt-[calc(1.25rem-7px)]
 			a.hdsToggle(c, p, 0)    // Alma/Herdr (hds_toggle.go)
+			a.cosEntry(c, p)        // cos_page.go: 承诺 OS，三种侧栏形态都要在（项目模式创始人真机反馈）
 		}
 		if !collapsed {
 			// 3.25 on top: the first row sits as far under the tabs as

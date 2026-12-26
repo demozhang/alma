@@ -424,6 +424,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		if !collapsed {
 			a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
 			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
+			a.cosEntry(c, p)     // cos_page.go: 承诺 OS，三种侧栏形态都要在（GTD 模式）
 		}
 		if collapsed {
 			ui.Box(c).Grow(1)
