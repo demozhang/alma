@@ -206,6 +206,11 @@ func TestCosLearningEmptyStateHasNoTenantHint(t *testing.T) {
 	if got := cosLearningAgreementHead(nil); got != cosLearningNoActive {
 		t.Fatalf("nil 应有同样口径，实得 %q", got)
 	}
+	// 真值回归：agreement_rate 是 0..1 比率（1.0=100%），展示必须 ×100
+	//（2026-12-27 盛包真机实测曾把 1/1 条一致显示成 1.0%）。
+	if got := cosLearningAgreementHead(mustOverview(t, probeLearningOverview)); !strings.Contains(got, "影子一致率 100.0%") {
+		t.Fatalf("一致率应显示 100.0%%，实得 %q", got)
+	}
 }
 
 // scope 列表行：有回放的写分数，没回放的如实写「未回放」（不编 0%）。

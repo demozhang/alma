@@ -313,6 +313,17 @@ func cosLearningPct(v *float64, none string) string {
 	return fmt.Sprintf("%.1f%%", *v)
 }
 
+// cosLearningRatioPct：effect.agreement_rate 是 0..1 比率（1.0=100%，
+// 2026-12-27 盛包真机实测 1/1 条一致显示成 1.0%）；而 replay 的
+// accuracy_pct/auto_coverage_pct 已是百分数（66.7/100.0）——两种单位
+// 不能共用一个格式化函数，这里只管比率这种。
+func cosLearningRatioPct(v *float64, none string) string {
+	if v == nil {
+		return none
+	}
+	return fmt.Sprintf("%.1f%%", *v*100)
+}
+
 // cosLearningAgreementHead 是 effect hero 主行：无能力时不编 0%，如实说尚无。
 func cosLearningAgreementHead(ov *cosLearningOverview) string {
 	if ov == nil || ov.Effect.Capability == nil {
@@ -320,7 +331,7 @@ func cosLearningAgreementHead(ov *cosLearningOverview) string {
 	}
 	cap := ov.Effect.Capability
 	return fmt.Sprintf("影子一致率 %s · %s@%s（%s）· %d 条影子判断 / %d 条一致 / %d 条误放行",
-		cosLearningPct(ov.Effect.AgreementRate, "无对照数据"),
+		cosLearningRatioPct(ov.Effect.AgreementRate, "无对照数据"),
 		cap.Name, cap.Version, cap.StatusLabel,
 		ov.Effect.ShadowTotal, ov.Effect.Agree, ov.Effect.FalseAccept)
 }
