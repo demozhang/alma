@@ -221,6 +221,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					a.cosTodoContent(c, s, p)
 				case cosSecBrief:
 					a.cosBriefContent(c, s, p)
+				case cosSecKPI:
+					a.coskpiContent(c, s, p)
 				default:
 					a.cosApprovalsContent(c, s, p)
 				}
@@ -241,6 +243,7 @@ func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 		a.cosNavRow(c, s, p, cosSecTodo, "待办", l2)
 		a.cosNavRow(c, s, p, cosSecBrief, "今日运营", 0)
+		a.cosNavRow(c, s, p, cosSecKPI, "运营 KPI", 0)
 	})
 }
 
@@ -295,6 +298,9 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 				})
 			}()
 		}
+	case cosSecKPI:
+		// 租户变了 coskpiEnsure 里会作废重拉；这里只管进入。
+		a.coskpiEnsure(s)
 	}
 }
 
