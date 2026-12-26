@@ -29,7 +29,9 @@ func (a *App) menusAppMenu() {
 		{Label: "File", Submenu: []*mygo.MenuItem{
 			{Label: "Close Window", Accelerator: "CmdOrCtrl+W", Click: func(_ *mygo.MenuItem, w *mygo.Window) { a.menusCloseKey(w) }},
 		}},
-		{Label: "COS Cockpit", Accelerator: "CmdOrCtrl+Shift+O", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.OpenCockpitWindow() }},
+		{Label: "COS Cockpit", Submenu: []*mygo.MenuItem{
+			{Label: "打开驾驶舱", Accelerator: "CmdOrCtrl+Shift+O", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.OpenCockpitWindow() }},
+		}},
 		{Role: mygo.RoleEditMenu},
 		a.fa6ViewMenu(), // fa6_zoom.go: the zoom items act on native windows
 		{Label: "Window", Submenu: []*mygo.MenuItem{
