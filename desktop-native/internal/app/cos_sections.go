@@ -225,6 +225,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					a.coskpiContent(c, s, p)
 				case cosSecOrders:
 					a.cosordersContent(c, s, p)
+				case cosSecAlerts:
+					a.cosalertsContent(c, s, p)
 				default:
 					a.cosApprovalsContent(c, s, p)
 				}
@@ -247,6 +249,15 @@ func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.cosNavRow(c, s, p, cosSecBrief, "今日运营", 0)
 		a.cosNavRow(c, s, p, cosSecKPI, "运营 KPI", 0)
 		a.cosNavRow(c, s, p, cosSecOrders, "订单监控", 0)
+		ab := 0 // 报警通知角标：失败巡检数（cos_alerts.go）
+		if st := cosalertsSt; st != nil && st.data != nil {
+			for _, n := range st.data.Wf.Notifications {
+				if n.Status != "ok" {
+					ab++
+				}
+			}
+		}
+		a.cosNavRow(c, s, p, cosSecAlerts, "报警通知", ab)
 	})
 }
 
@@ -306,6 +317,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.coskpiEnsure(s)
 	case cosSecOrders:
 		a.cosordersEnsure(s)
+	case cosSecAlerts:
+		a.cosalertsEnsure(s)
 	}
 }
 
