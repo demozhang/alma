@@ -79,12 +79,15 @@ type cosLedgerAsset struct {
 }
 
 type cosLedgerInventoryRow struct {
-	Key      string           `json:"key"`
-	Label    string           `json:"label"`
-	Moat     string           `json:"moat"`
-	Rank     int              `json:"rank"`
-	Summary  string           `json:"summary"`
-	Examples []string         `json:"examples"`
+	Key     string `json:"key"`
+	Label   string `json:"label"`
+	Moat    string `json:"moat"`
+	Rank    int    `json:"rank"`
+	Summary string `json:"summary"`
+	// Examples 真值是单个字符串（"客户 / 订单 / …"，2026-12-27 盛包真机
+	// 实测；夹具里曾按数组写导致整页解析炸）。UI 不渲染它，用 RawMessage
+	// 容忍字符串/数组两种形状。
+	Examples json.RawMessage  `json:"examples"`
 	Assets   []cosLedgerAsset `json:"assets"`
 }
 

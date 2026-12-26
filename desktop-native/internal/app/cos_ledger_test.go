@@ -21,6 +21,7 @@ const probeLedgerOverview = `{
   "definition": "专有智能账 = 把这家企业独有的事实/过程/决策/结果/反馈/经营数据攒成不可复制的资产……",
   "inventory": [
     {"key": "fact", "label": "事实数据", "moat": "较低", "rank": 1,
+     "examples": "客户 / 订单 / 库存 / 车辆 / 仓库",
      "assets": [{"key": "plugin_objects", "label": "插件对象", "count": 38365, "source": "plugin_objects", "windowed": false},
        {"key": "vehicles", "label": "车辆", "count": 0, "source": "vehicles", "windowed": false},
        {"key": "commitments", "label": "承诺", "count": 0, "source": "commitments", "windowed": false}]},
@@ -135,6 +136,11 @@ func TestCosLedgerInventorySixClasses(t *testing.T) {
 	}
 	if len(ov.Inventory) != 6 {
 		t.Fatalf("资产应为六类（v2 含 business），实得 %d 类", len(ov.Inventory))
+	}
+	// 真值回归：inventory[].examples 真值是单个字符串（2026-12-27 盛包真机
+	// 实测；夹具曾按 []string 写导致整页 json 解析炸）。
+	if got := string(ov.Inventory[0].Examples); got != `"客户 / 订单 / 库存 / 车辆 / 仓库"` {
+		t.Fatalf("examples 应为字符串形状且保留：%s", got)
 	}
 	keys := make([]string, 0, 6)
 	for _, r := range ov.Inventory {
