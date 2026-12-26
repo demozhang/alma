@@ -1,0 +1,540 @@
+package app
+
+// COS 主栏功能区 P1 切片（2026-12-27，设计：commitment-os
+// docs/plans/2026-12-27-COS-Alma-功能区与整体UI设计.md，创始人拍板左窄导航）。
+//
+// COS 视图 = 顶栏 + 左窄导航 + 内容区。三个 section：
+//   approvals 审批（已落地，卡片复用 cosApprovalCard）
+//   todo      待办（GET /v1/tenants/{t}/inbox，L2 处置类在前）
+//   brief     今日运营（GET .../app-plugins/shengbao-waylink/operations-brief）
+//
+// 真值（2026-12-27 实测钉死，别猜）：
+//   inbox  → {generated_at, counts{}, levels:{L2,L1}, total,
+//             items:[{bucket,ref_type,ref_id,title,summary,priority,
+//                     age_minutes,draft_approval_id?,actions,thread}]}
+//   brief  → {generated_at, overall:{state,headline,summary,verdict,verdict_label},
+//             today_orders:{count,previous_day_count,delta,delta_percent,amount_total},
+//             execution:{active_orders,in_progress,signed,signed_rate},
+//             workflow:{total,in_progress,manual_pending,by_rule:[{rule,title,total,in_progress}]},
+//             priorities:[{severity,category,title,evidence[],action}], sync:{data_fresh,last_sync_at}}
+//   brief 只有盛包租户有（app-plugins/shengbao-waylink）；别的租户如实空态，不编数。
+//
+// 红线：只读聚合 + 既有审批线；不新造写操作；不动 Alma 原有结构。
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// decodeJSONBody 解 JSON 响应体。
+func decodeJSONBody(r io.Reader, v any) error { return json.NewDecoder(r).Decode(v) }
+
+// cosAfterLoginMain 主栏视图登录/换租户后的后台拉取：角标数据（待办）与可切租户列表。
+func (a *App) cosAfterLoginMain(s *cosPanel) {
+	go func() {
+		in, err := s.client.inbox()
+		a.cosMutateState(s, func() {
+			if err == nil {
+				s.inbox = in
+			}
+		})
+	}()
+	go func() {
+		ts, err := s.client.listTenants()
+		if err != nil {
+			return
+		}
+		a.cosMutateState(s, func() {
+			s.tenants = ts
+			cur, _ := s.client.tenantInfo()
+			for i, t := range ts {
+				if t.ID == cur {
+					s.tenantIdx = i
+					break
+				}
+			}
+		})
+	}()
+}
+
+// ---- 客户端只读方法 ----
+
+type cosInboxItem struct {
+	Bucket          string `json:"bucket"`
+	RefType         string `json:"ref_type"`
+	RefID           string `json:"ref_id"`
+	Title           string `json:"title"`
+	Summary         string `json:"summary"`
+	Priority        int    `json:"priority"`
+	AgeMinutes      int    `json:"age_minutes"`
+	DraftApprovalID string `json:"draft_approval_id"`
+}
+
+type cosInbox struct {
+	Total  int            `json:"total"`
+	Levels map[string]int `json:"levels"`
+	Items  []cosInboxItem `json:"items"`
+}
+
+type cosBriefRule struct {
+	Rule       string `json:"rule"`
+	Title      string `json:"title"`
+	Total      int    `json:"total"`
+	InProgress int    `json:"in_progress"`
+}
+
+type cosBriefPriority struct {
+	Severity string   `json:"severity"`
+	Category string   `json:"category"`
+	Title    string   `json:"title"`
+	Evidence []string `json:"evidence"`
+	Action   string   `json:"action"`
+}
+
+type cosBrief struct {
+	GeneratedAt string `json:"generated_at"`
+	Overall     struct {
+		State        string `json:"state"`
+		Headline     string `json:"headline"`
+		Summary      string `json:"summary"`
+		Verdict      string `json:"verdict"`
+		VerdictLabel string `json:"verdict_label"`
+	} `json:"overall"`
+	TodayOrders struct {
+		Count            int     `json:"count"`
+		PreviousDayCount int     `json:"previous_day_count"`
+		Delta            int     `json:"delta"`
+		DeltaPercent     float64 `json:"delta_percent"`
+		AmountTotal      float64 `json:"amount_total"`
+	} `json:"today_orders"`
+	Execution struct {
+		ActiveOrders int     `json:"active_orders"`
+		InProgress   int     `json:"in_progress"`
+		Signed       int     `json:"signed"`
+		SignedRate   float64 `json:"signed_rate"`
+	} `json:"execution"`
+	Workflow struct {
+		Total         int            `json:"total"`
+		InProgress    int            `json:"in_progress"`
+		ManualPending int            `json:"manual_pending"`
+		ByRule        []cosBriefRule `json:"by_rule"`
+	} `json:"workflow"`
+	Priorities []cosBriefPriority `json:"priorities"`
+	Sync       struct {
+		DataFresh bool   `json:"data_fresh"`
+		LastSync  string `json:"last_sync_at"`
+	} `json:"sync"`
+}
+
+// inbox 拉收件箱（待办）：L2 处置类在前，L1 留痕类在后。
+func (c *cosClient) inbox() (*cosInbox, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	resp, err := c.do("GET", "/v1/tenants/"+tenant+"/inbox?limit=50", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("待办拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosInbox
+	if err := decodeJSONBody(resp.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// brief 拉今日运营总览（盛包数据源；别的租户会 404，调用方如实显示空态）。
+func (c *cosClient) brief() (*cosBrief, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	resp, err := c.do("GET", "/v1/tenants/"+tenant+"/app-plugins/shengbao-waylink/operations-brief", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		if resp.StatusCode == 404 {
+			return nil, fmt.Errorf("当前租户没有「今日运营」数据源（盛包插件专属）")
+		}
+		return nil, fmt.Errorf("今日运营拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosBrief
+	if err := decodeJSONBody(resp.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ---- 主栏功能区视图 ----
+
+const (
+	cosSecApprovals = "approvals"
+	cosSecTodo      = "todo"
+	cosSecBrief     = "brief"
+)
+
+// cosMainShell 登录后的主栏：顶栏 + 左窄导航 + 内容区。
+func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	ui.Column(c).Fill().Children(func() {
+		// 顶栏：租户 · 账号 + 刷新/切租户/控制台/退出
+		ui.Row(c).FillWidth().Shrink(0).Padding(10, 12, 10, 12).AlignItems(ui.Center).Children(func() {
+			_, tname := s.client.tenantInfo()
+			hdr := s.client.email
+			if tname != "" {
+				hdr = tname + " · " + s.client.email
+			}
+			ui.Text(c, hdr).FontSize(12).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
+			if s.note != "" {
+				ui.Text(c, s.note).FontSize(12).TextColor(p.MutedForeground).Margin(0, 8, 0, 8).MaxLines(1)
+			}
+			ui.Button(c, "刷新").Key(s.key("refresh")).OnClick(func() { a.cosRefreshMain(s) })
+			if len(s.tenants) > 1 {
+				ui.Button(c, "换租户").Key(s.key("switch-tenant")).Margin(6, 0, 0, 0).
+					OnClick(func() { a.cosCycleTenant(s) })
+			}
+			ui.Button(c, "控制台").Key(s.key("console")).Margin(6, 0, 0, 0).
+				OnClick(func() { a.OpenCosConsoleWindow() })
+			ui.Button(c, "退出").Key(s.key("logout")).Margin(6, 0, 0, 0).OnClick(func() { a.cosLogout(s) })
+		})
+		// 主体：导航 | 内容
+		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			a.cosNavRail(c, s, p)
+			ui.Column(c.Key("cos-content")).Grow(1).MinWidth(0).FillHeight().Clip().Children(func() {
+				switch s.section {
+				case cosSecTodo:
+					a.cosTodoContent(c, s, p)
+				case cosSecBrief:
+					a.cosBriefContent(c, s, p)
+				default:
+					a.cosApprovalsContent(c, s, p)
+				}
+			})
+		})
+	})
+}
+
+// cosNavRail 左窄导航：三项 + 角标（待批数、L2 数）。
+func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	nav := ui.Column(c.Key("cos-nav")).Shrink(0).Width(132).FillHeight().Padding(8, 6, 8, 8).
+		BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
+	nav.Children(func() {
+		a.cosNavRow(c, s, p, cosSecApprovals, "审批", len(s.approvals))
+		l2 := 0
+		if s.inbox != nil {
+			l2 = s.inbox.Levels["L2"]
+		}
+		a.cosNavRow(c, s, p, cosSecTodo, "待办", l2)
+		a.cosNavRow(c, s, p, cosSecBrief, "今日运营", 0)
+	})
+}
+
+func (a *App) cosNavRow(c *ui.Context, s *cosPanel, p *theme.Palette, sec, label string, badge int) {
+	active := s.section == sec
+	b := ui.ButtonBase(c.Key("cos-nav-"+sec)).FillWidth().Shrink(0).Height(30).Radius(6).Padding(0, 8).
+		AlignItems(ui.Center).Label(label).Margin(0, 0, 2, 0)
+	fg := p.Foreground.Alpha(0.78)
+	if active {
+		fg = p.Foreground
+	} else if b.Hovered() {
+		b.Background(rowHover(p))
+	}
+	b.Children(func() {
+		ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(12).TextColor(fg).MaxLines(1)
+		if badge > 0 {
+			ui.Text(c, itoa(badge)).FontSize(11).TextColor(p.MutedForeground).Shrink(0)
+		}
+	})
+	if b.Clicked() {
+		a.cosEnterSection(s, sec)
+	}
+}
+
+// cosEnterSection 切分区；进了没拉过的分区就拉一次。
+func (a *App) cosEnterSection(s *cosPanel, sec string) {
+	a.cosMutateState(s, func() { s.section = sec })
+	switch sec {
+	case cosSecTodo:
+		if s.inbox == nil && s.inboxErr == "" {
+			go func() {
+				in, err := s.client.inbox()
+				a.cosMutateState(s, func() {
+					if err != nil {
+						s.inboxErr = err.Error()
+						return
+					}
+					s.inbox, s.inboxErr = in, ""
+				})
+			}()
+		}
+	case cosSecBrief:
+		if s.brief == nil && s.briefErr == "" {
+			go func() {
+				bf, err := s.client.brief()
+				a.cosMutateState(s, func() {
+					if err != nil {
+						s.briefErr = err.Error()
+						return
+					}
+					s.brief, s.briefErr = bf, ""
+				})
+			}()
+		}
+	}
+}
+
+// cosRefreshMain 刷新当前分区 + 角标数据（审批数、待办数）。
+func (a *App) cosRefreshMain(s *cosPanel) {
+	a.cosMutateState(s, func() { s.loading, s.err, s.note = true, "", "" })
+	go func() {
+		list, err1 := s.client.pending()
+		in, err2 := s.client.inbox()
+		var bf *cosBrief
+		var err3 error
+		if s.section == cosSecBrief || s.brief != nil {
+			bf, err3 = s.client.brief()
+		}
+		a.cosMutateState(s, func() {
+			s.loading = false
+			if err1 != nil {
+				s.err = err1.Error()
+				return
+			}
+			s.approvals, s.err = list, ""
+			if err2 == nil {
+				s.inbox = in
+			}
+			if err3 == nil {
+				s.brief, s.briefErr = bf, ""
+			}
+		})
+	}()
+}
+
+// cosCycleTenant 顶栏「换租户」：循环到下一个可访问租户，重拉当前视图。
+func (a *App) cosCycleTenant(s *cosPanel) {
+	a.cosMutateState(s, func() {
+		s.tenantIdx = (s.tenantIdx + 1) % len(s.tenants)
+		next := s.tenants[s.tenantIdx]
+		s.client.mu.Lock()
+		s.client.tenant, s.client.tenantName = next.ID, next.Name
+		s.client.mu.Unlock()
+		// 换租户清空分区数据，避免拿旧租户的账当新的看。
+		s.approvals, s.inbox, s.inboxErr, s.brief, s.briefErr, s.note = nil, nil, "", nil, "", "已切到 "+next.Name
+	})
+	go func() {
+		list, err := s.client.pending()
+		in, _ := s.client.inbox()
+		a.cosMutateState(s, func() {
+			if err == nil {
+				s.approvals = list
+			}
+			if in != nil {
+				s.inbox = in
+			}
+		})
+	}()
+}
+
+// ---- 三个分区内容 ----
+
+// cosApprovalsContent 审批分区：错误/加载/空态 + 待批卡片（复用独立面板的卡片）。
+func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if s.err != "" {
+		ui.Text(c, s.err).FontSize(12).TextColor(p.Foreground).Padding(12)
+	}
+	if s.loading {
+		ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+		return
+	}
+	if len(s.approvals) == 0 {
+		ui.Text(c, "没有待批审批 ✓").FontSize(14).TextColor(p.MutedForeground).Padding(12)
+		return
+	}
+	ui.Text(c, fmt.Sprintf("待批 %d 张", len(s.approvals))).FontSize(12).TextColor(p.MutedForeground).Padding(12, 12, 4, 12)
+	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+		for _, ap := range s.approvals {
+			a.cosApprovalCard(c, s, ap, p)
+		}
+	})
+}
+
+// cosTodoContent 待办分区：L2 处置类在前（角标同源），卡片只读。
+func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if s.inboxErr != "" {
+		ui.Text(c, s.inboxErr).FontSize(12).TextColor(p.Foreground).Padding(12)
+		return
+	}
+	if s.inbox == nil {
+		ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+		return
+	}
+	in := s.inbox
+	if len(in.Items) == 0 {
+		ui.Text(c, "没有待办 ✓").FontSize(14).TextColor(p.MutedForeground).Padding(12)
+		return
+	}
+	// L2 在前，L1 在后（priority 高者优先；收件箱已按此排，这里稳定展示）。
+	ui.Text(c, fmt.Sprintf("待办 %d 条（L2 处置 %d）", in.Total, in.Levels["L2"])).
+		FontSize(12).TextColor(p.MutedForeground).Padding(12, 12, 4, 12)
+	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+		for _, it := range in.Items {
+			a.cosTodoCard(c, s, it, p)
+		}
+	})
+}
+
+func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.Palette) {
+	l2 := it.Bucket == "stuck" || it.Priority >= 3
+	ui.Column(c.Key("todo-"+it.RefID)).FillWidth().Padding(10).Margin(0, 12, 6, 12).
+		BorderWidth(1).BorderColor(p.Border).Children(func() {
+		ui.Row(c).FillWidth().Children(func() {
+			ui.Text(c, it.Title).FontSize(12).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+			if l2 {
+				ui.Badge(c, "L2 处置")
+			}
+		})
+		if strings.TrimSpace(it.Summary) != "" {
+			ui.Text(c, it.Summary).FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
+		}
+		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Children(func() {
+			ui.Text(c, fmt.Sprintf("%s · %s 前", it.Bucket, cosAgeLabel(it.AgeMinutes))).
+				FontSize(11).TextColor(p.MutedForeground).Grow(1)
+			if it.DraftApprovalID != "" {
+				ui.Button(c, "去审批").Key("todo-go-" + it.RefID).OnClick(func() {
+					a.cosEnterSection(s, cosSecApprovals)
+				})
+			}
+		})
+	})
+}
+
+func cosAgeLabel(min int) string {
+	switch {
+	case min < 60:
+		return fmt.Sprintf("%d 分钟", min)
+	case min < 60*24:
+		return fmt.Sprintf("%d 小时", min/60)
+	default:
+		return fmt.Sprintf("%d 天", min/1440)
+	}
+}
+
+// cosBriefContent 今日运营分区：结论 hero + 今日新单 + 存量 + 规则卡点 + 首要风险。
+func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if s.briefErr != "" {
+		ui.Column(c).Padding(12).Children(func() {
+			ui.Text(c, s.briefErr).FontSize(13).TextColor(p.MutedForeground)
+			ui.Text(c, "换到盛包租户可看今日运营（顶栏「换租户」）").FontSize(11).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
+		})
+		return
+	}
+	if s.brief == nil {
+		ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+		return
+	}
+	bf := s.brief
+	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+		ui.Column(c).Padding(12).Children(func() {
+			// hero：结论
+			a.cosBriefCard(c, p, func() {
+				ui.Text(c, "总体："+bf.Overall.VerdictLabel).FontSize(13).TextColor(p.Foreground)
+				ui.Text(c, bf.Overall.Headline).FontSize(12).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+				ui.Text(c, bf.Overall.Summary).FontSize(12).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			})
+			// 今日新单 + 存量执行
+			a.cosBriefCard(c, p, func() {
+				ro := bf.TodayOrders
+				sign := "+"
+				if ro.Delta < 0 {
+					sign = ""
+				}
+				ui.Text(c, fmt.Sprintf("今日新单 %d（昨日 %d，%s%d，%.1f%%）· 金额 ¥%.2f",
+					ro.Count, ro.PreviousDayCount, sign, ro.Delta, ro.DeltaPercent, ro.AmountTotal)).
+					FontSize(12).TextColor(p.Foreground)
+				ex := bf.Execution
+				ui.Text(c, fmt.Sprintf("存量 %d 单：已签收 %d（%.1f%%）· 履约中 %d",
+					ex.ActiveOrders, ex.Signed, ex.SignedRate, ex.InProgress)).
+					FontSize(12).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+				wf := bf.Workflow
+				ui.Text(c, fmt.Sprintf("流程 %d 条：进行中 %d · 人工待办 %d（%.0f%%）",
+					wf.Total, wf.InProgress, wf.ManualPending, float64(wf.ManualPending)/float64(maxF(wf.Total, 1))*100)).
+					FontSize(12).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+			})
+			// 规则卡点（进行中最多的前 5）
+			rules := bf.Workflow.ByRule
+			if len(rules) > 0 {
+				a.cosBriefCard(c, p, func() {
+					ui.Text(c, "规则卡点（进行中）").FontSize(12).TextColor(p.Foreground)
+					n := 0
+					for _, r := range rules {
+						if r.InProgress == 0 || n >= 5 {
+							continue
+						}
+						n++
+						ui.Text(c, fmt.Sprintf("%s %s · %d 条", r.Rule, r.Title, r.InProgress)).
+							FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+					}
+				})
+			}
+			// 首要风险（前 3）
+			for i, pr := range bf.Priorities {
+				if i >= 3 {
+					break
+				}
+				a.cosBriefCard(c, p, func() {
+					ui.Text(c, pr.Category+"："+pr.Title).FontSize(12).TextColor(p.Foreground)
+					if pr.Action != "" {
+						ui.Text(c, "怎么办："+pr.Action).FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+					}
+				})
+			}
+			// 数据新鲜度
+			ui.Text(c, fmt.Sprintf("数据更新于 %s · 新鲜度 %s", bf.GeneratedAt, freshLabel(bf.Sync.DataFresh))).
+				FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
+		})
+	})
+}
+
+func (a *App) cosBriefCard(c *ui.Context, p *theme.Palette, children func()) ui.Element {
+	card := cvCard(c, p)
+	card.Margin(0, 0, 8, 0)
+	card.Children(children)
+	return card
+}
+
+func freshLabel(fresh bool) string {
+	if fresh {
+		return "正常"
+	}
+	return "可能滞后（以页面标注时间为准）"
+}
+
+func maxF(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// cosClearSections 退出/换账号时清分区数据，避免拿旧租户的账当新的看。
+func cosClearSections(s *cosPanel) {
+	s.section, s.inbox, s.inboxErr = cosSecApprovals, nil, ""
+	s.brief, s.briefErr = nil, ""
+	s.tenants, s.tenantIdx = nil, 0
+}

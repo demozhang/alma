@@ -48,6 +48,7 @@ func (a *App) cosMainEnsure() *cosPanel {
 					return // 会话过期，安静回登录页
 				}
 				s.authed = true
+				a.cosAfterLoginMain(s)
 				a.cosFetchInto(s)
 			})
 		}()
@@ -90,11 +91,15 @@ func (a *App) cosEntry(c *ui.Context, p *theme.Palette) {
 	}
 }
 
-// cosPage 是主栏的承诺 OS 页面（/cos）：登录表单或待批列表，
-// 全部复用独立面板的 cosClient 与视图。
+// cosPage 是主栏的承诺 OS 页面（/cos）：未登录出登录表单（复用独立面板的），
+// 登录后是功能区（顶栏 + 左窄导航 + 内容，cos_sections.go）。
 func (a *App) cosPage(c *ui.Context, p *theme.Palette) {
 	s := a.cosMainEnsure()
 	ui.Column(c.Key("cos-page")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		a.cosView(c, s, p)
+		if !s.authed {
+			a.cosLoginView(c, s, p)
+			return
+		}
+		a.cosMainShell(c, s, p)
 	})
 }

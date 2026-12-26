@@ -373,6 +373,15 @@ type cosPanel struct {
 	loading   bool
 	err       string
 	note      string // 最近一次操作的结果提示
+
+	// —— 主栏功能区的分区状态（cos_sections.go；独立窗不用这些）——
+	section   string // "approvals"（默认）| "todo" | "brief"
+	inbox     *cosInbox
+	inboxErr  string
+	brief     *cosBrief
+	briefErr  string
+	tenants   []cosTenant // 可切换租户（平台管理员多个时顶栏循环切）
+	tenantIdx int
 }
 
 var cosPanelSt *cosPanel
@@ -512,6 +521,9 @@ func (a *App) cosDoLogin(s *cosPanel) {
 			}
 			s.err, s.authed = "", true
 			s.client.saveSession()
+			if s.win == nil {
+				a.cosAfterLoginMain(s) // 主栏功能区：角标数据与租户列表
+			}
 			a.cosFetchInto(s)
 		})
 	}()
@@ -554,6 +566,9 @@ func (a *App) cosDecide(s *cosPanel, id string, approve bool) {
 func (a *App) cosLogout(s *cosPanel) {
 	a.cosMutateState(s, func() {
 		s.authed, s.approvals, s.err, s.note = false, nil, "", ""
+		if s.win == nil {
+			cosClearSections(s)
+		}
 		s.client.mu.Lock()
 		s.client.cookie, s.client.tenant = "", ""
 		s.client.mu.Unlock()
