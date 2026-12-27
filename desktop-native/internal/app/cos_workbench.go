@@ -165,8 +165,12 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 				st.wbFocus, st.wbFocusKey = true, ""
 			}
 		}
+		// 卸货确认（照片→审批）入口：工作台头部小按钮（创始人「这个最好能操作，要不来回跳转」）。
+		a.cosUnloadEntryBtn(c, s, p, "unload-entry-wb")
 	})
 
+	// 卸货确认面板（两段：照片发起 + 客户群最近来料）——open 才画。
+	a.cosUnloadPanel(c, s, p)
 	// ③「深挖今天」协作房间卡（Alma Agent 融合）：入口/进行中/今日结论。
 	a.cosDigestCard(c, s, p)
 

@@ -215,8 +215,11 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 0, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "业务日 "+bd.BusinessDay+" · 更新于 "+cosalertsTime(bd.GeneratedAt)).
 			FontSize(11).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
-		// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；hero 卡有「问助手」。
+		// 卸货确认（照片→审批）入口：订单分区头部小按钮（创始人「这个最好能操作」）。
+		a.cosUnloadEntryBtn(c, s, p, "unload-entry-orders")
 	})
+	// 卸货确认面板（与工作台同一块，open 才画）。
+	a.cosUnloadPanel(c, s, p)
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
 			// hero 行 1：今日新单 + 金额（主卡补「问助手」，预填该卡关键数字，创始人单 X）
