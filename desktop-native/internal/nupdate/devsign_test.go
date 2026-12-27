@@ -23,3 +23,18 @@ func TestDevSignedNoTeamUnsignedFile(t *testing.T) {
 		t.Fatal("an unsigned plain file must not be treated as a dev-signed build")
 	}
 }
+
+// teamlessValue: codesign -dv prints the literal "not set" (measured on our
+// dev-signed Orvia.app), not an empty value — the check must not miss it.
+func TestTeamlessValue(t *testing.T) {
+	for _, in := range []string{"", " ", "not set", "Not Set"} {
+		if !teamlessValue(in) {
+			t.Fatalf("teamlessValue(%q) want true", in)
+		}
+	}
+	for _, in := range []string{"LY7MVTUDZG", "ABCDE12345"} {
+		if teamlessValue(in) {
+			t.Fatalf("teamlessValue(%q) want false", in)
+		}
+	}
+}
