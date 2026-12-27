@@ -249,9 +249,14 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		// 同高、垂直居中，文字走标题带字阶（textSm/500/Foreground）。
 		ui.Row(c).FillWidth().Height(topBarH).Shrink(0).Padding(0, 12, 0, 12).AlignItems(ui.Center).Children(func() {
 			_, tname := s.client.tenantInfo()
-			hdr := s.client.email
+			// 顶栏 = 租户 · 姓名 · 角色（创始人 2026-12-28「web 与客户端用户信息和角色对齐」）。
+			who, role, platform := s.client.cosWhoAmI()
+			hdr := who
+			if rl := cosRoleLabel(role, platform); rl != "" {
+				hdr += "（" + rl + "）"
+			}
 			if tname != "" {
-				hdr = tname + " · " + s.client.email
+				hdr = tname + " · " + hdr
 			}
 			ui.Text(c, hdr).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).Grow(1).MaxLines(1)
 			// 操作反馈挪右下 toast（取经 P2）：顶栏不再显示 s.note。
@@ -1065,6 +1070,10 @@ func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 // cosInboxDoAction 两步确认后执行一条服务端提供的动作：POST endpoint+body，
 // 成功重拉 inbox 并如实报结果；失败显示错误不假装成功。
 func (a *App) cosInboxDoAction(s *cosPanel, act cosInboxAction) {
+	if s.client != nil && !s.client.cosCanOperate() {
+		a.cosMutateState(s, func() { s.note = "当前账号是只读(viewer)，不能执行：" + act.Label })
+		return
+	}
 	a.cosMutateState(s, func() { s.note = act.Label + " 执行中…" })
 	go func() {
 		err := s.client.doAction(act.Method, act.Endpoint, act.Body)

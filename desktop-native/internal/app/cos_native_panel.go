@@ -115,6 +115,10 @@ type cosClient struct {
 	// 不在就如实回落第一个并由调用方提示一次，不静默。
 	tenantSaved  string
 	tenantFallbk bool
+	userID       string // /auth/me user.id（「我的任务」按 owner_account 对账号）
+	userName     string // display_name
+	role         string // owner / ops / viewer
+	platform     bool   // tenant_id 为空 = 平台管理员（上帝视角）
 }
 
 func cosBaseURL() string {
@@ -206,8 +210,11 @@ func cookiePairs(setCookie []string) string {
 type cosMe struct {
 	Authenticated bool `json:"authenticated"`
 	User          struct {
-		TenantID string `json:"tenant_id"`
-		Email    string `json:"email"`
+		ID          string `json:"id"`
+		TenantID    string `json:"tenant_id"`
+		Email       string `json:"email"`
+		DisplayName string `json:"display_name"`
+		Role        string `json:"role"` // owner / ops / viewer
 	} `json:"user"`
 }
 
@@ -260,8 +267,59 @@ func (c *cosClient) whoami() error {
 	}
 	c.mu.Lock()
 	c.tenant, c.tenantName, c.email = tenantID, tenantName, me.User.Email
+	c.userID, c.userName, c.role, c.platform = me.User.ID, me.User.DisplayName, me.User.Role, me.User.TenantID == ""
 	c.mu.Unlock()
 	return nil
+}
+
+// ---- 用户身份 / 角色闸（创始人 2026-12-28：web 与客户端用户信息+角色对齐）----
+//
+// 账号同源：/auth/me 的 console_users 用户（id/email/display_name/role/tenant_id）。
+// 权限角色三档：owner / ops / viewer（后端 require_card_writer = owner|ops 才能写；
+// 审批/改规则 = owner）。平台管理员 tenant_id=null、role=owner → 上帝视角。
+// 没读到角色（空）时按「不拦」处理，别把老路径拦死（me 未到前）。
+
+// cosCanApprove 当前登录人能否审批 / 提交规则提案（owner）。
+func (c *cosClient) cosCanApprove() bool {
+	c.mu.Lock()
+	r := c.role
+	c.mu.Unlock()
+	return r == "" || r == "owner"
+}
+
+// cosCanOperate 当前登录人能否做运营写动作（推进 / 催办 / 待办动作）：owner / ops。
+func (c *cosClient) cosCanOperate() bool {
+	c.mu.Lock()
+	r := c.role
+	c.mu.Unlock()
+	return r == "" || r == "owner" || r == "ops"
+}
+
+// cosWhoAmI 顶栏显示用：display_name（无则 email）+ 角色 + 是否平台管理员。
+func (c *cosClient) cosWhoAmI() (who, role string, platform bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	who = c.userName
+	if who == "" {
+		who = c.email
+	}
+	return who, c.role, c.platform
+}
+
+// cosRoleLabel 角色中文：owner 负责人 / ops 运营 / viewer 只读。
+func cosRoleLabel(role string, platform bool) string {
+	switch role {
+	case "owner":
+		if platform {
+			return "平台管理员·owner"
+		}
+		return "owner"
+	case "ops":
+		return "ops"
+	case "viewer":
+		return "只读 viewer"
+	}
+	return role
 }
 
 type cosTenant struct {
@@ -716,6 +774,12 @@ func (a *App) cosFetchInto(s *cosPanel) {
 }
 
 func (a *App) cosDecide(s *cosPanel, id string, approve bool) {
+	if s.client != nil && !s.client.cosCanApprove() {
+		a.cosMutateState(s, func() {
+			s.note = "当前账号角色（" + cosRoleLabel(s.client.role, false) + "）不能审批——审批需 owner"
+		})
+		return
+	}
 	verb := map[bool]string{true: "批准", false: "驳回"}[approve]
 	// 理由可编辑（切片 2'2）：卡上输入框有值用它的；空回落默认文案。
 	// 用户填的非空理由记下来（取经 P2 理由快捷 chip「上次：…」）。

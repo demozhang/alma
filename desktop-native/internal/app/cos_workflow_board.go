@@ -818,6 +818,10 @@ func (c *cosClient) cosBoardPostMessage(slug, text string) error {
 // cosboardMentionBox 「@盛包仓管 催办」小表单（in_progress 才画）：点一下展开草稿
 // （可改）→ 「发送」人点 → 发到 #订单·履约；成功 toast，失败 RFC7807 原样显示。
 func (a *App) cosboardMentionBox(c *ui.Context, s *cosPanel, p *theme.Palette, in cosBoardInstance) {
+	// 角色闸：viewer 只读——催办不画。
+	if s.client != nil && !s.client.cosCanOperate() {
+		return
+	}
 	st := cosboardGetState()
 	mt := st.mentionFor(in.ID)
 	if !mt.open {
@@ -930,6 +934,10 @@ func cosboardAdvanceAction(in cosBoardInstance) string {
 // cosboardAdvanceBox 可推进步的小表单：备注输入（可空）+「<advance_label>」按钮
 // → 两步确认（显示将进入的下一步「等待源端回读」）→ 确认后 POST；成功后整板重拉。
 func (a *App) cosboardAdvanceBox(c *ui.Context, s *cosPanel, p *theme.Palette, in cosBoardInstance) {
+	// 角色闸：viewer 只读——写钮不画（ops/owner 可推进）。
+	if s.client != nil && !s.client.cosCanOperate() {
+		return
+	}
 	st := cosboardGetState()
 	adv := st.advFor(in.ID)
 	lbl := strings.TrimSpace(in.AdvanceLabel)
