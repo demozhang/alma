@@ -509,7 +509,6 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if len(ov.Scopes) == 0 {
 		ui.Column(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "更新于 "+ov.GeneratedAt).FontSize(11).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
-			ui.Button(c, "刷新").Key(s.key("learning-refresh")).OnClick(func() { a.coslearningFetch(s) })
 		})
 		ui.Text(c, cosLearningEmptyText).FontSize(13).TextColor(p.MutedForeground).Padding(12).Wrap()
 		return
@@ -519,7 +518,6 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, fmt.Sprintf("学习场景 %d 个 · 案例 %d · 更新于 %s",
 				len(ov.Scopes), ov.Summary.CasesTotal, cosalertsTime(ov.GeneratedAt))).
 				FontSize(12).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			ui.Button(c, "刷新").Key(s.key("learning-refresh")).OnClick(func() { a.coslearningFetch(s) })
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Padding(12).Children(func() {

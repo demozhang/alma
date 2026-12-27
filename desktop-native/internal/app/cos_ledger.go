@@ -423,7 +423,6 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, fmt.Sprintf("近 %d 天 · 有效决策 %d 条 · %s", ov.WindowDays, dc.Total, cosalertsTime(ov.GeneratedAt))).
 				FontSize(12).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			ui.Button(c, "刷新").Key(s.key("ledger-refresh")).OnClick(func() { a.cosledgerFetch(s) })
 		})
 		// 平台级端点：非盛包租户也是 200 全零 → 空态如实说没数据（没有换租户引导分支）。
 		if dc.Total == 0 {
