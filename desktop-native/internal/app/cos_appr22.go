@@ -132,15 +132,20 @@ func cosApprMatch(ap cosApproval, q string) bool {
 // ---- 详情下钻 ----
 
 // cosApprDetail 按 action 白话分区展示；未知 action 走 summary 键值对如实展示。
-func (a *App) cosApprDetail(c *ui.Context, p *theme.Palette, ap cosApproval) {
+func (a *App) cosApprDetail(c *ui.Context, s *cosPanel, p *theme.Palette, ap cosApproval) {
 	ui.Column(c).FillWidth().Margin(8, 0, 0, 0).Padding(8).Radius(radiusMd).
 		Background(p.Muted.Alpha(0.35)).Children(func() {
 		if ap.Action == "platform.group_swap" {
 			a.cosApprGroupSwapDetail(c, p, ap)
 			return
 		}
-		// 其余 action（backfill/reconcile 类与未知）：payload.summary 键值对原样，
-		// 不猜语义；缺就如实说无。
+		// 对账补漏（reconcile.backfill_missing 实测 payload）：白话分区
+		// 「29 单 · 合计 ¥647.93 · 跳过 1 单」+ 候选明细前 10 条 + 展开全部。
+		if strings.Contains(ap.Action, "reconcile") || strings.Contains(ap.Action, "backfill") {
+			a.cosApprReconcileDetail(c, s, p, ap)
+			return
+		}
+		// 其余 action（未知）：payload.summary 键值对原样，不猜语义；缺就如实说无。
 		sum, _ := ap.Payload["summary"].(map[string]any)
 		if len(sum) == 0 {
 			ui.Text(c, "无详情（payload 无 summary）").FontSize(textXs).LineHeight(lhXs).
@@ -534,4 +539,107 @@ func cosFirstCandidate(ap cosApproval) string {
 		parts = append(parts, fmt.Sprintf("¥%.2f", c/100))
 	}
 	return strings.Join(parts, " ")
+}
+
+// ---- 对账补漏详情（reconcile.backfill_missing，2026-12-28 派单）----
+// 真值（curl 实测 TEN-2304 APV-8389C992A5FF4A2A）：payload.summary{eligible_count:29,
+// total_cents:64793, skipped:1} · day 2026-12-27 · candidates[29]{task_no, amount_cents,
+// plate_no, vehicle_code, origin_site_name, dest_site_name, completed_at} · task_nos[29]。
+// 金额分→元 ÷100（29 单 64793 分 = ¥647.93；量级教训照旧）。
+
+// cosReconcileSummaryLine 「29 单 · 合计 ¥647.93 · 跳过 1 单 · 业务日 …」（纯函数，测试靶）。
+func cosReconcileSummaryLine(ap cosApproval) string {
+	sum, _ := ap.Payload["summary"].(map[string]any)
+	var parts []string
+	if n, ok := sum["eligible_count"].(float64); ok {
+		parts = append(parts, fmt.Sprintf("%d 单", int(n)))
+	}
+	if c, ok := sum["total_cents"].(float64); ok {
+		parts = append(parts, fmt.Sprintf("合计 ¥%.2f", c/100))
+	}
+	if k, ok := sum["skipped"].(float64); ok && k > 0 {
+		parts = append(parts, fmt.Sprintf("跳过 %d 单", int(k)))
+	}
+	if d, ok := ap.Payload["day"].(string); ok && strings.TrimSpace(d) != "" {
+		parts = append(parts, "业务日 "+strings.TrimSpace(d))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cosReconcileCandLine 一条候选：OP-49736524 · 鲁B50301T · ¥9.90 · 小橘充电站 → 532DLD064 · 12-27 17:23
+// （缺字段略过，不编；纯函数，测试靶）。
+func cosReconcileCandLine(m map[string]any) string {
+	str := func(k string) string {
+		v, _ := m[k].(string)
+		return strings.TrimSpace(v)
+	}
+	var parts []string
+	if no := str("task_no"); no != "" {
+		parts = append(parts, no)
+	}
+	if pl := str("plate_no"); pl != "" {
+		parts = append(parts, pl)
+	}
+	if c, ok := m["amount_cents"].(float64); ok {
+		parts = append(parts, fmt.Sprintf("¥%.2f", c/100))
+	}
+	o, d := str("origin_site_name"), str("dest_site_name")
+	if o != "" || d != "" {
+		parts = append(parts, orDash(o)+" → "+orDash(d))
+	}
+	if t := str("completed_at"); t != "" {
+		parts = append(parts, cosalertsTime(t))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cosApprReconcileDetail 对账补漏详情：一行汇总 + 候选明细（前 10 条，可展开全部）。
+func (a *App) cosApprReconcileDetail(c *ui.Context, s *cosPanel, p *theme.Palette, ap cosApproval) {
+	if line := cosReconcileSummaryLine(ap); line != "" {
+		ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Wrap()
+	}
+	cs, _ := ap.Payload["candidates"].([]any)
+	if len(cs) == 0 {
+		// 没有 candidates 就如实说无（有 task_nos 就报条数，不编明细）。
+		if tn, ok := ap.Payload["task_nos"].([]any); ok && len(tn) > 0 {
+			ui.Text(c, fmt.Sprintf("无候选明细（payload 无 candidates；task_nos %d 个）", len(tn))).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+			return
+		}
+		ui.Text(c, "无详情（payload 无 candidates）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		return
+	}
+	key := "appr-rc-all-" + ap.ID
+	all := cosapprUI().expanded[key]
+	limit := len(cs)
+	if !all && limit > 10 {
+		limit = 10
+	}
+	for i := 0; i < limit; i++ {
+		m, ok := cs[i].(map[string]any)
+		if !ok {
+			continue
+		}
+		ui.Text(c, cosReconcileCandLine(m)).FontSize(textXs).TextColor(p.MutedForeground).
+			Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+	}
+	if len(cs) > 10 {
+		lbl := fmt.Sprintf("展开全部 %d 条 ▾", len(cs))
+		if all {
+			lbl = "收起 ▴"
+		}
+		// 行内小文字钮（包在 Row 里：Column 裸 Button 会被拉满整行）。
+		ui.Row(c).FillWidth().Margin(2, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+			b := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
+			b.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
+			if b.Clicked() {
+				ast := cosapprUI()
+				if ast.expanded[key] {
+					delete(ast.expanded, key)
+				} else {
+					ast.expanded[key] = true
+				}
+			}
+		})
+	}
 }

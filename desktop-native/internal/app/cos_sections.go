@@ -873,7 +873,7 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 			}
 		}
 		if detFull {
-			a.cosApprDetail(c, p, *ap) // 下钻（payload 已带详情，零二次请求）
+			a.cosApprDetail(c, s, p, *ap) // 下钻（payload 已带详情，零二次请求）
 		}
 		// 会签展示位（Quorum 式多模型合议，诚实版）：后端未就绪，如实空态+预留结构。
 		// 预留数据形：[]struct{ Model, Stance string; Reason string }（stance: agree/disagree/silent）。

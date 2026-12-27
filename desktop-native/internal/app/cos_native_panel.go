@@ -620,7 +620,7 @@ func (a *App) cosApprovalCard(c *ui.Context, s *cosPanel, ap cosApproval, p *the
 			})
 		})
 		if open {
-			a.cosApprDetail(c, p, ap)
+			a.cosApprDetail(c, s, p, ap)
 		}
 		// 理由可编辑：默认回落 s.origin+批准/驳回，空=默认；Key 构造前设。
 		if !expired {
