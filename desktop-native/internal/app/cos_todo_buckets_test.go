@@ -24,11 +24,11 @@ func TestCosTodoBucketLabel(t *testing.T) {
 
 func TestCosTodoBadgeCount(t *testing.T) {
 	items := []cosInboxItem{
-		{Bucket: "review", Priority: 2},                  // 三桶非 L2 → 计
-		{Bucket: "reply", Priority: 1},                   // 三桶非 L2 → 计
-		{Bucket: "review", Priority: 4},                  // 三桶但自身是 L2 → 不重复计
+		{Bucket: "review", Priority: 2},     // 三桶非 L2 → 计
+		{Bucket: "reply", Priority: 1},      // 三桶非 L2 → 计
+		{Bucket: "review", Priority: 4},     // 三桶但自身是 L2 → 不重复计
 		{Bucket: "relay_gate", Priority: 3}, // priority>=3 → L2 判定内，不重复计
-		{Bucket: "learning", Priority: 2},                // 非三桶 → 不计
+		{Bucket: "learning", Priority: 2},   // 非三桶 → 不计
 	}
 	// L2 计数来自 levels（服务端）；这里 levels 给 7 模拟真实混合。
 	got := cosTodoBadgeCount(map[string]int{"L2": 7}, items)
