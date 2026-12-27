@@ -431,6 +431,12 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 			a.sbResizeHandle(c, p)
 			return
 		}
+		// COS 视图活跃：左工作区让给分区菜单（同项目模式，2026-12-27）。
+		if a.cv.page == cosRoute {
+			a.cosSidebarNav(c, p)
+			a.sbResizeHandle(c, p)
+			return
+		}
 		// A conversation dragging shows the empty statuses to drop it on;
 		// they stay a frame past the release, when the drop is read.
 		d, on := ui.DraggedValue[cvSplitDrag](c)

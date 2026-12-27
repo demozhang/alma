@@ -1092,6 +1092,13 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 			a.hdsToggle(c, p, 0)    // Alma/Herdr (hds_toggle.go)
 			a.cosEntry(c, p)        // cos_page.go: 承诺 OS，三种侧栏形态都要在（项目模式创始人真机反馈）
 		}
+		// COS 视图活跃：左工作区让给分区菜单（创始人 2026-12-27 真机「左边没看到」——
+		// 项目模式是独立渲染路径，cosSidebarNav 钩子在默认侧栏 sidebar() 里挂过一次漏了这里）。
+		if !collapsed && a.cv.page == cosRoute {
+			a.cosSidebarNav(c, p)
+			a.sbResizeHandle(c, p)
+			return
+		}
 		if !collapsed {
 			// 3.25 on top: the first row sits as far under the tabs as
 			// Simple's first chat (13.4 from the tab box), not 19.9.
