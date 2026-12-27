@@ -48,6 +48,8 @@ type cosapprUIState struct {
 	wbFilter      string            // 工作台筛选 chip："" 全部 | overdue 超时 | auto/check/judge/none 分诊桶
 	wbFocus       bool              // 工作台「逐条处理」模式（Superhuman：一屏一条大卡+大按钮）
 	wbFocusKey    string            // 逐条处理当前卡 key（空/失效回落第一张）
+	wbSel         string            // 工作台队列 J/K 选中（key: ap-…/todo-…/mention-…）
+	lastReason    string            // 上一次用过的审批理由（理由快捷 chip「上次：…」）
 }
 
 var cosapprUISt *cosapprUIState
@@ -441,4 +443,20 @@ func cosApprPlateLine(ap cosApproval) string {
 		return old
 	}
 	return ""
+}
+
+// cosApprMoreMenu 审批的「…」低频操作菜单（取经 P2·GitHub/Notion 式收纳）：复制审批号 /
+// 去控制台 / 重新诊断——不把低频钮铺在卡上。
+func (a *App) cosApprMoreMenu(c *ui.Context, s *cosPanel, p *theme.Palette, ap cosApproval, section string) ui.Element {
+	return ui.PopoverMenuButton(c, "…", func(m *ui.Menu) {
+		if m.Item("复制审批号").Chosen() {
+			c.WriteClipboard(ap.ID)
+		}
+		if m.Item("去控制台").Chosen() {
+			a.OpenCosConsoleWindow()
+		}
+		if m.Item("重新诊断").Chosen() {
+			a.cosDiagStart(s, section, "ap-"+ap.ID, cosDiagPromptApproval(ap))
+		}
+	})
 }

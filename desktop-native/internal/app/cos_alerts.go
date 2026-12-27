@@ -365,8 +365,8 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 				}
 			}
 		}
-		// 行4：「去处理」右下小钮——hover 才出（Linear 式，P0-2：默认行干净）。
-		if jump := cosAskRuleJump(r.Rule); jump != "" && card.Hovered() {
+		// 行4：「去处理」右下小钮——常显（创始人「这些功能在哪儿」：hover 隐藏=找不到）。
+		if jump := cosAskRuleJump(r.Rule); jump != "" {
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Justify(ui.End).Children(func() {
 				jb := ui.ButtonBase(c.Key(s.key("alerts-jump-" + r.Rule))).Shrink(0).Label("去处理")
 				jb.Children(func() {

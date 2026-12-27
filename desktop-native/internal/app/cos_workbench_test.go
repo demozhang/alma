@@ -64,3 +64,24 @@ func TestCosApprOverdue(t *testing.T) {
 		t.Fatal("已过期应算超时")
 	}
 }
+
+func TestCosWbFocusRefsOrder(t *testing.T) {
+	s := &cosPanel{}
+	s.approvals = []cosApproval{{ID: "APV-1"}, {ID: "APV-2"}}
+	s.inbox = &cosInbox{Items: []cosInboxItem{
+		{Bucket: "review", RefID: "T-bucket", Priority: 1},  // 三桶（排 L2 后）
+		{Bucket: "stuck", RefID: "T-l2", Priority: 1},       // L2（stuck）
+		{Bucket: "learning", RefID: "T-plain", Priority: 1}, // 非 L2/三桶 → 不进
+	}}
+	mentions := []cosMention{{ID: "M1"}}
+	refs := cosWbFocusRefs(s, mentions)
+	want := []string{"ap-APV-1", "ap-APV-2", "todo-T-l2", "todo-T-bucket", "mention-M1"}
+	if len(refs) != len(want) {
+		t.Fatalf("refs=%v want %v", refs, want)
+	}
+	for i := range want {
+		if refs[i] != want[i] {
+			t.Fatalf("refs[%d]=%q want %q (all=%v)", i, refs[i], want[i], refs)
+		}
+	}
+}

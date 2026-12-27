@@ -713,9 +713,12 @@ func (a *App) cosFetchInto(s *cosPanel) {
 func (a *App) cosDecide(s *cosPanel, id string, approve bool) {
 	verb := map[bool]string{true: "批准", false: "驳回"}[approve]
 	// 理由可编辑（切片 2'2）：卡上输入框有值用它的；空回落默认文案。
+	// 用户填的非空理由记下来（取经 P2 理由快捷 chip「上次：…」）。
 	reason := cosApprReasonText(id)
 	if reason == "" {
 		reason = s.origin + verb
+	} else {
+		cosapprUI().lastReason = reason
 	}
 	a.cosMutateState(s, func() { s.note = verb + "中…" })
 	go func() {
