@@ -314,8 +314,8 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 func (a *App) cosAlertsSectionHead(c *ui.Context, p *theme.Palette, label string, n int) {
-	// 分组头紧凑（运营 IA）：卡内列已 Padding(12)，侧距归零、上空间>下（基准 §4）。
-	ui.Text(c, fmt.Sprintf("%s · %d", label, n)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+	// 分组头压成 11px 小字+计数（P0-4 Linear 分组标题）；卡内列已 Padding(12)。
+	ui.Text(c, fmt.Sprintf("%s · %d", label, n)).FontSize(textXs).TextColor(p.MutedForeground).
 		Margin(8, 0, 4, 0)
 }
 
@@ -328,8 +328,9 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 	case "warn":
 		label, ink = "警告", cvIndAmber(p)
 	}
-	ui.Column(c.Key("alerts-rule-"+r.Rule)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
-		Radius(radiusSm).Border(1, p.Border).Children(func() {
+	card := ui.Column(c.Key("alerts-rule-"+r.Rule)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
+		Radius(radiusSm).Border(1, p.Border)
+	card.Children(func() {
 		// 行1：规则号+标题一行（粗体）+ 严重度徽标。
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, r.Rule+" "+r.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
@@ -364,8 +365,8 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 				}
 			}
 		}
-		// 行4：「去处理」右下小钮（R4/R5 跳订单监控；映射表 cosAskRuleJump 不猜）。
-		if jump := cosAskRuleJump(r.Rule); jump != "" {
+		// 行4：「去处理」右下小钮——hover 才出（Linear 式，P0-2：默认行干净）。
+		if jump := cosAskRuleJump(r.Rule); jump != "" && card.Hovered() {
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Justify(ui.End).Children(func() {
 				jb := ui.ButtonBase(c.Key(s.key("alerts-jump-" + r.Rule))).Shrink(0).Label("去处理")
 				jb.Children(func() {
