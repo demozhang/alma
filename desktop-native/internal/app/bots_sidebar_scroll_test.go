@@ -51,8 +51,8 @@ func TestSidebarDeduplicatesRoomsAndBotDMs(t *testing.T) {
 		a.sb.wsAsked, a.sb.wsLoaded = true, true
 		a.sb.pers = sbPersonal{id: "t-alma", asked: true}
 		a.threads = []api.Thread{
-			{ID: "t-alma", Title: "Alma", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(1 * time.Minute)},
-			{ID: "t-room-1", Title: "Alma、Designer 和 Product Manager", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(2 * time.Minute)},
+			{ID: "t-alma", Title: "Orvia", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(1 * time.Minute)},
+			{ID: "t-room-1", Title: "Orvia、Designer 和 Product Manager", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(2 * time.Minute)},
 			{ID: "t-room-2", Title: "all", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(3 * time.Minute)},
 			{ID: "t-dm-pm", Title: "Product Manager", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(4 * time.Minute)},
 			{ID: "t-dm-off", Title: "Archived Bot DM", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(5 * time.Minute)},
@@ -60,13 +60,13 @@ func TestSidebarDeduplicatesRoomsAndBotDMs(t *testing.T) {
 		}
 		a.bots.loaded = true
 		a.bots.bots = []api.BotProfile{
-			{ID: "b-alma", Slug: "alma", Name: "Alma", IsDefault: true, Enabled: true, DmThreadID: strPtr("t-alma")},
+			{ID: "b-alma", Slug: "alma", Name: "Orvia", IsDefault: true, Enabled: true, DmThreadID: strPtr("t-alma")},
 			{ID: "b-designer", Slug: "designer", Name: "Designer", Enabled: true},
 			{ID: "b-pm", Slug: "pm", Name: "Product Manager", Enabled: true, DmThreadID: strPtr("t-dm-pm")},
 			{ID: "b-off", Slug: "off", Name: "Disabled Bot", Enabled: false, DmThreadID: strPtr("t-dm-off")},
 		}
 		a.bots.rooms = []api.BotRoom{
-			{ThreadID: "t-room-1", Title: "Alma、Designer 和 Product Manager"},
+			{ThreadID: "t-room-1", Title: "Orvia、Designer 和 Product Manager"},
 			{ThreadID: "t-room-2", Title: "all"},
 		}
 		a.sbTouch()
@@ -152,7 +152,7 @@ func TestSidebarWholeListScrollsAndStickyNeverOverlaps(t *testing.T) {
 	a.current = "t-alma"
 
 	a.threads = []api.Thread{
-		{ID: "t-alma", Title: "Alma", UpdatedAt: at(1 * time.Minute)},
+		{ID: "t-alma", Title: "Orvia", UpdatedAt: at(1 * time.Minute)},
 		{ID: "t-u1", Title: "alma-server CPU spike", UpdatedAt: at(2 * time.Hour)},
 		{ID: "t-u2", Title: "funny issue", UpdatedAt: at(4 * time.Hour)},
 		{ID: "t-u3", Title: "keychain-db lock fix", UpdatedAt: at(6 * time.Hour)},
@@ -162,7 +162,7 @@ func TestSidebarWholeListScrollsAndStickyNeverOverlaps(t *testing.T) {
 		{ID: "t-u7", Title: "older thread 7", UpdatedAt: at(14 * time.Hour)},
 		{ID: "t-u8", Title: "older thread 8", UpdatedAt: at(16 * time.Hour)},
 		{ID: "t-diag-1", Title: "diag thread", WorkspaceID: strPtr("ws-diag"), UpdatedAt: at(20 * time.Hour)},
-		{ID: "t-room-1", Title: "Alma、Designer 和 Product Manager", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(3 * time.Hour)},
+		{ID: "t-room-1", Title: "Orvia、Designer 和 Product Manager", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(3 * time.Hour)},
 		{ID: "t-room-2", Title: "all", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(5 * time.Hour)},
 		{ID: "t-room-3", Title: "All", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(7 * time.Hour)},
 		{ID: "t-dm-pm", Title: "Product Manager", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(9 * time.Hour)},
@@ -177,12 +177,12 @@ func TestSidebarWholeListScrollsAndStickyNeverOverlaps(t *testing.T) {
 	}
 	a.bots.loaded = true
 	a.bots.bots = []api.BotProfile{
-		{ID: "b-alma", Slug: "alma", Name: "Alma", Color: "#888888", IsDefault: true, Enabled: true, DmThreadID: strPtr("t-alma")},
+		{ID: "b-alma", Slug: "alma", Name: "Orvia", Color: "#888888", IsDefault: true, Enabled: true, DmThreadID: strPtr("t-alma")},
 		{ID: "b-designer", Slug: "designer", Name: "Designer", Color: "#e879a8", Enabled: true},
 		{ID: "b-pm", Slug: "pm", Name: "Product Manager", Color: "#7c8cf8", Enabled: true, DmThreadID: strPtr("t-dm-pm")},
 	}
 	a.bots.rooms = []api.BotRoom{
-		{ThreadID: "t-room-1", Title: "Alma、Designer 和 Product Manager", Members: make([]api.BotRoomMember, 3)},
+		{ThreadID: "t-room-1", Title: "Orvia、Designer 和 Product Manager", Members: make([]api.BotRoomMember, 3)},
 		{ThreadID: "t-room-2", Title: "all", Members: make([]api.BotRoomMember, 3)},
 		{ThreadID: "t-room-3", Title: "All", Members: make([]api.BotRoomMember, 3)},
 	}
@@ -325,7 +325,7 @@ func TestSidebarScrollsTopSectionInSimpleAndGTD(t *testing.T) {
 		a.sbInit()
 		a.sb.gtdOpen["inbox"] = true
 		a.sb.pers = sbPersonal{id: "t-alma", asked: true}
-		a.threads = []api.Thread{{ID: "t-alma", Title: "Alma", UpdatedAt: now.Format(time.RFC3339)}}
+		a.threads = []api.Thread{{ID: "t-alma", Title: "Orvia", UpdatedAt: now.Format(time.RFC3339)}}
 		for i := range 25 {
 			a.threads = append(a.threads, api.Thread{
 				ID:        "th-" + string(rune('a'+i)),
@@ -335,7 +335,7 @@ func TestSidebarScrollsTopSectionInSimpleAndGTD(t *testing.T) {
 		}
 		a.bots.loaded = true
 		a.bots.bots = []api.BotProfile{
-			{ID: "b-alma", Slug: "alma", Name: "Alma", IsDefault: true, Enabled: true},
+			{ID: "b-alma", Slug: "alma", Name: "Orvia", IsDefault: true, Enabled: true},
 			{ID: "b-writer", Slug: "writer", Name: "Writer", Enabled: true},
 		}
 		a.bots.rooms = []api.BotRoom{{ThreadID: "r1", Title: "Design room"}}

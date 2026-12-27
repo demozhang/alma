@@ -788,7 +788,7 @@ func (a *App) OpenCosApprovalsWindow() {
 		cosPanelSt.win.Focus()
 		return
 	}
-	s := &cosPanel{client: newCosClient(), prefix: "cos-", origin: "经 Alma 原生审批面板"}
+	s := &cosPanel{client: newCosClient(), prefix: "cos-", origin: "经 Orvia 原生审批面板"}
 	// 先试持久化会话：读回 cookie → whoami 复核；有效则直接已登录。
 	hadSession := s.client.loadSession()
 	win := mygo.NewWindow(mygo.WindowOptions{

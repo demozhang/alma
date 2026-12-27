@@ -42,9 +42,9 @@ func TestSidebarPersonalCard(t *testing.T) {
 		for i := 0; i < 3; i++ {
 			tt.Frame()
 		}
-		card, ok := tt.Find("Alma")
+		card, ok := tt.Find("Orvia")
 		if !ok {
-			t.Fatalf("mode %q: no Alma card", mode)
+			t.Fatalf("mode %q: no Orvia card", mode)
 		}
 		for _, i := range a.sbVisible() {
 			if a.threads[i].ID == "main" {
@@ -76,7 +76,7 @@ func TestSidebarPersonalCard(t *testing.T) {
 		a.sbTouch()
 		tt.Frame()
 		tt.Frame()
-		if _, ok := tt.Find("Alma"); ok {
+		if _, ok := tt.Find("Orvia"); ok {
 			t.Fatalf("mode %q: a card without a main thread", mode)
 		}
 		if n := len(a.sbVisible()); n != 3 {
@@ -155,31 +155,31 @@ func TestPersonalThreadName(t *testing.T) {
 			t.Fatalf("%s: before the main thread is known its name is %q, want its title", lang, got)
 		}
 		a.sb.pers.id = "main"
-		if got := a.threadName(main); got != "Alma" {
-			t.Fatalf("%s: main thread named %q, want Alma", lang, got)
+		if got := a.threadName(main); got != "Orvia" {
+			t.Fatalf("%s: main thread named %q, want Orvia", lang, got)
 		}
 		if got := a.threadName(other); got != "Hello" {
 			t.Fatalf("%s: another thread named %q, want its title", lang, got)
 		}
-		if got := a.persTitle("main", "个人助手"); got != "Alma" {
+		if got := a.persTitle("main", "个人助手"); got != "Orvia" {
 			t.Fatalf("%s: a search hit on the main thread reads %q", lang, got)
 		}
 		if got := a.persTitle("t1", "Hello"); got != "Hello" {
 			t.Fatalf("%s: a search hit on another thread reads %q", lang, got)
 		}
 		a.current = "main"
-		if got := a.ux22WindowTitle(); got != "Alma" {
-			t.Fatalf("%s: window title %q, want Alma", lang, got)
+		if got := a.ux22WindowTitle(); got != "Orvia" {
+			t.Fatalf("%s: window title %q, want Orvia", lang, got)
 		}
 		a.current = "t1"
-		if got := a.ux22WindowTitle(); got != "Hello — Alma" {
+		if got := a.ux22WindowTitle(); got != "Hello — Orvia" {
 			t.Fatalf("%s: window title %q for another chat", lang, got)
 		}
 		a.navBack = []string{"main"}
-		if got := a.cvNavLabel(true); strings.Contains(got, "个人助手") || !strings.Contains(got, "Alma") {
+		if got := a.cvNavLabel(true); strings.Contains(got, "个人助手") || !strings.Contains(got, "Orvia") {
 			t.Fatalf("%s: Back reads %q", lang, got)
 		}
-		if got := a.ux17ThreadRef("main"); !strings.HasPrefix(got, "@[Alma]") {
+		if got := a.ux17ThreadRef("main"); !strings.HasPrefix(got, "@[Orvia]") {
 			t.Fatalf("%s: thread reference %q", lang, got)
 		}
 	}
@@ -205,8 +205,8 @@ func TestPersonalTitleBarName(t *testing.T) {
 		if tt.HasText("个人助手") {
 			t.Fatalf("sidebar shown %v: the main conversation still reads 个人助手", shown)
 		}
-		if !tt.HasText("Alma") {
-			t.Fatalf("sidebar shown %v: no Alma", shown)
+		if !tt.HasText("Orvia") {
+			t.Fatalf("sidebar shown %v: no Orvia", shown)
 		}
 	}
 }
@@ -297,7 +297,7 @@ func TestSidebarPersonalFetchRetryAndCache(t *testing.T) {
 	if b.sb.pers.id != "main" {
 		t.Fatalf("on launch the main thread is %q, want the one last read", b.sb.pers.id)
 	}
-	if got := b.threadName(&b.threads[1]); got != "Alma" {
+	if got := b.threadName(&b.threads[1]); got != "Orvia" {
 		t.Fatalf("on launch the main thread is named %q", got)
 	}
 	for _, i := range b.sbVisible() {
@@ -322,7 +322,7 @@ func TestSidebarPersonalLeavesNoGhost(t *testing.T) {
 		}
 	}
 	if a.sb.mo.hasGhost("main") {
-		t.Fatal("the main thread left a ghost row beside Alma's card")
+		t.Fatal("the main thread left a ghost row beside Orvia's card")
 	}
 	// A chat that does go still leaves one, so the check above means something.
 	a.threads = a.threads[1:]
@@ -374,9 +374,9 @@ func TestSidebarPersonalGrows(t *testing.T) {
 			tt.Advance(8 * time.Millisecond)
 			tt.Frame()
 		}
-		r, ok := tt.Find("Alma")
+		r, ok := tt.Find("Orvia")
 		if !ok {
-			t.Fatal("no Alma card")
+			t.Fatal("no Orvia card")
 		}
 		return r.H
 	}
@@ -418,9 +418,9 @@ func TestSidebarPersonalStaysUnderRetro(t *testing.T) {
 			tt.Advance(8 * time.Millisecond)
 			tt.Frame()
 		}
-		r, ok := tt.Find("Alma")
+		r, ok := tt.Find("Orvia")
 		if !ok {
-			t.Fatal("no Alma card")
+			t.Fatal("no Orvia card")
 		}
 		return r.H
 	}
@@ -457,7 +457,7 @@ func TestSidebarPersonalCardOffWithoutCompanion(t *testing.T) {
 		tt.Frame()
 	}
 	if a.persCardShown() {
-		t.Fatal("a card for Alma with Companion persona off")
+		t.Fatal("a card for Orvia with Companion persona off")
 	}
 	if n := len(a.sbVisible()); n != 3 {
 		t.Fatalf("%d chats, want 3 with her main conversation as a row", n)
@@ -479,13 +479,13 @@ func TestSidebarPersonalCardOffWithoutCompanion(t *testing.T) {
 	// The card has a switch of its own: off hides it with Companion
 	// persona on, on keeps it with Companion persona off (Discord:
 	// flydreamu2).
-	a.settingsTree = map[string]any{"chat": map[string]any{"companionEnabled": true, "sidebarAlmaCard": false}}
+	a.settingsTree = map[string]any{"chat": map[string]any{"companionEnabled": true, "sidebarOrviaCard": false}}
 	tt.Frame()
 	tt.Frame()
 	if a.persCardShown() || len(a.sbVisible()) != 3 {
 		t.Fatal("the card stays with its switch off")
 	}
-	a.settingsTree = map[string]any{"chat": map[string]any{"companionEnabled": false, "sidebarAlmaCard": true}}
+	a.settingsTree = map[string]any{"chat": map[string]any{"companionEnabled": false, "sidebarOrviaCard": true}}
 	tt.Frame()
 	tt.Frame()
 	if !a.persCardShown() || len(a.sbVisible()) != 2 {
@@ -511,8 +511,8 @@ func TestSidebarPersonalWorkingHasNoSpinner(t *testing.T) {
 		tt.Advance(40 * time.Millisecond)
 		tt.Frame()
 	}
-	if _, ok := tt.Find("Alma"); !ok {
-		t.Fatal("no Alma card")
+	if _, ok := tt.Find("Orvia"); !ok {
+		t.Fatal("no Orvia card")
 	}
 	if _, ok := tt.Find("Working"); ok {
 		t.Fatal("the row's spinner is beside her while she works")

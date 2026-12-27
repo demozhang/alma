@@ -162,13 +162,13 @@ func TestE2EW5Resources(t *testing.T) {
 			t.Fatal(err)
 		}
 		meta := map[string]any{"endResources": []map[string]any{
-			{"type": "website", "target": "https://alma.now/docs", "title": "Alma docs", "description": "Guides and reference"},
+			{"type": "website", "target": "https://alma.now/docs", "title": "Orvia docs", "description": "Guides and reference"},
 		}}
 		w5Set(e, w5User("u1", "Write notes"), w5Asst("a1", meta,
 			w5Tool("Write", "w1", "output-available", map[string]any{"file_path": "notes.md", "content": "# Notes"}),
 			w5Text("Wrote the notes.")))
 		e.idle(1200 * time.Millisecond)
-		if !e.tt.HasText("Alma docs") {
+		if !e.tt.HasText("Orvia docs") {
 			t.Fatalf("no website card: %v", e.tt.Texts())
 		}
 		r, ok := e.tt.Find("notes.md")

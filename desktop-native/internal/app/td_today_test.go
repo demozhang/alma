@@ -61,7 +61,7 @@ func tdFixture(state string) *api.PersonalTodayResult {
 func tdApp(state, theme string) (*App, *ui.Tester) {
 	a, _ := liveApp()
 	now := time.Now().UTC().Format(time.RFC3339)
-	a.threads = append([]api.Thread{{ID: "main", Title: "Alma", UpdatedAt: now}}, a.threads...)
+	a.threads = append([]api.Thread{{ID: "main", Title: "Orvia", UpdatedAt: now}}, a.threads...)
 	for _, title := range []string{"Fix the login redirect", "Weekly report draft", "Trip to Kyoto"} {
 		a.threads = append(a.threads, api.Thread{ID: title, Title: title, UpdatedAt: now})
 	}
@@ -102,7 +102,7 @@ func TestTodayPage(t *testing.T) {
 	tdSettle(tt)
 	tab, ok := tt.Find("Today")
 	if !ok {
-		t.Fatal("no Today switch in Alma's conversation")
+		t.Fatal("no Today switch in Orvia's conversation")
 	}
 	tt.ClickAt(tab.X+tab.W/2, tab.Y+tab.H/2)
 	tdSettle(tt)
@@ -140,7 +140,7 @@ func TestTodayPage(t *testing.T) {
 	a.navigate("t1")
 	tdSettle(tt)
 	if tt.HasText("Today") {
-		t.Error("Today shows outside Alma's conversation")
+		t.Error("Today shows outside Orvia's conversation")
 	}
 }
 
@@ -160,10 +160,10 @@ func TestTodayStripTools(t *testing.T) {
 		t.Fatal("no Chat | Today switch")
 	}
 	if len(tbStripRects) < 2 {
-		t.Fatalf("Alma's conversation has no tools in its title strip: %v", tbStripRects)
+		t.Fatalf("Orvia's conversation has no tools in its title strip: %v", tbStripRects)
 	}
 	if !tt.HasText("3 messages") {
-		t.Error("no meta in Alma's conversation's title strip")
+		t.Error("no meta in Orvia's conversation's title strip")
 	}
 	for _, r := range tbStripRects {
 		if r.X < sw.X+sw.W {

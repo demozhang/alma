@@ -45,7 +45,7 @@ func TestMobileRelaySetupWithAlmaStagesWhenOffline(t *testing.T) {
 	a.mobileRelaySetupWithAlma()
 
 	if a.settingsOpen {
-		t.Fatal("settingsOpen should be false after mobileRelaySetupWithAlma")
+		t.Fatal("settingsOpen should be false after mobileRelaySetupWithOrvia")
 	}
 	if a.current != "" {
 		t.Fatalf("current = %q, want empty (new chat)", a.current)
@@ -129,7 +129,7 @@ func TestMobileRelaySetupWithAlmaAutoSubmitsWhenReady(t *testing.T) {
 	a.mobileRelaySetupWithAlma()
 
 	if a.settingsOpen {
-		t.Fatal("settingsOpen should be false after mobileRelaySetupWithAlma")
+		t.Fatal("settingsOpen should be false after mobileRelaySetupWithOrvia")
 	}
 	if a.draft["t1"] != "existing" {
 		t.Fatal("existing thread draft should remain intact")
@@ -213,7 +213,7 @@ func TestMobileRelaySelfHostRowRenderedAndClickable(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	for _, want := range []string{"Self-hosted relay", "How to install", "Set up with Alma"} {
+	for _, want := range []string{"Self-hosted relay", "How to install", "Set up with Orvia"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("Remote Access (on) missing %q", want)
 		}
@@ -227,12 +227,12 @@ func TestMobileRelaySelfHostRowRenderedAndClickable(t *testing.T) {
 		t.Fatalf("opened URLs = %v, want last = %q", opened, mobileRelayGuideURL)
 	}
 
-	if err := tt.Click("Set up with Alma"); err != nil {
-		t.Fatalf("click Set up with Alma: %v", err)
+	if err := tt.Click("Set up with Orvia"); err != nil {
+		t.Fatalf("click Set up with Orvia: %v", err)
 	}
 	tt.Frame()
 	if a.settingsOpen {
-		t.Fatal("clicking Set up with Alma should close Settings")
+		t.Fatal("clicking Set up with Orvia should close Settings")
 	}
 	if !strings.Contains(a.draft[""], "relay-setup") {
 		t.Fatalf("expected relay-setup prompt staged, got %q", a.draft[""])

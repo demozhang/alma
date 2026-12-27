@@ -90,11 +90,11 @@ func (x artConv) supports(act artAct) (bool, string) {
 	}
 	switch act {
 	case artActAnnotate:
-		return false, i18n.T("herdr.dock.noAnnotate", "Annotate & Edit is for Alma chats: it redraws the image with Alma's model and posts it to the thread. A Herdr agent has no Alma thread to post to.")
+		return false, i18n.T("herdr.dock.noAnnotate", "Annotate & Edit is for Orvia chats: it redraws the image with Orvia's model and posts it to the thread. A Herdr agent has no Orvia thread to post to.")
 	case artActDeleteWorktree:
 		return false, i18n.T("herdr.dock.noDeleteWorktree", "Not in a Herdr chat: the agent is working in this worktree. Remove it from a terminal once the agent is done with it.")
 	case artActArchiveThread:
-		return false, i18n.T("herdr.dock.noArchiveThread", "Not in a Herdr chat: it has no Alma conversations to archive, and its worktree is where the agent works.")
+		return false, i18n.T("herdr.dock.noArchiveThread", "Not in a Herdr chat: it has no Orvia conversations to archive, and its worktree is where the agent works.")
 	}
 	return true, ""
 }

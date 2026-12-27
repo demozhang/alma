@@ -169,7 +169,7 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 	T := i18n.T
 	r := ov.Settings.Routing
 	if d6SwitchRow(c.Key("n2-telegram"), p, T("settings.personal.routeTelegram", "Route Telegram messages through the main conversation"),
-		T("settings.personal.routeTelegramHint", "Messages the Alma bot won’t answer itself: direct messages from others, and group replies or @-mentions for you."), r.Telegram) {
+		T("settings.personal.routeTelegramHint", "Messages the Orvia bot won’t answer itself: direct messages from others, and group replies or @-mentions for you."), r.Telegram) {
 		a.d6Save(st, n2Routing(r, func(m map[string]any) { m["telegram"] = !r.Telegram }))
 	}
 	notif := ov.Notifications
@@ -198,7 +198,7 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 		if plat == "darwin" && status == "needs_access" {
 			// flex items-center gap-3 rounded-md bg-muted/50 px-3 py-2
 			ui.Row(c.Key("n2-notif-access")).AlignItems(ui.Center).Gap(sgInlineX).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Padding(sgFieldY, sgListItemPad).Children(func() {
-				d6Xs(c, p, T("settings.personal.notificationsAccess", "Alma needs Full Disk Access to read notifications. Turn it on for Alma in System Settings, then check again.")).
+				d6Xs(c, p, T("settings.personal.notificationsAccess", "Orvia needs Full Disk Access to read notifications. Turn it on for Orvia in System Settings, then check again.")).
 					Grow(1).Basis(0).MinWidth(0)
 				if d6SmButton(c.Key("n2-open-settings"), p, btnOutline, T("settings.personal.openSettings", "Open System Settings"), false).Shrink(0).Clicked() {
 					// The server's open-access route uses Electron's shell; the
@@ -212,7 +212,7 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 		}
 		if plat == "linux" && status == "dbus_unavailable" {
 			ui.Row(c.Key("n2-notif-dbus")).AlignItems(ui.Center).Gap(sgInlineX).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Padding(sgFieldY, sgListItemPad).Children(func() {
-				d6Xs(c, p, T("settings.personal.notificationsDBusUnavailable", "Alma couldn’t connect to the desktop D-Bus session bus. Make sure a desktop notification session is running, then check again.")).
+				d6Xs(c, p, T("settings.personal.notificationsDBusUnavailable", "Orvia couldn’t connect to the desktop D-Bus session bus. Make sure a desktop notification session is running, then check again.")).
 					Grow(1).Basis(0).MinWidth(0)
 				if d6SmButton(c.Key("n2-check-again"), p, btnOutline, T("settings.personal.checkAgain", "Check again"), false).Shrink(0).Clicked() {
 					a.n2CheckNotifications(st)
@@ -220,7 +220,7 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 			})
 		}
 		if status == "error" {
-			ui.Text(c, T("settings.personal.notificationsError", "Alma couldn’t read notifications. It will keep trying.")).
+			ui.Text(c, T("settings.personal.notificationsError", "Orvia couldn’t read notifications. It will keep trying.")).
 				FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
 		}
 		a.n2NameField(c, p, st, r, "ignoreFrom", r.IgnoreFrom, T("settings.personal.notificationIgnoreFrom", "Ignore groups or people"))

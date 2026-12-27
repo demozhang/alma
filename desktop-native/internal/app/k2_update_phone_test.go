@@ -36,7 +36,7 @@ func TestK2UpdatePhoneInstall(t *testing.T) {
 	install := func(source string) string {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodPost, h.url+"/install", nil)
-		req.Header.Set("X-Alma-Update-Token", h.token)
+		req.Header.Set("X-Orvia-Update-Token", h.token)
 		if source != "" {
 			req.Header.Set(k2UpdSourceHeader, source)
 		}

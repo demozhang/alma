@@ -141,7 +141,7 @@ func TestLegionNestTwoLevelAlmaSidebar(t *testing.T) {
 		t.Fatalf("Bolt sub-sessions missing: ok1=%v ok2=%v texts=%q", ok1, ok2, tt.Texts())
 	}
 	if d := b1r.X - boltRow.X; d < -2 || d > 2 || b1r.X <= cmdr.X+20 {
-		t.Fatalf("Level 2 Alma sub-session not aligned under Level 1 Bolt past Commander: b1=%.1f bolt=%.1f cmd=%.1f", b1r.X, boltRow.X, cmdr.X)
+		t.Fatalf("Level 2 Orvia sub-session not aligned under Level 1 Bolt past Commander: b1=%.1f bolt=%.1f cmd=%.1f", b1r.X, boltRow.X, cmdr.X)
 	}
 	if d := b2r.X - boltRow.X; d < -2 || d > 2 {
 		t.Fatalf("Level 2 b2 not aligned under Level 1 Bolt: b2=%.1f bolt=%.1f", b2r.X, boltRow.X)
@@ -375,7 +375,7 @@ func TestLegionNestHerdrHelpers(t *testing.T) {
 		},
 		"alma:cmd2": {
 			Ref:      "alma:cmd2",
-			Title:    "Alma Commander",
+			Title:    "Orvia Commander",
 			Children: []string{"herdr:p_sco"},
 			ChildItems: []api.LeadSummaryChild{
 				{Ref: "herdr:p_sco", N: 1, Agent: "codex", Kind: "herdr", Title: "Cleo: scout", State: "done"},
@@ -595,7 +595,7 @@ func TestLegionLeafIndentAcrossDensitiesAndModes(t *testing.T) {
 			}
 			ws1 := "ws1"
 			a.sbInit()
-			a.sb.workspaces = []api.Workspace{{ID: ws1, Name: "Alma"}}
+			a.sb.workspaces = []api.Workspace{{ID: ws1, Name: "Orvia"}}
 			now := time.Now().UTC()
 			at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
 			v1fMeta := []byte(`{"branchOf":"v1"}`)
@@ -685,7 +685,7 @@ func TestLegionLeafIndentAcrossDensitiesAndModes(t *testing.T) {
 
 			// Level-2 titles align at/past Level-1's label text (well past Level-1's icon).
 			if b2Txt.X < boltTxt.X-1.5 {
-				t.Errorf("L2 Alma title X %.1f left of L1 Bolt label X %.1f", b2Txt.X, boltTxt.X)
+				t.Errorf("L2 Orvia title X %.1f left of L1 Bolt label X %.1f", b2Txt.X, boltTxt.X)
 			}
 			if cleoSessTxt.X < cleoTxt.X-1.5 {
 				t.Errorf("L2 Herdr title X %.1f left of L1 Cleo label X %.1f", cleoSessTxt.X, cleoTxt.X)
@@ -768,7 +768,7 @@ func TestLegionLeafHerdrSidebarVisualAndStatus(t *testing.T) {
 					},
 				},
 				"alma:cmd2": {
-					Ref: "alma:cmd2", Title: "Alma Commander",
+					Ref: "alma:cmd2", Title: "Orvia Commander",
 					Children: []string{"herdr:p_c1"},
 					ChildItems: []api.LeadSummaryChild{
 						{Ref: "herdr:p_c1", N: 1, Agent: "codex", Kind: "herdr", Title: "Cleo: scout repo", State: "done"},
@@ -903,8 +903,8 @@ func TestLegionLeafHerdrSidebarVisualAndStatus(t *testing.T) {
 				btn  ui.Rect
 			}{
 				{"Herdr leaf (Bolt: round 1)", b1Txt, b1Btn},
-				{"Alma leaf (Vex: review auth)", v1Txt, v1Btn},
-				{"Alma-cmd Herdr leaf (Cleo: scout repo)", c1Txt, c1Btn},
+				{"Orvia leaf (Vex: review auth)", v1Txt, v1Btn},
+				{"Orvia-cmd Herdr leaf (Cleo: scout repo)", c1Txt, c1Btn},
 			} {
 				if pad := item.txt.X - item.btn.X; pad > 12 {
 					t.Errorf("%s still reserves leading icon space: txt.X=%.1f btn.X=%.1f gap=%.1f", item.name, item.txt.X, item.btn.X, pad)

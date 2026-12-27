@@ -99,7 +99,7 @@ func (d *asE2EDaemon) serve(c net.Conn) {
 		case "appshot_monitor_start":
 			if refuse {
 				data = map[string]any{"started": false, "supported": false,
-					"error": "Alma needs Accessibility permission to watch for the double tap."}
+					"error": "Orvia needs Accessibility permission to watch for the double tap."}
 			} else {
 				data = map[string]any{"started": true, "supported": true, "hotkey": req.Args["hotkey"]}
 			}

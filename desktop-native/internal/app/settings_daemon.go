@@ -187,7 +187,7 @@ func (a *App) settingsDaemonRow(c *ui.Context, p *theme.Palette) {
 
 	title := T("settings.daemon.title", "Background daemon")
 	desc := T("settings.daemon.desc",
-		"Keep alma-server running in the background ({{manager}}) after quitting Alma so chat channels, scheduled tasks, and mobile access stay active.",
+		"Keep alma-server running in the background ({{manager}}) after quitting Orvia so chat channels, scheduled tasks, and mobile access stay active.",
 		"manager", mgr)
 	canToggle := !snap.busy && snap.loaded && (on || snap.available)
 	if !on && snap.loaded && !snap.available {
@@ -197,7 +197,7 @@ func (a *App) settingsDaemonRow(c *ui.Context, p *theme.Palette) {
 				"Not available when running from a temporary AppImage. Install the .deb or .rpm package to use background daemon mode.")
 		default:
 			desc = T("settings.daemon.devUnavailable",
-				"Requires a packaged Alma app build to register a background service.")
+				"Requires a packaged Orvia app build to register a background service.")
 		}
 	}
 

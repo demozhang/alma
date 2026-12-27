@@ -136,7 +136,7 @@ func (a *App) memSourceRows(c *ui.Context, p *theme.Palette, s *settingsWindow, 
 	}
 	ui.Column(c.Key("mem-source")).Children(func() {
 		sFieldLabel(c, p, T("settings.memory.source", "Memory Source"))
-		opts := []selOpt{{"builtin", T("settings.memory.sourceBuiltin", "Alma")}, {"mcp", T("settings.memory.sourceMcp", "MCP server")}}
+		opts := []selOpt{{"builtin", T("settings.memory.sourceBuiltin", "Orvia")}, {"mcp", T("settings.memory.sourceMcp", "MCP server")}}
 		if v, ok := s.sSelect(c, p, "memory-source", src, opts); ok {
 			s.set("memory.source", v)
 			if v == "mcp" && s.str("memory.mcpServer") == "" && len(st.mcpServers) > 0 {

@@ -325,7 +325,7 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 	if st.ovErr {
 		page.Children(func() {
 			sCard(c.Key("d6-unavailable"), p, func() {
-				ui.Text(c, T("settings.personal.unavailable", "The personal agent is not available. Restart Alma and try again.")).
+				ui.Text(c, T("settings.personal.unavailable", "The personal agent is not available. Restart Orvia and try again.")).
 					FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
 		})
@@ -367,7 +367,7 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 						}
 					})
 				} else {
-					ui.Text(c, T("settings.personal.noMain", "Not set yet. Open Alma on your phone, or start one from the Personal home.")).
+					ui.Text(c, T("settings.personal.noMain", "Not set yet. Open Orvia on your phone, or start one from the Personal home.")).
 						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Shrink(1).MinWidth(0)
 					busy := a.sb.pers.busy
 					if d6SmButton(c.Key("d6-new-main"), p, btnOutline, T("settings.personal.newMain", "New chat"), busy).Shrink(0).Clicked() && !busy {

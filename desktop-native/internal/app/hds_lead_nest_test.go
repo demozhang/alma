@@ -83,7 +83,7 @@ func TestHdsAlmaLeadHoldsItsAgents(t *testing.T) {
 		t.Fatalf("folded: %s", got)
 	}
 	if !a.leadFolded("lead") {
-		t.Fatal("the fold is not the chat's in Alma's sidebar")
+		t.Fatal("the fold is not the chat's in Orvia's sidebar")
 	}
 	active = "t2"
 	if got = frames(); !strings.Contains(got, "Build the page") || strings.Contains(got, "Check the links") {

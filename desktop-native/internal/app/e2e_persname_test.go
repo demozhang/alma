@@ -57,16 +57,16 @@ func TestE2EPersonalName(t *testing.T) {
 	}
 	settle()
 	shot(t, tt, "persname-sidebar")
-	if tt.HasText("个人助手") || !tt.HasText("Alma") {
+	if tt.HasText("个人助手") || !tt.HasText("Orvia") {
 		t.Fatalf("sidebar shown: texts %q", strings.Join(tt.Texts(), " | "))
 	}
 	a.sidebarShown = false
 	settle()
 	shot(t, tt, "persname-hidden")
-	if tt.HasText("个人助手") || !tt.HasText("Alma") {
+	if tt.HasText("个人助手") || !tt.HasText("Orvia") {
 		t.Fatalf("sidebar hidden: texts %q", strings.Join(tt.Texts(), " | "))
 	}
-	if got := a.ux22WindowTitle(); got != "Alma" {
+	if got := a.ux22WindowTitle(); got != "Orvia" {
 		t.Fatalf("window title %q", got)
 	}
 }

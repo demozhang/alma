@@ -144,7 +144,7 @@ func (s *leadE2E) handler() http.HandlerFunc {
 		case "/api/lead/targets":
 			write(map[string]any{
 				"agents": []map[string]any{
-					{"id": "alma", "label": "Alma", "installed": true}, {"id": "claude", "label": "Claude Code", "installed": true},
+					{"id": "alma", "label": "Orvia", "installed": true}, {"id": "claude", "label": "Claude Code", "installed": true},
 					{"id": "codex", "label": "Codex", "installed": true}, {"id": "pi", "label": "pi", "installed": true},
 					{"id": "agy", "label": "agy", "installed": false},
 				},

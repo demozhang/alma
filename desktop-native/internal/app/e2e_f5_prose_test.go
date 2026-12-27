@@ -28,7 +28,7 @@ const f5Reply = "以后要取，直接在终端跑：\n\n" +
 	"原因：SSH 会话没有 GUI 的 security session，macOS 不允许在非交互会话里往钥匙串新建条目（读旧条目倒是可以）。这不是密码错，是系统权限墙。\n\n" +
 	"**你在 HQ 上开个 Terminal.app（GUI 里那个），粘这一行就好：**\n\n" +
 	"```bash\nsecurity add-generic-password -a \"alma-signing\" -s \"alma-signing.keychain-db\" \\\n" +
-	"  -l \"Alma code signing keychain password\" -p \"alma-signing-xrxxrkdc\" -U \\\n" +
+	"  -l \"Orvia code signing keychain password\" -p \"alma-signing-xrxxrkdc\" -U \\\n" +
 	"  ~/Library/Keychains/login.keychain-db\n```\n\n" +
 	"跑完 HQ 上也能 `security find-generic-password -s alma-signing.keychain-db -w` 取了。\n\n" +
 	"### 📝 记忆\n\n" +

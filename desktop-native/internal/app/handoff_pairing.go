@@ -219,7 +219,7 @@ func hoHostID(code string) string {
 func (s *hoStore) remember(link, label string) (hoHost, error) {
 	p, ok := hoParsePairing(link)
 	if !ok {
-		return hoHost{}, errors.New("Not an end-to-end encrypted Alma pairing link.")
+		return hoHost{}, errors.New("Not an end-to-end encrypted Orvia pairing link.")
 	}
 	if !s.sealer.available() {
 		return hoHost{}, errors.New("This computer has no OS-level encryption, so the host was not remembered.")

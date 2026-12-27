@@ -78,7 +78,7 @@ a{color:#0969da;text-decoration:none} .tag{padding:2px 8px;border-radius:10px;ba
 func TestE2ERemoteBrowserChrome(t *testing.T) {
 	base := os.Getenv("ALMA_URL")
 	if base == "" {
-		t.Skip("ALMA_URL: an Alma server with the Chrome Relay connected")
+		t.Skip("ALMA_URL: an Orvia server with the Chrome Relay connected")
 	}
 	site, searched := rbSite(t)
 	host := strings.TrimPrefix(site.URL, "http://")

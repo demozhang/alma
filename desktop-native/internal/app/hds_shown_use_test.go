@@ -19,7 +19,7 @@ func TestHdsShownUseFollowsShownComputer(t *testing.T) {
 	r.rc.kids = map[string]*App{"mac2": k}
 
 	if alma, herdrOn := r.hdsShownUse(); !alma || herdrOn {
-		t.Fatalf("this computer, Alma only: %v %v", alma, herdrOn)
+		t.Fatalf("this computer, Orvia only: %v %v", alma, herdrOn)
 	}
 	r.rc.sel = "mac2"
 	if alma, herdrOn := r.hdsShownUse(); !alma || herdrOn {
@@ -91,13 +91,13 @@ func TestHdsToggleShowsOtherComputersUse(t *testing.T) {
 		tt.Frame()
 	}
 	if _, ok := tt.Find("Herdr"); ok {
-		t.Errorf("this computer is Alma only, yet a Herdr tab; texts %v", tt.Texts())
+		t.Errorf("this computer is Orvia only, yet a Herdr tab; texts %v", tt.Texts())
 	}
 	a.rc.sel = "mac2"
 	for range 4 {
 		tt.Frame()
 	}
-	for _, s := range []string{"Alma", "Herdr"} {
+	for _, s := range []string{"Orvia", "Herdr"} {
 		if _, ok := tt.Find(s); !ok {
 			t.Errorf("on the other computer, no %s tab; texts %v", s, tt.Texts())
 		}

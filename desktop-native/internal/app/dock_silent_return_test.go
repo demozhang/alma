@@ -53,7 +53,7 @@ func TestDockNoSilentAlmaThreadReturn(t *testing.T) {
 	}
 	sort.Strings(bad)
 	for _, b := range bad {
-		t.Errorf("%s: a bare return when there is no Alma thread (a.current == \"\"): a herdr chat gets a dead control. Route the herdr chat first (artConv), show why (showError / artUnsupported), or mark the explicit degradation with a \"dock:\" comment", b)
+		t.Errorf("%s: a bare return when there is no Orvia thread (a.current == \"\"): a herdr chat gets a dead control. Route the herdr chat first (artConv), show why (showError / artUnsupported), or mark the explicit degradation with a \"dock:\" comment", b)
 	}
 }
 

@@ -99,7 +99,7 @@ func (a *App) chDingtalk(c *ui.Context, p *theme.Palette, st *chState) {
 		chCard(c.Key("dt-bot"), p, sgStackY, func() {
 			chBrandHeader(c, p, chBrandDingtalk, 20, sgInlineX, q("bot", "DingTalk Bot"))
 			ui.Column(c).Gap(sgStackY).Children(func() {
-				if chSwitchRow(c, p, q("enableBot", "Enable DingTalk Bot"), q("enableBotDescription", "Chat with Alma from DingTalk, one-to-one or by @-mentioning the bot in a group"), on, nil) {
+				if chSwitchRow(c, p, q("enableBot", "Enable DingTalk Bot"), q("enableBotDescription", "Chat with Orvia from DingTalk, one-to-one or by @-mentioning the bot in a group"), on, nil) {
 					chUpdate(s, "dingtalk", "enabled", !on)
 				}
 				if !on {

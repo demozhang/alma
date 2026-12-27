@@ -115,10 +115,10 @@ func TestRcNetSessionName(t *testing.T) {
 func TestZ4ForwardErrNamesTheSiteAndProxy(t *testing.T) {
 	u, _ := url.Parse("http://10.56.35.70/")
 	got := z4ForwardErr(u, herdr.RemoteProxySettings{Enabled: true, Type: "http", Host: "127.0.0.1", Port: 7890}, io.EOF)
-	if got != "Alma could not load 10.56.35.70 through the proxy 127.0.0.1:7890: EOF" {
+	if got != "Orvia could not load 10.56.35.70 through the proxy 127.0.0.1:7890: EOF" {
 		t.Fatal(got)
 	}
-	if got := z4ForwardErr(u, herdr.RemoteProxySettings{}, io.EOF); got != "Alma could not load 10.56.35.70: EOF" {
+	if got := z4ForwardErr(u, herdr.RemoteProxySettings{}, io.EOF); got != "Orvia could not load 10.56.35.70: EOF" {
 		t.Fatal(got)
 	}
 }

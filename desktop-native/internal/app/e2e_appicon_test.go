@@ -57,7 +57,7 @@ func TestE2EAppIconFollowsSetting(t *testing.T) {
 		t.Fatal("no alt1 icon")
 	}
 	if hdsAlmaIcon() != alt {
-		t.Error("the Alma/Herdr switch's Alma segment does not draw the picked icon")
+		t.Error("the Orvia/Herdr switch's Orvia segment does not draw the picked icon")
 	}
 	if theme.AlmaIcon() != alt {
 		t.Error("the new chat's hero does not draw the picked icon")

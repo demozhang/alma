@@ -17,7 +17,7 @@ import (
 // swatches: placed absolutely, it sat on their top edge.
 func TestPluginCardBadgeGap(t *testing.T) {
 	p := theme.Dark()
-	th := api.PluginTheme{ID: "m", DisplayName: "Catppuccin Mocha", Author: "Alma Team",
+	th := api.PluginTheme{ID: "m", DisplayName: "Catppuccin Mocha", Author: "Orvia Team",
 		PreviewColors: []string{"#1e1e2e", "#cba6f7", "#f5c2e7", "#313244", "#45475a", "#cdd6f4"}}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).FillWidth().FillHeight().Padding(20).Background(p.Background).Children(func() {

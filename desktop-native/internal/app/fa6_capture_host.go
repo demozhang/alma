@@ -176,7 +176,7 @@ func (a *App) fa6CapServe(h *fa6CapHost) error {
 	slpRoutes(mux)
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Alma-Capture-Token")), []byte(h.token)) != 1 {
+			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Orvia-Capture-Token")), []byte(h.token)) != 1 {
 				http.Error(w, `{"error":"forbidden"}`, http.StatusForbidden)
 				return
 			}

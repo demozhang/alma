@@ -70,7 +70,7 @@ func TestSidebarSwitchFirstFrameSettled(t *testing.T) {
 			tt.Frame()
 			tt.OnFrame(nil)
 			if a.hdsOn() {
-				t.Fatal("Alma's side did not come back")
+				t.Fatal("Orvia's side did not come back")
 			}
 			last := frames[len(frames)-1]
 			for i, f := range frames {
@@ -78,11 +78,11 @@ func TestSidebarSwitchFirstFrameSettled(t *testing.T) {
 					continue
 				}
 				if !bytes.Equal(f, last) {
-					t.Fatalf("frame %d of %d, Alma's first, differs from where it settles", i, len(frames))
+					t.Fatalf("frame %d of %d, Orvia's first, differs from where it settles", i, len(frames))
 				}
 				return
 			}
-			t.Fatal("no frame showed Alma's side")
+			t.Fatal("no frame showed Orvia's side")
 		})
 	}
 }

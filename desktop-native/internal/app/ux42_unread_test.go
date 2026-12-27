@@ -10,7 +10,7 @@ func TestUx42Unread(t *testing.T) {
 	s := func(v string) *string { return &v }
 	a := &App{unread: map[string]bool{"a": true, "b": true, "e": true, "gone": true}}
 	a.sb.workspaces = []api.Workspace{
-		{ID: "p", Name: "Alma"},
+		{ID: "p", Name: "Orvia"},
 		{ID: "wt", Name: "alma-fix", IsWorktree: true, ParentWorkspaceID: s("p")},
 		{ID: "q", Name: "Other"},
 	}

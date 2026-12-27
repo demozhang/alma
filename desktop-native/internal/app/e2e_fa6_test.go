@@ -202,7 +202,7 @@ func TestE2EFa6WindowCapture(t *testing.T) {
 	}
 
 	// A minimized window answers origin's message.
-	windowErr = errors.New("The Alma window is minimized — restore it and try again")
+	windowErr = errors.New("The Orvia window is minimized — restore it and try again")
 	if code, m := capture(map[string]any{}); code != http.StatusInternalServerError || !strings.Contains(m["error"].(string), "minimized") {
 		t.Errorf("minimized: %d %v", code, m)
 	}
@@ -291,7 +291,7 @@ func TestE2EFa6Power(t *testing.T) {
 	h := a.fa6Cap()
 	keep := func(body string) {
 		req, _ := http.NewRequest("POST", h.url+"/keep-awake", strings.NewReader(body))
-		req.Header.Set("X-Alma-Capture-Token", h.token)
+		req.Header.Set("X-Orvia-Capture-Token", h.token)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil || resp.StatusCode != 200 {
 			t.Fatalf("keep-awake %s: %v %v", body, resp, err)

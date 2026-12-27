@@ -54,7 +54,7 @@ func TestLeadChildUnreadHiddenByDefaultAndOptIn(t *testing.T) {
 		t.Fatal("Lead child (live leadHub) should not enter unread by default")
 	}
 	if got := a.hdsAlmaUnread(); got != 2 {
-		t.Fatalf("hdsAlmaUnread = %d, want 2 (lead-main + regular)", got)
+		t.Fatalf("hdsOrviaUnread = %d, want 2 (lead-main + regular)", got)
 	}
 
 	// Legacy persisted localStorage entries for Lead children get pruned cleanly.
@@ -112,7 +112,7 @@ func TestLeadChildUnreadHiddenByDefaultAndOptIn(t *testing.T) {
 		t.Fatalf("Lead children should enter unread when showLeadChildrenInUnread=true: %+v", a.unread)
 	}
 	if got := a.hdsAlmaUnread(); got != 4 {
-		t.Fatalf("hdsAlmaUnread with opt-in = %d, want 4", got)
+		t.Fatalf("hdsOrviaUnread with opt-in = %d, want 4", got)
 	}
 	if !a.sbFilterMatch(&a.threads[1], sbFUnread) {
 		t.Fatal("sbFilterMatch(sbFUnread) should match Lead child when opt-in is enabled")

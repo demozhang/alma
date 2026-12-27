@@ -300,13 +300,13 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 	// Her card at the sidebar's top, on its own switch: Companion persona
 	// off is a plain assistant, not necessarily no card (Discord: flydreamu2).
 	// Never set, it follows Companion persona, as it did before (persCardOff).
-	a2Mark(c, p, "settings-chat-alma-card", sRowOf(c.Key("chat.sidebarAlmaCard"), p, sRowSpec{
-		title: T("settings.chat.sidebarAlmaCard", "Alma card at the top of the sidebar"),
+	a2Mark(c, p, "settings-chat-alma-card", sRowOf(c.Key("chat.sidebarOrviaCard"), p, sRowSpec{
+		title: T("settings.chat.sidebarOrviaCard", "Orvia card at the top of the sidebar"),
 		control: func() {
-			on := sidebarAlmaCardOn(s.get("chat.sidebarAlmaCard"), s.get("chat.companionEnabled"))
+			on := sidebarAlmaCardOn(s.get("chat.sidebarOrviaCard"), s.get("chat.companionEnabled"))
 			ui.Box(c).Children(func() {
-				if sSwitch(c, p, T("settings.chat.sidebarAlmaCard", "Alma card at the top of the sidebar"), on) {
-					s.set("chat.sidebarAlmaCard", !on)
+				if sSwitch(c, p, T("settings.chat.sidebarOrviaCard", "Orvia card at the top of the sidebar"), on) {
+					s.set("chat.sidebarOrviaCard", !on)
 				}
 			})
 		}}))

@@ -263,9 +263,9 @@ func TestD6NewMainConversation(t *testing.T) {
 	a.sidebarShown = true
 	mt := ui.NewTester(a.View, 1200, 800)
 	frames(mt, 20)
-	card, ok := mt.Find("Alma")
+	card, ok := mt.Find("Orvia")
 	if !ok {
-		t.Fatalf("no Alma card: %q", mt.Texts())
+		t.Fatalf("no Orvia card: %q", mt.Texts())
 	}
 	mt.RightClickAt(card.X+card.W/2, card.Y+card.H/2)
 	frames(mt, 30)
@@ -329,9 +329,9 @@ func TestD6CardStartsMainWhenNone(t *testing.T) {
 		a.sbTouch()
 		tt := ui.NewTester(a.View, 1200, 800)
 		frames(tt, 10)
-		card, ok := tt.Find("Alma")
+		card, ok := tt.Find("Orvia")
 		if !ok {
-			t.Fatalf("mode %q: no Alma card without a main conversation: %q", mode, tt.Texts())
+			t.Fatalf("mode %q: no Orvia card without a main conversation: %q", mode, tt.Texts())
 		}
 		tt.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 		frames(tt, 20)
@@ -341,7 +341,7 @@ func TestD6CardStartsMainWhenNone(t *testing.T) {
 		if a.sb.pers.id != "new1" || a.current != "new1" {
 			t.Fatalf("mode %q: main %q current %q, want new1", mode, a.sb.pers.id, a.current)
 		}
-		if _, ok := tt.Find("Alma"); !ok {
+		if _, ok := tt.Find("Orvia"); !ok {
 			t.Fatalf("mode %q: the card went away once the conversation began", mode)
 		}
 		for _, i := range a.sbVisible() {
@@ -370,9 +370,9 @@ func TestD6CardStaysWhenMainDeleted(t *testing.T) {
 	if !a.persCardShown() {
 		t.Fatalf("the card went with its conversation: %+v", a.sb.pers)
 	}
-	card, ok := tt.Find("Alma")
+	card, ok := tt.Find("Orvia")
 	if !ok {
-		t.Fatalf("no Alma card after the delete: %q", tt.Texts())
+		t.Fatalf("no Orvia card after the delete: %q", tt.Texts())
 	}
 	tt.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 	frames(tt, 20)
@@ -416,7 +416,7 @@ func TestD6SidebarMakeMain(t *testing.T) {
 		t.Fatalf("no More in the menu: %+v", tt.FindAll("More"))
 	}
 	frames(tt, 40)
-	if err := tt.Click("Make Alma's main chat"); err != nil {
+	if err := tt.Click("Make Orvia's main chat"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	frames(tt, 20)
@@ -444,9 +444,9 @@ func TestD6NewMainReusesUnusedMain(t *testing.T) {
 	frames(tt, 10)
 	newChat := func() {
 		t.Helper()
-		card, ok := tt.Find("Alma")
+		card, ok := tt.Find("Orvia")
 		if !ok {
-			t.Fatalf("no Alma card: %q", tt.Texts())
+			t.Fatalf("no Orvia card: %q", tt.Texts())
 		}
 		tt.RightClickAt(card.X+card.W/2, card.Y+card.H/2)
 		frames(tt, 30)

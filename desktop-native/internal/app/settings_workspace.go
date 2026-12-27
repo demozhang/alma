@@ -328,7 +328,7 @@ var wsAdvancedAnchors = map[string]bool{"settings-workspace-worktrees-dir": true
 
 // wsAdvancedRows is Advanced: where this computer's folders go.
 func (a *App) wsAdvancedRows(c *ui.Context, p *theme.Palette) {
-	a.wsDirRow(c, p, "chats-dir", i18n.T("workspace.chatsDir", "Chat folder"), wsChatsDirPath, "Documents", "Alma")
+	a.wsDirRow(c, p, "chats-dir", i18n.T("workspace.chatsDir", "Chat folder"), wsChatsDirPath, "Documents", "Orvia")
 	a.wsDirRow(c, p, "worktrees-dir", i18n.T("workspace.worktreesDir", "Worktree folder"), wsWorktreesDirPath, "alma", "worktrees")
 }
 

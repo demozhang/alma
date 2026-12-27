@@ -100,7 +100,7 @@ func slxChannel(p, mask uint32) uint8 {
 func slxToRGBA(data []byte, f slxFormat) (*image.RGBA, error) {
 	bpp := f.BitsPerPixel / 8
 	if f.BitsPerPixel%8 != 0 || bpp < 2 || bpp > 4 {
-		return nil, fmt.Errorf("the screen's pixels are %d bits each, which Alma can't read", f.BitsPerPixel)
+		return nil, fmt.Errorf("the screen's pixels are %d bits each, which Orvia can't read", f.BitsPerPixel)
 	}
 	if f.Width <= 0 || f.Height <= 0 || f.BytesPerLine < f.Width*bpp || len(data) < (f.Height-1)*f.BytesPerLine+f.Width*bpp {
 		return nil, errors.New("the screen's picture came back short")

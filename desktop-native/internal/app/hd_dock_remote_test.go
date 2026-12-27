@@ -52,7 +52,7 @@ func TestArtSideRemotePane(t *testing.T) {
 	a.client = api.NewClient("http://127.0.0.1:1")
 	remote := api.NewClient("http://10.0.0.2:2")
 	if sd := a.artSide(&artState{threadID: "t1"}); sd.remote {
-		t.Fatalf("an Alma thread's dock taken for another computer: %+v", sd)
+		t.Fatalf("an Orvia thread's dock taken for another computer: %+v", sd)
 	}
 	if sd := a.artSide(&artState{hd: true, threadID: "hd:local:p1"}); sd.remote {
 		t.Fatalf("a local pane's dock taken for another computer: %+v", sd)

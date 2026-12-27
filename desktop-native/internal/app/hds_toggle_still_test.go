@@ -48,7 +48,7 @@ func TestHdsToggleStaysPut(t *testing.T) {
 			if i == 0 {
 				first = y
 			} else if y != first {
-				t.Errorf("%s side %d: the tabs at y=%v, on the Alma side at %v", mode, i, y, first)
+				t.Errorf("%s side %d: the tabs at y=%v, on the Orvia side at %v", mode, i, y, first)
 			}
 		}
 	}

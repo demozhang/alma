@@ -70,7 +70,7 @@ func TestE2EHandoffPairing(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 	s := &hoStore{path: filepath.Join(dir, hoHostsFile), sealer: hoE2ESealer{}, now: func() time.Time { return now }}
-	if _, err := s.remember("nope", ""); err == nil || err.Error() != "Not an end-to-end encrypted Alma pairing link." {
+	if _, err := s.remember("nope", ""); err == nil || err.Error() != "Not an end-to-end encrypted Orvia pairing link." {
 		t.Errorf("remember bad link: %v", err)
 	}
 	a1 := hoE2ELink("https://relay.alma.now", code)

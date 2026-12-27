@@ -22,7 +22,7 @@ func TestE2EZ6HerdrCardShown(t *testing.T) {
 	z6CardState = func() *herdr.State { return st }
 	defer func() { z6CardState = nil }()
 	n3aInject(t, h.base, h.main, "user", n3aText("Where is the login fix running?"))
-	out := `✅ Herdr chat: w2-p7 [claude] in "alma" — Fix login timeout` + "\nStatus: working — Editing auth.ts\nFolder: ~/workspace/projects/alma\nAlma shows this as a card that opens the chat. Nothing was sent to it.\n" +
+	out := `✅ Herdr chat: w2-p7 [claude] in "alma" — Fix login timeout` + "\nStatus: working — Editing auth.ts\nFolder: ~/workspace/projects/alma\nOrvia shows this as a card that opens the chat. Nothing was sent to it.\n" +
 		`✅ Herdr chat: w2-p7 [claude] in "alma" — Fix login timeout`
 	n3aInject(t, h.base, h.main, "assistant", []any{
 		map[string]any{"type": "tool-Bash", "toolCallId": "c1", "state": "output-available",

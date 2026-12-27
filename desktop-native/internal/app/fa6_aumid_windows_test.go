@@ -15,7 +15,7 @@ import (
 func TestFa6StampShortcut(t *testing.T) {
 	dir := t.TempDir()
 	exe, _ := os.Executable()
-	mine, other := filepath.Join(dir, "Alma.lnk"), filepath.Join(dir, "Other.lnk")
+	mine, other := filepath.Join(dir, "Orvia.lnk"), filepath.Join(dir, "Other.lnk")
 	ps := `$sh = New-Object -ComObject WScript.Shell
 $l = $sh.CreateShortcut('` + mine + `'); $l.TargetPath = '` + exe + `'; $l.Save()
 $l = $sh.CreateShortcut('` + other + `'); $l.TargetPath = 'C:\Windows\notepad.exe'; $l.Save()`

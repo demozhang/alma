@@ -71,7 +71,7 @@ func TestSbProjectListAligned(t *testing.T) {
 			return sbInkLeft(img, best, 2)
 		}
 		host := row(hdsHostName(nil))
-		if seg := row("Alma"); seg-host > 0.6 || host-seg > 0.6 {
+		if seg := row("Orvia"); seg-host > 0.6 || host-seg > 0.6 {
 			t.Fatalf("%s: the toggle's icon at %v, the computer's at %v", mode, seg, host)
 		}
 		rows := []string{"Inbox"}

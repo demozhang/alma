@@ -8,9 +8,9 @@ import (
 )
 
 func TestAppIconDesktopRewrite(t *testing.T) {
-	const in = "[Desktop Entry]\nName=Alma\nExec=/opt/Alma.AppImage %U\nIcon=alma\n\n[Desktop Action new]\nExec=x\n"
+	const in = "[Desktop Entry]\nName=Orvia\nExec=/opt/Orvia.AppImage %U\nIcon=alma\n\n[Desktop Action new]\nExec=x\n"
 	got, ok := appDesktopRewrite(in, "/d/alma-alt1.png", false)
-	want := "[Desktop Entry]\nName=Alma\nExec=/opt/Alma.AppImage %U\nIcon=/d/alma-alt1.png\nX-Alma-Original-Icon=alma\n\n[Desktop Action new]\nExec=x\n"
+	want := "[Desktop Entry]\nName=Orvia\nExec=/opt/Orvia.AppImage %U\nIcon=/d/alma-alt1.png\nX-Orvia-Original-Icon=alma\n\n[Desktop Action new]\nExec=x\n"
 	if !ok || got != want {
 		t.Fatalf("apply:\n%q\n%q", got, want)
 	}
@@ -24,13 +24,13 @@ func TestAppIconDesktopRewrite(t *testing.T) {
 	if _, ok := appDesktopRewrite(in, "", true); ok {
 		t.Fatal("restore without original changed the entry")
 	}
-	if !appDesktopLaunches(in, []string{"/opt/Alma.AppImage"}) || appDesktopLaunches(in, []string{"/opt/Alma"}) {
+	if !appDesktopLaunches(in, []string{"/opt/Orvia.AppImage"}) || appDesktopLaunches(in, []string{"/opt/Orvia"}) {
 		t.Fatal("launches")
 	}
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "a.desktop"), []byte(in), 0o644)
 	os.WriteFile(filepath.Join(dir, "b.desktop"), []byte("[Desktop Entry]\nExec=/opt/Other.AppImage\nIcon=o\n"), 0o644)
-	if n := appIconSyncDesktop([]string{"/opt/Alma.AppImage"}, "/d/i.png", dir); n != 1 {
+	if n := appIconSyncDesktop([]string{"/opt/Orvia.AppImage"}, "/d/i.png", dir); n != 1 {
 		t.Fatalf("synced %d", n)
 	}
 	if !appIconBundleNeedsApply(true, false, "", "s") || appIconBundleNeedsApply(false, false, "x", "s") || appIconBundleNeedsApply(true, true, "s", "s") || !appIconBundleNeedsApply(false, true, "s", "s") {
@@ -43,14 +43,14 @@ func TestAppIconDesktopRewrite(t *testing.T) {
 // (Discord: Alex, Omarchy).
 func TestAppIconSyncShadowsSystemEntry(t *testing.T) {
 	sys, user := t.TempDir(), filepath.Join(t.TempDir(), "applications")
-	const entry = "[Desktop Entry]\nType=Application\nName=Alma\nExec=alma %U\nIcon=alma\nMimeType=x-scheme-handler/alma;\n"
+	const entry = "[Desktop Entry]\nType=Application\nName=Orvia\nExec=alma %U\nIcon=alma\nMimeType=x-scheme-handler/alma;\n"
 	os.WriteFile(filepath.Join(sys, "alma.desktop"), []byte(entry), 0o644)
 	runs := func(cmd string) bool { return appIconExecProgram(cmd) == "alma" }
 	if !appIconSyncShadow("alma", "/d/alma-alt1.png", user, []string{t.TempDir(), sys}, runs) {
 		t.Fatal("no shadow written")
 	}
 	b, err := os.ReadFile(filepath.Join(user, "alma.desktop"))
-	want := "[Desktop Entry]\nType=Application\nName=Alma\nExec=alma %U\nIcon=/d/alma-alt1.png\nMimeType=x-scheme-handler/alma;\nX-Alma-Original-Icon=alma\nX-Alma-Icon-Shadow=true\n"
+	want := "[Desktop Entry]\nType=Application\nName=Orvia\nExec=alma %U\nIcon=/d/alma-alt1.png\nMimeType=x-scheme-handler/alma;\nX-Orvia-Original-Icon=alma\nX-Orvia-Icon-Shadow=true\n"
 	if err != nil || string(b) != want {
 		t.Fatalf("shadow:\n%q\n%q", b, want)
 	}
