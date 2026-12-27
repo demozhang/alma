@@ -875,8 +875,13 @@ func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Text(c, "没有待办 ✓").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
 		return
 	}
+	// 运营 IA：分区头先一句人话。
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "待办与通知：有人等你回/接力/复核的事（就地两步确认办完）").
+			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+	})
 	// L2 在前，L1 在后（priority 高者优先；收件箱已按此排，这里稳定展示）。
-	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 4, 12).AlignItems(ui.Center).Children(func() {
 		hdr := fmt.Sprintf("待办 %d 条（L2 处置 %d）", in.Total, in.Levels["L2"])
 		// 三桶段（2'7 控制台「通知」并入；非零才显示不凑数）：计数来自已加载的
 		// items（limit 50）——total 超出时分段只盖已加载部分，如实不编。
@@ -942,8 +947,8 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 	notify := cosTodoNotifyBuckets[it.Bucket] // 三桶标签（空=非通知桶）
 	ui.Column(c.Key("todo-"+it.RefID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, it.Title).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+			ui.Text(c, it.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if l2 {
 				// L2=需要你处置=警告语义（橙，单 Y 状态色统一）。
 				g2Badge(c, "L2 处置", cvIndAmber(p), ui.Color{}, p.Border)
@@ -1020,6 +1025,9 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 // cosInboxActionButtons 一条待办的服务端处置动作（两步确认）——待办分区与
 // 工作台共用单源。Key 构造前 Context.Key 设。
 func (a *App) cosInboxActionButtons(c *ui.Context, s *cosPanel, it cosInboxItem) {
+	// 运营 IA：第一条动作（验收类）=主操作 Primary；其余（返工类）=次操作 outline；
+	// 都走两步确认（危险动作两步确认），就地完成不跳页。
+	first := true
 	for i, act := range it.Actions {
 		if act.Endpoint == "" || act.Method == "" {
 			continue
@@ -1030,16 +1038,21 @@ func (a *App) cosInboxActionButtons(c *ui.Context, s *cosPanel, it cosInboxItem)
 		if conf {
 			label = "确认：" + act.Label + "？"
 		}
-		ui.Button(c.Key(s.key(confKey)), label).Shrink(0).Margin(8, 0, 0, 0).
-			OnClick(func() {
-				ast := cosapprUI()
-				if !conf {
-					ast.expanded[confKey] = true // 第一步：进入确认态
-					return
-				}
-				delete(ast.expanded, confKey) // 第二步：执行
-				a.cosInboxDoAction(s, act)
-			})
+		do := func() {
+			ast := cosapprUI()
+			if !conf {
+				ast.expanded[confKey] = true // 第一步：进入确认态
+				return
+			}
+			delete(ast.expanded, confKey) // 第二步：执行
+			a.cosInboxDoAction(s, act)
+		}
+		if first {
+			first = false
+			ui.PrimaryButton(c, label).Key(s.key(confKey)).Shrink(0).OnClick(do)
+			continue
+		}
+		ui.Button(c.Key(s.key(confKey)), label).Shrink(0).Margin(8, 0, 0, 0).OnClick(do)
 	}
 }
 
