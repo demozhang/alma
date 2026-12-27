@@ -290,7 +290,7 @@ func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap 
 				Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 		}
 		// hover 才出动作（Linear）：批准 / 驳回（两步确认+可填理由）/ 诊断 / 详情。
-		if row.Hovered() || cosWbConfirming("wb-reject-"+ap.ID) || cosWbConfirming("diag-ok-ap-"+ap.ID) || expired {
+		if true { // 2026-12-27 创始人「这些功能在哪儿」：动作行常显（不再 hover 才出），hover 只做高亮
 			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 				if expired {
 					ui.Text(c, "已过期只读").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
@@ -358,7 +358,7 @@ func (a *App) cosWbTodoRow(c *ui.Context, s *cosPanel, p *theme.Palette, it cosI
 			ui.Text(c, cosTodoBucketLabel(it.Bucket)+" · "+firstLine(sum)).FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 		}
-		if row.Hovered() || cosWbConfirming("todo-act-"+it.RefID) || cosWbConfirming("diag-ok-todo-"+it.RefID) {
+		if true { // 动作行常显（同上）
 			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 				a.cosInboxActionButtons(c, s, it)
 				a.cosDiagBtn(c, s, p, cosSecWorkbench, "todo-"+it.RefID, cosDiagPromptTodo(it))
@@ -402,7 +402,7 @@ func (a *App) cosWbMentionRow(c *ui.Context, s *cosPanel, p *theme.Palette, m co
 		}
 		ui.Text(c, txt).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 			Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
-		if row.Hovered() {
+		if true { // 动作行常显（同上）
 			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 				openKey := "wb-mention-open-" + m.ID
 				lbl := "展开全文"
