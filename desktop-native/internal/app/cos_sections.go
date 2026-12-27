@@ -757,16 +757,24 @@ func (a *App) cosApprListRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *c
 		b.Background(p.Muted.Alpha(0.5)) // 悬停态（基准 §3 全状态）
 	}
 	b.Children(func() {
-		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, ap.Action).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+		// 运营 IA 紧凑（值班 ⑧）：标题 1 行 600 + 风险徽标 + 车牌小字。
+		title := firstLine(ap.describe())
+		if title == "" {
+			title = ap.Action
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if r := ap.risk(); r != "" {
 				g2Badge(c, riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
 			}
 		})
-		if d := ap.describe(); d != "" {
-			ui.Text(c, d).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-				Margin(2, 0, 0, 0).MaxLines(2).Wrap()
+		// 小字：车牌（有就显示）· action（中文域不明时保留原值，基准 raw 仅作辅助行）。
+		sub := ap.Action
+		if p := cosApprPlateLine(*ap); p != "" {
+			sub = p + " · " + sub
 		}
+		ui.Text(c, sub).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 	})
 	if b.Clicked() {
 		cosapprUI().selected = ap.ID
@@ -798,7 +806,25 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 			}
 			ui.Text(c, "过期 "+cosApprTime(ts)+suffix).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 		}
-		a.cosApprDetail(c, p, *ap) // 下钻（payload 已带详情，零二次请求）
+		// 详情：默认折叠，「详情」小文字就地开合（payload 已带详情，零二次请求）。
+		detKey := "appr-det-full-" + ap.ID
+		detFull := cosapprUI().expanded[detKey]
+		detBtn := ui.ButtonBase(c.Key(s.key(detKey))).Shrink(0).Margin(4, 0, 0, 0)
+		detBtn.Children(func() {
+			ui.Text(c, map[bool]string{true: "收起详情 ▾", false: "详情 ▸"}[detFull]).
+				FontSize(textXs).TextColor(p.MutedForeground)
+		})
+		if detBtn.Clicked() {
+			ast := cosapprUI()
+			if ast.expanded[detKey] {
+				delete(ast.expanded, detKey)
+			} else {
+				ast.expanded[detKey] = true
+			}
+		}
+		if detFull {
+			a.cosApprDetail(c, p, *ap) // 下钻（payload 已带详情，零二次请求）
+		}
 		// 会签展示位（Quorum 式多模型合议，诚实版）：后端未就绪，如实空态+预留结构。
 		// 预留数据形：[]struct{ Model, Stance string; Reason string }（stance: agree/disagree/silent）。
 		ui.Text(c, "会签").FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 0, 0)

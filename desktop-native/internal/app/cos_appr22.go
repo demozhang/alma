@@ -419,3 +419,23 @@ func (a *App) cosapprProcessedCard(c *ui.Context, p *theme.Palette, ap cosApprov
 		ui.Text(c, meta).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 	})
 }
+
+// cosApprPlateLine 审批小字里的车牌行：group_swap 取 summary 旧→新牌（PROBE 实测
+// old_vehicle_plate/new_vehicle_plate）；别的 action 返回空不编。
+func cosApprPlateLine(ap cosApproval) string {
+	if ap.Action != "platform.group_swap" {
+		return ""
+	}
+	sum, _ := ap.Payload["summary"].(map[string]any)
+	str := func(k string) string { v, _ := sum[k].(string); return strings.TrimSpace(v) }
+	old, nw := str("old_vehicle_plate"), str("new_vehicle_plate")
+	switch {
+	case old != "" && nw != "":
+		return old + " → " + nw
+	case nw != "":
+		return nw
+	case old != "":
+		return old
+	}
+	return ""
+}
