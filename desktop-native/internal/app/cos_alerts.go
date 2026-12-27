@@ -361,8 +361,10 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 				}
 			}
 		}
-		// 行4：右下小钮（常显）：建议调整（规则提案，走既有审批线）+ 去处理（R4/R5 跳订单）。
+		// 行4：右下小钮（常显）：看订单 ▾（命中该规则的订单下钻，前端筛）+ 建议调整
+		// （规则提案，走既有审批线）+ 去处理（R4/R5 跳订单）。
 		ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Justify(ui.End).Children(func() {
+			a.cosRuleOrdersBtn(c, s, p, r.Rule)
 			a.cosSuggestBtn(c, s, p, "alert-"+r.Rule, r.Rule, r.Rule+" "+r.Title)
 			if jump := cosAskRuleJump(r.Rule); jump != "" {
 				jb := ui.ButtonBase(c.Key(s.key("alerts-jump-" + r.Rule))).Shrink(0).Label("去处理")
@@ -377,6 +379,8 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 		// 建议调整小表单（open 才画）：① 为什么 ② 改成什么 → 提交建议。
 		a.cosSuggestForm(c, s, p, "alert-"+r.Rule, r.Rule)
 	})
+	// 「看订单 ▾」展开区（open 才画）：命中该规则的订单（前端按 rule_hits 筛）+ 单笔生命周期。
+	a.cosRuleOrdersSection(c, s, p, r.Rule)
 }
 
 func (a *App) cosAlertsNoteCard(c *ui.Context, s *cosPanel, p *theme.Palette, n cosWfNote) {
