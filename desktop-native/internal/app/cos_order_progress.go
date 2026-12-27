@@ -827,8 +827,9 @@ func (a *App) cosOrderLifecycleView(c *ui.Context, s *cosPanel, p *theme.Palette
 			Margin(2, 0, 0, 0).Wrap()
 	}
 	// 「照这单再下一单」（创始人 2026-12-28）：从对象字段带出 客户/商品/数量/交货/收货人
-	// /电话/地址 → 拼成与 Web 控制台「生成下单语句」同一格式的句子 → 复制到剪贴板。
-	// 只有拿到对象字段才画（缺就如实不画，不编）。
+	// /电话/地址 → 拼成与 Web 控制台「生成下单语句」同一格式的句子 → 人点确认 → 直接
+	// 发到 #上线·下单（fulfillment）频道（与 Web 表单「发送」同一个接口，不跳 Web）。
+	// 也可只复制；缺对象字段不画（不编）。
 	if len(obj) > 0 {
 		cust := cosStrField(obj, "customer_name")
 		if cust == "" {
@@ -844,17 +845,60 @@ func (a *App) cosOrderLifecycleView(c *ui.Context, s *cosPanel, p *theme.Palette
 		}
 		sent := cosReorderSentence(cust, goods, cosQuantityText(obj["quantity"]), date,
 			cosStrField(obj, "receiver_name"), cosStrField(obj, "receiver_phone"), cosStrField(obj, "dropoff_address"))
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
-			rb := ui.PrimaryButton(c, "照这单再下一单（复制下单语句）").Key(s.key("ord-reorder-" + lc.ExternalID))
-			rb.Shrink(0)
-			if rb.Clicked() {
-				c.WriteClipboard(sent)
-				a.cosMutateState(s, func() { s.note = "已复制的下单语句——到控制台「上线·下单」粘贴发送" })
-			}
-			ui.Text(c, sent).FontSize(textXs).TextColor(p.MutedForeground).
-				Grow(1).MinWidth(0).MaxLines(2).Wrap()
-		})
+		key := "reorder-" + lc.ExternalID
+		if !cosapprUI().expanded[key] {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
+				rb := ui.PrimaryButton(c, "照这单再下一单（发到 #上线·下单）").Key(s.key("ord-reorder-" + lc.ExternalID))
+				rb.Shrink(0)
+				if rb.Clicked() {
+					cosapprUI().expanded[key] = true
+				}
+				cp := ui.ButtonBase(c.Key(s.key("ord-reorder-copy-" + lc.ExternalID))).Shrink(0).Label("复制")
+				cp.Children(func() { ui.Text(c, "复制").FontSize(textXs).TextColor(p.MutedForeground) })
+				if cp.Clicked() {
+					c.WriteClipboard(sent)
+					a.cosMutateState(s, func() { s.note = "已复制下单语句" })
+				}
+			})
+			ui.Text(c, sent).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
+		} else {
+			ui.Text(c, "将发送到 #上线·下单（发送人=当前登录账号；发送后仍要人在 waylink 录单）：").
+				FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
+			ui.Text(c, sent).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+				ok := ui.PrimaryButton(c, "确认发送").Key(s.key("ord-reorder-ok-" + lc.ExternalID))
+				ok.Shrink(0)
+				if ok.Clicked() {
+					a.cosOrderReorderSend(s, lc.ExternalID, sent)
+				}
+				cc := ui.ButtonBase(c.Key(s.key("ord-reorder-cancel-" + lc.ExternalID))).Shrink(0).Label("取消")
+				cc.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
+				if cc.Clicked() {
+					delete(cosapprUI().expanded, key)
+				}
+			})
+		}
 	}
+}
+
+// cosOrderReorderSend 确认后把下单语句发到 #上线·下单（fulfillment）频道——
+// 与控制台「盛包下单 → 生成下单语句 → 发送」同一个接口（POST /slack/channels/{slug}/messages），
+// 客户端里一步到位不用跳 Web。人点「确认发送」才发；发送人=当前登录租户账号
+// （平台管理员在 RLS 下只读→ 500，会显示人话提示：换租户账号登录）。
+func (a *App) cosOrderReorderSend(s *cosPanel, id, sent string) {
+	client := s.client
+	key := "reorder-" + id
+	go func() {
+		err := client.cosBoardPostMessage("fulfillment", sent)
+		a.cosMutateState(s, func() {
+			if err != nil {
+				s.note = "发送失败：" + err.Error()
+				return
+			}
+			delete(cosapprUI().expanded, key)
+			s.note = "已发到 #上线·下单（下单语句）——下一步：人去 waylink 录单"
+		})
+	}()
 }
 
 // cosRuleOrdersSection 异常分区规则卡的「看订单 ▾」+ 展开区。
