@@ -280,6 +280,11 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	k := st.data
+	// 分区头人话一句（运营 IA）。
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Children(func() {
+		ui.Text(c, "运营 KPI 总览：总体状态、指标口径数与规则命中（周/月复盘看）").
+			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+	})
 	// 顶部指标带（单 Y，Quorum 移植）：总体 / 可算指标 / 规则命中。趋势不画（无逐期序列在手，不编）。
 	{
 		hitsTotal, topRule, topCount := 0, "", 0
@@ -346,7 +351,8 @@ func coskpiStateLabel(state string) string {
 // coskpiDimCard 一个维度的指标列表：标签 + 当前值（缺的标「缺」不补 0）+ 建议目标。
 func (a *App) coskpiDimCard(c *ui.Context, dim cosKPIDimension, p *theme.Palette) {
 	a.cosBriefCard(c, p, func() {
-		ui.Text(c, dim.Name).FontSize(textSm).TextColor(p.Foreground)
+		// 运营 IA 紧凑：标题 600、指标行距 5→3。
+		ui.Text(c, dim.Name).FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
 		for _, m := range dim.Metrics {
 			a.coskpiMetricRow(c, m, p)
 		}
@@ -367,7 +373,7 @@ func (a *App) coskpiMetricRow(c *ui.Context, m cosKPIMetric, p *theme.Palette) {
 	if m.Target != "" {
 		tag = "目标 " + m.Target
 	}
-	ui.Row(c).FillWidth().Margin(5, 0, 0, 0).Children(func() {
+	ui.Row(c).FillWidth().Margin(3, 0, 0, 0).Children(func() {
 		ui.Text(c, m.Label).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 		ui.Text(c, val).FontSize(textXs).TextColor(fg).Shrink(0).MaxLines(1)
 		if tag != "" {
@@ -470,13 +476,39 @@ func (a *App) coskpiTrendCard(c *ui.Context, s *cosPanel, st *coskpiState, p *th
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 			return
 		}
-		// 两期变化：只列有变化的（delta≠0），最多 10 条
-		ui.Text(c, "较上期变化：").FontSize(textXs).TextColor(p.Foreground).Margin(6, 0, 0, 0)
-		n := 0
+		// 两期变化（运营 IA：默认前 5 条有变化的 delta≠0；展开看全部）
+		var chg []cosKPIChange
 		for _, ch := range h.Changes {
-			if ch.Delta == nil || *ch.Delta == 0 || n >= 10 {
-				continue
+			if ch.Delta != nil && *ch.Delta != 0 {
+				chg = append(chg, ch)
 			}
+		}
+		ui.Text(c, "较上期变化：").FontSize(textXs).TextColor(p.Foreground).Margin(6, 0, 0, 0)
+		key := "kpi-changes-full"
+		show := chg
+		if !cosapprUI().expanded[key] && len(show) > 5 {
+			show = show[:5]
+		}
+		if len(chg) > 5 {
+			defer func() {
+				label := fmt.Sprintf("展开全部 %d 条 ▸", len(chg))
+				if cosapprUI().expanded[key] {
+					label = "收起 ▾"
+				}
+				tb := ui.ButtonBase(c.Key("kpi-changes-toggle")).Shrink(0).Margin(2, 0, 0, 0)
+				tb.Children(func() { ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground) })
+				if tb.Clicked() {
+					ast := cosapprUI()
+					if ast.expanded[key] {
+						delete(ast.expanded, key)
+					} else {
+						ast.expanded[key] = true
+					}
+				}
+			}()
+		}
+		n := 0
+		for _, ch := range show {
 			n++
 			arrow := "→"
 			if *ch.Delta > 0 {
