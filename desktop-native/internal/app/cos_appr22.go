@@ -36,12 +36,15 @@ import (
 // ---- UI 状态（包级单例；详情展开/理由输入/过滤/tab/已处理数据）----
 
 type cosapprUIState struct {
-	expanded  map[string]bool    // 详情展开态（按审批 id）
-	reasons   map[string]*string // 每卡理由输入（Go 不能取 map 元素地址，存指针；nil/空=回落默认）
-	filter    string             // 过滤关键词（纯前端）
-	selected  string             // 双栏审批选中的审批 id（单 Y；不在列表就回落第一张）
-	tab       string             // "pending"（默认）| "done"
-	processed *cosapprProcessed  // 已处理 tab 数据（切 tab 拉一次+手动刷新联动）
+	expanded map[string]bool    // 详情展开态（按审批 id）
+	reasons  map[string]*string // 每卡理由输入（Go 不能取 map 元素地址，存指针；nil/空=回落默认）
+	filter   string             // 过滤关键词（纯前端）
+	selected string             // 双栏审批选中的审批 id（单 Y；不在列表就回落第一张）
+	// pendingReturn 回跳记忆（2'6）：待办「去处理」跳转时记 cosSecApprovals；
+	// 处理完自动回待办。进其他分区即作废（手切=不回了）。
+	pendingReturn string
+	tab           string            // "pending"（默认）| "done"
+	processed     *cosapprProcessed // 已处理 tab 数据（切 tab 拉一次+手动刷新联动）
 }
 
 var cosapprUISt *cosapprUIState

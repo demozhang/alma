@@ -704,14 +704,29 @@ func (a *App) cosDecide(s *cosPanel, id string, approve bool) {
 	a.cosMutateState(s, func() { s.note = verb + "中…" })
 	go func() {
 		err := s.client.decide(id, approve, reason)
+		// 2'6 处理闭环：从待办「去审批」跳来的，处理完自动回待办。
+		ret := false
+		if err == nil {
+			if pr := cosapprUI(); pr.pendingReturn == cosSecApprovals {
+				pr.pendingReturn = ""
+				ret = true
+			}
+		}
 		a.cosMutateState(s, func() {
 			if err != nil {
 				s.note, s.err = "", err.Error()
 			} else {
 				s.note = "已" + verb
+				if ret {
+					// 回跳时强制重拉待办：清 inbox 让 cosEnterSection 的 ensure 重 fetch。
+					s.inbox, s.inboxErr = nil, ""
+				}
 			}
 			a.cosFetchInto(s)
 		})
+		if ret {
+			a.cosEnterSection(s, cosSecTodo)
+		}
 	}()
 }
 
