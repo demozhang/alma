@@ -178,6 +178,10 @@ func (c *cosClient) proposeRuleSettings(body map[string]any) (*cosRuleProposalRe
 func (a *App) cosSuggestSubmit(s *cosPanel, scope, ruleID string) {
 	st := cosSuggestGet()
 	sc := st.scope(scope)
+	if s.client != nil && !s.client.cosCanApprove() {
+		sc.err = "当前账号角色（" + cosRoleLabel(s.client.role, false) + "）不能提交规则提案——需 owner"
+		return
+	}
 	if sc.busy {
 		return
 	}
@@ -208,6 +212,10 @@ func (a *App) cosSuggestSubmit(s *cosPanel, scope, ruleID string) {
 
 // cosSuggestBtn 行内「建议调整」小文字钮（报警规则卡右下 / 今日运营规则卡点行尾）。
 func (a *App) cosSuggestBtn(c *ui.Context, s *cosPanel, p *theme.Palette, scope, ruleID, ruleTitle string) ui.Element {
+	// 角色闸：非 owner 不显示「建议调整」（ops 只推进/催办/发消息；viewer 只读）。
+	if s.client != nil && !s.client.cosCanApprove() {
+		return ui.Row(c)
+	}
 	sc := cosSuggestGet().scope(scope)
 	lbl := "建议调整"
 	if sc.open {
