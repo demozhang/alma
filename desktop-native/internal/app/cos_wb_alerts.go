@@ -12,6 +12,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -120,6 +121,14 @@ func (a *App) cosWbAlertsSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					ui.Text(c, cosalertsTime(nt.At)).FontSize(textXs).TextColor(p.MutedForeground).
 						Shrink(0).MaxLines(1)
 				})
+				// 通知内容（创始人 2026-12-28「通知内容太简单了」）：标题全是
+				// 「流程进展 · 履约值班 Agent」，真正说什么在 summary 里
+				// （「推进 29（本轮未变 10530）」「已关单 4…」）——补一行如实显示，
+				// 空不发（不编）。
+				if sum := strings.TrimSpace(nt.Summary); sum != "" {
+					ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).
+						Margin(0, -2, 0, 0).Padding(0, 12, 0, 0).MaxLines(2).Wrap()
+				}
 			}
 		}
 	})
