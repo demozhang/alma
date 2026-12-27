@@ -213,6 +213,27 @@ func (a *App) cosAskSubmit(s *cosPanel, text string) bool {
 	return true
 }
 
+// cosAskStop 停止生成。真值（读码钉死，2026-12-28）：共享 socket 发
+// stop_generation {threadId}（bin/tui/api/websocket.ts:15 注释 + events.go:797
+// 既有路同帧型）；服务端停当前轮，轮询见 isGenerating=false 后「正在想…」
+// 与停止态自然退去。找不到更合适的 HTTP 端点，就用这条 socket 路。
+func (a *App) cosAskStop(s *cosPanel, threadID string) {
+	sock := a.socket
+	if sock == nil {
+		a.cosMutateState(s, func() { cosAskGet().err = "Alma 服务未连接，无法停止" })
+		return
+	}
+	gen := cosAskGet().gen
+	go func() {
+		err := sock.Send(a.ctxOrBg(), "stop_generation", map[string]any{"threadId": threadID})
+		a.cosMutateState(s, func() {
+			if st := cosAskGet(); st.gen == gen && err != nil {
+				st.err = "停止失败：" + err.Error()
+			}
+		})
+	}()
+}
+
 // cosAskPollLoop 抽屉开着才轮询：1.5s 一次拿线程完整消息整体覆盖；
 // 关抽屉/切分区（gen 变）即停。流式不做，完整消息即可。
 // knownTid：调用方已知的线程 id（首开路径里 thr 的写入还在异步队列里，
@@ -329,7 +350,9 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		if sk, _ := a.settingAt("keybindings.sendMessage").(string); sk != "" {
 			submitKey = sk
 		}
-		disabled := st.busy || st.generating || st.thr[st.section] == ""
+		tid := st.thr[st.section]
+		disabled := st.busy || st.generating || tid == ""
+		stopping := st.generating && tid != "" // 生成中发送钮变停止（同首页 cmpSubmitButton 的 streaming 态）
 		form := ui.Column(c).Shrink(0).Margin(12, 12, 12, 12).Border(1, p.Border).
 			Radius(n1ConcentricRadius(c, ui.Rect{}, 18.875)).Background(p.ComposerBg)
 		var ta ui.Element
@@ -358,23 +381,41 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					ui.Text(c, st.model).FontSize(textXs).LineHeight(lhXs).
 						TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 				}
+				sendLabel := "发送消息"
+				if stopping {
+					sendLabel = "停止生成"
+				}
 				sb := ui.ButtonBase(c.Key("cos-ask-send")).Size(26, 26).Radius(13).
-					Justify(ui.Center).AlignItems(ui.Center).Label("发送消息").Disabled(disabled)
+					Justify(ui.Center).AlignItems(ui.Center).
+					Label(sendLabel).Disabled(disabled && !stopping)
 				sb.M3DisabledUndimmed()
-				hov := sb.Hovered() && !disabled
+				hov := sb.Hovered()
 				bg, fg := p.Primary, colorWhite
 				switch {
+				case stopping: // 同首页 streaming 态：Destructive 淡底 + 方块停止图标
+					bg, fg = p.Destructive.Alpha(0.1), p.Destructive
+					if hov {
+						bg = p.Destructive.Alpha(0.2)
+					}
 				case disabled:
 					bg, fg = p.Muted, p.MutedForeground.Alpha(0.6)
 				case hov:
 					bg = p.Primary.Alpha(0.85)
 				}
 				sb.Background(bg).Children(func() {
-					ui.Icon(c, luSend).Size(iconSize, iconSize).TextColor(fg)
+					if stopping {
+						ui.Icon(c, cmpSquareFill).Size(11.4, 11.4).TextColor(fg)
+					} else {
+						ui.Icon(c, luSend).Size(iconSize, iconSize).TextColor(fg)
+					}
 				})
-				if sb.Clicked() && !disabled {
-					if a.cosAskSubmit(s, st.input) {
-						st.input = ""
+				if sb.Clicked() {
+					if stopping {
+						a.cosAskStop(s, tid)
+					} else if !disabled {
+						if a.cosAskSubmit(s, st.input) {
+							st.input = ""
+						}
 					}
 				}
 			})
@@ -384,17 +425,18 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 
 // cosAskBubble 一条消息，对齐首页 message()（mainpane.go）的视觉基线：
 // 用户=首页气泡（ChatUserBg/ChatUserFg、Radius(24,4,24,24)、Padding(9.7,13)、
-// textBody、右对齐最宽 80%）；助手=首页基线是无气泡正文（markdown 渲染），
-// 这里同字号/行高（textBody/czDenLH）同前景色左对齐，不发明新样式。
+// textBody、右对齐最宽 80%）；助手=首页基线是无气泡正文，同字号/行高左对齐。
+// Selectable：消息文本可选中复制（创始人 2026-12-28 反馈「要能选择复制粘贴」；
+// 首页 message() 同用 .Selectable()，mainpane.go:344）。
 func (a *App) cosAskBubble(c *ui.Context, p *theme.Palette, user bool, text string) {
 	if !user {
 		ui.Column(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
-			ui.Text(c, text).FontSize(textBody).LineHeight(czDenLH()).TextColor(p.Foreground).Wrap()
+			ui.Text(c, text).Selectable().FontSize(textBody).LineHeight(czDenLH()).TextColor(p.Foreground).Wrap()
 		})
 		return
 	}
 	ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Justify(ui.End).Children(func() {
-		ui.Text(c, text).FontSize(textBody).LineHeight(czDenLH()).Padding(9.7, 13).
+		ui.Text(c, text).Selectable().FontSize(textBody).LineHeight(czDenLH()).Padding(9.7, 13).
 			Radius(24, 4, 24, 24).Background(p.ChatUserBg).TextColor(p.ChatUserFg).
 			MaxWidthPercent(80).Wrap()
 	})
