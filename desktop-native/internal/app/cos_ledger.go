@@ -422,7 +422,7 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Column(c.Key("cos-ledger")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, fmt.Sprintf("近 %d 天 · 有效决策 %d 条 · %s", ov.WindowDays, dc.Total, cosalertsTime(ov.GeneratedAt))).
-				FontSize(12).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
 		// 平台级端点：非盛包租户也是 200 全零 → 空态如实说没数据（没有换租户引导分支）。
 		if dc.Total == 0 {
@@ -430,10 +430,10 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				cosEmptyLine(c, p, cosLedgerEmptyText)
 				if len(ov.Gaps) > 0 {
 					a.cosLedgerCard(c, p, func() {
-						ui.Text(c, fmt.Sprintf("缺口提示 %d 条", len(ov.Gaps))).FontSize(12).TextColor(p.Foreground)
+						ui.Text(c, fmt.Sprintf("缺口提示 %d 条", len(ov.Gaps))).FontSize(textSm).TextColor(p.Foreground)
 						for i, g := range ov.Gaps {
 							ui.Text(c, fmt.Sprintf("%d. %s", i+1, g)).
-								FontSize(10).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+								FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 						}
 					})
 				}
@@ -444,41 +444,41 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Column(c).Padding(12).Children(func() {
 				// 1. 六类资产盘点（全零行灰显 count 0，不隐藏）
 				a.cosLedgerCard(c, p, func() {
-					ui.Text(c, fmt.Sprintf("专有资产盘点（%s）", ov.SchemaVersion)).FontSize(12).TextColor(p.Foreground)
+					ui.Text(c, fmt.Sprintf("专有资产盘点（%s）", ov.SchemaVersion)).FontSize(textSm).TextColor(p.Foreground)
 					for _, row := range ov.Inventory {
 						total := cosledgerAssetTotal(row)
 						head := fmt.Sprintf("%s · 护城河%s · 合计 %d", row.Label, row.Moat, total)
-						ui.Text(c, head).FontSize(12).TextColor(p.Foreground).Margin(6, 0, 0, 0)
+						ui.Text(c, head).FontSize(textSm).TextColor(p.Foreground).Margin(6, 0, 0, 0)
 						ui.Text(c, cosledgerInventoryLine(row)).
-							FontSize(11).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
 					}
 				})
 				// 2. 决策闭环卡
 				a.cosLedgerCard(c, p, func() {
-					ui.Text(c, "决策闭环").FontSize(12).TextColor(p.Foreground)
-					ui.Text(c, cosledgerClosureLine(dc)).FontSize(11).TextColor(p.MutedForeground).
+					ui.Text(c, "决策闭环").FontSize(textSm).TextColor(p.Foreground)
+					ui.Text(c, cosledgerClosureLine(dc)).FontSize(textXs).TextColor(p.MutedForeground).
 						Margin(4, 0, 0, 0).Wrap()
 					// 按动作分组（分母只计有效决策）
 					for _, r := range dc.ByAction {
 						ui.Text(c, fmt.Sprintf("%s：%d 条 · 结果 %s · 反馈 %s · 闭合 %s",
 							r.Action, r.Total, cosledgerPct(r.OutcomeRate),
 							cosledgerPct(r.FeedbackRate), cosledgerPct(r.ClosedRate))).
-							FontSize(10).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 					}
 					if ex := dc.Excluded; ex.AutoDispatchRoutineRuns > 0 || ex.ExpiredApprovals > 0 {
 						ui.Text(c, fmt.Sprintf("已排除：例行派车空跑 %d · 过期未决审批 %d",
 							ex.AutoDispatchRoutineRuns, ex.ExpiredApprovals)).
-							FontSize(10).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
 					}
 					// 回写行：一条没接就说未接入
 					ui.Text(c, cosledgerWritebackLine(dc.OutcomeWriteback, dc.Total)).
-						FontSize(11).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 					ui.Text(c, dc.OutcomeWriteback.Note).
-						FontSize(10).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).MaxLines(4).Wrap()
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).MaxLines(4).Wrap()
 				})
 				// 3. 六要素覆盖行（<50% 红边；无分母不编 0%）
 				a.cosLedgerCard(c, p, func() {
-					ui.Text(c, "决策六要素留痕").FontSize(12).TextColor(p.Foreground)
+					ui.Text(c, "决策六要素留痕").FontSize(textSm).TextColor(p.Foreground)
 					for _, k := range cosLedgerElements {
 						el, ok := dc.ElementCoverage[k]
 						if !ok {
@@ -489,24 +489,24 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				})
 				// 4. cases 列表（后端已按 limit 截断，显示 displayed 条）
 				a.cosLedgerCard(c, p, func() {
-					ui.Text(c, fmt.Sprintf("决策案例 %d/%d 条", dc.Displayed, dc.Total)).FontSize(12).TextColor(p.Foreground)
+					ui.Text(c, fmt.Sprintf("决策案例 %d/%d 条", dc.Displayed, dc.Total)).FontSize(textSm).TextColor(p.Foreground)
 					for _, cs := range dc.Cases {
-						ui.Text(c, cs.Title).FontSize(11).TextColor(p.Foreground).Margin(6, 0, 0, 0).MaxLines(2).Wrap()
+						ui.Text(c, cs.Title).FontSize(textXs).TextColor(p.Foreground).Margin(6, 0, 0, 0).MaxLines(2).Wrap()
 						ui.Text(c, cosledgerCaseLine(cs)).
-							FontSize(10).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
 					}
 					if strings.TrimSpace(dc.CoverageNote) != "" {
 						ui.Text(c, dc.CoverageNote).
-							FontSize(10).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).MaxLines(5).Wrap()
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).MaxLines(5).Wrap()
 					}
 				})
 				// 5. gaps 一行一条（原文，不改写）
 				if len(ov.Gaps) > 0 {
 					a.cosLedgerCard(c, p, func() {
-						ui.Text(c, fmt.Sprintf("数据缺口 %d 条", len(ov.Gaps))).FontSize(12).TextColor(p.Foreground)
+						ui.Text(c, fmt.Sprintf("数据缺口 %d 条", len(ov.Gaps))).FontSize(textSm).TextColor(p.Foreground)
 						for i, g := range ov.Gaps {
 							ui.Text(c, fmt.Sprintf("%d. %s", i+1, g)).
-								FontSize(10).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+								FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 						}
 					})
 				}
@@ -525,7 +525,7 @@ func (a *App) cosLedgerElementRow(c *ui.Context, p *theme.Palette, el cosLedgerE
 		col.BorderWidth(1).BorderColor(p.Destructive)
 	}
 	col.Children(func() {
-		ui.Text(c, line).FontSize(11).TextColor(fg).MaxLines(2).Wrap()
+		ui.Text(c, line).FontSize(textXs).TextColor(fg).MaxLines(2).Wrap()
 	})
 }
 

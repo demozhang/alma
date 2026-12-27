@@ -192,16 +192,17 @@ const (
 // cosMainShell 登录后的主栏：顶栏 + 左窄导航 + 内容区。
 func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Column(c).Fill().Children(func() {
-		// 顶栏：租户 · 账号 + 刷新/切租户/控制台/退出
-		ui.Row(c).FillWidth().Shrink(0).Padding(10, 12, 10, 12).AlignItems(ui.Center).Children(func() {
+		// 顶栏对齐 Alma 标题带（度量参考 mainpane.go topBar/topBarH，不搬它的结构）：
+		// 同高、垂直居中，文字走标题带字阶（textSm/500/Foreground）。
+		ui.Row(c).FillWidth().Height(topBarH).Shrink(0).Padding(0, 12, 0, 12).AlignItems(ui.Center).Children(func() {
 			_, tname := s.client.tenantInfo()
 			hdr := s.client.email
 			if tname != "" {
 				hdr = tname + " · " + s.client.email
 			}
-			ui.Text(c, hdr).FontSize(12).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
+			ui.Text(c, hdr).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).Grow(1).MaxLines(1)
 			if s.note != "" {
-				ui.Text(c, s.note).FontSize(12).TextColor(p.MutedForeground).Margin(0, 8, 0, 8).MaxLines(1)
+				ui.Text(c, s.note).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 8, 0, 8).MaxLines(1)
 			}
 			ui.Button(c, "刷新").Key(s.key("refresh")).OnClick(func() { a.cosRefreshMain(s) })
 			if len(s.tenants) > 1 {
@@ -280,9 +281,9 @@ func (a *App) cosNavRow(c *ui.Context, s *cosPanel, p *theme.Palette, sec, label
 		b.Background(rowHover(p))
 	}
 	b.Children(func() {
-		ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(12).TextColor(fg).MaxLines(1)
+		ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).TextColor(fg).MaxLines(1)
 		if badge > 0 {
-			ui.Text(c, itoa(badge)).FontSize(11).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, itoa(badge)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		}
 	})
 	if b.Clicked() {
@@ -417,17 +418,17 @@ func (a *App) cosCycleTenant(s *cosPanel) {
 // cosApprovalsContent 审批分区：错误/加载/空态 + 待批卡片（复用独立面板的卡片）。
 func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s.err != "" {
-		ui.Text(c, s.err).FontSize(12).TextColor(p.Foreground).Padding(12)
+		ui.Text(c, s.err).FontSize(textSm).TextColor(p.Foreground).Padding(12)
 	}
 	if s.loading {
-		ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+		ui.Text(c, "加载中…").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
 		return
 	}
 	if len(s.approvals) == 0 {
-		ui.Text(c, "没有待批审批 ✓").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+		ui.Text(c, "没有待批审批 ✓").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
 		return
 	}
-	ui.Text(c, fmt.Sprintf("待批 %d 张", len(s.approvals))).FontSize(12).TextColor(p.MutedForeground).Padding(12, 12, 4, 12)
+	ui.Text(c, fmt.Sprintf("待批 %d 张", len(s.approvals))).FontSize(textSm).TextColor(p.MutedForeground).Padding(12, 12, 4, 12)
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		for _, ap := range s.approvals {
 			a.cosApprovalCard(c, s, ap, p)
@@ -438,21 +439,21 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 // cosTodoContent 待办分区：L2 处置类在前（角标同源），卡片只读。
 func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s.inboxErr != "" {
-		ui.Text(c, s.inboxErr).FontSize(12).TextColor(p.Foreground).Padding(12)
+		ui.Text(c, s.inboxErr).FontSize(textSm).TextColor(p.Foreground).Padding(12)
 		return
 	}
 	if s.inbox == nil {
-		ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+		ui.Text(c, "加载中…").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
 		return
 	}
 	in := s.inbox
 	if len(in.Items) == 0 {
-		ui.Text(c, "没有待办 ✓").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+		ui.Text(c, "没有待办 ✓").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
 		return
 	}
 	// L2 在前，L1 在后（priority 高者优先；收件箱已按此排，这里稳定展示）。
 	ui.Text(c, fmt.Sprintf("待办 %d 条（L2 处置 %d）", in.Total, in.Levels["L2"])).
-		FontSize(12).TextColor(p.MutedForeground).Padding(12, 12, 4, 12)
+		FontSize(textSm).TextColor(p.MutedForeground).Padding(12, 12, 4, 12)
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		for _, it := range in.Items {
 			a.cosTodoCard(c, s, it, p)
@@ -465,17 +466,17 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 	ui.Column(c.Key("todo-"+it.RefID)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, it.Title).FontSize(12).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+			ui.Text(c, it.Title).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 			if l2 {
 				ui.Badge(c, "L2 处置")
 			}
 		})
 		if strings.TrimSpace(it.Summary) != "" {
-			ui.Text(c, it.Summary).FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
+			ui.Text(c, it.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
 		}
 		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Children(func() {
 			ui.Text(c, fmt.Sprintf("%s · %s 前", it.Bucket, cosAgeLabel(it.AgeMinutes))).
-				FontSize(11).TextColor(p.MutedForeground).Grow(1)
+				FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
 			if it.DraftApprovalID != "" {
 				ui.Button(c, "去审批").Key("todo-go-" + it.RefID).OnClick(func() {
 					a.cosEnterSection(s, cosSecApprovals)
@@ -500,13 +501,13 @@ func cosAgeLabel(min int) string {
 func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s.briefErr != "" {
 		ui.Column(c).Padding(12).Children(func() {
-			ui.Text(c, s.briefErr).FontSize(13).TextColor(p.MutedForeground)
-			ui.Text(c, "换到盛包租户可看今日运营（顶栏「换租户」）").FontSize(11).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
+			ui.Text(c, s.briefErr).FontSize(textBody).TextColor(p.MutedForeground)
+			ui.Text(c, "换到盛包租户可看今日运营（顶栏「换租户」）").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
 		})
 		return
 	}
 	if s.brief == nil {
-		ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+		ui.Text(c, "加载中…").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
 		return
 	}
 	bf := s.brief
@@ -514,9 +515,9 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Column(c).Padding(12).Children(func() {
 			// hero：结论
 			a.cosBriefCard(c, p, func() {
-				ui.Text(c, "总体："+bf.Overall.VerdictLabel).FontSize(13).TextColor(p.Foreground)
-				ui.Text(c, bf.Overall.Headline).FontSize(12).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-				ui.Text(c, bf.Overall.Summary).FontSize(12).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+				ui.Text(c, "总体："+bf.Overall.VerdictLabel).FontSize(textBody).TextColor(p.Foreground)
+				ui.Text(c, bf.Overall.Headline).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+				ui.Text(c, bf.Overall.Summary).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 			})
 			// 今日新单 + 存量执行
 			a.cosBriefCard(c, p, func() {
@@ -527,21 +528,21 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 				ui.Text(c, fmt.Sprintf("今日新单 %d（昨日 %d，%s%d，%.1f%%）· 金额 ¥%.2f",
 					ro.Count, ro.PreviousDayCount, sign, ro.Delta, ro.DeltaPercent, ro.AmountTotal)).
-					FontSize(12).TextColor(p.Foreground)
+					FontSize(textSm).TextColor(p.Foreground)
 				ex := bf.Execution
 				ui.Text(c, fmt.Sprintf("存量 %d 单：已签收 %d（%.1f%%）· 履约中 %d",
 					ex.ActiveOrders, ex.Signed, ex.SignedRate, ex.InProgress)).
-					FontSize(12).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+					FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				wf := bf.Workflow
 				ui.Text(c, fmt.Sprintf("流程 %d 条：进行中 %d · 人工待办 %d（%.0f%%）",
 					wf.Total, wf.InProgress, wf.ManualPending, float64(wf.ManualPending)/float64(maxF(wf.Total, 1))*100)).
-					FontSize(12).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+					FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 			})
 			// 规则卡点（进行中最多的前 5）
 			rules := bf.Workflow.ByRule
 			if len(rules) > 0 {
 				a.cosBriefCard(c, p, func() {
-					ui.Text(c, "规则卡点（进行中）").FontSize(12).TextColor(p.Foreground)
+					ui.Text(c, "规则卡点（进行中）").FontSize(textSm).TextColor(p.Foreground)
 					n := 0
 					for _, r := range rules {
 						if r.InProgress == 0 || n >= 5 {
@@ -549,7 +550,7 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						}
 						n++
 						ui.Text(c, fmt.Sprintf("%s %s · %d 条", r.Rule, r.Title, r.InProgress)).
-							FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 					}
 				})
 			}
@@ -559,15 +560,15 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					break
 				}
 				a.cosBriefCard(c, p, func() {
-					ui.Text(c, pr.Category+"："+pr.Title).FontSize(12).TextColor(p.Foreground)
+					ui.Text(c, pr.Category+"："+pr.Title).FontSize(textSm).TextColor(p.Foreground)
 					if pr.Action != "" {
-						ui.Text(c, "怎么办："+pr.Action).FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+						ui.Text(c, "怎么办："+pr.Action).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 					}
 				})
 			}
 			// 数据新鲜度
 			ui.Text(c, fmt.Sprintf("数据更新于 %s · 新鲜度 %s", bf.GeneratedAt, freshLabel(bf.Sync.DataFresh))).
-				FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
 		})
 	})
 }

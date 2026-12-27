@@ -248,7 +248,7 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Column(c).Children(func() {
 			cosErrLine(c, p, st.err)
 			if strings.Contains(st.err, "数据源") {
-				ui.Text(c, "换到盛包租户可看报警与通知（顶栏「换租户」）").FontSize(11).
+				ui.Text(c, "换到盛包租户可看报警与通知（顶栏「换租户」）").FontSize(textXs).
 					TextColor(p.MutedForeground).Margin(0, 12, 0, 12)
 			}
 			ui.Button(c, "重试").Key(s.key("alerts-retry")).Margin(0, 12, 12, 12).
@@ -266,7 +266,7 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, fmt.Sprintf("报警 %d 类 · 通知 %d 条 · %s",
 				len(al.Alerts), len(wf.Notifications), cosalertsAgentLabel(wf))).
-				FontSize(12).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			// 当前报警（error 在前）；头部带重算时间（generated_at，空则不编）
@@ -276,7 +276,7 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 			a.cosAlertsSectionHead(c, p, alHead, len(al.Alerts))
 			if len(al.Alerts) == 0 {
-				ui.Text(c, "当前没有规则命中 ✓").FontSize(13).TextColor(p.MutedForeground).
+				ui.Text(c, "当前没有规则命中 ✓").FontSize(textBody).TextColor(p.MutedForeground).
 					Margin(0, 12, 10, 12)
 			}
 			for _, r := range cosalertsSortRules(al.Alerts) {
@@ -287,15 +287,15 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			if hidden := wf.HiddenNoop + wf.HiddenRoutine; hidden > 0 {
 				ui.Text(c, fmt.Sprintf("已隐藏 %d 条例行记录（无变化空跑 %d、例行建单/替代 %d），运行记录仍可审计",
 					hidden, wf.HiddenNoop, wf.HiddenRoutine)).
-					FontSize(11).TextColor(p.MutedForeground).Margin(0, 12, 6, 12).Wrap()
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 12, 6, 12).Wrap()
 			}
 			if lr := wf.LastRun; lr != nil {
 				ui.Text(c, "最近一次巡检 "+cosalertsTime(lr.At)+"："+cosalertsLastRunLabel(lr)).
-					FontSize(11).TextColor(p.MutedForeground).Margin(0, 12, 6, 12).Wrap()
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 12, 6, 12).Wrap()
 			}
 			if len(wf.Notifications) == 0 {
 				ui.Text(c, "最近没有需要关注的通知 ✓（值班 Agent 只在有业务进展（关单/重开/推进）或失败时通知）").
-					FontSize(13).TextColor(p.MutedForeground).Margin(0, 12, 10, 12).Wrap()
+					FontSize(textBody).TextColor(p.MutedForeground).Margin(0, 12, 10, 12).Wrap()
 			}
 			for _, n := range cosalertsSortNotes(wf.Notifications) {
 				a.cosAlertsNoteCard(c, p, n)
@@ -305,29 +305,30 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 func (a *App) cosAlertsSectionHead(c *ui.Context, p *theme.Palette, label string, n int) {
-	ui.Text(c, fmt.Sprintf("%s · %d", label, n)).FontSize(12).TextColor(p.Foreground).
+	ui.Text(c, fmt.Sprintf("%s · %d", label, n)).FontSize(textSm).TextColor(p.Foreground).
 		Margin(10, 12, 6, 12)
 }
 
 func (a *App) cosAlertsRuleCard(c *ui.Context, p *theme.Palette, r cosAlertRule) {
-	fg, label := p.Foreground, "提示"
+	// 严重度语义色徽标（仓库现成常量：红=Destructive、琥珀=cvIndAmber 深浅色、其余 Muted）。
+	label, ink := "提示", p.MutedForeground
 	switch r.Severity {
 	case "error":
-		fg, label = p.Destructive, "错误"
+		label, ink = "错误", p.Destructive
 	case "warn":
-		fg, label = p.Foreground, "警告"
+		label, ink = "警告", cvIndAmber(p)
 	}
 	ui.Column(c.Key("alerts-rule-"+r.Rule)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, r.Rule+" "+r.Title).FontSize(12).TextColor(fg).Grow(1).MinWidth(0).MaxLines(2).Wrap()
-			ui.Badge(c, label)
+			ui.Text(c, r.Rule+" "+r.Title).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+			g2Badge(c, label, ink, ui.Color{}, p.Border)
 		})
 		if strings.TrimSpace(r.Summary) != "" {
-			ui.Text(c, r.Summary).FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
+			ui.Text(c, r.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
 		}
 		ui.Text(c, fmt.Sprintf("%d 条命中 · 负责人 %s", r.Count, orDash(r.Owner))).
-			FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 	})
 }
 
@@ -336,7 +337,7 @@ func (a *App) cosAlertsNoteCard(c *ui.Context, p *theme.Palette, n cosWfNote) {
 	ui.Column(c.Key("alerts-note-"+n.ID)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, orDash(n.Title)).FontSize(12).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+			ui.Text(c, orDash(n.Title)).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 			if failed {
 				ui.Badge(c, "失败")
 			} else {
@@ -344,10 +345,10 @@ func (a *App) cosAlertsNoteCard(c *ui.Context, p *theme.Palette, n cosWfNote) {
 			}
 		})
 		if strings.TrimSpace(n.Summary) != "" {
-			ui.Text(c, n.Summary).FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
+			ui.Text(c, n.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
 		}
 		ui.Text(c, cosalertsTime(n.At)+" · "+orDash(n.Trigger)).
-			FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 	})
 }
 

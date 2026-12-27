@@ -408,15 +408,15 @@ func (a *App) cosView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 func (a *App) cosLoginView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Column(c).Fill().Padding(28).Children(func() {
 		ui.Text(c, "登录承诺 OS").FontSize(20).TextColor(p.Foreground)
-		ui.Text(c, "用你的 COS 账号登录，批准/驳回以你本人名义记账").FontSize(12).TextColor(p.MutedForeground).Margin(0, 0, 16, 0)
-		ui.Text(c, "账号（邮箱）").FontSize(12).TextColor(p.MutedForeground)
+		ui.Text(c, "用你的 COS 账号登录，批准/驳回以你本人名义记账").FontSize(textSm).TextColor(p.MutedForeground).Margin(0, 0, 16, 0)
+		ui.Text(c, "账号（邮箱）").FontSize(textSm).TextColor(p.MutedForeground)
 		// TextInput 绑了状态（*string），Key 必须在构造前用 Context.Key 设，
 		// 不能构造后 .Key()——mygo 会 panic（2026-12-27 真机踩坑）。
 		ui.TextInput(c.Key(s.key("email")), &s.emailIn).FillWidth()
-		ui.Text(c, "密码").FontSize(12).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
+		ui.Text(c, "密码").FontSize(textSm).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
 		ui.TextInput(c.Key(s.key("pass")), &s.passIn).FillWidth()
 		if s.err != "" {
-			ui.Text(c, s.err).FontSize(12).TextColor(p.Foreground).Margin(8, 0, 0, 0)
+			ui.Text(c, s.err).FontSize(textSm).TextColor(p.Foreground).Margin(8, 0, 0, 0)
 		}
 		ui.PrimaryButton(c, "登录").Key(s.key("login")).Margin(14, 0, 0, 0).OnClick(func() { a.cosDoLogin(s) })
 	})
@@ -431,15 +431,15 @@ func (a *App) cosListView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			if tname != "" {
 				hdr = tname + " · " + s.client.email
 			}
-			ui.Text(c, hdr).FontSize(12).TextColor(p.MutedForeground).Grow(1)
+			ui.Text(c, hdr).FontSize(textSm).TextColor(p.MutedForeground).Grow(1)
 			if s.note != "" {
-				ui.Text(c, s.note).FontSize(12).TextColor(p.MutedForeground).Margin(0, 8, 0, 8)
+				ui.Text(c, s.note).FontSize(textSm).TextColor(p.MutedForeground).Margin(0, 8, 0, 8)
 			}
 			ui.Button(c, "刷新").Key(s.key("refresh")).OnClick(func() { a.cosRefresh(s) })
 			ui.Button(c, "退出").Key(s.key("logout")).Margin(6, 0, 0, 0).OnClick(func() { a.cosLogout(s) })
 		})
 		if s.err != "" {
-			ui.Text(c, s.err).FontSize(12).TextColor(p.Foreground).Padding(12).Key(s.key("err"))
+			ui.Text(c, s.err).FontSize(textSm).TextColor(p.Foreground).Padding(12).Key(s.key("err"))
 		}
 		if s.loading {
 			cosLoadingLine(c, p)
@@ -449,7 +449,7 @@ func (a *App) cosListView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			cosEmptyLine(c, p, "没有待批审批 ✓")
 			return
 		}
-		ui.Text(c, fmt.Sprintf("待批 %d 张", len(s.approvals))).FontSize(12).TextColor(p.MutedForeground).Padding(12, 12, 4, 12)
+		ui.Text(c, fmt.Sprintf("待批 %d 张", len(s.approvals))).FontSize(textSm).TextColor(p.MutedForeground).Padding(12, 12, 4, 12)
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			for _, ap := range s.approvals {
 				a.cosApprovalCard(c, s, ap, p)
@@ -462,15 +462,15 @@ func (a *App) cosApprovalCard(c *ui.Context, s *cosPanel, ap cosApproval, p *the
 	ui.Column(c.Key("ap-"+ap.ID)).FillWidth().Padding(12).Margin(0, 12, 8, 12).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, ap.Action).FontSize(13).TextColor(p.Foreground).Grow(1)
+			ui.Text(c, ap.Action).FontSize(textBody).TextColor(p.Foreground).Grow(1)
 			if r := ap.risk(); r != "" {
 				ui.Badge(c, "风险 "+riskLabel(r))
 			}
 		})
 		if cents := ap.amountCents(); cents > 0 {
-			ui.Text(c, fmt.Sprintf("金额 ¥%.2f", float64(cents)/100)).FontSize(12).TextColor(p.Foreground).Margin(4, 0, 0, 0)
+			ui.Text(c, fmt.Sprintf("金额 ¥%.2f", float64(cents)/100)).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0)
 		}
-		ui.Text(c, ap.describe()).FontSize(12).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		ui.Text(c, ap.describe()).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		ui.Row(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
 			ui.PrimaryButton(c, "批准").Key("ap-ok-" + ap.ID).OnClick(func() { a.cosDecide(s, ap.ID, true) })
 			ui.Button(c, "驳回").Key("ap-no-"+ap.ID).Margin(8, 0, 0, 0).OnClick(func() { a.cosDecide(s, ap.ID, false) })

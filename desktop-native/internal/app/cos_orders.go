@@ -195,7 +195,7 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if st.err != "" && st.board == nil {
 		ui.Column(c).Children(func() {
 			cosErrLine(c, p, st.err)
-			ui.Text(c, "换到盛包租户可看订单监控（顶栏「换租户」）").FontSize(11).TextColor(p.MutedForeground).Margin(0, 12, 12, 12)
+			ui.Text(c, "换到盛包租户可看订单监控（顶栏「换租户」）").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 12, 12, 12)
 		})
 		return
 	}
@@ -206,7 +206,7 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	bd := st.board
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "业务日 "+bd.BusinessDay+" · 更新于 "+bd.GeneratedAt).
-			FontSize(11).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
+			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
 	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
@@ -216,7 +216,7 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				ui.Text(c, fmt.Sprintf("今日新单 %d（%s：%d）· 金额 ¥%.2f（%d 单有金额）",
 					ro.OrderCount, ro.PreviousDay, ro.PreviousDayCount,
 					float64(ro.AmountTotalCents)/100, ro.AmountCovered)).
-					FontSize(14).TextColor(p.Foreground)
+					FontSize(textBody).TextColor(p.Foreground)
 			})
 			// hero 行 2：今日已完成
 			a.cosOrdersCard(c, p, func() {
@@ -224,26 +224,26 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				ui.Text(c, fmt.Sprintf("今日已完成：拣货 %d · 回单上传 %d（待审 %d，已回写 %d）· 流程关单 %d",
 					td.PickedOrders, td.ReceiptsUploaded, td.ReceiptsReviewPending,
 					td.ReceiptsWritebackDone, td.WorkflowsClosed)).
-					FontSize(12).TextColor(p.Foreground)
+					FontSize(textSm).TextColor(p.Foreground)
 			})
 			// 存量阶段分布
 			a.cosOrdersCard(c, p, func() {
-				ui.Text(c, fmt.Sprintf("存量 %d 单 · 阶段分布", bd.Stock.Total)).FontSize(12).TextColor(p.Foreground)
+				ui.Text(c, fmt.Sprintf("存量 %d 单 · 阶段分布", bd.Stock.Total)).FontSize(textSm).TextColor(p.Foreground)
 				for _, sg := range bd.Stock.Stages {
 					ui.Text(c, fmt.Sprintf("%s %d", sg.Label, sg.Count)).
-						FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				}
 				ac := bd.Stock.Acceptance
 				ui.Text(c, fmt.Sprintf("验收面：已发货待验收 %d · 部分验收 %d · 已验收 %d（带回单 %d / 无回单 %d）",
 					ac.ShippedWaiting, ac.PartialSigned, ac.Signed, ac.SignedWithReceipt, ac.SignedWithoutRcpt)).
-					FontSize(11).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 			})
 			// 今日任务四卡（备货/发货/验收/关单）
 			for _, t := range bd.Tasks {
 				a.cosOrdersCard(c, p, func() {
 					ui.Row(c).FillWidth().Children(func() {
-						ui.Text(c, "今日任务 · "+t.Label).FontSize(12).TextColor(p.Foreground).Grow(1).MinWidth(0)
-						ui.Text(c, fmt.Sprintf("%d 单", t.Count)).FontSize(12).TextColor(p.Foreground).Shrink(0)
+						ui.Text(c, "今日任务 · "+t.Label).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0)
+						ui.Text(c, fmt.Sprintf("%d 单", t.Count)).FontSize(textSm).TextColor(p.Foreground).Shrink(0)
 					})
 					// 每张卡固定显示超期/今日到期（0 也如实写出）；未排期有才加
 					parts := []string{
@@ -253,53 +253,53 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					if t.Unscheduled > 0 {
 						parts = append(parts, fmt.Sprintf("未排期 %d", t.Unscheduled))
 					}
-					ui.Text(c, strings.Join(parts, " · ")).FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+					ui.Text(c, strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 					if len(t.RuleCounts) > 0 {
 						rs := make([]string, 0, len(t.RuleCounts))
 						for r, n := range t.RuleCounts {
 							rs = append(rs, fmt.Sprintf("%s %d", r, n))
 						}
 						ui.Text(c, "规则命中："+strings.Join(rs, " · ")).
-							FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 					}
 					if strings.TrimSpace(t.ActionHint) != "" {
-						ui.Text(c, t.ActionHint).FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
+						ui.Text(c, t.ActionHint).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
 					}
 				})
 			}
 			// 备货/验收时长（null=缺数据，不是 0；缺了如实说）
 			a.cosOrdersCard(c, p, func() {
-				ui.Text(c, fmt.Sprintf("时长（近 %d 天）", bd.Durations.WindowDays)).FontSize(12).TextColor(p.Foreground)
+				ui.Text(c, fmt.Sprintf("时长（近 %d 天）", bd.Durations.WindowDays)).FontSize(textSm).TextColor(p.Foreground)
 				pick := bd.Durations.Pick.OrderToComplete
 				if pick.Sample > 0 && pick.AvgHrs != nil && pick.MedianH != nil {
 					ui.Text(c, fmt.Sprintf("备货：下单→拣完 均 %.1f h / 中位 %.1f h（%d 单）", *pick.AvgHrs, *pick.MedianH, pick.Sample)).
-						FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				} else {
 					ui.Text(c, "备货：近 "+fmt.Sprint(bd.Durations.WindowDays)+" 天无完成样本").
-						FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				}
 				rc := bd.Durations.Receipt.OrderToReceipt
 				if rc.Sample > 0 && rc.AvgHrs != nil && rc.MedianH != nil {
 					ui.Text(c, fmt.Sprintf("验收：下单→上传回单 均 %.1f h / 中位 %.1f h（%d 单）", *rc.AvgHrs, *rc.MedianH, rc.Sample)).
-						FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				} else {
 					ui.Text(c, "验收：近 "+fmt.Sprint(bd.Durations.WindowDays)+" 天无回单样本").
-						FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				}
 			})
 			// 数据边界 caveats（条数提示 + 原文小字）
 			if len(bd.Caveats) > 0 {
 				a.cosOrdersCard(c, p, func() {
-					ui.Text(c, fmt.Sprintf("数据边界说明 %d 条", len(bd.Caveats))).FontSize(12).TextColor(p.Foreground)
+					ui.Text(c, fmt.Sprintf("数据边界说明 %d 条", len(bd.Caveats))).FontSize(textSm).TextColor(p.Foreground)
 					for i, cv := range bd.Caveats {
 						ui.Text(c, fmt.Sprintf("%d. %s", i+1, cv)).
-							FontSize(10).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 					}
 				})
 			}
 			ui.Text(c, fmt.Sprintf("流程实例 %d 条开放 · 人工待办 %d · 数据更新于 %s",
 				bd.Workflow.TotalOpen, bd.Workflow.ManualPending, bd.GeneratedAt)).
-				FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
 		})
 	})
 }
