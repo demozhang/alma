@@ -53,8 +53,11 @@ type cosAskState struct {
 	pending string // 最近发出、尚未落库的用户消息（乐观气泡）
 	input   string
 	busy    bool // 线程创建/首条发送中
-	err     string
-	gen     int // 开/关/切分区 +1；旧轮询循环见到就走
+	// generating 是轮询回来的线程 isGenerating（api.Thread 真值字段，2026-12-27）：
+	// COS 助手跑 tool-Bash 查真值时没有 text 部分，没这行指示抽屉会全空白像卡死。
+	generating bool
+	err        string
+	gen        int // 开/关/切分区 +1；旧轮询循环见到就走
 }
 
 var cosAskSt *cosAskState
@@ -86,7 +89,7 @@ func (a *App) cosAskToggle(s *cosPanel, section, prompt string) {
 	}
 	st.gen++
 	gen := st.gen
-	st.open, st.section, st.err, st.pending = true, section, "", ""
+	st.open, st.section, st.err, st.pending, st.generating = true, section, "", "", false
 	if st.thr[section] != "" {
 		st.input = ""
 		a.cosAskPollLoop(s, section, gen)
@@ -224,6 +227,7 @@ func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int) {
 				}
 				st.err = ""
 				st.msgs[section] = twm.Messages
+				st.generating = twm.IsGenerating
 				// 服务端已落库那条用户消息 → 乐观气泡退役（按文本对账）。
 				if st.pending != "" {
 					for _, m := range twm.Messages {
@@ -263,7 +267,8 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Padding(4, 12, 8, 12).Children(func() {
-				msgs := st.msgs[st.section]
+				all := st.msgs[st.section]
+				msgs := all
 				if len(msgs) > cosAskMaxMessages {
 					msgs = msgs[len(msgs)-cosAskMaxMessages:]
 				}
@@ -274,6 +279,16 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 				if st.pending != "" {
 					a.cosAskBubble(c, p, true, st.pending)
+				}
+				// 正在想…：生成中且还没有新的助手 text 消息才显示（已有回复不叠）；
+				// 生成结束 isGenerating 落下，轮询下一拍自动消失。
+				genHint := st.generating
+				if genHint && len(all) > 0 && all[len(all)-1].Message.Role == "assistant" {
+					genHint = false
+				}
+				if genHint {
+					ui.Text(c, "COS 助手正在查数据/思考…").FontSize(textXs).LineHeight(lhXs).
+						TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
 				}
 			})
 		})
