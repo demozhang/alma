@@ -1,39 +1,339 @@
 package app
 
-// COS「问 Agent」入口（2026-12-27 阶段二第 9 项）：分区内容区头部一个按钮，
-// 点击开 Alma 原生新对话，输入框预填「租户 + 分区 + 屏上数据摘要」2-4 行事实，
-// 不自动发送——用户确认/修改后自己发（保守第一版）。
+// COS「问 Agent」页内对话抽屉（阶段二第 9 项；单 E 2026-12-28 从「跳首页预填」
+// 改为页内抽屉——用户原话「直接跳转到首页了 不合理，应该在当前页面对话才对」，
+// navigate("") 跳首页路径已删）。
 //
-// 最短路径（摸真值摸出来的，2026-12-27 读码钉死）：
-//   - 新对话 = navigate("")（home 即新对话，composer key 为 ""）；
-//   - 预填 = a.draft[""]（composer.go n1NewChatDraftLoad 首建时读它），
-//     与 chatview_banners.go  recipes 预填同一口子，不新造机制；
-//   - home 已有用户自己的草稿时不覆盖（用户的话优先），只开页。
+// 真值（读码摸的，2026-12-27/28，别猜）：
+//   - 会话绑定：服务端按 thread metadata.botDm 解析发言 bot
+//     （server-go internal/server/bots.go resolveTurnBot/botAuthorForThread）；
+//     POST /api/bots/:id/dm/new（client.NewBotDM）建绑 bot 的 DM 线程
+//     （标题=bot 名、模型=bot 的模型），UpdateThread 可改标题；
+//     botDm 线程免自动归档（threadshttp/autoarchive.go），旧线程仍可 GET。
+//     所以每个分区各调一次 dm/new = 一条独立线程 = 一个分区一个对话。
+//   - 发送：共享 socket（a.socket）发 generate_response，
+//     帧体 {threadId, model?, userMessage:{role:"user",parts}}
+//     （bin/tui/api/websocket.ts:14 注释钉死；model 可省，线程自带模型）。
+//     与主界面 composer 同一帧型（composer_state.go cmpPayload）。
+//   - 回复：不做流式；轮询 GET /api/threads/:id（client.Thread）拿完整消息，
+//     助手回复落库后出现在 Messages 里。抽屉开着才轮询，关/切即停（gen 计数）。
 //
-// 红线：摘要只拼已加载到内存的数据（各分区包级单例 / cosPanel），不新发网络
-// 请求；不动 Alma 原有结构；不自动发送、不新造写操作。
+// 红线：分区摘要只拼内存数据（各分区包级单例 / cosPanel），除会话本身零新网络
+// 请求；只动 COS 自己的文件；审批永远是人在客户端亲手操作，bot 只答不动手。
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// cosAskAgentBtn 是分区头部的「问 Agent」按钮。Key 构造前用 Context.Key 设
-// （mygo 纪律：有状态控件构造后 .Key() 会 panic）。
-func (a *App) cosAskAgentBtn(c *ui.Context, key, prompt string) ui.Element {
+// cosAskBotID 是 COS 助手 bot（2026-12-27 实测 POST /api/bots 所建，
+// slug cos，SOUL=COS API 真值纪律，留档 docs/cos-assistant-soul.md）。
+const cosAskBotID = "bot_6c4a78679a"
+
+const (
+	cosAskPollInterval = 1500 * time.Millisecond // 抽屉开着才轮询
+	cosAskMaxMessages  = 30                      // 抽屉最多渲染最近 30 条
+	cosAskHTTPTimeout  = 15 * time.Second
+)
+
+// cosAskState 抽屉状态（包级单例；不动 cosPanel 结构体）。
+// 一个分区一条线程（thr），切分区切对话；msgs 是轮询回来的服务端消息。
+type cosAskState struct {
+	open    bool
+	section string
+	thr     map[string]string
+	msgs    map[string][]api.Message
+	pending string // 最近发出、尚未落库的用户消息（乐观气泡）
+	input   string
+	busy    bool // 线程创建/首条发送中
+	err     string
+	gen     int // 开/关/切分区 +1；旧轮询循环见到就走
+}
+
+var cosAskSt *cosAskState
+
+// cosAskGet 懒建单例（只在主线程路径调用：视图与开关抽屉）。
+func cosAskGet() *cosAskState {
+	if cosAskSt == nil {
+		cosAskSt = &cosAskState{thr: map[string]string{}, msgs: map[string][]api.Message{}}
+	}
+	return cosAskSt
+}
+
+// cosAskAgentBtn 分区头部的「问 Agent」按钮：开/关页内对话抽屉。
+// Key 构造前用 Context.Key 设（mygo 纪律：有状态控件构造后 .Key() 会 panic）。
+func (a *App) cosAskAgentBtn(c *ui.Context, s *cosPanel, key, section, prompt string) ui.Element {
 	return ui.Button(c.Key(key), "问 Agent").OnClick(func() {
-		a.cosAskAgentOpen(prompt)
+		a.cosAskToggle(s, section, prompt)
 	})
 }
 
-// cosAskAgentOpen 开 Alma 新对话并预填 prompt（不自动发送）。
-func (a *App) cosAskAgentOpen(prompt string) {
-	if a.draft[""] == "" {
-		a.draft[""] = prompt
+// cosAskToggle 开抽屉（本分区没线程就建线程并把上下文摘要自动发出）；
+// 再点本分区的「问 Agent」收起。
+func (a *App) cosAskToggle(s *cosPanel, section, prompt string) {
+	st := cosAskGet()
+	if st.open && st.section == section {
+		st.gen++
+		st.open = false
+		return
 	}
-	a.navigate("")
+	st.gen++
+	gen := st.gen
+	st.open, st.section, st.err, st.pending = true, section, "", ""
+	if st.thr[section] != "" {
+		st.input = ""
+		a.cosAskPollLoop(s, section, gen)
+		return
+	}
+	st.busy = true
+	go a.cosAskEnsureThread(s, section, prompt, gen)
+}
+
+// cosAskEnsureThread 建本分区的 COS 助手线程（dm/new + 改标题），
+// 然后把上下文摘要作为第一条用户消息自动发出（页内对话没有「去确认」的机会，
+// 自动发出是交互的一部分；发出前乐观气泡先显示）。
+func (a *App) cosAskEnsureThread(s *cosPanel, section, prompt string, gen int) {
+	st := cosAskGet()
+	c := a.client
+	if c == nil {
+		a.cosMutateState(s, func() {
+			if st.gen != gen {
+				return
+			}
+			st.busy, st.err = false, "Alma 服务未就绪，稍后再试"
+		})
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), cosAskHTTPTimeout)
+		tid, err := c.NewBotDM(ctx, cosAskBotID)
+		if err == nil {
+			// 标题按设计：COS 助手 · <分区>（dm/new 只给 bot 名，改一下）。
+			if _, err2 := c.UpdateThread(ctx, tid, map[string]any{
+				"title": "COS 助手 · " + cosAskSectionLabel(section),
+			}); err2 != nil {
+				err = err2
+			}
+		}
+		cancel()
+		a.cosMutateState(s, func() {
+			if st.gen != gen {
+				return // 已关/已切：线程不记不发
+			}
+			st.busy = false
+			if err != nil {
+				st.err = "会话创建失败：" + err.Error()
+				return
+			}
+			st.thr[section], st.pending, st.err = tid, prompt, ""
+		})
+		if err != nil {
+			return
+		}
+		a.cosAskSend(s, section, tid, prompt, gen, true)
+	}()
+}
+
+// cosAskSend 经共享 socket 发一轮 generate_response（与主界面 composer 同帧型）。
+// first=true 是自动发出的首条（失败要清乐观气泡并如实报错）。
+func (a *App) cosAskSend(s *cosPanel, section, threadID, text string, gen int, first bool) {
+	sock, c := a.socket, a.client
+	if sock == nil || c == nil {
+		a.cosMutateState(s, func() {
+			if st := cosAskGet(); st.gen == gen {
+				st.pending, st.err = "", "Alma 服务未连接，发送失败"
+			}
+		})
+		return
+	}
+	payload := map[string]any{
+		"threadId": threadID,
+		"userMessage": map[string]any{
+			"role":  "user",
+			"parts": []api.Part{{Type: "text", Text: text}},
+		},
+	}
+	go func() {
+		err := sock.Send(a.ctxOrBg(), "generate_response", payload)
+		a.cosMutateState(s, func() {
+			st := cosAskGet()
+			if st.gen != gen {
+				return
+			}
+			if err != nil {
+				if first {
+					st.pending = ""
+				}
+				st.err = "发送失败：" + err.Error()
+			}
+		})
+	}()
+}
+
+// cosAskSubmit 输入框「发送」：把用户输入发进当前分区线程。
+func (a *App) cosAskSubmit(s *cosPanel) {
+	st := cosAskGet()
+	text := strings.TrimSpace(st.input)
+	if text == "" || st.busy {
+		return
+	}
+	tid := st.thr[st.section]
+	if tid == "" {
+		return // 线程还没建好（开着抽屉等创建），建好后首条会自动发
+	}
+	gen := st.gen
+	st.input, st.pending, st.err = "", text, ""
+	a.cosAskSend(s, st.section, tid, text, gen, false)
+}
+
+// cosAskPollLoop 抽屉开着才轮询：1.5s 一次拿线程完整消息整体覆盖；
+// 关抽屉/切分区（gen 变）即停。流式不做，完整消息即可。
+func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int) {
+	c := a.client
+	if c == nil {
+		return
+	}
+	tid := cosAskGet().thr[section]
+	if tid == "" {
+		return
+	}
+	go func() {
+		for {
+			time.Sleep(cosAskPollInterval)
+			if st := cosAskGet(); st.gen != gen || !st.open || st.section != section {
+				return
+			}
+			ctx, cancel := context.WithTimeout(a.ctxOrBg(), cosAskHTTPTimeout)
+			twm, err := c.Thread(ctx, tid)
+			cancel()
+			a.cosMutateState(s, func() {
+				st := cosAskGet()
+				if st.gen != gen {
+					return
+				}
+				if err != nil {
+					st.err = "消息拉取失败：" + err.Error()
+					return
+				}
+				st.err = ""
+				st.msgs[section] = twm.Messages
+				// 服务端已落库那条用户消息 → 乐观气泡退役（按文本对账）。
+				if st.pending != "" {
+					for _, m := range twm.Messages {
+						if m.Message.Role == "user" && cosAskTextOf(m) == st.pending {
+							st.pending = ""
+							break
+						}
+					}
+				}
+			})
+		}
+	}()
+}
+
+// cosAskDrawerView 内容区底部的对话抽屉：占 40%，分区内容压缩到上方继续可见。
+func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	st := cosAskGet()
+	if !st.open {
+		return
+	}
+	ui.Column(c.Key("cos-ask-drawer")).FillWidth().Shrink(0).HeightPercent(40).
+		BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+		// 头：COS 助手 · <分区> + 收起
+		ui.Row(c).FillWidth().Shrink(0).Padding(8, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "COS 助手 · "+cosAskSectionLabel(st.section)).
+				FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			ui.Button(c.Key("cos-ask-close"), "收起").Shrink(0).OnClick(func() {
+				st.gen++
+				st.open = false
+			})
+		})
+		if st.err != "" {
+			cosErrLine(c, p, st.err)
+		}
+		if st.busy {
+			cosLoadingLine(c, p)
+		}
+		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			ui.Column(c).Padding(4, 12, 8, 12).Children(func() {
+				msgs := st.msgs[st.section]
+				if len(msgs) > cosAskMaxMessages {
+					msgs = msgs[len(msgs)-cosAskMaxMessages:]
+				}
+				for _, m := range msgs {
+					if txt := cosAskTextOf(m); strings.TrimSpace(txt) != "" {
+						a.cosAskBubble(c, p, m.Message.Role == "user", txt)
+					}
+				}
+				if st.pending != "" {
+					a.cosAskBubble(c, p, true, st.pending)
+				}
+			})
+		})
+		// 底：输入框 + 发送（TextInput 有状态：Key 必须构造前用 Context.Key 设）
+		ui.Row(c).FillWidth().Shrink(0).Padding(4, 12, 10, 12).AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.TextInput(c.Key("cos-ask-input"), &st.input).Grow(1).MinWidth(0)
+			ui.Button(c.Key("cos-ask-send"), "发送").Shrink(0).OnClick(func() { a.cosAskSubmit(s) })
+		})
+	})
+}
+
+// cosAskBubble 一条消息气泡：用户右对齐（次色底），助手左对齐（弱色底），全走 palette。
+func (a *App) cosAskBubble(c *ui.Context, p *theme.Palette, user bool, text string) {
+	bg := p.Muted
+	if user {
+		bg = p.Secondary
+	}
+	row := ui.Row(c).FillWidth().Margin(4, 0, 0, 0)
+	if user {
+		row.Justify(ui.End)
+	}
+	row.Children(func() {
+		ui.Column(c).MaxWidthPercent(85).Padding(8).Radius(radiusMd).Background(bg).Children(func() {
+			ui.Text(c, text).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Wrap()
+		})
+	})
+}
+
+// cosAskTextOf 取一条消息的正文（只拼 text 部分；工具/推理部分不展示）。
+func cosAskTextOf(m api.Message) string {
+	var out []string
+	for _, pt := range m.Message.Parts {
+		if pt.Type == "text" && strings.TrimSpace(pt.Text) != "" {
+			out = append(out, pt.Text)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// cosAskSectionLabel 分区显示名（抽屉标题与线程标题用）。
+func cosAskSectionLabel(section string) string {
+	switch section {
+	case cosSecApprovals:
+		return "审批"
+	case cosSecTodo:
+		return "待办"
+	case cosSecBrief:
+		return "今日运营"
+	case cosSecKPI:
+		return "运营 KPI"
+	case cosSecOrders:
+		return "订单监控"
+	case cosSecAlerts:
+		return "报警通知"
+	case cosSecLearning:
+		return "学习闭环"
+	case cosSecLedger:
+		return "决策账"
+	}
+	return section
 }
 
 // cosAskTenant 取当前租户名（没名字退回租户 id，再没有如实说未知——不编）。
@@ -48,12 +348,12 @@ func cosAskTenant(s *cosPanel) string {
 	return "未知租户"
 }
 
-// cosAskJoin 拼行（去掉尾部空行）。
+// cosAskJoin 拼行。
 func cosAskJoin(lines ...string) string {
 	return strings.Join(lines, "\n")
 }
 
-// ---- 各分区摘要（只拼内存数据；每个最多列 3 条明细，多了说剩余条数）----
+// ---- 各分区上下文摘要（只拼内存数据；明细最多列 3 条，多了说剩余条数）----
 
 // cosAskPromptApprovals 审批：待批数 + 前 3 张的 action/金额。
 func (a *App) cosAskPromptApprovals(s *cosPanel) string {

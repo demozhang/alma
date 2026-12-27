@@ -235,6 +235,10 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				default:
 					a.cosApprovalsContent(c, s, p)
 				}
+				// 页内对话抽屉（单 E）：开着就占底部 40%，分区内容压缩到上方继续可见。
+				if cosAskGet().open {
+					a.cosAskDrawerView(c, s, p)
+				}
 			})
 		})
 	})
@@ -430,7 +434,7 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	}
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, fmt.Sprintf("待批 %d 张", len(s.approvals))).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		a.cosAskAgentBtn(c, "cos-ask-approvals", a.cosAskPromptApprovals(s))
+		a.cosAskAgentBtn(c, s, "cos-ask-approvals", cosSecApprovals, a.cosAskPromptApprovals(s))
 	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		for _, ap := range s.approvals {
@@ -458,7 +462,7 @@ func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, fmt.Sprintf("待办 %d 条（L2 处置 %d）", in.Total, in.Levels["L2"])).
 			FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		a.cosAskAgentBtn(c, "cos-ask-todo", a.cosAskPromptTodo(s))
+		a.cosAskAgentBtn(c, s, "cos-ask-todo", cosSecTodo, a.cosAskPromptTodo(s))
 	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		for _, it := range in.Items {
@@ -518,7 +522,7 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	bf := s.brief
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Justify(ui.End).Children(func() {
-		a.cosAskAgentBtn(c, "cos-ask-brief", a.cosAskPromptBrief(s))
+		a.cosAskAgentBtn(c, s, "cos-ask-brief", cosSecBrief, a.cosAskPromptBrief(s))
 	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
