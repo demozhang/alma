@@ -830,6 +830,25 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 		ui.Text(c, "会签").FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 0, 0)
 		ui.Text(c, "暂无会签（后端就绪后显示多模型建议与异议）").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		// AI 诊断（①）：带对象的一次诊断——结论落审批右列（AI 辅助位）；未诊断给「诊断」钮。
+		diagKey := "ap-" + ap.ID
+		prompt := cosDiagPromptApproval(*ap)
+		var dAccept func()
+		dLabel := ""
+		if lbl, ok := cosApprDiagAccept(s, *ap, cosDiagGet().verdict[diagKey]); ok {
+			dLabel = lbl
+			if lbl == "驳回" {
+				dAccept = func() { a.cosDecide(s, ap.ID, false) }
+			} else {
+				dAccept = func() { a.cosDecide(s, ap.ID, true) }
+			}
+		}
+		if !a.cosDiagLine(c, s, p, cosSecApprovals, diagKey, prompt, dLabel, dAccept) {
+			ui.Row(c).FillWidth().Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "AI 诊断").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
+				a.cosDiagBtn(c, s, p, cosSecApprovals, diagKey, prompt)
+			})
+		}
 		// 理由可编辑（默认回落 s.origin+批准/驳回；空=默认）；Key 构造前设。
 		if !expired {
 			ui.TextInput(c.Key(s.key("appr-reason-"+ap.ID)), cosApprReason(s, *ap)).FillWidth().
@@ -945,81 +964,121 @@ func (a *App) cosInboxDoAction(s *cosPanel, act cosInboxAction) {
 func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.Palette) {
 	l2 := it.Bucket == "stuck" || it.Priority >= 3
 	notify := cosTodoNotifyBuckets[it.Bucket] // 三桶标签（空=非通知桶）
-	ui.Column(c.Key("todo-"+it.RefID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
-		Radius(radiusSm).Border(1, p.Border).Children(func() {
+	card := ui.Column(c.Key("todo-"+it.RefID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
+		Radius(radiusSm).Border(1, p.Border)
+	card.Children(func() {
+		// 行1（Linear 式干净行）：标题 + 徽标 + 计时（SLA 变色：>24h 琥珀 >72h 红）。
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 			ui.Text(c, it.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if l2 {
-				// L2=需要你处置=警告语义（橙，单 Y 状态色统一）。
+				// L2=需要你处置=警告语义（橙）。
 				g2Badge(c, "L2 处置", cvIndAmber(p), ui.Color{}, p.Border)
 			}
 			if notify != "" {
-				// 三桶徽标（词汇表内）：待回复/接力闸=琥珀（卡着别人），待复核=灰（流程环节）。
 				if it.Bucket == "review" {
 					g2Badge(c, notify, p.MutedForeground, ui.Color{}, p.Border)
 				} else {
 					g2Badge(c, notify, cvIndAmber(p), ui.Color{}, p.Border)
 				}
 			}
+			ui.Text(c, cosAgeLabel(it.AgeMinutes)+"前").FontSize(textXs).
+				TextColor(cosSLAInk(p, it.AgeMinutes)).Shrink(0).MaxLines(1)
 		})
 		hasSummary := strings.TrimSpace(it.Summary) != ""
 		key := "todo-full-" + it.RefID
 		full := cosapprUI().expanded[key]
 		if hasSummary {
-			// 摘要默认最多 3 行；展开全文开关移到底部同行（创始人 2026-12-27 截图：
-			// Column 里裸 Button 被拉满整行成了大横条，丑）——底行右侧的小文字钮。
+			// 摘要默认 1 行（干净）；展开全文后在卡内 Wrap（点击 hover 区的「展开全文」）。
 			if full {
 				ui.Text(c, it.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 			} else {
-				ui.Text(c, it.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
+				ui.Text(c, fmt.Sprintf("%s · %s", cosTodoBucketLabel(it.Bucket), firstLine(it.Summary))).
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1).Ellipsis("…")
 			}
+		} else {
+			ui.Text(c, cosTodoBucketLabel(it.Bucket)).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 		}
-		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-			// 桶名用中文（基准：raw 字段名不上屏）；未知桶如实原样。
-			ui.Text(c, fmt.Sprintf("%s · %s 前", cosTodoBucketLabel(it.Bucket), cosAgeLabel(it.AgeMinutes))).
-				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			if hasSummary {
-				tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(0, 0, 6, 0).
-					Label(map[bool]string{true: "收起", false: "展开全文"}[full])
-				tb.Children(func() {
-					ui.Text(c, map[bool]string{true: "收起", false: "展开全文"}[full]).
-						FontSize(textXs).TextColor(p.MutedForeground)
-				})
-				if tb.Clicked() {
-					st := cosapprUI()
-					if st.expanded[key] {
-						delete(st.expanded, key)
-					} else {
-						st.expanded[key] = true
-					}
-				}
-			}
-			// 服务端提供的处置动作按列表渲染（两步确认）——待办分区与工作台共用
-			// cosInboxActionButtons 单源（创始人 2026-12-27「能处理的就在这个桌面端处理」）。
-			a.cosInboxActionButtons(c, s, it)
-			if it.DraftApprovalID != "" {
-				ui.Button(c, "去审批").Key("todo-go-" + it.RefID).OnClick(func() {
-					// 2'6 处理闭环：直达该审批（双栏选中+右列详情即展开），并记回跳。
-					ast := cosapprUI()
-					ast.selected = it.DraftApprovalID
-					ast.pendingReturn = cosSecApprovals
-					// 如实回落：引用的审批不在待批列表（实测 50 条待办里 1 条已不在）
-					// 就说不在，别让用户对着第一张卡猜。双栏的回落选第一张仍生效。
-					found := false
-					for _, ap := range s.approvals {
-						if ap.ID == it.DraftApprovalID {
-							found = true
-							break
+		// hover 才出动作（Linear）：默认干净；鼠标进来（或已在确认态/展开态）才显按钮行。
+		if card.Hovered() || full || cosTodoConfirming(it) {
+			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+				if hasSummary {
+					tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(0, 0, 6, 0).
+						Label(map[bool]string{true: "收起", false: "展开全文"}[full])
+					tb.Children(func() {
+						ui.Text(c, map[bool]string{true: "收起", false: "展开全文"}[full]).
+							FontSize(textXs).TextColor(p.MutedForeground)
+					})
+					if tb.Clicked() {
+						st := cosapprUI()
+						if st.expanded[key] {
+							delete(st.expanded, key)
+						} else {
+							st.expanded[key] = true
 						}
 					}
-					if !found {
-						s.note = "该待办的审批 " + it.DraftApprovalID + " 不在待批列表（可能已处理或已过期），已展示第一张待批"
-					}
-					a.cosEnterSection(s, cosSecApprovals)
-				})
-			}
-		})
+				}
+				// AI 诊断（①）：带对象的一次诊断（复用底部对话框线程）。
+				a.cosDiagBtn(c, s, p, cosSecTodo, "todo-"+it.RefID, cosDiagPromptTodo(it))
+				// 服务端提供的处置动作（两步确认）——待办分区与工作台共用单源。
+				a.cosInboxActionButtons(c, s, it)
+				if it.DraftApprovalID != "" {
+					ui.Button(c, "去审批").Key("todo-go-" + it.RefID).OnClick(func() {
+						// 2'6 处理闭环：直达该审批（双栏选中+右列详情即展开），并记回跳。
+						ast := cosapprUI()
+						ast.selected = it.DraftApprovalID
+						ast.pendingReturn = cosSecApprovals
+						found := false
+						for _, ap := range s.approvals {
+							if ap.ID == it.DraftApprovalID {
+								found = true
+								break
+							}
+						}
+						if !found {
+							s.note = "该待办的审批 " + it.DraftApprovalID + " 不在待批列表（可能已处理或已过期），已展示第一张待批"
+						}
+						a.cosEnterSection(s, cosSecApprovals)
+					})
+				}
+			})
+		}
+		// 诊断行（①AI 诊断）：已诊断/诊断中/失败 → 常显（结论 + [采纳][看依据]）。
+		diagKey := "todo-" + it.RefID
+		prompt := cosDiagPromptTodo(it)
+		var accept func()
+		acceptLabel := ""
+		if act, ok := cosTodoDiagAccept(it, cosDiagGet().verdict[diagKey]); ok {
+			act := act
+			accept = func() { a.cosInboxDoAction(s, act) }
+			acceptLabel = act.Label
+		}
+		a.cosDiagLine(c, s, p, cosSecTodo, diagKey, prompt, acceptLabel, accept)
 	})
+}
+
+// cosTodoConfirming 该待办是否处于某种确认/展开态（hover 动作行需保持可见，
+// 否则鼠标移向确认钮时行消失）。纯读 UI 状态。
+func cosTodoConfirming(it cosInboxItem) bool {
+	st := cosapprUI()
+	for k := range st.expanded {
+		if strings.HasPrefix(k, "todo-act-"+it.RefID) || strings.HasPrefix(k, "diag-ok-todo-"+it.RefID) ||
+			k == "todo-full-"+it.RefID {
+			return true
+		}
+	}
+	return false
+}
+
+// cosSLAInk SLA 计时变色（大厂取经 P1）：>72h 红（超期），>24h 琥珀（该管了），
+// 其余 Muted。age 单位分钟。
+func cosSLAInk(p *theme.Palette, ageMinutes int) ui.Color {
+	switch {
+	case ageMinutes >= 72*60:
+		return p.Destructive
+	case ageMinutes >= 24*60:
+		return cvIndAmber(p)
+	}
+	return p.MutedForeground
 }
 
 // cosInboxActionButtons 一条待办的服务端处置动作（两步确认）——待办分区与
