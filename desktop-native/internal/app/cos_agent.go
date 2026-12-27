@@ -433,8 +433,10 @@ func (a *App) cosAskBarView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			})
 	})
 	// 点输入框即展开消息流（创始人：「点输入框/发消息即展开消息流」）。
+	// section 取页面当前分区 s.section，不是抽屉自己的 st.section——后者首开时
+	// 为空串，导致标题「COS 助手 ·」截断+线程串错（创始人 2026-12-27 真机报）。
 	if ta.Valid() && ta.Focused() && !st.open {
-		a.cosAskOpenFor(s, st.section, "")
+		a.cosAskOpenFor(s, s.section, "")
 	}
 }
 
@@ -620,6 +622,12 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				if genHint {
 					ui.Text(c, "COS 助手正在查数据/思考…").FontSize(textXs).LineHeight(lhXs).
 						TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
+				}
+				// 空态提示：既没消息也没在生成/待发，给一行引导——创始人 2026-12-27
+				// 真机报「大片空白」：展开后没内容不能只是一片白。
+				if len(all) == 0 && st.pending == "" && !genHint && !st.busy && st.err == "" {
+					ui.Text(c, "问这个分区的数据：直接输入，或点上面卡片的「问助手」带上上下文。").
+						FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
 				}
 			})
 		})
