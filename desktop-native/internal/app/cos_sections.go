@@ -781,7 +781,9 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				Delta:       cosMetricDelta(ro.Count, ro.PreviousDayCount, ro.DeltaPercent),
 				Directional: true, Up: ro.Delta >= 0, GoodUp: true},
 			{Label: "金额", Value: fmt.Sprintf("¥%.2f", ro.AmountTotal)},
-			{Label: "存量签收率", Value: fmt.Sprintf("%.1f%%", ex.SignedRate*100),
+			// SignedRate 后端已是百分数（52.7 而非 0.527，2026-12-27 盛包真机实测：
+			// 指标带曾再乘 100 显成 5270.0%）——直接用，不再乘。
+			{Label: "存量签收率", Value: fmt.Sprintf("%.1f%%", ex.SignedRate),
 				Delta: fmt.Sprintf("已签收 %d / 存量 %d", ex.Signed, ex.ActiveOrders)},
 			{Label: "人工待办占比", Value: fmt.Sprintf("%.0f%%", float64(wf.ManualPending)/float64(maxF(wf.Total, 1))*100),
 				Delta: fmt.Sprintf("人工待办 %d / 流程 %d", wf.ManualPending, wf.Total)},
