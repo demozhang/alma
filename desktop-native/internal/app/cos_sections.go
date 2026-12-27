@@ -41,8 +41,12 @@ func decodeJSONBody(r io.Reader, v any) error { return json.NewDecoder(r).Decode
 func (a *App) cosAfterLoginMain(s *cosPanel) {
 	a.cosAvailEnsure(s) // 登录后即探当前租户的数据源可用性（cos_avail.go，幂等）
 	go func() {
+		want, _ := s.client.tenantInfo()
 		in, err := s.client.inbox()
 		a.cosMutateState(s, func() {
+			if cur, _ := s.client.tenantInfo(); cur != want {
+				return // 租户守卫
+			}
 			if err == nil {
 				s.inbox = in
 			}
@@ -509,8 +513,12 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 	case cosSecTodo:
 		if s.inbox == nil && s.inboxErr == "" {
 			go func() {
+				want, _ := s.client.tenantInfo()
 				in, err := s.client.inbox()
 				a.cosMutateState(s, func() {
+					if cur, _ := s.client.tenantInfo(); cur != want {
+						return // 租户守卫
+					}
 					if err != nil {
 						s.inboxErr = err.Error()
 						return
@@ -555,6 +563,7 @@ func (a *App) cosRefreshMain(s *cosPanel) {
 	a.cosMutateState(s, func() { s.loading, s.err, s.note = true, "", "" })
 	a.cosRefreshSectionData(s)
 	go func() {
+		want, _ := s.client.tenantInfo() // 租户守卫：切走后旧结果不回写
 		list, err1 := s.client.pending()
 		in, err2 := s.client.inbox()
 		var bf *cosBrief
@@ -566,6 +575,9 @@ func (a *App) cosRefreshMain(s *cosPanel) {
 			return // 阶段三：会话过期自愈回登录页
 		}
 		a.cosMutateState(s, func() {
+			if cur, _ := s.client.tenantInfo(); cur != want {
+				return
+			}
 			s.loading = false
 			if err1 != nil {
 				s.err = err1.Error()
@@ -662,9 +674,13 @@ func (a *App) cosSetTenant(s *cosPanel, next cosTenant) {
 		a.cosAvailEnsure(s)    // 新租户首次进入探一次数据源可用性（cos_avail.go，幂等）
 	})
 	go func() {
+		want := next.ID // 租户守卫：切走后旧请求结果不得回写（创始人「2个企业数据又混了」）
 		list, err := s.client.pending()
 		in, _ := s.client.inbox()
 		a.cosMutateState(s, func() {
+			if cur, _ := s.client.tenantInfo(); cur != want {
+				return
+			}
 			if err == nil {
 				s.approvals = list
 			}

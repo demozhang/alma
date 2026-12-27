@@ -699,8 +699,13 @@ func (a *App) cosRefresh(s *cosPanel) {
 
 // cosFetchInto 拉待批列表写进状态（调用方已置 loading，在主线程回调里清）。
 func (a *App) cosFetchInto(s *cosPanel) {
+	want, _ := s.client.tenantInfo() // 租户守卫：切走后旧结果不回写
 	list, err := s.client.pending()
 	a.cosMutateState(s, func() {
+		if cur, _ := s.client.tenantInfo(); cur != want {
+			s.loading = false
+			return
+		}
 		s.loading = false
 		if err != nil {
 			s.err = err.Error()
