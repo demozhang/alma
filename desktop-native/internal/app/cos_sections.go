@@ -239,7 +239,9 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	})
 }
 
-// cosNavRail 左窄导航：三项 + 角标（待批数、L2 数）。
+// cosNavRail 左窄导航：八分区 + 角标。
+// 角标口径（钉死，2026-12-27 阶段一）：角标=需要你处理的条数——
+// 审批=待批数、待办=L2 处置数、报警=失败巡检数；其余分区无角标。
 func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	nav := ui.Column(c.Key("cos-nav")).Shrink(0).Width(132).FillHeight().Padding(8, 6, 8, 8).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
@@ -333,8 +335,11 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 }
 
 // cosRefreshMain 刷新当前分区 + 角标数据（审批数、待办数）。
+// 顶栏「刷新」是唯一刷新入口（分区内重复刷新按钮已删）：先按当前分区
+// 触发对应 fetch（渲染线程同步调，同各分区旧刷新按钮），再进原有 goroutine。
 func (a *App) cosRefreshMain(s *cosPanel) {
 	a.cosMutateState(s, func() { s.loading, s.err, s.note = true, "", "" })
+	a.cosRefreshSectionData(s)
 	go func() {
 		list, err1 := s.client.pending()
 		in, err2 := s.client.inbox()
@@ -358,6 +363,28 @@ func (a *App) cosRefreshMain(s *cosPanel) {
 			}
 		})
 	}()
+}
+
+// cosRefreshSectionData 按当前分区刷对应数据（五个数据分区各自复用所在分区
+// 文件的 fetch 入口，保持各自 goroutine + cosMutateState 回写的现有风格）；
+// 只碰当前分区状态，不清别的分区。approvals/todo/brief 由 cosRefreshMain
+// 的 goroutine 直接拉，不走这里。
+func (a *App) cosRefreshSectionData(s *cosPanel) {
+	switch s.section {
+	case cosSecKPI:
+		st := coskpiGet()
+		st.data, st.dataErr = nil, "" // 作废当前值让 Ensure 重拉；历史趋势保留，失败时 coskpiLoad 如实报错
+		a.coskpiEnsure(s)
+	case cosSecOrders:
+		cosordersSt = nil // 同旧刷新按钮：作废重拉（含同租户出错标记）
+		a.cosordersEnsure(s)
+	case cosSecAlerts:
+		a.cosalertsFetch(s)
+	case cosSecLearning:
+		a.coslearningFetch(s)
+	case cosSecLedger:
+		a.cosledgerFetch(s)
+	}
 }
 
 // cosCycleTenant 顶栏「换租户」：循环到下一个可访问租户，重拉当前视图。
