@@ -161,3 +161,19 @@ func TestCosAskRuleJumpToBoard(t *testing.T) {
 		t.Fatalf("R6 has no workflow template, want no jump, got %q", got)
 	}
 }
+
+func TestCosAlertMatchesOwner(t *testing.T) {
+	if !cosAlertMatchesOwner("仓管/运营履约", "仓管") || !cosAlertMatchesOwner("仓管/运营履约", "运营履约") {
+		t.Fatal("shared owner must match both roles")
+	}
+	if cosAlertMatchesOwner("财务", "仓管") {
+		t.Fatal("财务 must not match 仓管")
+	}
+	if !cosAlertMatchesOwner("财务", "") || !cosAlertMatchesOwner("", " ") {
+		t.Fatal("empty filter must match everything")
+	}
+	got := cosAlertOwners("仓管 / 运营履约 ")
+	if len(got) != 2 || got[0] != "仓管" || got[1] != "运营履约" {
+		t.Fatalf("split owners wrong: %v", got)
+	}
+}
