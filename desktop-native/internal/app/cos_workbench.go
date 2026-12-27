@@ -260,6 +260,7 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		}
 		ui.Column(c).Padding(12).Children(func() {
 			cosEmptyLine(c, p, "都办完了 ✓ —— 新审批、待办和 @ 你的消息会出现在这里；底部对话框随时问助手")
+			a.cosWbAlertsSection(c, s, p)
 		})
 		return
 	}
@@ -318,6 +319,8 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			if shown == 0 {
 				cosEmptyLine(c, p, "这档筛选下没有卡 —— 点「全部」看所有要办")
 			}
+			// 异常摘要（只读指引）：放底部，不计入要你办/chips（只盛包有数据源）。
+			a.cosWbAlertsSection(c, s, p)
 		})
 	})
 }

@@ -24,6 +24,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -93,10 +95,15 @@ type cosKPIChange struct {
 	Improved        *bool    `json:"improved"`
 }
 
+type cosKPIMetricSnap struct {
+	Value *float64 `json:"value"`
+}
+
 type cosKPISnapshot struct {
-	PeriodKey string `json:"period_key"`
-	State     string `json:"state"`
-	Headline  string `json:"headline"`
+	PeriodKey string                      `json:"period_key"`
+	State     string                      `json:"state"`
+	Headline  string                      `json:"headline"`
+	Metrics   map[string]cosKPIMetricSnap `json:"metrics"` // 实测每期快照带 37 个指标 {value, display, …}
 }
 
 type cosKPIHistory struct {
@@ -315,9 +322,10 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
 				})
 			})
-			// 维度指标
+			// 维度指标（迷你趋势数据源：daily 快照 ≥2 期才给；1 期/周 → 无）
+			kpiTrends := cosKPITrends(st.hist)
 			for _, dim := range k.Dimensions {
-				a.coskpiDimCard(c, dim, p)
+				a.coskpiDimCard(c, dim, p, kpiTrends)
 			}
 			// 规则命中排行（按命中数降序）
 			a.coskpiRuleCard(c, k.RuleHits, p)
@@ -346,17 +354,171 @@ func coskpiStateLabel(state string) string {
 }
 
 // coskpiDimCard 一个维度的指标列表：标签 + 当前值（缺的标「缺」不补 0）+ 建议目标。
-func (a *App) coskpiDimCard(c *ui.Context, dim cosKPIDimension, p *theme.Palette) {
-	a.cosBriefCard(c, p, func() {
-		// 运营 IA 紧凑：标题 600、指标行距 5→3。
-		ui.Text(c, dim.Name).FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
-		for _, m := range dim.Metrics {
-			a.coskpiMetricRow(c, m, p)
+// ---- KPI 图表化纯函数（2026-12-28 派单①）----
+
+// cosKPIParseTarget 解析 target 串：「≥80%」「≤20%」「0 单」「0 项」「0%」→ 数字 + 方向；
+// 「新鲜」这类非数字目标 → ok=false（不画条，如实不编）。
+func cosKPIParseTarget(target string) (num float64, symDir string, ok bool) {
+	t := strings.TrimSpace(target)
+	if t == "" {
+		return 0, "", false
+	}
+	for _, p := range []struct{ s, d string }{{"≥", "higher"}, {">=", "higher"}, {"≤", "lower"}, {"<=", "lower"}, {">", "higher"}, {"<", "lower"}} {
+		if strings.HasPrefix(t, p.s) {
+			symDir = p.d
+			t = strings.TrimSpace(strings.TrimPrefix(t, p.s))
+			break
+		}
+	}
+	// 取开头数字（可带小数）
+	i := 0
+	for i < len(t) && (t[i] >= '0' && t[i] <= '9' || t[i] == '.') {
+		i++
+	}
+	if i == 0 {
+		return 0, "", false
+	}
+	v, err := strconv.ParseFloat(t[:i], 64)
+	if err != nil {
+		return 0, "", false
+	}
+	return v, symDir, true
+}
+
+// cosKPIAttain 指标目标达成：value vs target（方向取 metric.direction，缺省用目标符号）。
+// 返回 ratio(0..100)/met/ok。规则：达标=100%；未达=接近度（higher: v/t；lower: t/v，
+// t=0 → 0，v=0 → 100）；无 target / 目标不可解析 / 值为 null → ok=false（不画条不编）。
+func cosKPIAttain(value *float64, direction, target string) (ratio float32, met bool, ok bool) {
+	if value == nil {
+		return 0, false, false
+	}
+	tv, symDir, pok := cosKPIParseTarget(target)
+	if !pok {
+		return 0, false, false
+	}
+	dir := direction
+	if dir != "higher" && dir != "lower" {
+		dir = symDir
+	}
+	v := *value
+	switch dir {
+	case "higher":
+		met = v >= tv
+		if met {
+			return 100, true, true
+		}
+		if tv > 0 {
+			ratio = float32(v / tv * 100)
+		}
+	case "lower":
+		met = v <= tv
+		if met {
+			return 100, true, true
+		}
+		if tv > 0 && v > 0 {
+			ratio = float32(tv / v * 100)
+		}
+	default:
+		// 无方向（direction=none 且目标无 ≥/≤ 符号）：只按「达到目标数」判 met（如 0 单）。
+		met = v == tv
+		if met {
+			return 100, true, true
+		}
+		return 0, false, true
+	}
+	if ratio < 0 {
+		ratio = 0
+	}
+	if ratio > 100 {
+		ratio = 100
+	}
+	return ratio, false, true
+}
+
+// cosKPIDimConclusion 维度卡结论：「履约结果 · 1/6 达标」（只算有目标且可算的指标；
+// 0 个可算 → 空串，调用方只显维度名，不编）。纯函数，测试靶。
+func cosKPIDimConclusion(dim cosKPIDimension) string {
+	met, total := 0, 0
+	for _, m := range dim.Metrics {
+		_, okM, ok := cosKPIAttain(m.Value, m.Direction, m.Target)
+		if !ok {
+			continue
+		}
+		total++
+		if okM {
+			met++
+		}
+	}
+	if total == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s · %d/%d 达标", dim.Name, met, total)
+}
+
+// cosKPITrends 从 daily 快照序列抽各指标迷你趋势（≥2 个有效值才给；1 期/非 daily/
+// 周不给，不编）。快照按 period_key 升序。纯函数，测试靶。
+func cosKPITrends(h *cosKPIHistory) map[string][]float64 {
+	if h == nil || h.Granularity != coskpiGranDaily || len(h.Snapshots) < 2 {
+		return nil
+	}
+	snaps := append([]cosKPISnapshot(nil), h.Snapshots...)
+	sort.SliceStable(snaps, func(i, j int) bool { return snaps[i].PeriodKey < snaps[j].PeriodKey })
+	out := map[string][]float64{}
+	for k := range snaps[0].Metrics {
+		var vals []float64
+		for _, sn := range snaps {
+			if m, ok := sn.Metrics[k]; ok && m.Value != nil {
+				vals = append(vals, *m.Value)
+			}
+		}
+		if len(vals) >= 2 {
+			out[k] = vals
+		}
+	}
+	return out
+}
+
+// cosKpiSpark 迷你趋势条（与指标带同款：3px 宽小柱，按最大值归一，高 12）。
+func cosKpiSpark(c *ui.Context, p *theme.Palette, vals []float64) {
+	if len(vals) < 2 {
+		return
+	}
+	maxv := 0.0
+	for _, v := range vals {
+		if v > maxv {
+			maxv = v
+		}
+	}
+	if maxv <= 0 {
+		return
+	}
+	row := ui.Row(c).Shrink(0).Height(12).AlignItems(ui.End).Gap(1).Margin(0, 6, 0, 0)
+	row.Children(func() {
+		for _, v := range vals {
+			h := float32(v / maxv * 12)
+			if h < 1 {
+				h = 1
+			}
+			ui.Box(c).Width(3).Height(h).Radius(1).Background(p.MutedForeground.Alpha(0.45))
 		}
 	})
 }
 
-func (a *App) coskpiMetricRow(c *ui.Context, m cosKPIMetric, p *theme.Palette) {
+func (a *App) coskpiDimCard(c *ui.Context, dim cosKPIDimension, p *theme.Palette, trends map[string][]float64) {
+	a.cosBriefCard(c, p, func() {
+		// 维度卡顶部一句结论（如「履约结果 · 1/6 达标」；无目标指标则只显维度名）。
+		hdr := dim.Name
+		if cc := cosKPIDimConclusion(dim); cc != "" {
+			hdr = cc
+		}
+		ui.Text(c, hdr).FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+		for _, m := range dim.Metrics {
+			a.coskpiMetricRow(c, m, p, trends[m.Key])
+		}
+	})
+}
+
+func (a *App) coskpiMetricRow(c *ui.Context, m cosKPIMetric, p *theme.Palette, trend []float64) {
 	// 值：unavailable 标「缺」；proxy 加「代理」标；其余直接用后端 display。
 	fg := p.MutedForeground
 	val := m.Display
@@ -370,13 +532,33 @@ func (a *App) coskpiMetricRow(c *ui.Context, m cosKPIMetric, p *theme.Palette) {
 	if m.Target != "" {
 		tag = "目标 " + m.Target
 	}
-	ui.Row(c).FillWidth().Margin(3, 0, 0, 0).Children(func() {
-		ui.Text(c, m.Label).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+	ui.Row(c).FillWidth().Margin(3, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, m.Label).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		// 迷你趋势（daily ≥2 期才给；cosKPITrends 已过滤）
+		cosKpiSpark(c, p, trend)
 		ui.Text(c, val).FontSize(textXs).TextColor(fg).Shrink(0).MaxLines(1)
 		if tag != "" {
 			ui.Text(c, tag).FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Shrink(0).MaxLines(1)
+		} else {
+			// 无目标：不画条，如实标「无目标」不编目标。
+			ui.Text(c, "无目标").FontSize(textXs).TextColor(p.MutedForeground.Alpha(0.8)).Margin(6, 0, 0, 0).Shrink(0).MaxLines(1)
 		}
 	})
+	// 目标达成条（值 vs 目标）：达标绿 / 未达琥珀；无目标/值为空/目标不可解析 → 不画条（上面已有「缺」/「无目标」）。
+	if m.Status != "unavailable" {
+		if ratio, met, ok := cosKPIAttain(m.Value, m.Direction, m.Target); ok {
+			ink := cvIndAmber(p)
+			if met {
+				ink = cosIndGreen(p)
+			}
+			track := ui.Row(c).FillWidth().Height(4).Radius(2).Background(p.MutedForeground.Alpha(0.12)).Margin(2, 0, 0, 0)
+			track.Children(func() {
+				if ratio > 0 {
+					ui.Box(c).WidthPercent(ratio).Height(4).Radius(2).Background(ink)
+				}
+			})
+		}
+	}
 }
 
 // coskpiRuleCard 规则命中排行：文本条形（数量正比），mygo 没有图表库。
