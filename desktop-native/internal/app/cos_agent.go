@@ -473,12 +473,13 @@ func (a *App) cosAskCardBtn(c *ui.Context, s *cosPanel, key, section, prompt str
 	})
 }
 
-// cosAskRuleJump 规则→分区跳转映射（Lead 拍板 2026-12-28：R4/R5 类→订单监控；
-// 其余规则语义不明，不猜——没有跳转按钮，只有问助手）。
+// cosAskRuleJump 规则→分区跳转映射。2026-12-28 创始人「点击处理的位置不对」→
+// 改成带规则过滤进流程看板：那才有这一规则实例的步骤/断点/推进（人点+回读）。
+// 有流程模板的规则 = R1/R2/R3/R4/R5/R7/R8/R9/R10/R11（R6 同步中断无模板 → 不跳）。
 func cosAskRuleJump(rule string) string {
 	switch strings.TrimSpace(rule) {
-	case "R4", "R5":
-		return cosSecOrders
+	case "R1", "R2", "R3", "R4", "R5", "R7", "R8", "R9", "R10", "R11":
+		return cosSecBoard
 	}
 	return ""
 }

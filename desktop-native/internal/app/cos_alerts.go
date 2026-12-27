@@ -183,6 +183,39 @@ type cosalertsState struct {
 	fetching bool // 渲染线程同步置位，防重复起 goroutine
 	err      string
 	data     *cosAlertsData
+	// ownerFilter 按分工筛：只看某个角色的规则卡（空=全部）。创始人 2026-12-28
+	// 「运营和其他角色根据自己分工在客户端处理自己的任务」。
+	ownerFilter string
+}
+
+// cosAlertOwnerOrder 分工角色（真值：alerts rules[].owner 实测出现过的值；owner 可能
+// 是「仓管/运营履约」共管 → 共管规则在两个角色下都出现）。
+var cosAlertOwnerOrder = []string{"运营履约", "仓管", "供应经理", "财务", "数据运维", "运营+司机"}
+
+// cosAlertOwners 一条规则的负责角色（按 / 拆开去空白）。
+func cosAlertOwners(owner string) []string {
+	parts := strings.Split(owner, "/")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// cosAlertMatchesOwner 规则是否归该角色（空筛选=全部）。纯函数，测试靶。
+func cosAlertMatchesOwner(owner, filter string) bool {
+	f := strings.TrimSpace(filter)
+	if f == "" {
+		return true
+	}
+	for _, o := range cosAlertOwners(owner) {
+		if o == f {
+			return true
+		}
+	}
+	return false
 }
 
 var cosalertsSt *cosalertsState
@@ -273,6 +306,8 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			// 结构对齐 KPI 形态（右缘贴边根治）：Padding(12) 包裹+侧距归零。
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
+				// 按分工筛（角色 chips）：各角色只看自己负责的规则卡。
+				a.cosAlertsOwnerChips(c, p, al.Alerts)
 				// 当前报警（error 在前）；头部带重算时间（generated_at，空则不编）
 				alHead := "当前报警"
 				if ts := strings.TrimSpace(al.GeneratedAt); ts != "" {
@@ -283,8 +318,17 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					ui.Text(c, "当前没有规则命中 ✓").FontSize(textBody).TextColor(p.MutedForeground).
 						Margin(0, 0, 10, 0)
 				}
+				shown := 0
 				for _, r := range cosalertsSortRules(al.Alerts) {
+					if !cosAlertMatchesOwner(r.Owner, cosalertsGetState().ownerFilter) {
+						continue
+					}
+					shown++
 					a.cosAlertsRuleCard(c, s, p, r)
+				}
+				if shown == 0 {
+					ui.Text(c, "该角色当前没有命中的规则 ✓").FontSize(textBody).
+						TextColor(p.MutedForeground).Margin(0, 0, 10, 0)
 				}
 				// 最近通知（失败在前，其余保持后端顺序：新→旧）
 				a.cosAlertsSectionHead(c, p, "最近通知（只列有业务进展或失败）", len(wf.Notifications))
@@ -306,6 +350,52 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 			})
 		})
+	})
+}
+
+// cosAlertsOwnerChips 按分工筛 chips：全部 + 各角色（计数=该角色负责的规则数）。
+func (a *App) cosAlertsOwnerChips(c *ui.Context, p *theme.Palette, rules []cosAlertRule) {
+	st := cosalertsGetState()
+	counts := map[string]int{"": len(rules)}
+	for _, r := range rules {
+		for _, o := range cosAlertOwners(r.Owner) {
+			counts[o]++
+		}
+	}
+	opts := []string{""}
+	for _, o := range cosAlertOwnerOrder {
+		if counts[o] > 0 {
+			opts = append(opts, o)
+		}
+	}
+	row := ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Margin(2, 0, 6, 0)
+	row.Children(func() {
+		for _, o := range opts {
+			o := o
+			label := "全部 " + itoa(counts[""])
+			if o != "" {
+				label = o + " " + itoa(counts[o])
+			}
+			b := ui.ButtonBase(c.Key("alerts-owner-"+o)).Shrink(0).Radius(999).
+				Padding(3.25, 9.75).AlignItems(ui.Center).Label(label)
+			active := st.ownerFilter == o
+			switch {
+			case active:
+				b.Background(p.Primary.Alpha(0.12))
+			case b.Hovered():
+				b.Background(p.Muted.Alpha(0.6))
+			}
+			b.Children(func() {
+				ink := p.MutedForeground
+				if active {
+					ink = p.Primary
+				}
+				ui.Text(c, label).FontSize(textXs).TextColor(ink).MaxLines(1)
+			})
+			if b.Clicked() && st.ownerFilter != o {
+				st.ownerFilter = o
+			}
+		}
 	})
 }
 
@@ -372,7 +462,11 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 					ui.Text(c, "去处理").FontSize(textXs).TextColor(p.Primary)
 				})
 				if jb.Clicked() {
-					a.cosEnterSection(s, jump)
+					if jump == cosSecBoard {
+						a.cosboardOpenRule(s, r.Rule)
+					} else {
+						a.cosEnterSection(s, jump)
+					}
 				}
 			}
 		})

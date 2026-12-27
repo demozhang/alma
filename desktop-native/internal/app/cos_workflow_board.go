@@ -43,6 +43,14 @@ import (
 
 const cosSecBoard = "board"
 
+// 催办（@仓管）用的频道与对口账号（2026-12-28 实测）：#订单·履约 是履约主频道；
+// 成员目录里 盛包仓管 = shengbao-warehouse@cos.local（display_name「盛包仓管」）。
+// slack 的 post_message 按「@display_name」子串识别 mention（服务端真值）。
+const (
+	cosBoardChannelSlug      = "orders"
+	cosBoardMentionWarehouse = "盛包仓管"
+)
+
 // ---- 数据模型（只声明视图用到的字段，其余交给 json 忽略）----
 
 type cosBoardStep struct {
@@ -129,7 +137,7 @@ type cosBoardResp struct {
 // 实例带 steps/history 可能顶到）——本方法自管 8MB 上限，404 翻译同口径。
 // status 非空 → 按状态过滤分页（2026-12-28 起 GET 透传 status，服务层在计数/
 // 分页前过滤；不传 = 与旧行为一致的全量列表）。
-func (c *cosClient) cosBoardPage(limit, offset int, status string) (*cosBoardResp, error) {
+func (c *cosClient) cosBoardPage(limit, offset int, status, rule string) (*cosBoardResp, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
@@ -140,6 +148,9 @@ func (c *cosClient) cosBoardPage(limit, offset int, status string) (*cosBoardRes
 		tenant, cosAlertsPlugin, limit, offset)
 	if st := strings.TrimSpace(status); st != "" {
 		path += "&status=" + url.QueryEscape(st)
+	}
+	if r := strings.TrimSpace(rule); r != "" {
+		path += "&rule_id=" + url.QueryEscape(r)
 	}
 	resp, err := c.do("GET", path, nil)
 	if err != nil {
@@ -345,15 +356,41 @@ type cosboardState struct {
 	colOff  map[string]int
 	colBusy map[string]bool
 	colErr  map[string]string
+
+	// rule 非空 = 只看某规则的实例（「去处理」从规则卡跳进来时设；清除回全量）。
+	rule    string
+	mention map[string]*cosboardMention // 实例 id → @催办表单
+}
+
+// cosboardMention 「@催办」小表单状态（人点：草稿→发送到 #订单·履约）。
+type cosboardMention struct {
+	open   bool
+	inited bool
+	text   string
+	busy   bool
+	err    string
 }
 
 var cosboardSt *cosboardState
 
 func cosboardGetState() *cosboardState {
 	if cosboardSt == nil {
-		cosboardSt = &cosboardState{expanded: map[string]bool{}, adv: map[string]*cosboardAdv{}}
+		cosboardSt = &cosboardState{expanded: map[string]bool{}, adv: map[string]*cosboardAdv{}, mention: map[string]*cosboardMention{}}
 	}
 	return cosboardSt
+}
+
+// mentionFor 取（懒建）某实例的 @催办表单状态。
+func (st *cosboardState) mentionFor(id string) *cosboardMention {
+	if st.mention == nil {
+		st.mention = map[string]*cosboardMention{}
+	}
+	m := st.mention[id]
+	if m == nil {
+		m = &cosboardMention{}
+		st.mention[id] = m
+	}
+	return m
 }
 
 // advFor 取（懒建）某实例的推进表单状态。
@@ -391,7 +428,8 @@ func (a *App) cosboardFetch(s *cosPanel) {
 	cur, _ := s.client.tenantInfo()
 	st.fetching, st.loading, st.err = true, true, ""
 	go func() {
-		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return s.client.cosBoardPage(50, 0, "") })
+		rule := st.rule
+		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return s.client.cosBoardPage(50, 0, "", rule) })
 		if err != nil && a.cosAuthGone(s, err) {
 			return // 401 自愈回登录页
 		}
@@ -406,6 +444,7 @@ func (a *App) cosboardFetch(s *cosPanel) {
 			st.adv = map[string]*cosboardAdv{}
 			st.colOff = cosBoardInitColOff(resp.Instances)
 			st.colBusy, st.colErr = map[string]bool{}, map[string]string{}
+			st.mention = map[string]*cosboardMention{}
 		})
 	}()
 }
@@ -439,7 +478,8 @@ func (a *App) cosboardColMore(s *cosPanel, statusKey string) {
 	st.colBusy[statusKey], st.colErr[statusKey] = true, ""
 	off, client := st.colOff[statusKey], s.client
 	go func() {
-		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return client.cosBoardPage(50, off, statusKey) })
+		rule := st.rule
+		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return client.cosBoardPage(50, off, statusKey, rule) })
 		if err != nil && a.cosAuthGone(s, err) {
 			return
 		}
@@ -512,6 +552,14 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, "流程看板（点卡展开步骤/断点；可推进步人点+确认）").
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			if st.rule != "" {
+				ui.Text(c, "仅看 "+st.rule).FontSize(textXs).FontWeight(600).TextColor(p.Primary).Shrink(0).MaxLines(1)
+				cb := ui.ButtonBase(c.Key(s.key("board-clear-rule"))).Shrink(0).Label("清除筛选")
+				cb.Children(func() { ui.Text(c, "清除筛选 ✕").FontSize(textXs).TextColor(p.MutedForeground) })
+				if cb.Clicked() {
+					a.cosboardClearRule(s)
+				}
+			}
 			ui.Text(c, fmt.Sprintf("已加载 %d / 共 %d 条", st.loaded, data.Total)).
 				FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			ui.Button(c, "刷新").Key(s.key("board-refresh")).Shrink(0).
@@ -723,7 +771,144 @@ func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in co
 		if in.CanAdvance && in.Status == "in_progress" {
 			a.cosboardAdvanceBox(c, s, p, in)
 		}
+		// 一键 @仓管 催办（创始人 2026-12-28 拍板）：草稿 → 人点发送 → 发到 #订单·履约。
+		if in.Status == "in_progress" {
+			a.cosboardMentionBox(c, s, p, in)
+		}
 	})
+}
+
+// cosBoardMentionDraft @催办草稿（纯函数，测试靶）：@盛包仓管 + 流程名 + 单号 +
+// 当前步骤。不改源端、不发外网——就是一条频道消息。
+func cosBoardMentionDraft(in cosBoardInstance) string {
+	name := strings.TrimSpace(in.WorkflowName)
+	if name == "" {
+		name = strings.TrimSpace(in.RuleID)
+	}
+	s := "@" + cosBoardMentionWarehouse + " 请跟进：" + name + " · 单号 " + strings.TrimSpace(in.ObjectID)
+	if step := strings.TrimSpace(in.CurrentStepName); step != "" {
+		s += "（当前步骤：" + step + "）"
+	}
+	return s + " —— 承诺 OS 流程看板"
+}
+
+// cosBoardPostMessage 发一条频道消息（人点发送；POST /slack/channels/{slug}/messages，
+// 服务端按 @display_name 识别 mention）。既有端点，不新造写口。
+func (c *cosClient) cosBoardPostMessage(slug, text string) error {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return fmt.Errorf("未登录")
+	}
+	body, _ := json.Marshal(map[string]any{"text": text})
+	path := "/v1/tenants/" + tenant + "/slack/channels/" + url.PathEscape(slug) + "/messages"
+	resp, err := c.do("POST", path, body)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return cosIntentErr(resp.StatusCode, raw)
+	}
+	return nil
+}
+
+// cosboardMentionBox 「@盛包仓管 催办」小表单（in_progress 才画）：点一下展开草稿
+// （可改）→ 「发送」人点 → 发到 #订单·履约；成功 toast，失败 RFC7807 原样显示。
+func (a *App) cosboardMentionBox(c *ui.Context, s *cosPanel, p *theme.Palette, in cosBoardInstance) {
+	// 角色闸：viewer 只读——催办不画。
+	if s.client != nil && !s.client.cosCanOperate() {
+		return
+	}
+	st := cosboardGetState()
+	mt := st.mentionFor(in.ID)
+	if !mt.open {
+		b := ui.ButtonBase(c.Key(s.key("board-mention-" + in.ID))).Shrink(0).Label("@催办")
+		b.Children(func() {
+			ui.Text(c, "@盛包仓管 催办（发到 #订单·履约）").FontSize(textXs).TextColor(p.Primary)
+		})
+		if b.Clicked() {
+			mt.open, mt.err = true, ""
+			if !mt.inited {
+				mt.text, mt.inited = cosBoardMentionDraft(in), true
+			}
+		}
+		return
+	}
+	ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.TextInput(c.Key(s.key("board-mention-text-"+in.ID)), &mt.text).Grow(1).MinWidth(0).
+				Placeholder("要发到 #订单·履约 的消息")
+			if mt.busy {
+				ui.Text(c, "发送中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			} else {
+				gb := ui.PrimaryButton(c, "发送").Key(s.key("board-mention-send-" + in.ID))
+				gb.Shrink(0)
+				if gb.Clicked() {
+					a.cosboardMentionSend(s, mt)
+				}
+			}
+			cb := ui.ButtonBase(c.Key(s.key("board-mention-cancel-" + in.ID))).Shrink(0).Label("取消")
+			cb.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
+			if cb.Clicked() {
+				mt.open = false
+			}
+		})
+		ui.Text(c, "发到 #订单·履约 · 提及：盛包仓管 · 发布人=你（人点才发）").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1)
+		if mt.err != "" {
+			ui.Text(c, mt.err).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		}
+	})
+}
+
+// cosboardMentionSend 发送 @催办 草稿（人点）。
+func (a *App) cosboardMentionSend(s *cosPanel, mt *cosboardMention) {
+	if mt.busy {
+		return
+	}
+	text := strings.TrimSpace(mt.text)
+	if text == "" {
+		mt.err = "消息不能为空"
+		return
+	}
+	mt.busy, mt.err = true, ""
+	client := s.client
+	go func() {
+		err := client.cosBoardPostMessage(cosBoardChannelSlug, text)
+		a.cosMutateState(s, func() {
+			mt.busy = false
+			if err != nil {
+				mt.err = err.Error()
+				return
+			}
+			mt.open, mt.inited, mt.text = false, false, ""
+			s.note = "已发到 #订单·履约（@盛包仓管 催办）"
+		})
+	}()
+}
+
+// cosboardOpenRule 「去处理」：带规则过滤进流程看板（创始人 2026-12-28「点击处理的
+// 位置不对」——流程实例的推进/回读才在这；清 filter 后是全量看板）。
+func (a *App) cosboardOpenRule(s *cosPanel, rule string) {
+	st := cosboardGetState()
+	st.rule = strings.TrimSpace(rule)
+	st.data = nil
+	a.cosEnterSection(s, cosSecBoard)
+}
+
+// cosboardClearRule 清除规则过滤（回全量看板）。
+func (a *App) cosboardClearRule(s *cosPanel) {
+	st := cosboardGetState()
+	if st.rule == "" {
+		return
+	}
+	st.rule = ""
+	st.data = nil
+	st.fetching = false
+	a.cosboardFetch(s)
 }
 
 // cosboardNextStepName 当前步骤的下一步名称（纯函数，测试靶）：
@@ -749,6 +934,10 @@ func cosboardAdvanceAction(in cosBoardInstance) string {
 // cosboardAdvanceBox 可推进步的小表单：备注输入（可空）+「<advance_label>」按钮
 // → 两步确认（显示将进入的下一步「等待源端回读」）→ 确认后 POST；成功后整板重拉。
 func (a *App) cosboardAdvanceBox(c *ui.Context, s *cosPanel, p *theme.Palette, in cosBoardInstance) {
+	// 角色闸：viewer 只读——写钮不画（ops/owner 可推进）。
+	if s.client != nil && !s.client.cosCanOperate() {
+		return
+	}
 	st := cosboardGetState()
 	adv := st.advFor(in.ID)
 	lbl := strings.TrimSpace(in.AdvanceLabel)
