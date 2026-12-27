@@ -51,6 +51,21 @@ func cosAvailHiddenByErr(err error) bool {
 	return false
 }
 
+// cosAvailKeyUnload 「卸货确认」可用性键（不是分区——入口按钮用）：trip.unload 只在
+// 无人车租户启用（curl 实测：盛包 TEN-39A preview → 403 FEATURE_NOT_AVAILABLE
+// 「当前工作区未启用该功能。」；无人车 TEN-2304 → 200 eligible）；创始人「右边卸货
+// 确认是无人车的」。
+const cosAvailKeyUnload = "unload"
+
+// cosUnloadProbePlate 探测用无害车牌（只读 preview dry-run，不写库；任何合法车牌都行，
+// 结果是否 eligible 不影响判定——只看错误码）。
+const cosUnloadProbePlate = "鲁B30054T"
+
+// cosAvailUnloadHidden 卸货确认可用性判定——直接复用 cosAvailHiddenByErr 同一三态
+// （不造第二套）：200/nil → 可见；403（FEATURE_NOT_AVAILABLE）/404 → 隐藏；
+// 5xx/网络 → 可见（瞬时故障不藏入口）。纯函数，测试靶。
+func cosAvailUnloadHidden(err error) bool { return cosAvailHiddenByErr(err) }
+
 // cosAvailHiddenFor 该租户该分区是否应隐藏（未探完 → 不隐藏）。
 func cosAvailHiddenFor(tenant, sec string) bool {
 	cosAvailMu.Lock()
@@ -103,6 +118,11 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 		}
 		if _, err := s.client.mentions(100); cosAvailHiddenByErr(err) {
 			hidden[cosSecMentions] = true
+		}
+		// 卸货确认（trip.unload）：盛包 403 FEATURE_NOT_AVAILABLE → 隐藏入口按钮；
+		// 无人车 200 → 显示（cosAvailUnloadHidden 走同一三态规则）。
+		if _, err := s.client.intentUnloadPreview(cosUnloadProbePlate); cosAvailUnloadHidden(err) {
+			hidden[cosAvailKeyUnload] = true
 		}
 		a.cosMutateState(s, func() {
 			cosAvailMu.Lock()

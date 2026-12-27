@@ -464,6 +464,13 @@ func (a *App) cosUnloadMsgRow(c *ui.Context, s *cosPanel, p *theme.Palette, m co
 
 // cosUnloadEntryBtn 入口小按钮（工作台头部 + 订单分区头部共用）。
 func (a *App) cosUnloadEntryBtn(c *ui.Context, s *cosPanel, p *theme.Palette, key string) ui.Element {
+	// 按租户可用性显示（创始人「右边卸货确认是无人车的」）：trip.unload 只在无人车
+	// 租户启用——盛包探测到 403 FEATURE_NOT_AVAILABLE → cosAvailHiddenFor 为真 → 不画
+	// 入口（工作台头+订单分区头两颗都经此函数）。面板若已开着（旧状态）仍可打开，
+	// 提交时 403 如实显示不吞。
+	if cur, _ := s.client.tenantInfo(); cosAvailHiddenFor(cur, cosAvailKeyUnload) {
+		return ui.Element{}
+	}
 	b := ui.ButtonBase(c.Key(key)).Shrink(0).Radius(999).Padding(3.25, 9.75).
 		AlignItems(ui.Center).Label("卸货确认")
 	b.Children(func() { ui.Text(c, "卸货确认").FontSize(textXs).TextColor(p.MutedForeground) })
