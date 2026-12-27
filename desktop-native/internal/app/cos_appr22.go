@@ -46,6 +46,8 @@ type cosapprUIState struct {
 	tab           string            // "pending"（默认）| "done"
 	processed     *cosapprProcessed // 已处理 tab 数据（切 tab 拉一次+手动刷新联动）
 	wbFilter      string            // 工作台筛选 chip："" 全部 | overdue 超时 | auto/check/judge/none 分诊桶
+	wbFocus       bool              // 工作台「逐条处理」模式（Superhuman：一屏一条大卡+大按钮）
+	wbFocusKey    string            // 逐条处理当前卡 key（空/失效回落第一张）
 }
 
 var cosapprUISt *cosapprUIState

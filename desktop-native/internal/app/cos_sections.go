@@ -834,6 +834,42 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 		ui.Text(c, "会签").FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 0, 0)
 		ui.Text(c, "暂无会签（后端就绪后显示多模型建议与异议）").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		// 上下文折叠块（取经 P1·Zendesk 右列上下文）：时间线 + 来源证据，默认折叠。
+		ctxKey := "appr-ctx-" + ap.ID
+		ctxOpen := cosapprUI().expanded[ctxKey]
+		ctxBtn := ui.ButtonBase(c.Key(s.key(ctxKey))).Shrink(0).Margin(10, 0, 0, 0)
+		ctxBtn.Children(func() {
+			ui.Text(c, map[bool]string{true: "上下文 ▾", false: "上下文 ▸"}[ctxOpen]).
+				FontSize(textXs).TextColor(p.MutedForeground)
+		})
+		if ctxBtn.Clicked() {
+			ast := cosapprUI()
+			if ast.expanded[ctxKey] {
+				delete(ast.expanded, ctxKey)
+			} else {
+				ast.expanded[ctxKey] = true
+			}
+		}
+		if ctxOpen {
+			if strings.TrimSpace(ap.RequestedAt) != "" {
+				cosApprLine(c, p, "提出", cosApprTime(ap.RequestedAt))
+			}
+			if strings.TrimSpace(ap.ExpiresAt) != "" {
+				cosApprLine(c, p, "过期", cosApprTime(ap.ExpiresAt))
+			}
+			cosApprLine(c, p, "审批号", ap.ID)
+			if params, ok := ap.Payload["params"].(map[string]any); ok {
+				if src, ok := params["source"].(string); ok && src != "" {
+					cosApprLine(c, p, "来源", src)
+				}
+			}
+			if ar, ok := ap.Payload["autopilot_reason"].(string); ok && ar != "" {
+				cosApprLine(c, p, "提案原因", ar)
+			}
+			if rb, ok := ap.Payload["requested_by"].(string); ok && strings.TrimSpace(rb) != "" {
+				cosApprLine(c, p, "提出人", rb)
+			}
+		}
 		// AI 诊断（①）：带对象的一次诊断——结论落审批右列（AI 辅助位）；未诊断给「诊断」钮。
 		diagKey := "ap-" + ap.ID
 		prompt := cosDiagPromptApproval(*ap)
