@@ -144,13 +144,15 @@ type cosLedgerEvidence struct {
 
 // cosLedgerOutcomeData 是结果回写（cost/duration/quality 为 null = 未回写，不编造）。
 type cosLedgerOutcomeData struct {
-	CostCents      *int64   `json:"cost_cents"`
-	DurationSecs   *int64   `json:"duration_seconds"`
-	Quality        *string  `json:"quality"`
-	Note           string   `json:"note"`
-	HasAny         bool     `json:"has_any"`
-	Missing        []string `json:"missing"`
-	WritebackCount int      `json:"writeback_count"`
+	CostCents    *int64 `json:"cost_cents"`
+	DurationSecs *int64 `json:"duration_seconds"`
+	// Quality 真值是对象 {passed, detail}（2026-12-27 无人车真机实测炸过 string）；
+	// 夹具里是 null。UI 不直接渲染它，RawMessage 容忍任意形状，不炸解析。
+	Quality        json.RawMessage `json:"quality"`
+	Note           string          `json:"note"`
+	HasAny         bool            `json:"has_any"`
+	Missing        []string        `json:"missing"`
+	WritebackCount int             `json:"writeback_count"`
 }
 
 type cosLedgerCase struct {

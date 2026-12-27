@@ -179,7 +179,7 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 // cosMentionCard 一条提及：发送人 · 频道 · 时间 + 正文（Wrap 最多 3 行）
 // + 「去控制台看上下文」（创始人单 X：WebView 兜底口子现成）。
 func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it cosMention) {
-	ui.Column(c.Key("mention-"+it.ID)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
+	ui.Column(c.Key("mention-"+it.ID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, orDash(it.Sender)).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)

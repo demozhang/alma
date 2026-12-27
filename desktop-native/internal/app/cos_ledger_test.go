@@ -258,12 +258,25 @@ func TestCosLedgerWritebackNotWired(t *testing.T) {
 	}
 	// 案例级 outcome_data：null = 未回写（不是 0）
 	c0 := ov.DecisionCases.Cases[0].OutcomeData
-	if c0.CostCents != nil || c0.DurationSecs != nil || c0.Quality != nil || c0.HasAny {
+	if c0.CostCents != nil || c0.DurationSecs != nil || c0.HasAny {
 		t.Fatalf("未回写案例：%+v", c0)
 	}
+	// quality 现在是 RawMessage（真值对象 {passed,detail} 2026-12-27 无人车实测；
+	// 夹具 null）：null 解成字面 "null"，对象/字符串都不得炸。
+	if got := strings.TrimSpace(string(c0.Quality)); got != "" && got != "null" {
+		t.Fatalf("未回写 quality 应为 null/空：%q", got)
+	}
 	c1 := ov.DecisionCases.Cases[1].OutcomeData
-	if c1.CostCents == nil || *c1.CostCents != 12500 || c1.Quality == nil || *c1.Quality != "passed" {
+	if c1.CostCents == nil || *c1.CostCents != 12500 || !strings.Contains(string(c1.Quality), "passed") {
 		t.Fatalf("已回写案例：%+v", c1)
+	}
+	// 真值形状回归：无人车租户的 outcome_data.quality 是对象（炸过 string 版）。
+	var od cosLedgerOutcomeData
+	if err := json.Unmarshal([]byte(`{"cost_cents":null,"duration_seconds":null,"quality":{"passed":true,"detail":"执行回读核验通过"},"note":""}`), &od); err != nil {
+		t.Fatalf("对象形状 quality 不得炸解析：%v", err)
+	}
+	if !strings.Contains(string(od.Quality), "执行回读核验通过") {
+		t.Fatalf("对象 quality 内容应保留：%s", od.Quality)
 	}
 }
 

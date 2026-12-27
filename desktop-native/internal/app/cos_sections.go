@@ -450,6 +450,37 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 // cosSetTenant 顶栏下拉直选（切片 2'4 任务 A，替掉旧 cosCycleTenant 循环）：
 // 切到选中租户、重拉当前视图，并把选中租户持久化进会话文件（任务 A.2：
 // saveSession 带 tenant，600 权限、不新增密钥；重启后 whoami 恢复）。
+// cosSwitchToShengbaoBtn 空态里的真动作按钮（创始人 2026-12-27「界面太丑」：
+// 空态不能只有一行「换到盛包租户可看」的说明，要给能点的按钮）。
+// 租户列表没加载到就如实提示走顶栏，不假装能切。
+func (a *App) cosSwitchToShengbaoBtn(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	found := -1
+	for i, t := range s.tenants {
+		if strings.Contains(t.Name, "盛包") {
+			found = i
+			break
+		}
+	}
+	if found < 0 {
+		ui.Text(c, "租户列表未加载，请用顶栏「换租户」").FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
+		return
+	}
+	b := ui.ButtonBase(c.Key("cos-switch-shengbao")).Shrink(0).Height(28).Radius(6).Padding(0, 12).
+		AlignItems(ui.Center).Label("换到盛包").Margin(8, 0, 0, 0)
+	fg := p.Foreground.Alpha(0.85)
+	if b.Hovered() {
+		b.Background(rowHover(p))
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
+	b.Children(func() {
+		ui.Text(c, "换到盛包").FontSize(textSm).TextColor(fg).MaxLines(1)
+	})
+	if b.Clicked() {
+		a.cosSetTenant(s, s.tenants[found])
+	}
+}
+
 func (a *App) cosSetTenant(s *cosPanel, next cosTenant) {
 	a.cosMutateState(s, func() {
 		for i, t := range s.tenants {
@@ -723,16 +754,19 @@ func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框。
 	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-		for _, it := range in.Items {
-			a.cosTodoCard(c, s, it, p)
-		}
+		// 结构对齐 KPI 形态（创始人 2026-12-27 报待办卡右缘贴边）：Padding(12) 包裹+卡片侧距归零。
+		ui.Column(c).FillWidth().Padding(12).Children(func() {
+			for _, it := range in.Items {
+				a.cosTodoCard(c, s, it, p)
+			}
+		})
 	})
 }
 
 func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.Palette) {
 	l2 := it.Bucket == "stuck" || it.Priority >= 3
 	notify := cosTodoNotifyBuckets[it.Bucket] // 三桶标签（空=非通知桶）
-	ui.Column(c.Key("todo-"+it.RefID)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
+	ui.Column(c.Key("todo-"+it.RefID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, it.Title).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
@@ -862,7 +896,8 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s.briefErr != "" {
 		ui.Column(c).Padding(12).Children(func() {
 			ui.Text(c, s.briefErr).FontSize(textBody).TextColor(p.MutedForeground)
-			ui.Text(c, "换到盛包租户可看今日运营（顶栏「换租户」）").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
+			ui.Text(c, "换到盛包租户可看今日运营").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
+			a.cosSwitchToShengbaoBtn(c, s, p)
 		})
 		return
 	}

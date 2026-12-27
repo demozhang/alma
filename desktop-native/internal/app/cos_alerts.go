@@ -251,8 +251,9 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Column(c).Children(func() {
 			cosErrLine(c, p, st.err)
 			if strings.Contains(st.err, "数据源") {
-				ui.Text(c, "换到盛包租户可看报警与通知（顶栏「换租户」）").FontSize(textXs).
+				ui.Text(c, "换到盛包租户可看报警与通知").FontSize(textXs).
 					TextColor(p.MutedForeground).Margin(0, 12, 0, 12)
+				ui.Row(c).FillWidth().Padding(0, 12, 0, 12).Children(func() { a.cosSwitchToShengbaoBtn(c, s, p) })
 			}
 			ui.Button(c, "重试").Key(s.key("alerts-retry")).Margin(0, 12, 12, 12).
 				OnClick(func() { a.cosalertsFetch(s) })
@@ -273,37 +274,40 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；逐卡有「问助手」。
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			// 当前报警（error 在前）；头部带重算时间（generated_at，空则不编）
-			alHead := "当前报警"
-			if ts := strings.TrimSpace(al.GeneratedAt); ts != "" {
-				alHead += " · 重算于 " + cosalertsTime(ts)
-			}
-			a.cosAlertsSectionHead(c, p, alHead, len(al.Alerts))
-			if len(al.Alerts) == 0 {
-				ui.Text(c, "当前没有规则命中 ✓").FontSize(textBody).TextColor(p.MutedForeground).
-					Margin(0, 12, 10, 12)
-			}
-			for _, r := range cosalertsSortRules(al.Alerts) {
-				a.cosAlertsRuleCard(c, s, p, r)
-			}
-			// 最近通知（失败在前，其余保持后端顺序：新→旧）
-			a.cosAlertsSectionHead(c, p, "最近通知（只列有业务进展或失败）", len(wf.Notifications))
-			if hidden := wf.HiddenNoop + wf.HiddenRoutine; hidden > 0 {
-				ui.Text(c, fmt.Sprintf("已隐藏 %d 条例行记录（无变化空跑 %d、例行建单/替代 %d），运行记录仍可审计",
-					hidden, wf.HiddenNoop, wf.HiddenRoutine)).
-					FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 12, 6, 12).Wrap()
-			}
-			if lr := wf.LastRun; lr != nil {
-				ui.Text(c, "最近一次巡检 "+cosalertsTime(lr.At)+"："+cosalertsLastRunLabel(lr)).
-					FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 12, 6, 12).Wrap()
-			}
-			if len(wf.Notifications) == 0 {
-				ui.Text(c, "最近没有需要关注的通知 ✓（值班 Agent 只在有业务进展（关单/重开/推进）或失败时通知）").
-					FontSize(textBody).TextColor(p.MutedForeground).Margin(0, 12, 10, 12).Wrap()
-			}
-			for _, n := range cosalertsSortNotes(wf.Notifications) {
-				a.cosAlertsNoteCard(c, s, p, n)
-			}
+			// 结构对齐 KPI 形态（右缘贴边根治）：Padding(12) 包裹+侧距归零。
+			ui.Column(c).FillWidth().Padding(12).Children(func() {
+				// 当前报警（error 在前）；头部带重算时间（generated_at，空则不编）
+				alHead := "当前报警"
+				if ts := strings.TrimSpace(al.GeneratedAt); ts != "" {
+					alHead += " · 重算于 " + cosalertsTime(ts)
+				}
+				a.cosAlertsSectionHead(c, p, alHead, len(al.Alerts))
+				if len(al.Alerts) == 0 {
+					ui.Text(c, "当前没有规则命中 ✓").FontSize(textBody).TextColor(p.MutedForeground).
+						Margin(0, 0, 10, 0)
+				}
+				for _, r := range cosalertsSortRules(al.Alerts) {
+					a.cosAlertsRuleCard(c, s, p, r)
+				}
+				// 最近通知（失败在前，其余保持后端顺序：新→旧）
+				a.cosAlertsSectionHead(c, p, "最近通知（只列有业务进展或失败）", len(wf.Notifications))
+				if hidden := wf.HiddenNoop + wf.HiddenRoutine; hidden > 0 {
+					ui.Text(c, fmt.Sprintf("已隐藏 %d 条例行记录（无变化空跑 %d、例行建单/替代 %d），运行记录仍可审计",
+						hidden, wf.HiddenNoop, wf.HiddenRoutine)).
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
+				}
+				if lr := wf.LastRun; lr != nil {
+					ui.Text(c, "最近一次巡检 "+cosalertsTime(lr.At)+"："+cosalertsLastRunLabel(lr)).
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
+				}
+				if len(wf.Notifications) == 0 {
+					ui.Text(c, "最近没有需要关注的通知 ✓（值班 Agent 只在有业务进展（关单/重开/推进）或失败时通知）").
+						FontSize(textBody).TextColor(p.MutedForeground).Margin(0, 0, 10, 0).Wrap()
+				}
+				for _, n := range cosalertsSortNotes(wf.Notifications) {
+					a.cosAlertsNoteCard(c, s, p, n)
+				}
+			})
 		})
 	})
 }
@@ -322,7 +326,7 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 	case "warn":
 		label, ink = "警告", cvIndAmber(p)
 	}
-	ui.Column(c.Key("alerts-rule-"+r.Rule)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
+	ui.Column(c.Key("alerts-rule-"+r.Rule)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, r.Rule+" "+r.Title).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
@@ -347,7 +351,7 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 
 func (a *App) cosAlertsNoteCard(c *ui.Context, s *cosPanel, p *theme.Palette, n cosWfNote) {
 	failed := n.Status != "ok"
-	ui.Column(c.Key("alerts-note-"+n.ID)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
+	ui.Column(c.Key("alerts-note-"+n.ID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, orDash(n.Title)).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
