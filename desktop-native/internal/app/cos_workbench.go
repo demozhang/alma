@@ -235,6 +235,12 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		}
 		// 卸货确认（照片→审批）入口：工作台头部小按钮（创始人「这个最好能操作，要不来回跳转」）。
 		a.cosUnloadEntryBtn(c, s, p, "unload-entry-wb")
+		// 被裁掉盛包专属分区（今日运营/订单/KPI/报警）的租户：工作台头一行提示 + inline
+		// 小钮「换到盛包」（cosSwitchToShengbaoBtn 全客户端仅此一处保留）。
+		if curT, _ := s.client.tenantInfo(); cosAvailHasShengbaoHidden(curT) {
+			ui.Text(c, "盛包专属数据已隐藏").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 4)
+			a.cosSwitchToShengbaoBtn(c, s, p)
+		}
 	})
 
 	// 卸货确认面板（两段：照片发起 + 客户群最近来料）——open 才画。

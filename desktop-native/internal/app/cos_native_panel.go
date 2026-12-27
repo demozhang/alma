@@ -752,6 +752,7 @@ func (a *App) cosDecide(s *cosPanel, id string, approve bool) {
 func (a *App) cosLogout(s *cosPanel) {
 	a.cosMutateState(s, func() {
 		s.authed, s.approvals, s.err, s.note = false, nil, "", ""
+		cosAvailReset() // 退出清可用性缓存（换账号重新探；换租户不真清——按租户键控）
 		if s.win == nil {
 			cosClearSections(s)
 		}

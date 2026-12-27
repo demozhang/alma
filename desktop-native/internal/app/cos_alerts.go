@@ -250,12 +250,7 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if st.err != "" {
 		ui.Column(c).Children(func() {
 			cosErrLine(c, p, st.err)
-			if strings.Contains(st.err, "数据源") {
-				ui.Row(c).AlignItems(ui.Center).Padding(0, 12, 0, 12).Children(func() {
-					ui.Text(c, "换到盛包租户可看报警与通知").FontSize(textXs).TextColor(p.MutedForeground)
-					a.cosSwitchToShengbaoBtn(c, s, p)
-				})
-			}
+			// 数据源不可用已被导航裁剪拦截（cos_avail.go）；可用租户的真实错误如实显示。
 			ui.Row(c).FillWidth().Padding(0, 12, 0, 0).Children(func() {
 				ui.Button(c, "重试").Key(s.key("alerts-retry")).Shrink(0).OnClick(func() { a.cosalertsFetch(s) })
 			})
