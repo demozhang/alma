@@ -403,9 +403,25 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		byCol[k] = append(byCol[k], in)
 	}
 	ui.Column(c.Key("cos-board")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Children(func() {
+		// 头部一行放完：「流程看板 · 只读」+ 已加载/总数 + 加载更多 + 刷新。
+		// （2026-12-28 真机：底部另起一行「已加载…加载更多」会被列内滚动区压住
+		// → 挪进头部，不再单占一行。）
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, "流程看板 · 只读（点卡展开步骤/断点）").
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			ui.Text(c, fmt.Sprintf("已加载 %d / 共 %d 条", st.loaded, data.Total)).
+				FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			if st.loaded < data.Total {
+				lbl := "加载更多"
+				if st.fetching {
+					lbl = "加载中…"
+				}
+				mb := ui.ButtonBase(c.Key(s.key("board-more"))).Shrink(0).Label(lbl)
+				mb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
+				if mb.Clicked() && !st.fetching {
+					a.cosboardMore(s)
+				}
+			}
 			ui.Button(c, "刷新").Key(s.key("board-refresh")).Shrink(0).
 				OnClick(func() { a.cosboardFetch(s) })
 		})
@@ -417,22 +433,6 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Padding(0, 12, 4, 12).AlignItems(ui.Start).Children(func() {
 			for _, col := range cols {
 				a.cosboardColumn(c, s, p, col, byCol[col.Key], data.Counts)
-			}
-		})
-		// 底部：已加载/总数如实 + 加载更多。
-		ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(8).Padding(0, 12, 8, 12).Children(func() {
-			ui.Text(c, fmt.Sprintf("已加载 %d / 共 %d 条", st.loaded, data.Total)).
-				FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
-			if st.loaded < data.Total {
-				lbl := "加载更多"
-				if st.fetching {
-					lbl = "加载中…"
-				}
-				mb := ui.ButtonBase(c.Key(s.key("board-more"))).Shrink(0).Label(lbl)
-				mb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
-				if mb.Clicked() && !st.fetching {
-					a.cosboardMore(s)
-				}
 			}
 		})
 	})
