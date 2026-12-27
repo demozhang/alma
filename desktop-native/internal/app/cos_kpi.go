@@ -123,9 +123,9 @@ func (c *cosClient) kpi() (*cosKPI, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		if resp.StatusCode == 404 {
-			return nil, fmt.Errorf("当前租户没有运营 KPI 数据源（盛包插件专属）")
+			return nil, cosErrf(404, "当前租户没有运营 KPI 数据源（盛包插件专属）")
 		}
-		return nil, fmt.Errorf("运营 KPI 拉取失败（HTTP %d）", resp.StatusCode)
+		return nil, cosErrf(resp.StatusCode, "运营 KPI 拉取失败（HTTP %d）", resp.StatusCode)
 	}
 	var out cosKPI
 	if err := decodeJSONBody(resp.Body, &out); err != nil {
@@ -152,9 +152,9 @@ func (c *cosClient) kpiHistory(granularity string) (*cosKPIHistory, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		if resp.StatusCode == 404 {
-			return nil, fmt.Errorf("当前租户没有运营 KPI 数据源（盛包插件专属）")
+			return nil, cosErrf(404, "当前租户没有运营 KPI 数据源（盛包插件专属）")
 		}
-		return nil, fmt.Errorf("KPI 历史拉取失败（HTTP %d）", resp.StatusCode)
+		return nil, cosErrf(resp.StatusCode, "KPI 历史拉取失败（HTTP %d）", resp.StatusCode)
 	}
 	var out cosKPIHistory
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
@@ -211,8 +211,12 @@ func (a *App) coskpiLoad(s *cosPanel, gran string) {
 	st := coskpiGet()
 	a.cosMutateState(s, func() { st.loading, st.histLoad = true, true })
 	go func() {
-		k, err1 := s.client.kpi()
-		h, err2 := s.client.kpiHistory(gran)
+		// 阶段三：网络错/5xx 退避重试 2 次；401 自愈回登录页。
+		k, err1 := cosFetchRetry2(func() (*cosKPI, error) { return s.client.kpi() })
+		if err1 != nil && a.cosAuthGone(s, err1) {
+			return
+		}
+		h, err2 := cosFetchRetry2(func() (*cosKPIHistory, error) { return s.client.kpiHistory(gran) })
 		a.cosMutateState(s, func() {
 			st.loading, st.histLoad = false, false
 			if err1 != nil {

@@ -235,13 +235,13 @@ func cosLearningError(action string, status int, body []byte) error {
 	code := strings.TrimSpace(e.Code)
 	switch {
 	case detail != "" && code != "":
-		return fmt.Errorf("%s失败（HTTP %d %s）：%s", action, status, code, detail)
+		return cosErrf(status, "%s失败（HTTP %d %s）：%s", action, status, code, detail)
 	case detail != "":
-		return fmt.Errorf("%s失败（HTTP %d）：%s", action, status, detail)
+		return cosErrf(status, "%s失败（HTTP %d）：%s", action, status, detail)
 	case code != "":
-		return fmt.Errorf("%s失败（HTTP %d %s）", action, status, code)
+		return cosErrf(status, "%s失败（HTTP %d %s）", action, status, code)
 	default:
-		return fmt.Errorf("%s失败（HTTP %d）", action, status)
+		return cosErrf(status, "%s失败（HTTP %d）", action, status)
 	}
 }
 
@@ -439,7 +439,10 @@ func (a *App) coslearningFetch(s *cosPanel) {
 	// fetching 在渲染线程同步置位（content 渲染中调用本函数），清除走 cosMutateState。
 	st.fetching, st.loading, st.err = true, true, ""
 	go func() {
-		ov, err := s.client.cosLearningOverview("")
+		ov, err := cosFetchRetry2(func() (*cosLearningOverview, error) { return s.client.cosLearningOverview("") })
+		if err != nil && a.cosAuthGone(s, err) {
+			return // 阶段三：401 自愈回登录页
+		}
 		a.cosMutateState(s, func() {
 			st.fetching, st.loading, st.tenant = false, false, cur
 			if err != nil {

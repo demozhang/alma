@@ -137,9 +137,9 @@ func (c *cosClient) cosShengbaoGet(path string) ([]byte, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		if resp.StatusCode == 404 {
-			return nil, fmt.Errorf("当前租户没有「报警与通知」数据源（盛包插件专属）")
+			return nil, cosErrf(404, "当前租户没有「报警与通知」数据源（盛包插件专属）")
 		}
-		return nil, fmt.Errorf("拉取失败（HTTP %d）", resp.StatusCode)
+		return nil, cosErrf(resp.StatusCode, "拉取失败（HTTP %d）", resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
@@ -218,10 +218,13 @@ func (a *App) cosalertsFetch(s *cosPanel) {
 	// 清除走 cosMutateState（主线程回调），不会重复起 goroutine。
 	st.fetching, st.loading, st.err = true, true, ""
 	go func() {
-		al, err := s.client.cosAlerts()
+		al, err := cosFetchRetry2(func() (*cosAlertsResp, error) { return s.client.cosAlerts() })
 		var wf *cosWfOverview
 		if err == nil {
-			wf, err = s.client.cosWfOverviewGET()
+			wf, err = cosFetchRetry2(func() (*cosWfOverview, error) { return s.client.cosWfOverviewGET() })
+		}
+		if err != nil && a.cosAuthGone(s, err) {
+			return // 阶段三：401 自愈回登录页
 		}
 		a.cosMutateState(s, func() {
 			st.fetching, st.loading, st.tenant = false, false, cur

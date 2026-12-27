@@ -214,12 +214,12 @@ func cosPropIntelError(action string, status int, body []byte) error {
 		what = string([]rune(what)[:200]) + "…"
 	}
 	if what == "" {
-		return fmt.Errorf("%s失败（HTTP %d）", action, status)
+		return cosErrf(status, "%s失败（HTTP %d）", action, status)
 	}
 	if e.Code != "" {
-		return fmt.Errorf("%s失败（HTTP %d %s）：%s", action, status, e.Code, what)
+		return cosErrf(status, "%s失败（HTTP %d %s）：%s", action, status, e.Code, what)
 	}
-	return fmt.Errorf("%s失败（HTTP %d）：%s", action, status, what)
+	return cosErrf(status, "%s失败（HTTP %d）：%s", action, status, what)
 }
 
 // cosPropIntelOverview 拉专有智能账总览（days 1-365、limit 1-100，越界按后端默认夹回）。
@@ -383,7 +383,12 @@ func (a *App) cosledgerFetch(s *cosPanel) {
 	// fetching 在渲染线程同步置位（content 渲染中调用本函数），清除走 cosMutateState。
 	st.fetching, st.loading, st.err = true, true, ""
 	go func() {
-		ov, err := s.client.cosPropIntelOverview(cosLedgerDays, cosLedgerLimit)
+		ov, err := cosFetchRetry2(func() (*cosPropIntelOverview, error) {
+			return s.client.cosPropIntelOverview(cosLedgerDays, cosLedgerLimit)
+		})
+		if err != nil && a.cosAuthGone(s, err) {
+			return // 阶段三：401 自愈回登录页
+		}
 		a.cosMutateState(s, func() {
 			st.fetching, st.loading, st.tenant = false, false, cur
 			if err != nil {
