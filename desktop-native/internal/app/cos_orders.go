@@ -208,7 +208,11 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	bd := st.board
-	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "订单到哪一步了：阶段分布 + 今日任务（备货/发货/验收/关单）").
+			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+	})
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 0, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "业务日 "+bd.BusinessDay+" · 更新于 "+cosalertsTime(bd.GeneratedAt)).
 			FontSize(11).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
 		// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；hero 卡有「问助手」。
@@ -233,49 +237,94 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					td.ReceiptsWritebackDone, td.WorkflowsClosed)).
 					FontSize(textSm).TextColor(p.Foreground)
 			})
-			// 存量阶段分布
+			// 存量阶段分布（运营 IA：横向色条一眼看结构 + 下方紧凑图例）
 			a.cosOrdersCard(c, p, func() {
-				ui.Text(c, fmt.Sprintf("存量 %d 单 · 阶段分布", bd.Stock.Total)).FontSize(textSm).TextColor(p.Foreground)
-				for _, sg := range bd.Stock.Stages {
-					ui.Text(c, fmt.Sprintf("%s %d", sg.Label, sg.Count)).
-						FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+				ui.Text(c, fmt.Sprintf("存量 %d 单 · 阶段分布", bd.Stock.Total)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+				// 横向分色条：段宽 ∝ 计数（total=0 不画不强求）。
+				if bd.Stock.Total > 0 && len(bd.Stock.Stages) > 0 {
+					bar := ui.Row(c).FillWidth().Height(8).Radius(4).Clip().Margin(6, 0, 0, 0)
+					bar.Children(func() {
+						tints := []ui.Color{p.Destructive, cvIndAmber(p), p.Primary, cosIndGreen(p), p.MutedForeground}
+						for i, sg := range bd.Stock.Stages {
+							if sg.Count <= 0 {
+								continue
+							}
+							w := float32(sg.Count) * 100 / float32(bd.Stock.Total)
+							ui.Box(c).WidthPercent(w).Height(8).Background(tints[i%len(tints)].Alpha(0.75))
+						}
+					})
 				}
+				// 图例：色点+label+计数（紧凑一行一项，自动换行）。
+				legend := ui.Row(c).FillWidth().Wrap().GapX(10).GapY(2).Margin(4, 0, 0, 0)
+				legend.Children(func() {
+					tints := []ui.Color{p.Destructive, cvIndAmber(p), p.Primary, cosIndGreen(p), p.MutedForeground}
+					for i, sg := range bd.Stock.Stages {
+						ui.Row(c).AlignItems(ui.Center).Gap(3).Children(func() {
+							ui.Box(c).Width(6).Height(6).Radius(3).Background(tints[i%len(tints)].Alpha(0.75))
+							ui.Text(c, fmt.Sprintf("%s %d", sg.Label, sg.Count)).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
+						})
+					}
+				})
 				ac := bd.Stock.Acceptance
 				ui.Text(c, fmt.Sprintf("验收面：已发货待验收 %d · 部分验收 %d · 已验收 %d（带回单 %d / 无回单 %d）",
 					ac.ShippedWaiting, ac.PartialSigned, ac.Signed, ac.SignedWithReceipt, ac.SignedWithoutRcpt)).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 			})
-			// 今日任务四卡（备货/发货/验收/关单）
-			for _, t := range bd.Tasks {
+			// 今日任务四卡（运营 IA：横向 4 小卡，Wrap 换行）——每卡：任务名+大数字+超期小字。
+			if len(bd.Tasks) > 0 {
+				trow := ui.Row(c).FillWidth().Wrap().Gap(8).Margin(0, 0, 8, 0)
+				trow.Children(func() {
+					for _, t := range bd.Tasks {
+						t := t
+						cell := ui.Column(c).MinWidth(150).Grow(1).Padding(10).Radius(radiusSm).Border(1, p.Border)
+						cell.Children(func() {
+							ui.Text(c, t.Label).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
+							ui.Text(c, fmt.Sprintf("%d 单", t.Count)).FontSize(20).FontWeight(600).TextColor(p.Foreground).Margin(2, 0, 0, 0)
+							lineCol := p.MutedForeground
+							if t.Overdue > 0 {
+								lineCol = p.Destructive
+							}
+							ui.Text(c, fmt.Sprintf("超期 %d · 今日到期 %d", t.Overdue, t.DueToday)).FontSize(textXs).TextColor(lineCol).MaxLines(1)
+							if t.Unscheduled > 0 {
+								ui.Text(c, fmt.Sprintf("未排期 %d", t.Unscheduled)).FontSize(textXs).TextColor(p.MutedForeground)
+							}
+						})
+					}
+				})
+				// 任务细节（规则命中/动作提示）收进紧凑一行卡，默认折叠。
 				a.cosOrdersCard(c, p, func() {
-					ui.Row(c).FillWidth().Children(func() {
-						ui.Text(c, "今日任务 · "+t.Label).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0)
-						ui.Text(c, fmt.Sprintf("%d 单", t.Count)).FontSize(textSm).TextColor(p.Foreground).Shrink(0)
-					})
-					// 每张卡固定显示超期/今日到期（0 也如实写出）；未排期有才加。
-					// 超期>0 红色（错误语义，单 Y 状态色统一）；其余灰。
-					parts := []string{
-						fmt.Sprintf("超期 %d", t.Overdue),
-						fmt.Sprintf("今日到期 %d", t.DueToday),
-					}
-					if t.Unscheduled > 0 {
-						parts = append(parts, fmt.Sprintf("未排期 %d", t.Unscheduled))
-					}
-					lineCol := p.MutedForeground
-					if t.Overdue > 0 {
-						lineCol = p.Destructive
-					}
-					ui.Text(c, strings.Join(parts, " · ")).FontSize(textXs).TextColor(lineCol).Margin(4, 0, 0, 0)
-					if len(t.RuleCounts) > 0 {
-						rs := make([]string, 0, len(t.RuleCounts))
-						for r, n := range t.RuleCounts {
-							rs = append(rs, fmt.Sprintf("%s %d", r, n))
+					key := "orders-tasks-detail"
+					full := cosapprUI().expanded[key]
+					if !full {
+						tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label("任务提示与规则命中")
+						tb.Children(func() {
+							ui.Text(c, "任务提示与规则命中 ▸").FontSize(textXs).TextColor(p.MutedForeground)
+						})
+						if tb.Clicked() {
+							cosapprUI().expanded[key] = true
 						}
-						ui.Text(c, "规则命中："+strings.Join(rs, " · ")).
-							FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+						return
 					}
-					if strings.TrimSpace(t.ActionHint) != "" {
-						ui.Text(c, t.ActionHint).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
+					tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label("收起")
+					tb.Children(func() {
+						ui.Text(c, "任务提示与规则命中 ▾").FontSize(textXs).TextColor(p.MutedForeground)
+					})
+					if tb.Clicked() {
+						delete(cosapprUI().expanded, key)
+					}
+					for _, t := range bd.Tasks {
+						if len(t.RuleCounts) > 0 {
+							rs := make([]string, 0, len(t.RuleCounts))
+							for r, n := range t.RuleCounts {
+								rs = append(rs, fmt.Sprintf("%s %d", r, n))
+							}
+							ui.Text(c, t.Label+" 规则命中："+strings.Join(rs, " · ")).
+								FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+						}
+						if strings.TrimSpace(t.ActionHint) != "" {
+							ui.Text(c, t.Label+"："+t.ActionHint).FontSize(textXs).TextColor(p.MutedForeground).
+								Margin(2, 0, 0, 0).MaxLines(2).Wrap()
+						}
 					}
 				})
 			}
@@ -299,13 +348,32 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				}
 			})
-			// 数据边界 caveats（条数提示 + 原文小字）
+			// 数据边界 caveats（运营 IA：默认折叠「数据边界说明（N 条）▸」，点开看原文）
 			if len(bd.Caveats) > 0 {
 				a.cosOrdersCard(c, p, func() {
-					ui.Text(c, fmt.Sprintf("数据边界说明 %d 条", len(bd.Caveats))).FontSize(textSm).TextColor(p.Foreground)
-					for i, cv := range bd.Caveats {
-						ui.Text(c, fmt.Sprintf("%d. %s", i+1, cv)).
-							FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+					key := "orders-caveats"
+					full := cosapprUI().expanded[key]
+					label := fmt.Sprintf("数据边界说明（%d 条）▸", len(bd.Caveats))
+					if full {
+						label = fmt.Sprintf("数据边界说明（%d 条）▾", len(bd.Caveats))
+					}
+					tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(label)
+					tb.Children(func() {
+						ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground)
+					})
+					if tb.Clicked() {
+						ast := cosapprUI()
+						if ast.expanded[key] {
+							delete(ast.expanded, key)
+						} else {
+							ast.expanded[key] = true
+						}
+					}
+					if full {
+						for i, cv := range bd.Caveats {
+							ui.Text(c, fmt.Sprintf("%d. %s", i+1, cv)).
+								FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+						}
 					}
 				})
 			}
