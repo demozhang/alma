@@ -87,3 +87,26 @@ func TestCosProactiveRunDecode(t *testing.T) {
 		t.Fatalf("drafts 没解对：%+v", run.Summary.Drafts)
 	}
 }
+
+func TestCosProDraftTitle(t *testing.T) {
+	// 实测 shape：有牌
+	d := cosProactiveDraft{OldPlate: "鲁B20130T", NewPlate: "鲁B20109T", OldVehicle: "V1", NewVehicle: "V2"}
+	if got := cosProDraftTitle(d); got != "鲁B20130T → 鲁B20109T" {
+		t.Fatalf("有牌：%q", got)
+	}
+	// 实测 drafts[2]/[3]：plate=None → 车架号 + 车牌缺（不编车牌）
+	d2 := cosProactiveDraft{OldVehicle: "LHTCA2B39SA8GA058", NewVehicle: "LHTCG2B32SY6CA002"}
+	got := cosProDraftTitle(d2)
+	if got != "车架号 LHTCA2B39SA8GA058 → 车架号 LHTCG2B32SY6CA002（车牌缺）" {
+		t.Fatalf("无牌：%q", got)
+	}
+	// 单边缺牌也标「车牌缺」
+	d3 := cosProactiveDraft{OldPlate: "鲁B1", NewVehicle: "V9"}
+	if got := cosProDraftTitle(d3); got != "鲁B1 → 车架号 V9（车牌缺）" {
+		t.Fatalf("单边缺：%q", got)
+	}
+	// 全空
+	if got := cosProDraftTitle(cosProactiveDraft{}); got != "— → —（车牌缺）" {
+		t.Fatalf("全空：%q", got)
+	}
+}

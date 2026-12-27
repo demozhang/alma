@@ -1245,7 +1245,7 @@ func (a *App) cosInboxActionButtons(c *ui.Context, s *cosPanel, p *theme.Palette
 			ui.PrimaryButton(c, label).Key(s.key(confKey)).Shrink(0).OnClick(do)
 			continue
 		}
-		ui.Button(c.Key(s.key(confKey)), label).Shrink(0).Margin(8, 0, 0, 0).OnClick(do)
+		ui.Button(c.Key(s.key(confKey)), label).Shrink(0).OnClick(do) // 间距交给所在 Row 的 Gap(6)
 	}
 }
 

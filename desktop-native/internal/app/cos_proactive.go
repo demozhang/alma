@@ -255,7 +255,7 @@ func (a *App) cosProactiveDetail(c *ui.Context, s *cosPanel, p *theme.Palette, i
 		if len(sum.ManualAlerts) > 0 {
 			for _, raw := range sum.ManualAlerts {
 				if txt := cosProAlertText(raw); txt != "" {
-					ui.Text(c, "告警："+txt).FontSize(textXs).TextColor(p.MutedForeground).
+					ui.Text(c, "告警："+txt).Selectable().FontSize(textXs).TextColor(p.MutedForeground).
 						Margin(2, 0, 0, 0).Wrap()
 				}
 			}
@@ -266,22 +266,43 @@ func (a *App) cosProactiveDetail(c *ui.Context, s *cosPanel, p *theme.Palette, i
 	})
 }
 
+// cosProDraftTitle 草稿行文本（显示/复制共用；纯函数，测试靶）：
+//
+//	· 有车牌 → 「鲁B20130T → 鲁B20109T」（实测 run drafts[0..] 有 old_plate/new_plate）
+//	· 缺车牌（实测 drafts[2]/[3] plate=None、candidate_evidence.plate_no 也 None）
+//	  → 「车架号 <vehicle_code> → 车架号 <vehicle_code>（车牌缺）」——如实标，不编车牌
+func cosProDraftTitle(d cosProactiveDraft) string {
+	side := func(plate, code string) string {
+		if p := strings.TrimSpace(plate); p != "" {
+			return p
+		}
+		if c := strings.TrimSpace(code); c != "" {
+			return "车架号 " + c
+		}
+		return "—"
+	}
+	t := side(d.OldPlate, d.OldVehicle) + " → " + side(d.NewPlate, d.NewVehicle)
+	if strings.TrimSpace(d.OldPlate) == "" || strings.TrimSpace(d.NewPlate) == "" {
+		t += "（车牌缺）"
+	}
+	return t
+}
+
 // cosProDraftRow 一条草稿：旧车牌 → 新牌 · 状态徽标 · 「去审批」（选中进审批双栏+刷新待批）。
+// 缺车牌时如实显示车架号+「车牌缺」（cosProDraftTitle）；行文本可选中复制 + 复制钮。
 func (a *App) cosProDraftRow(c *ui.Context, s *cosPanel, p *theme.Palette, d cosProactiveDraft) {
-	from := strings.TrimSpace(d.OldPlate)
-	if from == "" {
-		from = d.OldVehicle
-	}
-	to := strings.TrimSpace(d.NewPlate)
-	if to == "" {
-		to = d.NewVehicle
-	}
-	if from == "" && to == "" && d.ApprovalID == "" {
+	title := cosProDraftTitle(d)
+	if strings.TrimSpace(d.OldVehicle) == "" && strings.TrimSpace(d.NewVehicle) == "" &&
+		strings.TrimSpace(d.OldPlate) == "" && strings.TrimSpace(d.NewPlate) == "" && d.ApprovalID == "" {
 		return // 什么都没有的行不画
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-		ui.Text(c, from+" → "+to).FontSize(textXs).TextColor(p.Foreground).
+		ui.Text(c, title).Selectable().FontSize(textXs).TextColor(p.Foreground).
 			Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		// 复制钮（同抽屉消息复制模式）：草稿行文本进剪贴板。
+		if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.4, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, "复制").Clicked() {
+			c.WriteClipboard(title + " · " + cosProDraftStatusLabel(d.Status) + " " + d.ApprovalID)
+		}
 		if d.Existing {
 			g2Badge(c, "已存在", p.MutedForeground, ui.Color{}, p.Border)
 		}
