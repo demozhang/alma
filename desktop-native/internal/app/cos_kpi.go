@@ -385,7 +385,8 @@ func (a *App) coskpiRuleCard(c *ui.Context, hits []cosKPIRuleHit, p *theme.Palet
 				ui.Text(c, fmt.Sprintf("%s %s", h.Rule, h.Title)).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 				ui.Text(c, fmt.Sprintf("%s 单 · %d", sev, h.Count)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			})
-			// 原生进度条：宽按占最大命中的比例（至少 4% 可见），主题主色跟深浅色。
+			// 原生进度条：轨道（淡灰全宽）+ 按严重度语义色的填充条，圆角。
+			// 创始人 2026-12-27：「又丑又怪」——旧版实心黑主色条无轨道，重做。
 			pct := float32(4)
 			if max > 0 {
 				pct = float32(h.Count) * 100 / float32(max)
@@ -393,7 +394,17 @@ func (a *App) coskpiRuleCard(c *ui.Context, hits []cosKPIRuleHit, p *theme.Palet
 					pct = 4
 				}
 			}
-			ui.Box(c).WidthPercent(pct).Height(6).Radius(3).Background(p.Primary).Margin(3, 0, 0, 0)
+			barInk := p.MutedForeground
+			switch h.Severity {
+			case "error":
+				barInk = p.Destructive
+			case "warn", "warning":
+				barInk = cvIndAmber(p)
+			}
+			track := ui.Box(c).FillWidth().Height(6).Radius(3).Background(p.MutedForeground.Alpha(0.12)).Margin(3, 0, 0, 0)
+			track.Children(func() {
+				ui.Box(c).WidthPercent(pct).Height(6).Radius(3).Background(barInk)
+			})
 			if h.Owner != "" {
 				ui.Text(c, "责任："+h.Owner).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1)
 			}
