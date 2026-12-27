@@ -20,6 +20,16 @@ package app
 //
 // 红线：分区摘要只拼内存数据（各分区包级单例 / cosPanel），除会话本身零新网络
 // 请求；只动 COS 自己的文件；审批永远是人在客户端亲手操作，bot 只答不动手。
+//
+// 跟单 H（2026-12-28）：输入区/消息区对齐首页 composer 与 message() 的视觉基线。
+// 为什么不能直接复用 composer() 栈（读码真值，不是猜）：
+//  1. composer() 绑死 a.current/a.cmp 状态机：submit→cmpSubmit(key)→cmpSend 用
+//     a.socket + a.state(key) 台账 + a.generating[key]，还会渲染附件条/slash 菜单/
+//     @ 引用/语音/stash 队列等一整套首页件（派单明确不搬）；
+//  2. 抽屉活在 /cos 页，与主视图的 a.current 并存，同一份 a.draft[key]/cmp 状态
+//     会串；
+//  3. 仓内先例也是这么做的：侧问（ux34）没复用主 composer，另有自己的提交路。
+// 所以按派单清单复制视觉与按键行为（取数处均有注释指向真源）。
 
 import (
 	"context"
@@ -52,7 +62,8 @@ type cosAskState struct {
 	msgs    map[string][]api.Message
 	pending string // 最近发出、尚未落库的用户消息（乐观气泡）
 	input   string
-	busy    bool // 线程创建/首条发送中
+	model   string // 轮询回来的线程模型（只读展示，下拉切换不做）
+	busy    bool   // 线程创建/首条发送中
 	// generating 是轮询回来的线程 isGenerating（api.Thread 真值字段，2026-12-27）：
 	// COS 助手跑 tool-Bash 查真值时没有 text 部分，没这行指示抽屉会全空白像卡死。
 	generating bool
@@ -89,7 +100,7 @@ func (a *App) cosAskToggle(s *cosPanel, section, prompt string) {
 	}
 	st.gen++
 	gen := st.gen
-	st.open, st.section, st.err, st.pending, st.generating = true, section, "", "", false
+	st.open, st.section, st.err, st.pending, st.generating, st.model = true, section, "", "", false, ""
 	if st.thr[section] != "" {
 		st.input = ""
 		a.cosAskPollLoop(s, section, gen)
@@ -180,20 +191,22 @@ func (a *App) cosAskSend(s *cosPanel, section, threadID, text string, gen int, f
 	}()
 }
 
-// cosAskSubmit 输入框「发送」：把用户输入发进当前分区线程。
-func (a *App) cosAskSubmit(s *cosPanel) {
+// cosAskSubmit 输入区「发送」/Enter：把文本发进当前分区线程；收了返回 true
+// （调用方据此清空输入框，同首页 composer 的 submit→SetText("") 路数）。
+func (a *App) cosAskSubmit(s *cosPanel, text string) bool {
 	st := cosAskGet()
-	text := strings.TrimSpace(st.input)
-	if text == "" || st.busy {
-		return
+	text = strings.TrimSpace(text)
+	if text == "" || st.busy || st.generating {
+		return false // 生成中不可再发（发送按钮同此禁用态）
 	}
 	tid := st.thr[st.section]
 	if tid == "" {
-		return // 线程还没建好（开着抽屉等创建），建好后首条会自动发
+		return false // 线程还没建好（开着抽屉等创建），建好后首条会自动发
 	}
 	gen := st.gen
 	st.input, st.pending, st.err = "", text, ""
 	a.cosAskSend(s, st.section, tid, text, gen, false)
+	return true
 }
 
 // cosAskPollLoop 抽屉开着才轮询：1.5s 一次拿线程完整消息整体覆盖；
@@ -228,6 +241,7 @@ func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int) {
 				st.err = ""
 				st.msgs[section] = twm.Messages
 				st.generating = twm.IsGenerating
+				st.model = twm.Model
 				// 服务端已落库那条用户消息 → 乐观气泡退役（按文本对账）。
 				if st.pending != "" {
 					for _, m := range twm.Messages {
@@ -292,28 +306,84 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 			})
 		})
-		// 底：输入框 + 发送（TextInput 有状态：Key 必须构造前用 Context.Key 设）
-		ui.Row(c).FillWidth().Shrink(0).Padding(4, 12, 10, 12).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.TextInput(c.Key("cos-ask-input"), &st.input).Grow(1).MinWidth(0)
-			ui.Button(c.Key("cos-ask-send"), "发送").Shrink(0).OnClick(func() { a.cosAskSubmit(s) })
+		// 输入区：对齐首页 composer 视觉与按键（取数见各处注释）：同款圆角容器
+		// （Border+Radius+n1ConcentricRadius，同 composer.go form）、ComposerBg 底、
+		// TextAreaBase Lines(2,10)/textSm/lhSm/Padding(9.75,…)/透明底（同 composer.go
+		// 的 ta）、Enter 发送 Shift+Enter 换行（同 composer.go 的 kbSFormat==submitKey
+		// 路数，按键绑定设置同款）、发送按钮同款（cmpSubmitButton：26×26 圆盘
+		// Primary/白 luSend，禁用 Muted）；附件/更多选项/项目/优化提示词不搬。
+		submitKey := "Enter"
+		if sk, _ := a.settingAt("keybindings.sendMessage").(string); sk != "" {
+			submitKey = sk
+		}
+		disabled := st.busy || st.generating || st.thr[st.section] == ""
+		form := ui.Column(c).Shrink(0).Margin(12, 12, 12, 12).Border(1, p.Border).
+			Radius(n1ConcentricRadius(c, ui.Rect{}, 18.875)).Background(p.ComposerBg)
+		var ta ui.Element
+		form.Children(func() {
+			// mygo 的 Children 是隐式挂载：回调里创建的元素归 form（同 composer.go 的 taBox）。
+			taBox := ui.Box(c.Key("cos-ask-ta")).FillWidth()
+			taBox.Children(func() { ta = ui.TextAreaBase(c, &st.input) })
+			ta.Lines(2, 10).Placeholder("问 COS 助手…").Label("COS 助手输入").TextColor(p.Foreground).
+				Margin(4.875, 0, 0, 0).Padding(9.75, 9.8, 9.75, 9.8).FontSize(textSm).LineHeight(lhSm).
+				Background(ui.Transparent).BorderWidth(0).Disabled(disabled).
+				OnTextKey(func(k ui.TextKey) bool {
+					if k.Composing() {
+						return false
+					}
+					if kbSFormat(k.Mods, k.Key) == submitKey {
+						if a.cosAskSubmit(s, k.Text()) {
+							k.SetText("")
+							st.input = ""
+						}
+						return true
+					}
+					return false // 其余键（含 Shift+Enter 换行）交给输入框默认行为
+				})
+			ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 8, 8, 9.8).Children(func() {
+				if st.model != "" { // 只读展示当前线程模型（轮询带回来的真值）
+					ui.Text(c, st.model).FontSize(textXs).LineHeight(lhXs).
+						TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+				}
+				sb := ui.ButtonBase(c.Key("cos-ask-send")).Size(26, 26).Radius(13).
+					Justify(ui.Center).AlignItems(ui.Center).Label("发送消息").Disabled(disabled)
+				sb.M3DisabledUndimmed()
+				hov := sb.Hovered() && !disabled
+				bg, fg := p.Primary, colorWhite
+				switch {
+				case disabled:
+					bg, fg = p.Muted, p.MutedForeground.Alpha(0.6)
+				case hov:
+					bg = p.Primary.Alpha(0.85)
+				}
+				sb.Background(bg).Children(func() {
+					ui.Icon(c, luSend).Size(iconSize, iconSize).TextColor(fg)
+				})
+				if sb.Clicked() && !disabled {
+					if a.cosAskSubmit(s, st.input) {
+						st.input = ""
+					}
+				}
+			})
 		})
 	})
 }
 
-// cosAskBubble 一条消息气泡：用户右对齐（次色底），助手左对齐（弱色底），全走 palette。
+// cosAskBubble 一条消息，对齐首页 message()（mainpane.go）的视觉基线：
+// 用户=首页气泡（ChatUserBg/ChatUserFg、Radius(24,4,24,24)、Padding(9.7,13)、
+// textBody、右对齐最宽 80%）；助手=首页基线是无气泡正文（markdown 渲染），
+// 这里同字号/行高（textBody/czDenLH）同前景色左对齐，不发明新样式。
 func (a *App) cosAskBubble(c *ui.Context, p *theme.Palette, user bool, text string) {
-	bg := p.Muted
-	if user {
-		bg = p.Secondary
-	}
-	row := ui.Row(c).FillWidth().Margin(4, 0, 0, 0)
-	if user {
-		row.Justify(ui.End)
-	}
-	row.Children(func() {
-		ui.Column(c).MaxWidthPercent(85).Padding(8).Radius(radiusMd).Background(bg).Children(func() {
-			ui.Text(c, text).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Wrap()
+	if !user {
+		ui.Column(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
+			ui.Text(c, text).FontSize(textBody).LineHeight(czDenLH()).TextColor(p.Foreground).Wrap()
 		})
+		return
+	}
+	ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Justify(ui.End).Children(func() {
+		ui.Text(c, text).FontSize(textBody).LineHeight(czDenLH()).Padding(9.7, 13).
+			Radius(24, 4, 24, 24).Background(p.ChatUserBg).TextColor(p.ChatUserFg).
+			MaxWidthPercent(80).Wrap()
 	})
 }
 
