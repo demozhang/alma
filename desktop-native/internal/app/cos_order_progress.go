@@ -87,6 +87,7 @@ type cosOrderLifecycle struct {
 	RecommendedAction string              `json:"recommended_action"`
 	BusinessDate      string              `json:"business_date"`
 	AgeDays           int                 `json:"age_days"`
+	ParentOrderNo     string              `json:"parent_order_no"` // 父单号（2026-12-28 实测 9778→2682735870676477）
 	SyncAbnormal      bool                `json:"sync_abnormal"`
 	Nodes             []cosLifecycleNode  `json:"nodes"`
 	Alerts            []cosLifecycleAlert `json:"alerts"`
@@ -662,6 +663,14 @@ func (a *App) cosOrderRowView(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 
 // cosOrderLifecycleView 单笔生命周期：当前节点/路径/建议动作/断点/节点时间线/命中告警。
 func (a *App) cosOrderLifecycleView(c *ui.Context, p *theme.Palette, lc *cosOrderLifecycle) {
+	// 单号（创始人 2026-12-28「显示单号」）：列表主键是短号 external_id，lifecycle
+	// 还带父单号 parent_order_no（实测 9778→2682735870676477）——展开详情第一行
+	// 如实显示，带父单号时才显示（缺不编）。
+	noLine := "单号 " + orDash(lc.ExternalID)
+	if pn := strings.TrimSpace(lc.ParentOrderNo); pn != "" {
+		noLine += " · 父单号 " + pn
+	}
+	ui.Text(c, noLine).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 2).MaxLines(1)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Text(c, "当前："+orDash(lc.CurrentNode)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
 		g2Badge(c, cosFSLabel(lc.CurrentStatus), cosFSInk(p, lc.CurrentStatus), ui.Color{}, p.Border)

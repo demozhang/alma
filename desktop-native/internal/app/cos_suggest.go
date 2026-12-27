@@ -219,11 +219,12 @@ func (a *App) cosSuggestBtn(c *ui.Context, s *cosPanel, p *theme.Palette, scope,
 		if sc.open {
 			sc.open = false
 		} else {
+			// 不预填「改成什么」（2026-12-28 创始人截图：以前预填规则名「R1 同步
+			// 状态异常（源端已无/过期）」，看着像已填好、提交又报「请填为什么」——
+			// 让人以为流程断了）。空着 + 占位提示按规则给；ruleTitle 仅用于
+			// 无障碍 Label，不进输入框（服务端无可读当前阈值端点，不编）。
 			sc.open = true
-			// 预填：规则名（当前阈值文本服务端无可读端点，不编）；可改。
-			if strings.TrimSpace(sc.after) == "" {
-				sc.after = ruleTitle
-			}
+			_ = ruleTitle
 		}
 	}
 	return b
@@ -240,10 +241,14 @@ func (a *App) cosSuggestForm(c *ui.Context, s *cosPanel, p *theme.Palette, scope
 		ui.Text(c, "① 为什么（理由必填）").FontSize(textXs).TextColor(p.MutedForeground)
 		ui.TextInput(c.Key(s.key("suggest-reason-"+scope)), &sc.reason).FillWidth().
 			Placeholder("例：超期口径太松，连续一周误报")
-		ui.Text(c, "② 改成什么（阈值天数如 30——仅 R3/R4/R7；或负责人姓名）").FontSize(textXs).
+		hint2, ph2 := "② 改成什么（负责人姓名；本规则没有天数阈值）", "负责人姓名（如：运营履约）"
+		if cosRuleThresholdRules[ruleID] {
+			hint2, ph2 = "② 改成什么（阈值天数如 30；或负责人姓名）", "阈值天数（如 30）或 负责人姓名"
+		}
+		ui.Text(c, hint2).FontSize(textXs).
 			TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 		ui.TextInput(c.Key(s.key("suggest-after-"+scope)), &sc.after).FillWidth().
-			Placeholder("阈值天数（如 30）或 负责人姓名")
+			Placeholder(ph2)
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
 			if sc.busy {
 				ui.Spinner(c).FontSize(textXs)
