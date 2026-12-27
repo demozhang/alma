@@ -144,6 +144,16 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		cosLoadingLine(c, p)
 		return
 	}
+	// 打开分区 = 已读：当前列表全部记进本地已读记忆（角标清零）。
+	// 已读回写端点后端没有（真值：slack_mentions.py 只读），等后端；本地记忆
+	// 只影响角标显示，不碰任何业务数据。
+	if st.tenant == cur && st.data != nil {
+		ids := make([]string, 0, len(st.data.Items))
+		for _, it := range st.data.Items {
+			ids = append(ids, it.ID)
+		}
+		cosReadsGet().markRead(cur, ids)
+	}
 	items := st.data.Items
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, fmt.Sprintf("拉到 %d 条 @ 你的提及", len(items))).
