@@ -63,9 +63,19 @@ const cosAskBotID = "bot_6c4a78679a"
 
 const (
 	cosAskPollInterval = 1500 * time.Millisecond // 抽屉开着才轮询
-	cosAskMaxMessages  = 30                      // 抽屉最多渲染最近 30 条
+	cosAskPageSize     = 20                      // 分页页大小（ThreadWindow tail/before，真值见 api/client.go:174）
 	cosAskHTTPTimeout  = 15 * time.Second
 )
+
+// cosAskPage 一个分区的已加载消息页（分页模型，替掉旧的 30 条截断）：
+// msgs 累积已加载（新→旧在前为路径序），total=路径总长，oldest=最旧已加载
+// id（""=已到路径头），lolder=正在拉上一页。
+type cosAskPage struct {
+	msgs   []api.Message
+	total  *int
+	oldest string
+	lolder bool
+}
 
 // cosAskState 抽屉状态（包级单例；不动 cosPanel 结构体）。
 // 一个分区一条线程（thr），切分区切对话；msgs 是轮询回来的服务端消息。
@@ -73,9 +83,9 @@ type cosAskState struct {
 	open    bool
 	section string
 	thr     map[string]string
-	msgs    map[string][]api.Message
-	atts    map[string][]string // 每分区待发送的文件路径（对等切片：首页附件条的轻量路径版）
-	pending string              // 最近发出、尚未落库的用户消息（乐观气泡）
+	pages   map[string]*cosAskPage // 每分区已加载消息页（分页）
+	atts    map[string][]string    // 每分区待发送的文件路径（对等切片：首页附件条的轻量路径版）
+	pending string                 // 最近发出、尚未落库的用户消息（乐观气泡）
 	input   string
 	model   string // 轮询回来的线程模型（只读展示，下拉切换不做）
 	busy    bool   // 线程创建/首条发送中
@@ -91,7 +101,7 @@ var cosAskSt *cosAskState
 // cosAskGet 懒建单例（只在主线程路径调用：视图与开关抽屉）。
 func cosAskGet() *cosAskState {
 	if cosAskSt == nil {
-		cosAskSt = &cosAskState{thr: map[string]string{}, msgs: map[string][]api.Message{}, atts: map[string][]string{}}
+		cosAskSt = &cosAskState{thr: map[string]string{}, pages: map[string]*cosAskPage{}, atts: map[string][]string{}}
 	}
 	return cosAskSt
 }
@@ -332,7 +342,9 @@ func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int, knownTid ...s
 				return
 			}
 			ctx, cancel := context.WithTimeout(a.ctxOrBg(), cosAskHTTPTimeout)
-			twm, err := c.Thread(ctx, tid)
+			// 分页轮询：只拉最近一页（tail），不再全量读（旧服务器忽略窗口参数
+			// 仍回全量，MessagesTotal 为 nil 时兼容退化，真值 api/client.go:174）。
+			twm, err := c.ThreadWindow(ctx, tid, cosAskPageSize, "", 0)
 			cancel()
 			a.cosMutateState(s, func() {
 				st := cosAskGet()
@@ -344,12 +356,33 @@ func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int, knownTid ...s
 					return
 				}
 				st.err = ""
-				st.msgs[section] = twm.Messages
+				pg := st.pages[section]
+				if pg == nil {
+					pg = &cosAskPage{}
+					st.pages[section] = pg
+				}
+				// 无新消息（总长与尾 id 都没变）：保留已加载的更早页不覆盖；
+				// 有新消息：新尾页与已加载列表在边界 id 处拼接（找不到边界就
+				// 整体替换，如实不编）。
+				noNew := pg.total != nil && twm.MessagesTotal != nil &&
+					*pg.total == *twm.MessagesTotal && len(pg.msgs) > 0 &&
+					len(twm.Messages) > 0 && pg.msgs[len(pg.msgs)-1].ID == twm.Messages[len(twm.Messages)-1].ID
+				if !noNew {
+					pg.msgs = cosMergeLoaded(pg.msgs, twm.Messages)
+					if twm.MessagesTotal != nil && len(pg.msgs) >= *twm.MessagesTotal {
+						pg.oldest = "" // 已加载覆盖全路径=到头
+					} else if len(pg.msgs) > 0 {
+						pg.oldest = pg.msgs[0].ID
+					}
+				}
+				if twm.MessagesTotal != nil {
+					pg.total = twm.MessagesTotal
+				}
 				st.generating = twm.IsGenerating
 				st.model = twm.Model
 				// 服务端已落库那条用户消息 → 乐观气泡退役（按文本对账）。
 				if st.pending != "" {
-					for _, m := range twm.Messages {
+					for _, m := range pg.msgs {
 						if m.Message.Role == "user" && cosAskTextOf(m) == st.pending {
 							st.pending = ""
 							break
@@ -454,6 +487,70 @@ func cosAskPromptAlertNote(n cosWfNote) string {
 	return cosAskJoin(lines...)
 }
 
+// cosMergeLoaded 新尾页与已加载列表在边界 id 处拼接（已加载更早页保留）；
+// 找不到边界就整体替换（如实不编）。纯函数，测试靶。
+func cosMergeLoaded(loaded, page []api.Message) []api.Message {
+	if len(page) == 0 {
+		return loaded
+	}
+	first := page[0].ID
+	for i, m := range loaded {
+		if m.ID == first {
+			out := make([]api.Message, 0, i+len(page))
+			out = append(out, loaded[:i]...)
+			return append(out, page...)
+		}
+	}
+	return page
+}
+
+// cosAskLoadOlder 「加载更早的消息」：before=最旧已加载 id 拉上一页前插。
+func (a *App) cosAskLoadOlder(s *cosPanel, section string) {
+	st := cosAskGet()
+	pg := st.pages[section]
+	c := a.client
+	if pg == nil || pg.lolder || pg.oldest == "" || c == nil {
+		return
+	}
+	tid := st.thr[section]
+	if tid == "" {
+		return
+	}
+	gen := st.gen
+	pg.lolder = true
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), cosAskHTTPTimeout)
+		twm, err := c.ThreadWindow(ctx, tid, 0, pg.oldest, cosAskPageSize)
+		cancel()
+		a.cosMutateState(s, func() {
+			st := cosAskGet()
+			if st.gen != gen {
+				return
+			}
+			pg := st.pages[section]
+			if pg == nil {
+				return
+			}
+			pg.lolder = false
+			if err != nil {
+				st.err = "加载更早消息失败：" + err.Error()
+				return
+			}
+			if len(twm.Messages) == 0 || (len(pg.msgs) > 0 && pg.msgs[0].ID == twm.Messages[0].ID) {
+				// 空页/重复页：到头了，如实标记，不重复前插。
+				pg.oldest = ""
+				return
+			}
+			pg.msgs = append(append([]api.Message{}, twm.Messages...), pg.msgs...)
+			if twm.MessagesOffset != nil && *twm.MessagesOffset == 0 {
+				pg.oldest = "" // 服务端告知已到路径头
+			} else if len(pg.msgs) > 0 {
+				pg.oldest = pg.msgs[0].ID
+			}
+		})
+	}()
+}
+
 // cosAskDrawerView 内容区底部的对话抽屉：占 40%，分区内容压缩到上方继续可见。
 func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosAskGet()
@@ -478,11 +575,22 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Padding(4, 12, 8, 12).Children(func() {
-				all := st.msgs[st.section]
-				msgs := all
-				if len(msgs) > cosAskMaxMessages {
-					msgs = msgs[len(msgs)-cosAskMaxMessages:]
+				// 分页列表（替掉旧的 30 条截断）：未加载完就给「加载更早」。
+				pg := st.pages[st.section]
+				var msgs []api.Message
+				if pg != nil {
+					msgs = pg.msgs
 				}
+				if pg != nil && pg.oldest != "" && pg.total != nil && len(msgs) < *pg.total {
+					if pg.lolder {
+						ui.Text(c, "加载更早消息中…").FontSize(textXs).LineHeight(lhXs).
+							TextColor(p.MutedForeground).Margin(2, 0, 4, 0)
+					} else {
+						ui.Button(c.Key("cos-ask-older"), "加载更早的消息").Shrink(0).
+							Margin(2, 0, 4, 0).OnClick(func() { a.cosAskLoadOlder(s, st.section) })
+					}
+				}
+				all := msgs
 				for _, m := range msgs {
 					if txt := cosAskTextOf(m); strings.TrimSpace(txt) != "" {
 						user := m.Message.Role == "user"
