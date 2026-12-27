@@ -376,6 +376,12 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					}
 				})
 			}
+			// 「订单」列表区（2026-12-28 派单 B）：order-progress 分页 20/页 + 状态筛选 +
+			// 搜索 + 点行看单笔生命周期（只读；现有卡片全保留）。
+			a.cosOrdersCard(c, p, func() {
+				ui.Text(c, "订单").FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
+				a.cosOrdersTabView(c, s, p)
+			})
 			ui.Text(c, fmt.Sprintf("流程实例 %d 条开放 · 人工待办 %d · 数据更新于 %s",
 				bd.Workflow.TotalOpen, bd.Workflow.ManualPending, cosalertsTime(bd.GeneratedAt))).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
