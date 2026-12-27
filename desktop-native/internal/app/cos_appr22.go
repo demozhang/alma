@@ -45,6 +45,7 @@ type cosapprUIState struct {
 	pendingReturn string
 	tab           string            // "pending"（默认）| "done"
 	processed     *cosapprProcessed // 已处理 tab 数据（切 tab 拉一次+手动刷新联动）
+	wbFilter      string            // 工作台筛选 chip："" 全部 | overdue 超时 | auto/check/judge/none 分诊桶
 }
 
 var cosapprUISt *cosapprUIState

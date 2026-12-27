@@ -1,14 +1,15 @@
 package app
 
-// COS 工作台（运营视角 IA 重组·阶段一，2026-12-28）：审批+待办+提及我三源合并
-// 一张流，默认分区。依据：commitment-os docs/plans/2026-12-27-运营视角COS客户端设计.md
-// ——「运营要的是要办什么→为什么→点哪个按钮办完；不是报表浏览」。
+// COS 工作台（运营视角 IA 重组，2026-12-28；按大厂取经 P0-1 + AI 分诊条 ② 改造）：
+// 审批+待办+提及我三源合并一张流，默认分区。依据：commitment-os
+// docs/plans/2026-12-27-运营视角COS客户端设计.md + 2026-12-27-大厂客户端设计参考。
 //
+// 队列行紧凑（Zendesk/Intercom/Front 收件箱式）：
+//   单行 = [来源徽标] 标题 …… SLA 计时；hover 才出动作行（Linear 式）；
+//   顶部筛选 chips = ② AI 分诊条：「全部 / 超时 / 可直接批 / 需核对 / 要你判断 / 未诊断」。
 // 紧急度排序（设计文档 §2 钉死）：审批 > L2 待办 > 三桶（待回复/接力/复核）> 提及。
-// 卡片三行格式（§3）：要办什么（粗体一句话）/ 为什么找你（证据小字）/ 怎么办（行内
-// 小按钮：主操作 Primary + 次操作）。动作全部复用既有写口（cosDecide /
-// cosInboxActionButtons→cosInboxDoAction），不新造；危险动作（驳回）两步确认+可填理由。
-// 审批双栏不重复建设：审批项「详情」→ 进审批分区选中该张（2'6 机制）。
+// 动作全部复用既有写口（cosDecide / cosInboxActionButtons→cosInboxDoAction）+
+// AI 诊断（cos_diag.go：cosDiagLine/cosDiagBtn，采纳两步确认写动作永远人点）。
 
 import (
 	"fmt"
@@ -22,53 +23,142 @@ import (
 
 const cosSecWorkbench = "workbench"
 
-// cosWorkbenchContent 工作台：三源合一流 + 分区头一句「这分区干嘛的」。
-func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
-	// 分区头：一句人话 + 要办计数（非零才列源）。
-	na, nTodo, nBucket, nMention := 0, 0, 0, 0
-	for _, ap := range s.approvals {
-		_ = ap
-		na++
-	}
-	if s.inbox != nil {
-		for _, it := range s.inbox.Items {
-			if _, ok := cosTodoNotifyBuckets[it.Bucket]; ok {
-				nBucket++
-			} else if it.Bucket == "stuck" || it.Priority >= 3 {
-				nTodo++
-			}
+// cosWbCounts 分诊条计数（② AI 分诊条）：全部/超时/可直接批/需核对/要你判断/未诊断。
+func cosWbCounts(s *cosPanel, mentions int, now time.Time) map[string]int {
+	d := cosDiagGet()
+	out := map[string]int{"": len(s.approvals) + len(s.inboxItems()) + mentions}
+	for i := range s.approvals {
+		ap := &s.approvals[i]
+		if cosApprOverdue(*ap, now) {
+			out["overdue"]++
+		}
+		if b := cosDiagBucket(d.status["ap-"+ap.ID], d.verdict["ap-"+ap.ID]); b != "" {
+			out[b]++
+		} else {
+			out["none"]++
 		}
 	}
+	for _, it := range s.inboxItems() {
+		if it.AgeMinutes >= 24*60 {
+			out["overdue"]++
+		}
+		if b := cosDiagBucket(d.status["todo-"+it.RefID], d.verdict["todo-"+it.RefID]); b != "" {
+			out[b]++
+		} else {
+			out["none"]++
+		}
+	}
+	return out
+}
+
+// inboxItems s.inbox 的条目（nil 安全）。
+func (s *cosPanel) inboxItems() []cosInboxItem {
+	if s.inbox == nil {
+		return nil
+	}
+	return s.inbox.Items
+}
+
+// cosApprOverdue 审批超时（>24h 未处理）或已过期；时间解析不了不判超时（不编）。
+func cosApprOverdue(ap cosApproval, now time.Time) bool {
+	if cosApprExpired(ap, now) {
+		return true
+	}
+	if t, err := time.Parse(time.RFC3339, strings.TrimSpace(ap.RequestedAt)); err == nil {
+		return now.Sub(t) >= 24*time.Hour
+	}
+	return false
+}
+
+// cosApprAgeMinutes 审批已经等了多少分钟（解析不了 → 0，不编）。
+func cosApprAgeMinutes(ap cosApproval, now time.Time) int {
+	if t, err := time.Parse(time.RFC3339, strings.TrimSpace(ap.RequestedAt)); err == nil {
+		if m := int(now.Sub(t).Minutes()); m > 0 {
+			return m
+		}
+	}
+	return 0
+}
+
+// cosWbMatch 当前筛选 chip 是否放行这张卡（按诊断结论桶 / 超时）。
+// 纯函数，测试靶。
+func cosWbMatch(filter, diagKey string, overdue bool) bool {
+	if filter == "" {
+		return true
+	}
+	if filter == "overdue" {
+		return overdue
+	}
+	d := cosDiagGet()
+	b := cosDiagBucket(d.status[diagKey], d.verdict[diagKey])
+	if filter == "none" {
+		return b == ""
+	}
+	return b == filter
+}
+
+// cosWbChips 筛选 chips（AI 分诊条）：全部 | 超时 | 可直接批 | 需核对 | 要你判断 | 未诊断。
+func (a *App) cosWbChips(c *ui.Context, s *cosPanel, p *theme.Palette, counts map[string]int) {
+	st := cosapprUI()
+	chips := []struct {
+		key, label string
+	}{
+		{"", fmt.Sprintf("全部 %d", counts[""])},
+		{"overdue", fmt.Sprintf("超时 %d", counts["overdue"])},
+		{"auto", fmt.Sprintf("可直接批 %d", counts["auto"])},
+		{"check", fmt.Sprintf("需核对 %d", counts["check"])},
+		{"judge", fmt.Sprintf("要你判断 %d", counts["judge"])},
+		{"none", fmt.Sprintf("未诊断 %d", counts["none"])},
+	}
+	row := ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Padding(8, 12, 4, 12)
+	row.Children(func() {
+		for _, ch := range chips {
+			ch := ch
+			b := ui.ButtonBase(c.Key("wb-chip-"+ch.key)).Shrink(0).Radius(999).
+				Padding(3.25, 9.75).AlignItems(ui.Center).Label(ch.label)
+			active := st.wbFilter == ch.key
+			switch {
+			case active:
+				b.Background(p.Primary.Alpha(0.12))
+			case b.Hovered():
+				b.Background(p.Muted.Alpha(0.6))
+			}
+			b.Children(func() {
+				ink := p.MutedForeground
+				if active {
+					ink = p.Primary
+				}
+				ui.Text(c, ch.label).FontSize(textXs).TextColor(ink).MaxLines(1)
+			})
+			if b.Clicked() && st.wbFilter != ch.key {
+				st.wbFilter = ch.key
+			}
+		}
+	})
+}
+
+// cosWorkbenchContent 工作台：筛选 chips + 三源合一流（紧凑队列行）。
+func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	mt, _ := s.client.tenantInfo()
 	mst := cosmentionsGetState()
+	var mentions []cosMention
 	if mst.data != nil && mst.tenant == mt {
-		nMention = len(mst.data.Items)
+		mentions = mst.data.Items
 	}
-	total := na + nTodo + nBucket
-	segs := []string{}
-	if na > 0 {
-		segs = append(segs, fmt.Sprintf("审批 %d", na))
+	now := time.Now()
+	counts := cosWbCounts(s, len(mentions), now)
+
+	// 头部一句人话（有要办给计数，没有给引导）。
+	head := "这里办找你做的事：审批、待办和 @ 你的消息"
+	if counts[""] > 0 {
+		head = fmt.Sprintf("要办 %d 件 —— AI 分诊后按结论筛：可直接批的采纳，其余你来拍板", counts[""])
 	}
-	if nTodo > 0 {
-		segs = append(segs, fmt.Sprintf("待办 %d", nTodo))
-	}
-	if nBucket > 0 {
-		segs = append(segs, fmt.Sprintf("通知 %d", nBucket))
-	}
-	if nMention > 0 {
-		segs = append(segs, fmt.Sprintf("提及 %d", nMention))
-	}
-	hdr := "这里办找你做的事：审批、待办和 @ 你的消息，就地办完不跳页"
-	if total+nMention > 0 {
-		hdr = fmt.Sprintf("要办 %d 件（%s）", total+nMention, strings.Join(segs, " · "))
-	}
-	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, hdr).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, head).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 	})
 
-	if total+nMention == 0 {
+	if counts[""] == 0 {
 		if s.err != "" || s.inboxErr != "" {
-			// 源没到位如实说，不拿空态冒充「没有事」。
 			if s.err != "" {
 				cosErrLine(c, p, "审批："+s.err)
 			}
@@ -83,181 +173,255 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		return
 	}
 
+	a.cosWbChips(c, s, p, counts)
+
+	st := cosapprUI()
+	shown := 0
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-		ui.Column(c).Padding(12).Children(func() {
+		ui.Column(c).Padding(8, 12, 12, 12).Children(func() {
 			// 1) 审批（最急）
 			for i := range s.approvals {
-				a.cosWorkbenchApprovalCard(c, s, p, &s.approvals[i])
+				ap := &s.approvals[i]
+				if !cosWbMatch(st.wbFilter, "ap-"+ap.ID, cosApprOverdue(*ap, now)) {
+					continue
+				}
+				shown++
+				a.cosWbApprovalRow(c, s, p, ap, now)
 			}
-			// 2) L2 待办，3) 三桶（收件箱已排：L2 在前；这里按桶再分层）
-			if s.inbox != nil {
-				for _, it := range s.inbox.Items {
-					if _, ok := cosTodoNotifyBuckets[it.Bucket]; ok {
-						continue
-					}
-					if it.Bucket == "stuck" || it.Priority >= 3 {
-						a.cosWorkbenchTodoCard(c, s, p, it, "待办", cvIndAmber(p))
-					}
+			// 2) L2 待办，3) 三桶
+			for _, it := range s.inboxItems() {
+				if _, ok := cosTodoNotifyBuckets[it.Bucket]; ok {
+					continue
 				}
-				for _, it := range s.inbox.Items {
-					if _, ok := cosTodoNotifyBuckets[it.Bucket]; ok {
-						a.cosWorkbenchTodoCard(c, s, p, it, "通知", cvIndAmber(p))
+				if it.Bucket != "stuck" && it.Priority < 3 {
+					continue
+				}
+				if !cosWbMatch(st.wbFilter, "todo-"+it.RefID, it.AgeMinutes >= 24*60) {
+					continue
+				}
+				shown++
+				a.cosWbTodoRow(c, s, p, it, "待办", cvIndAmber(p))
+			}
+			for _, it := range s.inboxItems() {
+				if _, ok := cosTodoNotifyBuckets[it.Bucket]; !ok {
+					continue
+				}
+				if !cosWbMatch(st.wbFilter, "todo-"+it.RefID, it.AgeMinutes >= 24*60) {
+					continue
+				}
+				shown++
+				a.cosWbTodoRow(c, s, p, it, "通知", cvIndAmber(p))
+			}
+			// 4) 提及我（最后；不参与分诊桶——无诊断）
+			if st.wbFilter == "" || st.wbFilter == "overdue" {
+				for _, m := range mentions {
+					if st.wbFilter == "overdue" {
+						if t, err := time.Parse(time.RFC3339, strings.TrimSpace(m.CreatedAt)); err != nil || time.Since(t) < 24*time.Hour {
+							continue
+						}
 					}
+					shown++
+					a.cosWbMentionRow(c, s, p, m)
 				}
 			}
-			// 4) 提及我（最后）
-			if mst.data != nil && mst.tenant == mt {
-				for _, m := range mst.data.Items {
-					a.cosWorkbenchMentionCard(c, s, p, m)
-				}
+			if shown == 0 {
+				cosEmptyLine(c, p, "这档筛选下没有卡 —— 点「全部」看所有要办")
 			}
 		})
 	})
 }
 
-// cosWorkbenchApprovalCard 审批卡：要办什么=describe 一句话 / 为什么=风险+过期+金额 /
-// 怎么办=批准 Primary 直办、驳回两步确认+可填理由、详情进双栏。
-func (a *App) cosWorkbenchApprovalCard(c *ui.Context, s *cosPanel, p *theme.Palette, ap *cosApproval) {
-	expired := cosApprExpired(*ap, time.Now())
-	ui.Column(c.Key("wb-ap-"+ap.ID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
-		Radius(radiusSm).Border(1, p.Border).Children(func() {
-		// 行1：来源徽标 + 要办什么（粗体一句话）
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+// cosWbRowBase 队列行外壳（紧凑 padding 8）。
+func cosWbRowBase(c *ui.Context, key string, p *theme.Palette) ui.Element {
+	return ui.Column(c.Key(key)).FillWidth().Padding(8).Margin(0, 0, 4, 0).
+		Radius(radiusSm).Border(1, p.Border)
+}
+
+// cosWbApprovalRow 审批队列行：单行=[审批] 标题 + 风险徽标 + 计时；hover 出动作；
+// 已诊断 → 诊断行常显。
+func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *cosApproval, now time.Time) {
+	expired := cosApprExpired(*ap, now)
+	age := cosApprAgeMinutes(*ap, now)
+	row := cosWbRowBase(c, "wb-ap-"+ap.ID, p)
+	row.Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 			g2Badge(c, "审批", cvIndAmber(p), ui.Color{}, p.Border)
 			title := firstLine(ap.describe())
 			if title == "" {
-				title = "有一张待批审批" // describe 空不拿 raw action 顶（基准：raw 不上屏）
+				title = "待批审批" // 不拿 raw action 顶（基准）
 			}
-			ui.Text(c, title).FontSize(textSm).FontWeight(600).
-				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if r := ap.risk(); r != "" {
-				g2Badge(c, "风险 "+riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
+				g2Badge(c, riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
+			}
+			if expired {
+				g2Badge(c, "已过期", p.MutedForeground, ui.Color{}, p.Border)
+			} else if age > 0 {
+				ui.Text(c, cosAgeLabel(age)+"前").FontSize(textXs).
+					TextColor(cosSLAInk(p, age)).Shrink(0).MaxLines(1)
 			}
 		})
-		// 行2：为什么找你（证据小字）
-		why := []string{ap.Action}
-		if ts := strings.TrimSpace(ap.ExpiresAt); ts != "" {
-			if expired {
-				why = append(why, "已过期 "+cosApprTime(ts))
-			} else {
-				why = append(why, "过期于 "+cosApprTime(ts))
-			}
+		// 小字行：车牌 · action（紧凑）
+		if pl := cosApprPlateLine(*ap); pl != "" {
+			ui.Text(c, pl+" · "+ap.Action).FontSize(textXs).TextColor(p.MutedForeground).
+				Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 		}
-		if cents := ap.amountCents(); cents > 0 {
-			why = append(why, fmt.Sprintf("金额 ¥%.2f", float64(cents)/100))
-		}
-		ui.Text(c, strings.Join(why, " · ")).FontSize(textXs).TextColor(p.MutedForeground).
-			Margin(4, 0, 0, 0).MaxLines(1)
-		// 行3：怎么办（行内小按钮）
-		rejectKey := "wb-reject-" + ap.ID
-		confirming := cosapprUI().expanded[rejectKey]
-		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-			if expired {
-				ui.Text(c, "已过期只读——回审批分区处理").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-				return
-			}
-			if !confirming {
-				ui.PrimaryButton(c, "批准").Key(s.key("wb-ap-ok-" + ap.ID)).Shrink(0).
-					OnClick(func() { a.cosDecide(s, ap.ID, true) })
-				ui.Button(c.Key(s.key(rejectKey)), "驳回").Shrink(0).Margin(8, 0, 0, 0).
-					OnClick(func() { cosapprUI().expanded[rejectKey] = true })
-				detail := ui.ButtonBase(c.Key(s.key("wb-ap-detail-"+ap.ID))).Shrink(0).Margin(8, 0, 0, 0)
-				detail.Children(func() {
-					ui.Text(c, "详情").FontSize(textXs).TextColor(p.MutedForeground)
-				})
+		// hover 才出动作（Linear）：批准 / 驳回（两步确认+可填理由）/ 诊断 / 详情。
+		if row.Hovered() || cosWbConfirming("wb-reject-"+ap.ID) || cosWbConfirming("diag-ok-ap-"+ap.ID) || expired {
+			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+				if expired {
+					ui.Text(c, "已过期只读").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+				} else {
+					rejectKey := "wb-reject-" + ap.ID
+					if cosapprUI().expanded[rejectKey] {
+						ui.TextInput(c.Key(s.key("wb-ap-reason-"+ap.ID)), cosApprReason(s, *ap)).
+							Grow(1).MinWidth(0).Margin(0, 6, 0, 0).Placeholder("驳回理由（可留空）")
+						ui.PrimaryButton(c, "确认驳回").Key(s.key("wb-ap-rgo-"+ap.ID)).Shrink(0).Margin(6, 0, 0, 0).
+							OnClick(func() {
+								delete(cosapprUI().expanded, rejectKey)
+								a.cosDecide(s, ap.ID, false)
+							})
+						cancel := ui.ButtonBase(c.Key(s.key("wb-ap-rcancel-"+ap.ID))).Shrink(0).Margin(6, 0, 0, 0)
+						cancel.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
+						if cancel.Clicked() {
+							delete(cosapprUI().expanded, rejectKey)
+						}
+					} else {
+						ui.PrimaryButton(c, "批准").Key(s.key("wb-ap-ok-" + ap.ID)).Shrink(0).
+							OnClick(func() { a.cosDecide(s, ap.ID, true) })
+						ui.Button(c.Key(s.key(rejectKey)), "驳回").Shrink(0).Margin(6, 0, 0, 0).
+							OnClick(func() { cosapprUI().expanded[rejectKey] = true })
+					}
+				}
+				a.cosDiagBtn(c, s, p, cosSecWorkbench, "ap-"+ap.ID, cosDiagPromptApproval(*ap))
+				detail := ui.ButtonBase(c.Key(s.key("wb-ap-detail-"+ap.ID))).Shrink(0).Margin(6, 0, 0, 0)
+				detail.Children(func() { ui.Text(c, "详情").FontSize(textXs).TextColor(p.MutedForeground) })
 				if detail.Clicked() {
-					ast := cosapprUI()
-					ast.selected = ap.ID
+					cosapprUI().selected = ap.ID
 					a.cosEnterSection(s, cosSecApprovals)
 				}
-				return
-			}
-			// 驳回两步确认：可填理由（复用审批分区理由输入指针，空=默认文案）。
-			ui.TextInput(c.Key(s.key("wb-ap-reason-"+ap.ID)), cosApprReason(s, *ap)).
-				Grow(1).MinWidth(0).Margin(0, 8, 0, 0).Placeholder("驳回理由（可留空）")
-			ui.PrimaryButton(c, "确认驳回").Key(s.key("wb-ap-rgo-"+ap.ID)).Shrink(0).Margin(8, 0, 0, 0).
-				OnClick(func() {
-					delete(cosapprUI().expanded, rejectKey)
-					a.cosDecide(s, ap.ID, false)
-				})
-			cancel := ui.ButtonBase(c.Key(s.key("wb-ap-rcancel-"+ap.ID))).Shrink(0).Margin(8, 0, 0, 0)
-			cancel.Children(func() {
-				ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground)
 			})
-			if cancel.Clicked() {
-				delete(cosapprUI().expanded, rejectKey)
-			}
-		})
-	})
-}
-
-// cosWorkbenchTodoCard 待办/通知卡：L2 与三桶共用（徽标区分），动作复用待办单源。
-func (a *App) cosWorkbenchTodoCard(c *ui.Context, s *cosPanel, p *theme.Palette, it cosInboxItem, badge string, badgeCol ui.Color) {
-	ui.Column(c.Key("wb-todo-"+it.RefID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
-		Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			g2Badge(c, badge, badgeCol, ui.Color{}, p.Border)
-			ui.Text(c, it.Title).FontSize(textSm).FontWeight(600).
-				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-		})
-		// 为什么：桶（中文）· 多久前 · 摘要一句
-		why := fmt.Sprintf("%s · %s 前", cosTodoBucketLabel(it.Bucket), cosAgeLabel(it.AgeMinutes))
-		if sum := strings.TrimSpace(it.Summary); sum != "" {
-			why += " · " + firstLine(sum)
 		}
-		ui.Text(c, why).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1)
-		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-			a.cosInboxActionButtons(c, s, it)
-		})
+		// 诊断行（有状态常显）。
+		diagKey := "ap-" + ap.ID
+		prompt := cosDiagPromptApproval(*ap)
+		var dAccept func()
+		dLabel := ""
+		if lbl, ok := cosApprDiagAccept(s, *ap, cosDiagGet().verdict[diagKey]); ok {
+			dLabel = lbl
+			if lbl == "驳回" {
+				dAccept = func() { a.cosDecide(s, ap.ID, false) }
+			} else {
+				dAccept = func() { a.cosDecide(s, ap.ID, true) }
+			}
+		}
+		a.cosDiagLine(c, s, p, cosSecWorkbench, diagKey, prompt, dLabel, dAccept)
 	})
 }
 
-// cosWorkbenchMentionCard 提及卡：发送人一句话 + 正文 2 行 + 展开全文/控制台。
-func (a *App) cosWorkbenchMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, m cosMention) {
+// cosWbTodoRow 待办/通知队列行：单行=[徽标] 标题 + 计时；hover 出动作（同待办单源）
+// + 诊断；已诊断 → 诊断行常显。
+func (a *App) cosWbTodoRow(c *ui.Context, s *cosPanel, p *theme.Palette, it cosInboxItem, badge string, badgeCol ui.Color) {
+	row := cosWbRowBase(c, "wb-todo-"+it.RefID, p)
+	row.Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+			g2Badge(c, badge, badgeCol, ui.Color{}, p.Border)
+			ui.Text(c, it.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			ui.Text(c, cosAgeLabel(it.AgeMinutes)+"前").FontSize(textXs).
+				TextColor(cosSLAInk(p, it.AgeMinutes)).Shrink(0).MaxLines(1)
+		})
+		if sum := strings.TrimSpace(it.Summary); sum != "" {
+			ui.Text(c, cosTodoBucketLabel(it.Bucket)+" · "+firstLine(sum)).FontSize(textXs).
+				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+		}
+		if row.Hovered() || cosWbConfirming("todo-act-"+it.RefID) || cosWbConfirming("diag-ok-todo-"+it.RefID) {
+			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+				a.cosInboxActionButtons(c, s, it)
+				a.cosDiagBtn(c, s, p, cosSecWorkbench, "todo-"+it.RefID, cosDiagPromptTodo(it))
+			})
+		}
+		diagKey := "todo-" + it.RefID
+		prompt := cosDiagPromptTodo(it)
+		var accept func()
+		acceptLabel := ""
+		if act, ok := cosTodoDiagAccept(it, cosDiagGet().verdict[diagKey]); ok {
+			act := act
+			accept = func() { a.cosInboxDoAction(s, act) }
+			acceptLabel = act.Label
+		}
+		a.cosDiagLine(c, s, p, cosSecWorkbench, diagKey, prompt, acceptLabel, accept)
+	})
+}
+
+// cosWbMentionRow 提及队列行：单行=[提及] 发送人 @频道 + 计时；hover 出展开/控制台。
+func (a *App) cosWbMentionRow(c *ui.Context, s *cosPanel, p *theme.Palette, m cosMention) {
 	key := "wb-mention-" + m.ID
-	full := cosapprUI().expanded[key]
-	ui.Column(c.Key(key)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
-		Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+	row := cosWbRowBase(c, key, p)
+	row.Children(func() {
+		age := 0
+		if t, err := time.Parse(time.RFC3339, strings.TrimSpace(m.CreatedAt)); err == nil {
+			if mins := int(time.Since(t).Minutes()); mins > 0 {
+				age = mins
+			}
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 			g2Badge(c, "提及", p.MutedForeground, ui.Color{}, p.Border)
 			ui.Text(c, orDash(m.Sender)+" 在 "+orDash(m.Channel)+" @了你").FontSize(textSm).FontWeight(600).
-				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-			ui.Text(c, cosalertsTime(m.CreatedAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if age > 0 {
+				ui.Text(c, cosAgeLabel(age)+"前").FontSize(textXs).TextColor(cosSLAInk(p, age)).Shrink(0).MaxLines(1)
+			}
 		})
 		txt := m.Text
-		if !full {
-			if r := []rune(txt); len(r) > 120 {
-				txt = string(r[:120]) + "…"
-			}
+		if len([]rune(txt)) > 120 {
+			txt = cosDiagClip(txt, 120)
 		}
 		ui.Text(c, txt).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-			Margin(4, 0, 0, 0).Wrap()
-		ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-			toggle := ui.ButtonBase(c.Key(s.key(key + "-full"))).Shrink(0)
-			toggle.Children(func() {
-				ui.Text(c, map[bool]string{true: "收起", false: "展开全文"}[full]).
-					FontSize(textXs).TextColor(p.MutedForeground)
-			})
-			if toggle.Clicked() {
-				ast := cosapprUI()
-				if ast.expanded[key] {
-					delete(ast.expanded, key)
-				} else {
-					ast.expanded[key] = true
+			Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+		if row.Hovered() {
+			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+				openKey := "wb-mention-open-" + m.ID
+				lbl := "展开全文"
+				if cosapprUI().expanded[openKey] {
+					lbl = "收起"
 				}
-			}
-			console := ui.ButtonBase(c.Key(s.key(key+"-console"))).Shrink(0).Margin(8, 0, 0, 0)
-			console.Children(func() {
-				ui.Text(c, "去控制台看上下文").FontSize(textXs).TextColor(p.MutedForeground)
+				tb := ui.ButtonBase(c.Key(s.key(openKey))).Shrink(0).Label(lbl)
+				tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
+				if tb.Clicked() {
+					ast := cosapprUI()
+					if ast.expanded[openKey] {
+						delete(ast.expanded, openKey)
+					} else {
+						ast.expanded[openKey] = true
+					}
+				}
+				console := ui.ButtonBase(c.Key(s.key("wb-mention-console-"+m.ID))).Shrink(0).Margin(6, 0, 0, 0)
+				console.Children(func() { ui.Text(c, "去控制台看上下文").FontSize(textXs).TextColor(p.MutedForeground) })
+				if console.Clicked() {
+					a.OpenCosConsoleWindow()
+				}
 			})
-			if console.Clicked() {
-				a.OpenCosConsoleWindow()
-			}
-		})
+		}
+		if cosapprUI().expanded["wb-mention-open-"+m.ID] {
+			ui.Text(c, m.Text).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+				Margin(2, 0, 0, 0).Wrap()
+		}
 	})
 }
 
-// firstLine 取一句话（多行摘要只上第一行，全文在详情/展开里）。
+// cosWbConfirming 该卡片是否处于确认/展开态（hover 动作行需保持可见）。
+func cosWbConfirming(prefix string) bool {
+	for k := range cosapprUI().expanded {
+		if strings.HasPrefix(k, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// firstLine 取一句话（多行摘要只上第一行）。
 func firstLine(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexAny(s, "\n"); i >= 0 {
