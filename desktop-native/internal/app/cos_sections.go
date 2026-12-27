@@ -218,7 +218,8 @@ const (
 
 // cosMainShell 登录后的主栏：顶栏 + 左窄导航 + 内容区。
 func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
-	a.cosPaletteKey(c) // ⌘K 命令面板（cos_palette.go）
+	a.cosProbeAvailability(s) // 按租户数据源裁剪导航（盛包专属分区在别租户隐藏）
+	a.cosPaletteKey(c)        // ⌘K 命令面板（cos_palette.go）
 	ui.Column(c).Fill().Children(func() {
 		// 顶栏对齐 Alma 标题带（度量参考 mainpane.go topBar/topBarH，不搬它的结构）：
 		// 同高、垂直居中，文字走标题带字阶（textSm/500/Foreground）。
@@ -258,7 +259,11 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				a.cosNavRail(c, s, p)
 			}
 			ui.Column(c.Key("cos-content")).Grow(1).MinWidth(0).FillHeight().Clip().Children(func() {
-				switch s.section {
+				sec := s.section
+				if sec != "" && sec != cosSecWorkbench && cosSecHidden(s, sec) {
+					sec = cosSecWorkbench // 当前分区在本租户不可用（盛包专属）→ 回工作台
+				}
+				switch sec {
 				case cosSecTodo:
 					a.cosTodoContent(c, s, p)
 				case cosSecMentions:
@@ -349,7 +354,7 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 			}
 		}
 	}
-	return []cosNavEntry{
+	all := []cosNavEntry{
 		{sec: cosSecWorkbench, label: "工作台", badge: len(s.approvals) + todoBadge + unread},
 		{sec: cosSecBrief, label: "今日运营"},
 		{sec: cosSecAlerts, label: "异常", badge: ab},
@@ -358,6 +363,66 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecLearning, label: "学习闭环", group: "分析"},
 		{sec: cosSecLedger, label: "决策账", group: "分析"},
 	}
+	// 按租户数据源可用性裁剪（创始人「没用的删掉 功能对齐」）：盛包专属分区在别的
+	// 租户 404（盛包插件专属）→ 探测到后从导航隐藏，不再点进去满屏「换到盛包」。
+	out := make([]cosNavEntry, 0, len(all))
+	for _, e := range all {
+		if cosSecHidden(s, e.sec) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// cosAvailProbeTenant 记录已探测过可用性的租户（会话级；换租户重探）。
+var cosAvailProbeTenant string
+
+// cosProbeAvailability 进入 COS 主壳时探一次本租户各分区数据源可用性（只读 GET，
+// 各分区 ensure 自带租户判断与去重；探测结果只用来隐藏导航项，不改数据流）。
+func (a *App) cosProbeAvailability(s *cosPanel) {
+	cur, _ := s.client.tenantInfo()
+	if cur == "" || cosAvailProbeTenant == cur {
+		return
+	}
+	cosAvailProbeTenant = cur
+	if s.brief == nil && s.briefErr == "" {
+		go func() {
+			bf, err := s.client.brief()
+			a.cosMutateState(s, func() {
+				if err != nil {
+					s.briefErr = err.Error()
+					return
+				}
+				s.brief, s.briefErr = bf, ""
+			})
+		}()
+	}
+	a.coskpiEnsure(s)
+	a.cosordersEnsure(s)
+	a.cosalertsEnsure(s)
+}
+
+// cosSecHidden 该分区在当前租户是否不可用（404 盛包插件专属）→ 导航隐藏。
+func cosSecHidden(s *cosPanel, sec string) bool {
+	hit := func(msg string) bool { return strings.Contains(msg, "盛包插件专属") }
+	switch sec {
+	case cosSecBrief:
+		return hit(s.briefErr)
+	case cosSecKPI:
+		if st := coskpiSt; st != nil {
+			return st.data == nil && hit(st.dataErr)
+		}
+	case cosSecOrders:
+		if st := cosordersSt; st != nil {
+			return st.board == nil && hit(st.err)
+		}
+	case cosSecAlerts:
+		if st := cosalertsSt; st != nil {
+			return st.data == nil && hit(st.err)
+		}
+	}
+	return false
 }
 
 // cosNavListRows 两消费者（左工作区菜单与 herdr 视图内导航）共用的渲染：
@@ -621,7 +686,8 @@ func (a *App) cosSetTenant(s *cosPanel, next cosTenant) {
 		s.client.mu.Unlock()
 		// 换租户清空分区数据，避免拿旧租户的账当新的看。
 		s.approvals, s.inbox, s.inboxErr, s.brief, s.briefErr, s.note = nil, nil, "", nil, "", "已切到 "+next.Name
-		s.client.saveSession() // 任务 A.2：选中租户持久化
+		cosAvailProbeTenant = "" // 换租户重探数据源可用性
+		s.client.saveSession()   // 任务 A.2：选中租户持久化
 	})
 	go func() {
 		list, err := s.client.pending()
