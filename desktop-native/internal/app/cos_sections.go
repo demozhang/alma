@@ -268,9 +268,12 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 // cosNavRail 左窄导航：八分区 + 角标。
-// 角标口径（钉死，2026-12-27 阶段一；2026-12-28 创始人点名下沿补提及我）：
-// 角标=需要你处理的条数——审批=待批数、待办=L2 处置数、报警=失败巡检数、
-// 提及我=未读提及数（本地已读记忆，打开分区即清零）；其余分区无角标。
+// 角标口径（钉死，2026-12-27 阶段一；2026-12-28 下沿补提及我；2'7 改待办）：
+// 角标=需要你处理的条数——审批=待批数、
+// 待办=L2 处置数+通知三桶（待回复/接力闸/待复核）之和（去重：三桶项已是 L2
+// 不重复计；计数来自已加载 items，limit 50 超出部分不计）、
+// 报警=失败巡检数、提及我=未读提及数（本地已读记忆，打开分区即清零）；
+// 其余分区无角标。
 func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	nav := ui.Column(c.Key("cos-nav")).Shrink(0).Width(132).FillHeight().Padding(8, 6, 8, 8).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
@@ -278,7 +281,7 @@ func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.cosNavRow(c, s, p, cosSecApprovals, "审批", len(s.approvals))
 		l2 := 0
 		if s.inbox != nil {
-			l2 = s.inbox.Levels["L2"]
+			l2 = cosTodoBadgeCount(s.inbox.Levels, s.inbox.Items)
 		}
 		a.cosNavRow(c, s, p, cosSecTodo, "待办", l2)
 		// 提及我角标=未读提及数（2026-12-28 创始人点名下沿；口径注释同步补一条）：
@@ -697,7 +700,25 @@ func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	// L2 在前，L1 在后（priority 高者优先；收件箱已按此排，这里稳定展示）。
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, fmt.Sprintf("待办 %d 条（L2 处置 %d）", in.Total, in.Levels["L2"])).
+		hdr := fmt.Sprintf("待办 %d 条（L2 处置 %d）", in.Total, in.Levels["L2"])
+		// 三桶段（2'7 控制台「通知」并入；非零才显示不凑数）：计数来自已加载的
+		// items（limit 50）——total 超出时分段只盖已加载部分，如实不编。
+		var segs []string
+		for _, b := range []string{"reply", "relay_gate", "review"} {
+			n := 0
+			for _, it := range in.Items {
+				if it.Bucket == b {
+					n++
+				}
+			}
+			if n > 0 {
+				segs = append(segs, fmt.Sprintf("%s %d", cosTodoNotifyBuckets[b], n))
+			}
+		}
+		if len(segs) > 0 {
+			hdr += " · " + strings.Join(segs, " · ")
+		}
+		ui.Text(c, hdr).
 			FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框。
 	})
@@ -710,6 +731,7 @@ func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 
 func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.Palette) {
 	l2 := it.Bucket == "stuck" || it.Priority >= 3
+	notify := cosTodoNotifyBuckets[it.Bucket] // 三桶标签（空=非通知桶）
 	ui.Column(c.Key("todo-"+it.RefID)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
@@ -717,6 +739,14 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 			if l2 {
 				// L2=需要你处置=警告语义（橙，单 Y 状态色统一）。
 				g2Badge(c, "L2 处置", cvIndAmber(p), ui.Color{}, p.Border)
+			}
+			if notify != "" {
+				// 三桶徽标（词汇表内）：待回复/接力闸=琥珀（卡着别人），待复核=灰（流程环节）。
+				if it.Bucket == "review" {
+					g2Badge(c, notify, p.MutedForeground, ui.Color{}, p.Border)
+				} else {
+					g2Badge(c, notify, cvIndAmber(p), ui.Color{}, p.Border)
+				}
 			}
 		})
 		if strings.TrimSpace(it.Summary) != "" {
@@ -740,8 +770,15 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 			})
 		}
 		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Children(func() {
-			ui.Text(c, fmt.Sprintf("%s · %s 前", it.Bucket, cosAgeLabel(it.AgeMinutes))).
-				FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
+			// 桶名用中文（基准：raw 字段名不上屏）；未知桶如实原样。
+			ui.Text(c, fmt.Sprintf("%s · %s 前", cosTodoBucketLabel(it.Bucket), cosAgeLabel(it.AgeMinutes))).
+				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			if notify != "" {
+				// 2'7：三桶的回复/接力/复核动作都是写操作——客户端不做（只读线），
+				// 「去处理」开控制台对应位置（actions[] 的 POST 端点不在客户端调）。
+				ui.Button(c.Key(s.key("todo-console-"+it.RefID)), "去处理").Shrink(0).Margin(8, 0, 0, 0).
+					OnClick(func() { a.OpenCosConsoleWindow() })
+			}
 			if it.DraftApprovalID != "" {
 				ui.Button(c, "去审批").Key("todo-go-" + it.RefID).OnClick(func() {
 					// 2'6 处理闭环：直达该审批（双栏选中+右列详情即展开），并记回跳。
@@ -765,6 +802,48 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 			}
 		})
 	})
+}
+
+// cosTodoNotifyBuckets 通知三桶（2'7 控制台「通知」频道并入待办）：它们本质是待办
+// ——有人等你回/等你接力/等你复核。PROBE（2026-12-28 curl 实测）：review 桶在场
+// （盛包 3 条，字段同 stuck 形状：bucket/ref_type/ref_id/title/summary/priority/
+// age_minutes/expires_in_minutes/actions[]）；reply 与 relay_gate 本期无实际样本，
+// 按同一端点契约渲染，出现即如实显示。actions[] 里的端点是 POST（写操作）——
+// 客户端一律不调，「去处理」开控制台，写操作在控制台（只读线）。
+var cosTodoNotifyBuckets = map[string]string{
+	"reply":      "待回复",
+	"relay_gate": "接力闸",
+	"review":     "待复核",
+}
+
+// cosTodoBucketLabel 桶名→中文（设计基准：raw 字段名不上屏）；未知桶如实原样。
+func cosTodoBucketLabel(bucket string) string {
+	if l, ok := cosTodoNotifyBuckets[bucket]; ok {
+		return l
+	}
+	switch bucket {
+	case "stuck":
+		return "卡住"
+	case "approval":
+		return "待审批"
+	case "proactive":
+		return "主动巡检"
+	case "learning":
+		return "学习"
+	}
+	return bucket
+}
+
+// cosTodoBadgeCount 待办角标=L2 数+通知三桶之和（去重：三桶项自身已是 L2 就不
+// 重复计——L2 判定与卡片同源 stuck/priority>=3）。纯函数，测试靶。
+func cosTodoBadgeCount(levels map[string]int, items []cosInboxItem) int {
+	n := levels["L2"]
+	for _, it := range items {
+		if _, ok := cosTodoNotifyBuckets[it.Bucket]; ok && it.Bucket != "stuck" && it.Priority < 3 {
+			n++
+		}
+	}
+	return n
 }
 
 func cosAgeLabel(min int) string {
