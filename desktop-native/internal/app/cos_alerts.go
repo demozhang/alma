@@ -372,7 +372,11 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 					ui.Text(c, "去处理").FontSize(textXs).TextColor(p.Primary)
 				})
 				if jb.Clicked() {
-					a.cosEnterSection(s, jump)
+					if jump == cosSecBoard {
+						a.cosboardOpenRule(s, r.Rule)
+					} else {
+						a.cosEnterSection(s, jump)
+					}
 				}
 			}
 		})

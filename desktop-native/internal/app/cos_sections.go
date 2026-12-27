@@ -1550,7 +1550,11 @@ func (a *App) cosBriefRuleRow(c *ui.Context, s *cosPanel, p *theme.Palette, r co
 			}
 			b.Children(body)
 			if b.Clicked() {
-				a.cosEnterSection(s, jump)
+				if jump == cosSecBoard {
+					a.cosboardOpenRule(s, r.Rule)
+				} else {
+					a.cosEnterSection(s, jump)
+				}
 			}
 		} else {
 			col := ui.Column(c).Grow(1).MinWidth(0).Children(body)
