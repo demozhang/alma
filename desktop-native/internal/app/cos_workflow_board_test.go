@@ -9,34 +9,35 @@ import (
 )
 
 func TestCosBoardColKey(t *testing.T) {
-	for _, in := range []string{"in_progress", "await_sign", "ops_confirm", "closed", "superseded"} {
+	for _, in := range []string{"in_progress", "closed", "superseded"} {
 		if got := cosBoardColKey(in); got != in {
 			t.Fatalf("known status %q → %q, want itself", in, got)
 		}
 	}
-	if got := cosBoardColKey("weird_new_status"); got != cosBoardOtherCol {
-		t.Fatalf("unknown status must fall into %q, got %q", cosBoardOtherCol, got)
-	}
-	if got := cosBoardColKey(""); got != cosBoardOtherCol {
-		t.Fatalf("empty status must fall into %q, got %q", cosBoardOtherCol, got)
+	// await_sign / ops_confirm 是进行中实例的 current_step 细分计数，不是状态
+	// （服务端 STATUS_ORDER 只有三个）；当成状态就会重复计数。
+	for _, notStatus := range []string{"await_sign", "ops_confirm", "weird_new_status", ""} {
+		if got := cosBoardColKey(notStatus); got != cosBoardOtherCol {
+			t.Fatalf("%q must not be a status column, got %q", notStatus, got)
+		}
 	}
 }
 
 func TestCosBoardColumns(t *testing.T) {
-	counts := map[string]int{"in_progress": 10505, "closed": 4273, "superseded": 7243, "await_sign": 3212, "ops_confirm": 0}
+	// 2026-12-28 实测 counts 形状：total + 3 状态 + 步骤细分（ops_confirm/await_sign）。
+	counts := map[string]int{"total": 22016, "in_progress": 10500, "closed": 4273, "superseded": 7243, "await_sign": 3212, "ops_confirm": 0}
 	cols := cosBoardColumns(counts, nil)
-	// 固定顺序：进行中→待签收→（待运营确认 0 不列）→已关闭→已取代。
-	want := []string{"in_progress", "await_sign", "closed", "superseded"}
+	want := []string{"in_progress", "closed", "superseded"}
 	if len(cols) != len(want) {
-		t.Fatalf("cols=%v, want %v", cols, want)
+		t.Fatalf("cols=%v, want %v (total/await_sign/ops_confirm must not become columns)", cols, want)
 	}
 	for i, k := range want {
 		if cols[i].Key != k {
 			t.Fatalf("col[%d]=%q, want %q", i, cols[i].Key, k)
 		}
 	}
-	// counts 里的未知状态 → 「其他」列合计。
-	counts2 := map[string]int{"in_progress": 1, "weird": 3, "strange": 2}
+	// counts 里的未知状态 → 「其他」列合计（不含 total/步骤细分）。
+	counts2 := map[string]int{"total": 10, "in_progress": 1, "weird": 3, "strange": 2, "await_sign": 5}
 	cols2 := cosBoardColumns(counts2, nil)
 	if len(cols2) != 2 || cols2[1].Key != cosBoardOtherCol || cols2[1].Total != 5 {
 		t.Fatalf("other column wrong: %v", cols2)

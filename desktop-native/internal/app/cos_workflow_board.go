@@ -162,12 +162,20 @@ func (c *cosClient) cosBoardPage(limit, offset int) (*cosBoardResp, error) {
 const cosBoardOtherCol = "other"
 
 // cosBoardColOrder 已知状态列（固定顺序：先要办的，再收尾的）。
+// 真值（服务端 shengbao_workflows.STATUS_ORDER + 2026-12-28 实测）：instance.status
+// 只有三种取值 in_progress / closed / superseded。counts 里的 await_sign /
+// ops_confirm 不是独立状态——它们是 in_progress 实例 current_step 的细分计数
+// （服务端 active_steps），所以只作「进行中」列头副行，不能单独成列（会重复计数）。
 var cosBoardColOrder = []struct{ key, label string }{
 	{"in_progress", "进行中"},
-	{"await_sign", "待签收"},
-	{"ops_confirm", "待运营确认"},
 	{"closed", "已关闭"},
-	{"superseded", "已取代"},
+	{"superseded", "已替代"},
+}
+
+// cosBoardNonStatusCountKeys counts 里不是状态的键（total 是总数；ops_confirm /
+// await_sign 是进行中实例的步骤细分）——算「其他」列时要排除，不然「其他」=总数。
+var cosBoardNonStatusCountKeys = map[string]bool{
+	"total": true, "ops_confirm": true, "await_sign": true,
 }
 
 // cosBoardCol 一列：键 + 中文名 + 服务端总数（counts；「其他」列=counts 里未知状态之和）。
@@ -203,7 +211,7 @@ func cosBoardColumns(counts map[string]int, insts []cosBoardInstance) []cosBoard
 		known[o.key] = true
 	}
 	for k, n := range counts {
-		if !known[k] {
+		if !known[k] && !cosBoardNonStatusCountKeys[k] {
 			other += n
 		}
 	}
@@ -406,9 +414,9 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			return
 		}
 		// 列带（横向排开；窄窗挤就挤——卡是文字列，不断行）。
-		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Padding(0, 12, 4, 12).AlignItems(ui.Start).Children(func() {
+		ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Padding(0, 12, 4, 12).AlignItems(ui.Start).Children(func() {
 			for _, col := range cols {
-				a.cosboardColumn(c, s, p, col, byCol[col.Key])
+				a.cosboardColumn(c, s, p, col, byCol[col.Key], data.Counts)
 			}
 		})
 		// 底部：已加载/总数如实 + 加载更多。
@@ -431,9 +439,10 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 // cosboardColumn 一列：列头（名+服务端计数+已加载）+ 卡列表（列内滚动）。
-func (a *App) cosboardColumn(c *ui.Context, s *cosPanel, p *theme.Palette, col cosBoardCol, insts []cosBoardInstance) {
+// counts 传进来只为一件事：「进行中」列头副行显示步骤细分（待签收/待运营确认）。
+func (a *App) cosboardColumn(c *ui.Context, s *cosPanel, p *theme.Palette, col cosBoardCol, insts []cosBoardInstance, counts map[string]int) {
 	loadedHere := len(insts)
-	ui.Column(c).Grow(1).MinWidth(0).Margin(0, 0, 0, 8).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Margin(0, 0, 0, 8).Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(6).Padding(2, 2, 4, 2).Children(func() {
 			ui.Text(c, col.Label).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 				Grow(1).MinWidth(0).MaxLines(1)
@@ -449,11 +458,19 @@ func (a *App) cosboardColumn(c *ui.Context, s *cosPanel, p *theme.Palette, col c
 					FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			}
 		})
+		// 进行中的步骤细分（服务端 active_steps 真值：await_sign / ops_confirm）。
+		if col.Key == "in_progress" {
+			wait, ops := counts["await_sign"], counts["ops_confirm"]
+			if wait > 0 || ops > 0 {
+				ui.Text(c, fmt.Sprintf("当前步骤：待签收 %d · 待运营确认 %d", wait, ops)).
+					FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Margin(0, 0, 4, 2).MaxLines(1)
+			}
+		}
 		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
 				if loadedHere == 0 {
-					ui.Text(c, "本页无实例（拉更多可见）").FontSize(textXs).
-						TextColor(p.MutedForeground).Padding(4, 2).MaxLines(2).Wrap()
+					ui.Text(c, fmt.Sprintf("已载入的页里没有此状态的实例（服务端共 %d 条；服务端按最近更新排序，翻到才出现）", col.Total)).
+						FontSize(textXs).TextColor(p.MutedForeground).Padding(4, 2).MaxLines(3).Wrap()
 					return
 				}
 				for i := range insts {
@@ -495,22 +512,26 @@ func (a *App) cosboardCard(c *ui.Context, s *cosPanel, p *theme.Palette, in cosB
 	if b.Hovered() {
 		b.Background(rowHover(p))
 	}
+	// mygo 的 ButtonBase 孩子是横向 Row：卡内必须自包一层 Column，否则标题行/
+	// 对象行/当前行会被并排压缩成三分之一宽（2026-12-28 真机截图实测）。
 	b.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, name).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
-				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			ui.Text(c, cosBoardAgeText(age)).FontSize(textXs).FontWeight(600).
-				TextColor(ageInk).Shrink(0).MaxLines(1)
+		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+			ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, name).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				ui.Text(c, cosBoardAgeText(age)).FontSize(textXs).FontWeight(600).
+					TextColor(ageInk).Shrink(0).MaxLines(1)
+			})
+			ui.Text(c, fmt.Sprintf("对象 %s · %s · %s", subject, owner, orDash(in.StatusLabel))).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+			if !open && strings.TrimSpace(in.CurrentStepName) != "" {
+				ui.Text(c, "当前："+in.CurrentStepName).FontSize(textXs).
+					TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+			}
+			if open {
+				a.cosboardDetail(c, p, in)
+			}
 		})
-		ui.Text(c, fmt.Sprintf("对象 %s · %s · %s", subject, owner, orDash(in.StatusLabel))).
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
-		if !open && strings.TrimSpace(in.CurrentStepName) != "" {
-			ui.Text(c, "当前："+in.CurrentStepName).FontSize(textXs).
-				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
-		}
-		if open {
-			a.cosboardDetail(c, p, in)
-		}
 	})
 	if b.Clicked() {
 		if st.expanded[in.ID] {
