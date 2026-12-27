@@ -436,9 +436,13 @@ func (a *App) cosWbTodoRow(c *ui.Context, s *cosPanel, p *theme.Palette, it cosI
 		}
 		if true { // 动作行常显（同上）
 			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-				a.cosInboxActionButtons(c, s, it)
+				a.cosInboxActionButtons(c, s, p, it)
 				a.cosDiagBtn(c, s, p, cosSecWorkbench, "todo-"+it.RefID, cosDiagPromptTodo(it))
 			})
+		}
+		// 主动巡检（bucket=proactive）：看详情 ▾ → 就地展开计数/草稿列表/告警明细。
+		if it.Bucket == "proactive" {
+			a.cosProactiveSection(c, s, p, it)
 		}
 		diagKey := "todo-" + it.RefID
 		prompt := cosDiagPromptTodo(it)
@@ -706,7 +710,7 @@ func (a *App) cosWbFocusTodo(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 			ui.Text(c, d).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
 		ui.Row(c).FillWidth().Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-			a.cosInboxActionButtons(c, s, it)
+			a.cosInboxActionButtons(c, s, p, it)
 			a.cosDiagBtn(c, s, p, cosSecWorkbench, "todo-"+it.RefID, cosDiagPromptTodo(it))
 		})
 		diagKey := "todo-" + it.RefID
