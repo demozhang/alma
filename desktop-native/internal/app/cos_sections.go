@@ -428,7 +428,10 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		ui.Text(c, "没有待批审批 ✓").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
 		return
 	}
-	ui.Text(c, fmt.Sprintf("待批 %d 张", len(s.approvals))).FontSize(textSm).TextColor(p.MutedForeground).Padding(12, 12, 4, 12)
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, fmt.Sprintf("待批 %d 张", len(s.approvals))).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		a.cosAskAgentBtn(c, "cos-ask-approvals", a.cosAskPromptApprovals(s))
+	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		for _, ap := range s.approvals {
 			a.cosApprovalCard(c, s, ap, p)
@@ -452,8 +455,11 @@ func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	// L2 在前，L1 在后（priority 高者优先；收件箱已按此排，这里稳定展示）。
-	ui.Text(c, fmt.Sprintf("待办 %d 条（L2 处置 %d）", in.Total, in.Levels["L2"])).
-		FontSize(textSm).TextColor(p.MutedForeground).Padding(12, 12, 4, 12)
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, fmt.Sprintf("待办 %d 条（L2 处置 %d）", in.Total, in.Levels["L2"])).
+			FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		a.cosAskAgentBtn(c, "cos-ask-todo", a.cosAskPromptTodo(s))
+	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		for _, it := range in.Items {
 			a.cosTodoCard(c, s, it, p)
@@ -511,6 +517,9 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	bf := s.brief
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Justify(ui.End).Children(func() {
+		a.cosAskAgentBtn(c, "cos-ask-brief", a.cosAskPromptBrief(s))
+	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
 			// hero：结论
