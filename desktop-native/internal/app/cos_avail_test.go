@@ -83,3 +83,43 @@ func TestCosAvailHiddenForAndHint(t *testing.T) {
 		t.Fatal("盛包专属提示文案应不同且非空")
 	}
 }
+
+func TestCosAvailUnloadHidden(t *testing.T) {
+	// 真值形状：盛包 → 403 FEATURE_NOT_AVAILABLE「当前工作区未启用该功能。」→ 隐藏
+	e403 := cosIntentErr(403, []byte(`{"code":"FEATURE_NOT_AVAILABLE","detail":"当前工作区未启用该功能。"}`))
+	if !cosAvailUnloadHidden(e403) {
+		t.Fatal("403 FEATURE_NOT_AVAILABLE 应隐藏卸货入口")
+	}
+	// 无人车 → 200（err=nil）→ 可见
+	if cosAvailUnloadHidden(nil) {
+		t.Fatal("200 应可见")
+	}
+	// 5xx → 可见（瞬时故障不藏功能）
+	if cosAvailUnloadHidden(cosErrf(500, "失败（HTTP 500）")) {
+		t.Fatal("500 不该隐藏")
+	}
+	// 网络错 → 可见
+	if cosAvailUnloadHidden(errors.New("dial tcp: connection refused")) {
+		t.Fatal("网络错不该隐藏")
+	}
+	// 404 与三态同规则 → 隐藏
+	if !cosAvailUnloadHidden(cosErrf(404, "x")) {
+		t.Fatal("404 按同规则应隐藏")
+	}
+	// 与 cosAvailHiddenByErr 同一判定（不是第二套）
+	for _, err := range []error{nil, e403, cosErrf(500, "x"), errors.New("x")} {
+		if cosAvailUnloadHidden(err) != cosAvailHiddenByErr(err) {
+			t.Fatalf("应与 cosAvailHiddenByErr 一致：%v", err)
+		}
+	}
+	// 缓存键可用：hidden 带 unload 键 → cosAvailHiddenFor 生效（按租户键控）
+	cosAvailReset()
+	defer cosAvailReset()
+	cosAvailByTenant["TEN-SB"] = &cosAvailEntry{hidden: map[string]bool{cosAvailKeyUnload: true}}
+	if !cosAvailHiddenFor("TEN-SB", cosAvailKeyUnload) {
+		t.Fatal("盛包租户应隐藏 unload")
+	}
+	if cosAvailHiddenFor("TEN-UV", cosAvailKeyUnload) {
+		t.Fatal("另一租户不受影响")
+	}
+}
