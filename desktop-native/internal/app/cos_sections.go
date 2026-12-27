@@ -231,8 +231,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				OnClick(func() { a.OpenCosConsoleWindow() })
 			ui.Button(c, "退出").Key(s.key("logout")).Margin(6, 0, 0, 0).OnClick(func() { a.cosLogout(s) })
 		})
-		// 主体：导航 | 内容
-		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		// 主体：导航 | 内容（MinWidth(0)：Grow Row 缺它会保 min-content 宽顶出窗口右缘，创始人 2026-12-27 真机报）
+		ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Children(func() {
 			a.cosNavRail(c, s, p)
 			ui.Column(c.Key("cos-content")).Grow(1).MinWidth(0).FillHeight().Clip().Children(func() {
 				switch s.section {
