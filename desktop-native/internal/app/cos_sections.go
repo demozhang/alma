@@ -397,7 +397,7 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		return
 	}
 	if len(s.approvals) == 0 {
-		ui.Text(c, "没有待批审批 ✓").FontSize(14).TextColor(p.MutedForeground).Padding(12)
+		ui.Text(c, "没有待批审批 ✓").FontSize(13).TextColor(p.MutedForeground).Padding(12)
 		return
 	}
 	ui.Text(c, fmt.Sprintf("待批 %d 张", len(s.approvals))).FontSize(12).TextColor(p.MutedForeground).Padding(12, 12, 4, 12)
@@ -420,7 +420,7 @@ func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	in := s.inbox
 	if len(in.Items) == 0 {
-		ui.Text(c, "没有待办 ✓").FontSize(14).TextColor(p.MutedForeground).Padding(12)
+		ui.Text(c, "没有待办 ✓").FontSize(13).TextColor(p.MutedForeground).Padding(12)
 		return
 	}
 	// L2 在前，L1 在后（priority 高者优先；收件箱已按此排，这里稳定展示）。
@@ -436,7 +436,7 @@ func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.Palette) {
 	l2 := it.Bucket == "stuck" || it.Priority >= 3
 	ui.Column(c.Key("todo-"+it.RefID)).FillWidth().Padding(10).Margin(0, 12, 6, 12).
-		BorderWidth(1).BorderColor(p.Border).Children(func() {
+		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, it.Title).FontSize(12).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 			if l2 {

@@ -407,7 +407,7 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	if st.err != "" {
 		ui.Column(c).Padding(12).Children(func() {
-			ui.Text(c, st.err).FontSize(13).TextColor(p.MutedForeground)
+			ui.Text(c, st.err).FontSize(13).TextColor(p.Foreground)
 			ui.Button(c, "重试").Key(s.key("ledger-retry")).Margin(8, 0, 0, 0).
 				OnClick(func() { a.cosledgerFetch(s) })
 		})

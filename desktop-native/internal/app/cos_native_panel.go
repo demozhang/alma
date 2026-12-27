@@ -460,7 +460,7 @@ func (a *App) cosListView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 
 func (a *App) cosApprovalCard(c *ui.Context, s *cosPanel, ap cosApproval, p *theme.Palette) {
 	ui.Column(c.Key("ap-"+ap.ID)).FillWidth().Padding(12).Margin(0, 12, 8, 12).
-		BorderWidth(1).BorderColor(p.Border).Children(func() {
+		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, ap.Action).FontSize(13).TextColor(p.Foreground).Grow(1)
 			if r := ap.risk(); r != "" {

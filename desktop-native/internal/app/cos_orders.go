@@ -194,7 +194,7 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	a.cosordersEnsure(s)
 	if st.err != "" && st.board == nil {
 		ui.Column(c).Padding(12).Children(func() {
-			ui.Text(c, st.err).FontSize(13).TextColor(p.MutedForeground)
+			ui.Text(c, st.err).FontSize(13).TextColor(p.Foreground)
 			ui.Text(c, "换到盛包租户可看订单监控（顶栏「换租户」）").FontSize(11).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
 		})
 		return

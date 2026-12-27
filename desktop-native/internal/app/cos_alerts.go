@@ -246,7 +246,7 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	if st.err != "" {
 		ui.Column(c).Padding(12).Children(func() {
-			ui.Text(c, st.err).FontSize(13).TextColor(p.MutedForeground)
+			ui.Text(c, st.err).FontSize(13).TextColor(p.Foreground)
 			if strings.Contains(st.err, "数据源") {
 				ui.Text(c, "换到盛包租户可看报警与通知（顶栏「换租户」）").FontSize(11).
 					TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
@@ -277,7 +277,7 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 			a.cosAlertsSectionHead(c, p, alHead, len(al.Alerts))
 			if len(al.Alerts) == 0 {
-				ui.Text(c, "当前没有规则命中 ✓").FontSize(12).TextColor(p.MutedForeground).
+				ui.Text(c, "当前没有规则命中 ✓").FontSize(13).TextColor(p.MutedForeground).
 					Margin(0, 12, 10, 12)
 			}
 			for _, r := range cosalertsSortRules(al.Alerts) {
@@ -296,7 +296,7 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 			if len(wf.Notifications) == 0 {
 				ui.Text(c, "最近没有需要关注的通知 ✓（值班 Agent 只在有业务进展（关单/重开/推进）或失败时通知）").
-					FontSize(12).TextColor(p.MutedForeground).Margin(0, 12, 10, 12).Wrap()
+					FontSize(13).TextColor(p.MutedForeground).Margin(0, 12, 10, 12).Wrap()
 			}
 			for _, n := range cosalertsSortNotes(wf.Notifications) {
 				a.cosAlertsNoteCard(c, p, n)
@@ -319,7 +319,7 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, p *theme.Palette, r cosAlertRule)
 		fg, label = p.Foreground, "警告"
 	}
 	ui.Column(c.Key("alerts-rule-"+r.Rule)).FillWidth().Padding(10).Margin(0, 12, 6, 12).
-		BorderWidth(1).BorderColor(p.Border).Children(func() {
+		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, r.Rule+" "+r.Title).FontSize(12).TextColor(fg).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 			ui.Badge(c, label)
@@ -335,7 +335,7 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, p *theme.Palette, r cosAlertRule)
 func (a *App) cosAlertsNoteCard(c *ui.Context, p *theme.Palette, n cosWfNote) {
 	failed := n.Status != "ok"
 	ui.Column(c.Key("alerts-note-"+n.ID)).FillWidth().Padding(10).Margin(0, 12, 6, 12).
-		BorderWidth(1).BorderColor(p.Border).Children(func() {
+		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, orDash(n.Title)).FontSize(12).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 			if failed {
