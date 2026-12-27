@@ -207,7 +207,7 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "业务日 "+bd.BusinessDay+" · 更新于 "+bd.GeneratedAt).
 			FontSize(11).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
-		a.cosAskAgentBtn(c, "cos-ask-orders", a.cosAskPromptOrders(s))
+		a.cosAskAgentBtn(c, s, "cos-ask-orders", cosSecOrders, a.cosAskPromptOrders(s))
 	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {

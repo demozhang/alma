@@ -518,7 +518,7 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, fmt.Sprintf("学习场景 %d 个 · 案例 %d · 更新于 %s",
 				len(ov.Scopes), ov.Summary.CasesTotal, cosalertsTime(ov.GeneratedAt))).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			a.cosAskAgentBtn(c, "cos-ask-learning", a.cosAskPromptLearning(s))
+			a.cosAskAgentBtn(c, s, "cos-ask-learning", cosSecLearning, a.cosAskPromptLearning(s))
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Padding(12).Children(func() {

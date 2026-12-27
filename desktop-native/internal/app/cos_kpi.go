@@ -276,7 +276,7 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	k := st.data
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Justify(ui.End).Children(func() {
-		a.cosAskAgentBtn(c, "cos-ask-kpi", a.cosAskPromptKPI(s))
+		a.cosAskAgentBtn(c, s, "cos-ask-kpi", cosSecKPI, a.cosAskPromptKPI(s))
 	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
