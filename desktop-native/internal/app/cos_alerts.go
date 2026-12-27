@@ -255,8 +255,9 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					TextColor(p.MutedForeground).Margin(0, 12, 0, 12)
 				ui.Row(c).FillWidth().Padding(0, 12, 0, 12).Children(func() { a.cosSwitchToShengbaoBtn(c, s, p) })
 			}
-			ui.Button(c, "重试").Key(s.key("alerts-retry")).Margin(0, 12, 12, 12).
-				OnClick(func() { a.cosalertsFetch(s) })
+			ui.Row(c).FillWidth().Padding(0, 12, 0, 0).Children(func() {
+				ui.Button(c, "重试").Key(s.key("alerts-retry")).Shrink(0).OnClick(func() { a.cosalertsFetch(s) })
+			})
 		})
 		return
 	}

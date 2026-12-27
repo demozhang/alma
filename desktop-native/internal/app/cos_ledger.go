@@ -415,8 +415,9 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if st.err != "" {
 		ui.Column(c).Children(func() {
 			cosErrLine(c, p, st.err)
-			ui.Button(c, "重试").Key(s.key("ledger-retry")).Margin(0, 12, 12, 12).
-				OnClick(func() { a.cosledgerFetch(s) })
+			ui.Row(c).FillWidth().Padding(0, 12, 0, 0).Children(func() {
+				ui.Button(c, "重试").Key(s.key("ledger-retry")).Shrink(0).OnClick(func() { a.cosledgerFetch(s) })
+			})
 		})
 		return
 	}

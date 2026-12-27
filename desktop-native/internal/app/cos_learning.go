@@ -498,8 +498,9 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if st.err != "" {
 		ui.Column(c).Children(func() {
 			cosErrLine(c, p, st.err)
-			ui.Button(c, "重试").Key(s.key("learning-retry")).Margin(0, 12, 12, 12).
-				OnClick(func() { a.coslearningFetch(s) })
+			ui.Row(c).FillWidth().Padding(0, 12, 0, 0).Children(func() {
+				ui.Button(c, "重试").Key(s.key("learning-retry")).Shrink(0).OnClick(func() { a.coslearningFetch(s) })
+			})
 		})
 		return
 	}
