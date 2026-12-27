@@ -158,10 +158,13 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		cosReadsGet().markRead(cur, ids)
 	}
 	items := st.data.Items
-	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "群里 @ 你的消息（打开本区即算已读，角标清零）").
+			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+	})
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 4, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, fmt.Sprintf("拉到 %d 条 @ 你的提及", len(items))).
 			FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框。
 	})
 	if len(items) == 0 {
 		cosEmptyLine(c, p, "没有 @ 你的消息 ✓")
@@ -176,19 +179,39 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	})
 }
 
-// cosMentionCard 一条提及：发送人 · 频道 · 时间 + 正文（Wrap 最多 3 行）
-// + 「去控制台看上下文」（创始人单 X：WebView 兜底口子现成）。
+// cosMentionCard 一条提及（运营 IA 紧凑）：发送人 + 频道·时间一行 / 正文 2 行
+// 折叠 + 「展开全文」就地（全文即全部可得上下文，API 无频道历史端点，不编 surround）。
 func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it cosMention) {
+	key := "mention-full-" + it.ID
+	full := cosapprUI().expanded[key]
 	ui.Column(c.Key("mention-"+it.ID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, orDash(it.Sender)).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, orDash(it.Sender)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
 			ui.Text(c, orDash(it.Channel)+" · "+cosalertsTime(it.CreatedAt)).
-				FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
-		// 创始人 2026-12-27「能处理的就在这个桌面端处理 不在跳转到web」：
-		// 上下文就地全文展开（API 无频道历史端点，全文即全部可得上下文，不编 surrounds）。
-		ui.Text(c, it.Text).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-			Margin(4, 0, 0, 0).Wrap()
+		if full {
+			ui.Text(c, it.Text).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+				Margin(4, 0, 0, 0).Wrap()
+		} else {
+			ui.Text(c, it.Text).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+				Margin(4, 0, 0, 0).MaxLines(2).Wrap()
+		}
+		if len([]rune(it.Text)) > 60 {
+			tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(2, 0, 0, 0)
+			tb.Children(func() {
+				ui.Text(c, map[bool]string{true: "收起", false: "展开全文"}[full]).
+					FontSize(textXs).TextColor(p.MutedForeground)
+			})
+			if tb.Clicked() {
+				ast := cosapprUI()
+				if ast.expanded[key] {
+					delete(ast.expanded, key)
+				} else {
+					ast.expanded[key] = true
+				}
+			}
+		}
 	})
 }
