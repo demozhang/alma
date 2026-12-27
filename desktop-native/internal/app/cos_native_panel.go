@@ -96,6 +96,11 @@ type cosClient struct {
 	tenant     string
 	tenantName string
 	email      string
+	// tenantSaved/tenantFallbk（切片 2'4 任务 A 租户持久化）：启动时从会话文件
+	// 读到的上次租户，whoami 复核后仍在可访问列表里就用它（不再回第一个）；
+	// 不在就如实回落第一个并由调用方提示一次，不静默。
+	tenantSaved  string
+	tenantFallbk bool
 }
 
 func cosBaseURL() string {
@@ -177,7 +182,28 @@ func (c *cosClient) whoami() error {
 		if len(tenants) == 0 {
 			return fmt.Errorf("没有可用租户")
 		}
-		tenantID, tenantName = tenants[0].ID, tenants[0].Name
+		// 任务 A.2/A.3：优先上次持久化的租户（仍在列表就用）；不可访问就如实
+		// 回落第一个并置标记，调用方提示一次，不静默。
+		c.mu.Lock()
+		pref := c.tenantSaved
+		c.tenantSaved, c.tenantFallbk = "", false
+		c.mu.Unlock()
+		if pref != "" {
+			for _, t := range tenants {
+				if t.ID == pref {
+					tenantID, tenantName = t.ID, t.Name
+					break
+				}
+			}
+			if tenantID == "" {
+				c.mu.Lock()
+				c.tenantFallbk = true
+				c.mu.Unlock()
+			}
+		}
+		if tenantID == "" {
+			tenantID, tenantName = tenants[0].ID, tenants[0].Name
+		}
 	}
 	c.mu.Lock()
 	c.tenant, c.tenantName, c.email = tenantID, tenantName, me.User.Email
@@ -334,7 +360,8 @@ func (c *cosClient) saveSession() {
 		return
 	}
 	c.mu.Lock()
-	data, _ := json.Marshal(map[string]string{"cookie": c.cookie, "email": c.email})
+	// tenant 一并持久化（切片 2'4 任务 A.2）：重启后恢复上次租户；文件 600、不新增密钥。
+	data, _ := json.Marshal(map[string]string{"cookie": c.cookie, "email": c.email, "tenant": c.tenant})
 	c.mu.Unlock()
 	_ = os.WriteFile(f, data, 0o600)
 }
@@ -349,14 +376,23 @@ func (c *cosClient) loadSession() bool {
 	if err != nil {
 		return false
 	}
-	var s struct{ Cookie, Email string }
+	var s struct{ Cookie, Email, Tenant string }
 	if json.Unmarshal(b, &s) != nil || s.Cookie == "" {
 		return false
 	}
 	c.mu.Lock()
-	c.cookie, c.email = s.Cookie, s.Email
+	c.cookie, c.email, c.tenantSaved = s.Cookie, s.Email, s.Tenant
 	c.mu.Unlock()
 	return true
+}
+
+// consumeTenantFallback 读一次「上次租户不可访问已回落第一个」（读后清，提示一次就够）。
+func (c *cosClient) consumeTenantFallback() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f := c.tenantFallbk
+	c.tenantFallbk = false
+	return f
 }
 
 // ---- 原生面板状态 + 视图 ----

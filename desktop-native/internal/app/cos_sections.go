@@ -50,6 +50,8 @@ func (a *App) cosAfterLoginMain(s *cosPanel) {
 		if err != nil {
 			return
 		}
+		// 任务 A.3：上次持久化的租户不可访问时如实提示一次（whoami 已回落第一个）。
+		fallback := s.client.consumeTenantFallback()
 		a.cosMutateState(s, func() {
 			s.tenants = ts
 			cur, _ := s.client.tenantInfo()
@@ -58,6 +60,10 @@ func (a *App) cosAfterLoginMain(s *cosPanel) {
 					s.tenantIdx = i
 					break
 				}
+			}
+			if fallback {
+				_, tn := s.client.tenantInfo()
+				s.note = "上次的租户已不可访问，已回到：" + tn
 			}
 		})
 	}()
@@ -206,8 +212,19 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 			ui.Button(c, "刷新").Key(s.key("refresh")).OnClick(func() { a.cosRefreshMain(s) })
 			if len(s.tenants) > 1 {
-				ui.Button(c, "换租户").Key(s.key("switch-tenant")).Margin(6, 0, 0, 0).
-					OnClick(func() { a.cosCycleTenant(s) })
+				// 租户下拉直选（切片 2'4 任务 A，替掉旧循环按钮）：mygo 主题弹层菜单
+				// （PopoverMenuButton 真值：点按钮开菜单、Item().Checked 当前项打勾、Chosen 直选）；
+				// 列表全量如实显示（含测试租户）——名字过滤不是客户端的事（服务端数据问题创始人已另行拍板）。
+				_, curID := s.client.tenantInfo()
+				ui.PopoverMenuButton(c, "换租户", func(m *ui.Menu) {
+					for _, t := range s.tenants {
+						it := m.Item(t.Name).Checked(t.ID == curID)
+						if it.Chosen() {
+							picked := t
+							a.cosSetTenant(s, picked)
+						}
+					}
+				}).Margin(6, 0, 0, 0)
 			}
 			ui.Button(c, "控制台").Key(s.key("console")).Margin(6, 0, 0, 0).
 				OnClick(func() { a.OpenCosConsoleWindow() })
@@ -399,16 +416,23 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 	}
 }
 
-// cosCycleTenant 顶栏「换租户」：循环到下一个可访问租户，重拉当前视图。
-func (a *App) cosCycleTenant(s *cosPanel) {
+// cosSetTenant 顶栏下拉直选（切片 2'4 任务 A，替掉旧 cosCycleTenant 循环）：
+// 切到选中租户、重拉当前视图，并把选中租户持久化进会话文件（任务 A.2：
+// saveSession 带 tenant，600 权限、不新增密钥；重启后 whoami 恢复）。
+func (a *App) cosSetTenant(s *cosPanel, next cosTenant) {
 	a.cosMutateState(s, func() {
-		s.tenantIdx = (s.tenantIdx + 1) % len(s.tenants)
-		next := s.tenants[s.tenantIdx]
+		for i, t := range s.tenants {
+			if t.ID == next.ID {
+				s.tenantIdx = i
+				break
+			}
+		}
 		s.client.mu.Lock()
 		s.client.tenant, s.client.tenantName = next.ID, next.Name
 		s.client.mu.Unlock()
 		// 换租户清空分区数据，避免拿旧租户的账当新的看。
 		s.approvals, s.inbox, s.inboxErr, s.brief, s.briefErr, s.note = nil, nil, "", nil, "", "已切到 "+next.Name
+		s.client.saveSession() // 任务 A.2：选中租户持久化
 	})
 	go func() {
 		list, err := s.client.pending()
