@@ -40,6 +40,7 @@ func (a *App) cosMainEnsure() *cosPanel {
 	}
 	s := &cosPanel{client: newCosClient(), prefix: "cosm-", origin: "经 Alma 承诺 OS 视图"}
 	cosMainSt = s
+	a.cosPollStart(s) // 切片 2'5：主界面首次出现即启动 5 分钟低频轮询（角标+新待批 L2，见 cos_poll.go）
 	if s.client.loadSession() {
 		go func() {
 			err := s.client.whoami()
