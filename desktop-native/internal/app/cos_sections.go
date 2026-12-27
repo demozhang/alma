@@ -95,6 +95,25 @@ type cosInboxAction struct {
 	Method   string         `json:"method"`
 	Endpoint string         `json:"endpoint"`
 	Body     map[string]any `json:"body"`
+	// URL 学习中心等只读跳转 action 用：实测 learning 桶 items.actions[] =
+	// [{"label":"去学习中心","method":"GET","url":"/admin/learning"}]（无 endpoint）。
+	URL string `json:"url"`
+}
+
+// cosInboxActionKind 服务端 action 的处置分派（纯函数，测试靶）：
+//
+//	GET + url           → "jump"（只读跳转，直接开链接）
+//	POST + endpoint     → "write"（两步确认后 cosInboxDoAction）
+//	其它（字段不全）     → ""（不渲染）
+func cosInboxActionKind(act cosInboxAction) string {
+	m := strings.ToUpper(strings.TrimSpace(act.Method))
+	if m == "GET" && strings.TrimSpace(act.URL) != "" {
+		return "jump"
+	}
+	if m == "POST" && strings.TrimSpace(act.Endpoint) != "" {
+		return "write"
+	}
+	return ""
 }
 
 type cosInbox struct {
@@ -1102,7 +1121,7 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 				// AI 诊断（①）：带对象的一次诊断（复用底部对话框线程）。
 				a.cosDiagBtn(c, s, p, cosSecTodo, "todo-"+it.RefID, cosDiagPromptTodo(it))
 				// 服务端提供的处置动作（两步确认）——待办分区与工作台共用单源。
-				a.cosInboxActionButtons(c, s, it)
+				a.cosInboxActionButtons(c, s, p, it)
 				if it.DraftApprovalID != "" {
 					ui.Button(c, "去审批").Key("todo-go-" + it.RefID).OnClick(func() {
 						// 2'6 处理闭环：直达该审批（双栏选中+右列详情即展开），并记回跳。
@@ -1135,6 +1154,10 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 			acceptLabel = act.Label
 		}
 		a.cosDiagLine(c, s, p, cosSecTodo, diagKey, prompt, acceptLabel, accept)
+		// 主动巡检（bucket=proactive）：看详情 ▾ → 就地展开计数/草稿列表/告警明细。
+		if it.Bucket == "proactive" {
+			a.cosProactiveSection(c, s, p, it)
+		}
 	})
 }
 
@@ -1165,12 +1188,21 @@ func cosSLAInk(p *theme.Palette, ageMinutes int) ui.Color {
 
 // cosInboxActionButtons 一条待办的服务端处置动作（两步确认）——待办分区与
 // 工作台共用单源。Key 构造前 Context.Key 设。
-func (a *App) cosInboxActionButtons(c *ui.Context, s *cosPanel, it cosInboxItem) {
+func (a *App) cosInboxActionButtons(c *ui.Context, s *cosPanel, p *theme.Palette, it cosInboxItem) {
 	// 运营 IA：第一条动作（验收类）=主操作 Primary；其余（返工类）=次操作 outline；
 	// 都走两步确认（危险动作两步确认），就地完成不跳页。
 	first := true
 	for i, act := range it.Actions {
-		if act.Endpoint == "" || act.Method == "" {
+		if cosInboxActionKind(act) == "" {
+			continue
+		}
+		if cosInboxActionKind(act) == "jump" {
+			// 只读跳转（如「去学习中心」）：直接开控制台页面（base+url），不写任何东西。
+			jb := ui.ButtonBase(c.Key(s.key("todo-act-" + it.RefID + "-" + strconv.Itoa(i)))).Shrink(0).Label(act.Label)
+			jb.Children(func() { ui.Text(c, act.Label).FontSize(textXs).TextColor(p.Primary) })
+			if jb.Clicked() {
+				openExternalWeb(cosBaseURL() + act.URL)
+			}
 			continue
 		}
 		confKey := "todo-act-" + it.RefID + "-" + strconv.Itoa(i)
