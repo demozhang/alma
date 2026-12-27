@@ -561,7 +561,8 @@ func (a *App) cosApprovalCard(c *ui.Context, s *cosPanel, ap cosApproval, p *the
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, ap.title()).FontSize(textBody).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 			if r := ap.risk(); r != "" {
-				ui.Badge(c, "风险 "+riskLabel(r))
+				// 风险级语义色（单 Y）：高红/中橙/低绿。
+				g2Badge(c, "风险 "+riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
 			}
 			if expired {
 				ui.Badge(c, "已过期")

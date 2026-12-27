@@ -39,6 +39,7 @@ type cosapprUIState struct {
 	expanded  map[string]bool    // 详情展开态（按审批 id）
 	reasons   map[string]*string // 每卡理由输入（Go 不能取 map 元素地址，存指针；nil/空=回落默认）
 	filter    string             // 过滤关键词（纯前端）
+	selected  string             // 双栏审批选中的审批 id（单 Y；不在列表就回落第一张）
 	tab       string             // "pending"（默认）| "done"
 	processed *cosapprProcessed  // 已处理 tab 数据（切 tab 拉一次+手动刷新联动）
 }

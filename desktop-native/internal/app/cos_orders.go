@@ -252,7 +252,8 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						ui.Text(c, "今日任务 · "+t.Label).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0)
 						ui.Text(c, fmt.Sprintf("%d 单", t.Count)).FontSize(textSm).TextColor(p.Foreground).Shrink(0)
 					})
-					// 每张卡固定显示超期/今日到期（0 也如实写出）；未排期有才加
+					// 每张卡固定显示超期/今日到期（0 也如实写出）；未排期有才加。
+					// 超期>0 红色（错误语义，单 Y 状态色统一）；其余灰。
 					parts := []string{
 						fmt.Sprintf("超期 %d", t.Overdue),
 						fmt.Sprintf("今日到期 %d", t.DueToday),
@@ -260,7 +261,11 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					if t.Unscheduled > 0 {
 						parts = append(parts, fmt.Sprintf("未排期 %d", t.Unscheduled))
 					}
-					ui.Text(c, strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+					lineCol := p.MutedForeground
+					if t.Overdue > 0 {
+						lineCol = p.Destructive
+					}
+					ui.Text(c, strings.Join(parts, " · ")).FontSize(textXs).TextColor(lineCol).Margin(4, 0, 0, 0)
 					if len(t.RuleCounts) > 0 {
 						rs := make([]string, 0, len(t.RuleCounts))
 						for r, n := range t.RuleCounts {
