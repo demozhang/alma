@@ -198,8 +198,10 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if st.err != "" && st.board == nil {
 		ui.Column(c).Children(func() {
 			cosErrLine(c, p, st.err)
-			ui.Text(c, "换到盛包租户可看订单监控").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 12, 0, 12)
-			ui.Row(c).FillWidth().Padding(0, 12, 12, 12).Children(func() { a.cosSwitchToShengbaoBtn(c, s, p) })
+			ui.Row(c).AlignItems(ui.Center).Padding(0, 12, 12, 12).Children(func() {
+				ui.Text(c, "换到盛包租户可看订单监控").FontSize(textXs).TextColor(p.MutedForeground)
+				a.cosSwitchToShengbaoBtn(c, s, p)
+			})
 		})
 		return
 	}

@@ -148,10 +148,31 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	now := time.Now()
 	counts := cosWbCounts(s, len(mentions), now)
 
-	// 头部一句人话（有要办给计数+键盘提示，没有给引导）。
+	// 同类聚合预计算（学创始人截图：要办 50 件被 37 条同题卡埋了）：分档 + 组数 + 折叠条数。
+	tierL2, tierNotify, tierLow := cosWbTiers(s.inboxItems())
+	groupsOf := func(items []cosInboxItem) []cosWbGroup { return cosWbGroupItems(items) }
+	nFolded, nGroups := 0, 0
+	for _, gs := range [][]cosWbGroup{groupsOf(tierL2), groupsOf(tierNotify), groupsOf(tierLow)} {
+		for _, g := range gs {
+			if len(g.items) >= 2 {
+				nFolded += len(g.items)
+				nGroups++
+			}
+		}
+	}
+	direct := counts[""] - nFolded
+	if direct < 0 {
+		direct = counts[""]
+	}
+
+	// 头部一句人话（有要办给计数+折叠数+键盘提示，没有给引导）。
 	head := "这里办找你做的事：审批、待办和 @ 你的消息"
 	if counts[""] > 0 {
-		head = fmt.Sprintf("要办 %d 件 —— AI 分诊后按结论筛：可直接批的采纳，其余你来拍板（J/K 选 · Enter 进详情）", counts[""])
+		if nGroups > 0 {
+			head = fmt.Sprintf("要你办 %d 件 · 另有 %d 条已折叠为 %d 组 —— AI 分诊后按结论筛（J/K 选 · Enter 进详情）", direct, nFolded, nGroups)
+		} else {
+			head = fmt.Sprintf("要你办 %d 件 —— AI 分诊后按结论筛：可直接批的采纳，其余你来拍板（J/K 选 · Enter 进详情）", direct)
+		}
 	}
 	// 工作台键盘（大厂取经 P2·Linear）：J/K 上下条、Enter 进详情、Esc 收起。
 	// 只在文本框没焦点时生效（底部对话框/筛选框里打字不抢）。
@@ -257,31 +278,24 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 				shown++
 				a.cosWbApprovalRow(c, s, p, ap, now)
 			}
+			// 分档渲染（同类聚合）：审批 → L2 → 三桶 → 提及 → 学习/低优（最低）。
+			// 同档内同题（cosWbGroupKey）≥2 条 → 一行组卡（默认折叠，点展开逐条原样卡）。
+			renderTier := func(items []cosInboxItem, badge string, col ui.Color) {
+				filtered := make([]cosInboxItem, 0, len(items))
+				for _, it := range items {
+					if cosWbMatch(st.wbFilter, "todo-"+it.RefID, it.AgeMinutes >= 24*60) {
+						filtered = append(filtered, it)
+					}
+				}
+				for _, g := range cosWbGroupItems(filtered) {
+					shown++
+					a.cosWbGroupCard(c, s, p, g, badge, col)
+				}
+			}
 			// 2) L2 待办，3) 三桶
-			for _, it := range s.inboxItems() {
-				if _, ok := cosTodoNotifyBuckets[it.Bucket]; ok {
-					continue
-				}
-				if it.Bucket != "stuck" && it.Priority < 3 {
-					continue
-				}
-				if !cosWbMatch(st.wbFilter, "todo-"+it.RefID, it.AgeMinutes >= 24*60) {
-					continue
-				}
-				shown++
-				a.cosWbTodoRow(c, s, p, it, "待办", cvIndAmber(p))
-			}
-			for _, it := range s.inboxItems() {
-				if _, ok := cosTodoNotifyBuckets[it.Bucket]; !ok {
-					continue
-				}
-				if !cosWbMatch(st.wbFilter, "todo-"+it.RefID, it.AgeMinutes >= 24*60) {
-					continue
-				}
-				shown++
-				a.cosWbTodoRow(c, s, p, it, "通知", cvIndAmber(p))
-			}
-			// 4) 提及我（最后；不参与分诊桶——无诊断）
+			renderTier(tierL2, "待办", cvIndAmber(p))
+			renderTier(tierNotify, "通知", cvIndAmber(p))
+			// 4) 提及我（不参与分诊桶——无诊断）
 			if st.wbFilter == "" || st.wbFilter == "overdue" {
 				for _, m := range mentions {
 					if st.wbFilter == "overdue" {
@@ -293,6 +307,8 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 					a.cosWbMentionRow(c, s, p, m)
 				}
 			}
+			// 5) 学习/低优（孤儿行程规则属学习类=最低，同类聚合）
+			renderTier(tierLow, "学习", p.MutedForeground)
 			if shown == 0 {
 				cosEmptyLine(c, p, "这档筛选下没有卡 —— 点「全部」看所有要办")
 			}
@@ -718,4 +734,51 @@ func (a *App) cosWbFocusMention(c *ui.Context, s *cosPanel, p *theme.Palette, m 
 			}
 		})
 	})
+}
+
+// cosWbGroupCard 同类聚合组卡：≥2 条同题 → 一行「<组名> ×N」+ 最久等待计时 + 展开 ▾；
+// 展开后逐条原样卡（cosWbTodoRow：保留诊断钮 + 服务端 actions）。单条 → 直接原样行。
+func (a *App) cosWbGroupCard(c *ui.Context, s *cosPanel, p *theme.Palette, g cosWbGroup, badge string, col ui.Color) {
+	if len(g.items) == 1 {
+		a.cosWbTodoRow(c, s, p, g.items[0], badge, col)
+		return
+	}
+	key := "wb-grp-" + g.key
+	open := cosapprUI().expanded[key]
+	row := cosWbRowBase(c, "wbgrp-"+g.key, p)
+	row.Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+			g2Badge(c, badge, col, ui.Color{}, p.Border)
+			ui.Text(c, fmt.Sprintf("%s ×%d", g.label, len(g.items))).FontSize(textSm).FontWeight(600).
+				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			oldest := g.items[0].AgeMinutes // 组内按 age 降序，第一条最久
+			ui.Text(c, cosAgeLabel(oldest)+"前").FontSize(textXs).TextColor(cosSLAInk(p, oldest)).Shrink(0).MaxLines(1)
+			lbl := "展开 ▾"
+			if open {
+				lbl = "收起 ▴"
+			}
+			tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
+			tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
+			if tb.Clicked() {
+				ast := cosapprUI()
+				if ast.expanded[key] {
+					delete(ast.expanded, key)
+				} else {
+					ast.expanded[key] = true
+				}
+			}
+		})
+		if !open {
+			// 折叠态一行摘要（最久一条的摘要首句，帮判断要不要展开）。
+			if sum := strings.TrimSpace(g.items[0].Summary); sum != "" {
+				ui.Text(c, firstLine(sum)).FontSize(textXs).TextColor(p.MutedForeground).
+					Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+			}
+		}
+	})
+	if open {
+		for _, it := range g.items {
+			a.cosWbTodoRow(c, s, p, it, badge, col)
+		}
+	}
 }
