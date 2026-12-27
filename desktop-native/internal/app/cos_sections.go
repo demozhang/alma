@@ -870,30 +870,38 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 				}
 			}
 		})
-		if strings.TrimSpace(it.Summary) != "" {
-			// 摘要展开全文开关（创始人单 X：点开展开，现在 MaxLines(3) 截断）；
-			// 展开态复用审批详情的 map（键加前缀不撞）。
-			key := "todo-full-" + it.RefID
-			full := cosapprUI().expanded[key]
+		hasSummary := strings.TrimSpace(it.Summary) != ""
+		key := "todo-full-" + it.RefID
+		full := cosapprUI().expanded[key]
+		if hasSummary {
+			// 摘要默认最多 3 行；展开全文开关移到底部同行（创始人 2026-12-27 截图：
+			// Column 里裸 Button 被拉满整行成了大横条，丑）——底行右侧的小文字钮。
 			if full {
 				ui.Text(c, it.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 			} else {
 				ui.Text(c, it.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
 			}
-			ui.Button(c.Key(s.key(key)), map[bool]string{true: "收起摘要", false: "展开全文"}[full]).
-				Shrink(0).Margin(4, 0, 0, 0).OnClick(func() {
-				st := cosapprUI()
-				if st.expanded[key] {
-					delete(st.expanded, key)
-				} else {
-					st.expanded[key] = true
-				}
-			})
 		}
-		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Children(func() {
+		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 			// 桶名用中文（基准：raw 字段名不上屏）；未知桶如实原样。
 			ui.Text(c, fmt.Sprintf("%s · %s 前", cosTodoBucketLabel(it.Bucket), cosAgeLabel(it.AgeMinutes))).
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			if hasSummary {
+				tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(0, 0, 6, 0).
+					Label(map[bool]string{true: "收起", false: "展开全文"}[full])
+				tb.Children(func() {
+					ui.Text(c, map[bool]string{true: "收起", false: "展开全文"}[full]).
+						FontSize(textXs).TextColor(p.MutedForeground)
+				})
+				if tb.Clicked() {
+					st := cosapprUI()
+					if st.expanded[key] {
+						delete(st.expanded, key)
+					} else {
+						st.expanded[key] = true
+					}
+				}
+			}
 			// 服务端提供的处置动作按列表渲染（两步确认；旧「去处理开控制台」撤掉——
 			// 创始人 2026-12-27「能处理的就在这个桌面端处理 不在跳转到web」）。
 			for i, act := range it.Actions {
