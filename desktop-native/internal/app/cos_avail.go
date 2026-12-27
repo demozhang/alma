@@ -105,7 +105,11 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 	go func() {
 		hidden := map[string]bool{}
 		if _, err := s.client.brief(); cosAvailHiddenByErr(err) {
-			hidden[cosSecBrief] = true
+			// 今日运营两态（无人车版，cos_unmanned_brief.go）：盛包专属 brief 404 但
+			// platform/tasks 可用（无人车租户）→ 不裁，显示无人车版；两者都不可用才裁。
+			if _, uerr := s.client.platformTasks(); cosAvailHiddenByErr(uerr) {
+				hidden[cosSecBrief] = true
+			}
 		}
 		if _, err := s.client.kpi(); cosAvailHiddenByErr(err) {
 			hidden[cosSecKPI] = true

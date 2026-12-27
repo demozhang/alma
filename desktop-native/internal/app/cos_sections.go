@@ -1305,6 +1305,12 @@ func cosAgeLabel(min int) string {
 // cosBriefContent 今日运营分区：结论 hero + 今日新单 + 存量 + 规则卡点 + 首要风险。
 func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s.briefErr != "" {
+		// 今日运营两态（2026-12-28 创始人「经营指标/任务指标/整体订单和任务进行情况，
+		// 不论是无人车还是盛包」）：盛包 operations-brief 不可用（404 盛包专属）时 →
+		// 看是不是无人车租户（platform/tasks 可用）→ 渲染无人车版今日运营；都不是才示错。
+		if a.cosUnmannedBriefTry(c, s, p) {
+			return
+		}
 		ui.Column(c).Padding(12).Children(func() {
 			ui.Text(c, s.briefErr).FontSize(textBody).TextColor(p.MutedForeground)
 		})
@@ -1380,6 +1386,29 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					ex.ActiveOrders, ex.InProgress, wf.Total, wf.InProgress)).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1)
 			})
+			// 1.5 任务指标（创始人 2026-12-28「运营主要还是经营指标 任务指标 整体订单和
+			//     任务进行情况」）：今日四任务（备货/发货/验收/关单）条数 + 超期/今日到期，
+			//     数据来自 order-lifecycle 的 tasks（同订单监控同源；没拉到不画不编）。
+			a.cosordersEnsure(s)
+			if ost := cosordersSt; ost != nil && ost.board != nil && len(ost.board.Tasks) > 0 {
+				a.cosBriefCard(c, p, func() {
+					ui.Text(c, "今日任务指标").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+					for _, t := range ost.board.Tasks {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+							ui.Text(c, t.Label).FontSize(textXs).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+							ui.Text(c, fmt.Sprintf("%d 单", t.Count)).FontSize(textXs).FontWeight(600).
+								TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+							due := fmt.Sprintf("今日到期 %d", t.DueToday)
+							if t.Overdue > 0 {
+								ui.Text(c, fmt.Sprintf("超期 %d", t.Overdue)).FontSize(textXs).TextColor(p.Destructive).Shrink(0).MaxLines(1)
+							}
+							ui.Text(c, due).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+						})
+					}
+					ui.Text(c, "点「订单监控」看阶段分布与任务明细 →").FontSize(textXs).TextColor(p.MutedForeground).
+						Margin(4, 0, 0, 0)
+				})
+			}
 			// 2. 规则卡点（截图 3）：前 3 条 + 细进度条（占最大条比例，语义色）+ 条数右对齐；
 			//    R4/R5 可点跳订单监控（cosAskRuleJump 现成映射，其余不猜）；
 			//    「展开全部 N 条 ▾」右对齐小文字钮（放卡右上）。
