@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"log"
+	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -84,6 +86,18 @@ func ssEnv(key, electronKey []byte, cbcKey ...[]byte) []string {
 // server's key, and on Windows Electron Alma's safeStorage key, so secrets
 // Electron sealed still open. Never blocks longer than ssKeyWait.
 func SafeStorageEnv() []string {
+	// 开发开关（2026-12-27，创始人「能不能不总是弹窗这个」）：dev 重打包每次换签名，
+	// 钥匙串 ACL 不认就弹「想要访问钥匙串」。置 ALMA_SKIP_KEYCHAIN=1 或建
+	// ~/.alma-dev-nokeychain 文件即整体跳过钥匙串读：密钥不存在，秘密照旧
+	// 不加密存（本机现状本就是如此：store 常年 8s 超时），但永不弹窗。
+	if os.Getenv("ALMA_SKIP_KEYCHAIN") != "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			if _, err := os.Stat(filepath.Join(home, ".alma-dev-nokeychain")); err == nil {
+				log.Printf("[safeStorage] keychain reads skipped (dev switch); secrets stay unencrypted")
+				return nil
+			}
+		}
+	}
 	type result struct {
 		key []byte
 		err error
