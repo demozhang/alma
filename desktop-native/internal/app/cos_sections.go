@@ -254,9 +254,12 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				default:
 					a.cosApprovalsContent(c, s, p)
 				}
-				// 页内对话抽屉（单 E）：开着就占底部 40%，分区内容压缩到上方继续可见。
+				// 底部常驻对话框（单 X）：展开=消息流抽屉，收起=单行输入；
+				// 每个分区内容区底部固定，始终可见。
 				if cosAskGet().open {
 					a.cosAskDrawerView(c, s, p)
+				} else {
+					a.cosAskBarView(c, s, p)
 				}
 			})
 		})
@@ -477,7 +480,7 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			ui.TextInput(c.Key(s.key("appr-filter")), &st.filter).Grow(1).MinWidth(0).
 				Margin(8, 0, 0, 0).Placeholder("过滤：action / 车牌 / 理由")
 		}
-		a.cosAskAgentBtn(c, s, "cos-ask-approvals", cosSecApprovals, a.cosAskPromptApprovals(s))
+		// 「问 Agent」头部按钮已删（单 E 跟单 X）：入口唯一=底部常驻对话框。
 	})
 	if st.tab == "done" {
 		a.cosapprProcessedContent(c, s, p)
@@ -536,7 +539,7 @@ func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, fmt.Sprintf("待办 %d 条（L2 处置 %d）", in.Total, in.Levels["L2"])).
 			FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		a.cosAskAgentBtn(c, s, "cos-ask-todo", cosSecTodo, a.cosAskPromptTodo(s))
+		// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框。
 	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		for _, it := range in.Items {
@@ -556,7 +559,24 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 			}
 		})
 		if strings.TrimSpace(it.Summary) != "" {
-			ui.Text(c, it.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
+			// 摘要展开全文开关（创始人单 X：点开展开，现在 MaxLines(3) 截断）；
+			// 展开态复用审批详情的 map（键加前缀不撞）。
+			key := "todo-full-" + it.RefID
+			full := cosapprUI().expanded[key]
+			if full {
+				ui.Text(c, it.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			} else {
+				ui.Text(c, it.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
+			}
+			ui.Button(c.Key(s.key(key)), map[bool]string{true: "收起摘要", false: "展开全文"}[full]).
+				Shrink(0).Margin(4, 0, 0, 0).OnClick(func() {
+				st := cosapprUI()
+				if st.expanded[key] {
+					delete(st.expanded, key)
+				} else {
+					st.expanded[key] = true
+				}
+			})
 		}
 		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Children(func() {
 			ui.Text(c, fmt.Sprintf("%s · %s 前", it.Bucket, cosAgeLabel(it.AgeMinutes))).
@@ -595,16 +615,17 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	bf := s.brief
-	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Justify(ui.End).Children(func() {
-		a.cosAskAgentBtn(c, s, "cos-ask-brief", cosSecBrief, a.cosAskPromptBrief(s))
-	})
+	// 「问 Agent」头部行已删（单 X）：入口唯一=底部常驻对话框；hero 卡上有「问助手」。
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
-			// hero：结论
+			// hero：结论（主卡补「问助手」，预填该卡关键数字，创始人单 X）
 			a.cosBriefCard(c, p, func() {
 				ui.Text(c, "总体："+bf.Overall.VerdictLabel).FontSize(textBody).TextColor(p.Foreground)
 				ui.Text(c, bf.Overall.Headline).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 				ui.Text(c, bf.Overall.Summary).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+				ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
+					a.cosAskCardBtn(c, s, s.key("brief-ask-hero"), cosSecBrief, a.cosAskPromptBrief(s))
+				})
 			})
 			// 今日新单 + 存量执行
 			a.cosBriefCard(c, p, func() {

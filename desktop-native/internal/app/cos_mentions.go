@@ -151,7 +151,7 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, fmt.Sprintf("拉到 %d 条 @ 你的提及", len(items))).
 			FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		a.cosAskAgentBtn(c, s, "cos-ask-mentions", cosSecMentions, a.cosAskPromptMentions(s))
+		// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框。
 	})
 	if len(items) == 0 {
 		cosEmptyLine(c, p, "没有 @ 你的消息 ✓")
@@ -160,14 +160,15 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
 			for _, it := range items {
-				a.cosMentionCard(c, p, it)
+				a.cosMentionCard(c, s, p, it)
 			}
 		})
 	})
 }
 
-// cosMentionCard 一条提及：发送人 · 频道 · 时间 + 正文（Wrap 最多 3 行）。
-func (a *App) cosMentionCard(c *ui.Context, p *theme.Palette, it cosMention) {
+// cosMentionCard 一条提及：发送人 · 频道 · 时间 + 正文（Wrap 最多 3 行）
+// + 「去控制台看上下文」（创始人单 X：WebView 兜底口子现成）。
+func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it cosMention) {
 	ui.Column(c.Key("mention-"+it.ID)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
@@ -177,5 +178,9 @@ func (a *App) cosMentionCard(c *ui.Context, p *theme.Palette, it cosMention) {
 		})
 		ui.Text(c, it.Text).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 			Margin(4, 0, 0, 0).MaxLines(3).Wrap()
+		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
+			ui.Button(c.Key(s.key("mention-console-"+it.ID)), "去控制台看上下文").Shrink(0).
+				OnClick(func() { a.OpenCosConsoleWindow() })
+		})
 	})
 }

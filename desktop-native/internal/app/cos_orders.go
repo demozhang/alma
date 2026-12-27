@@ -210,17 +210,20 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "业务日 "+bd.BusinessDay+" · 更新于 "+bd.GeneratedAt).
 			FontSize(11).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
-		a.cosAskAgentBtn(c, s, "cos-ask-orders", cosSecOrders, a.cosAskPromptOrders(s))
+		// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；hero 卡有「问助手」。
 	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
-			// hero 行 1：今日新单 + 金额
+			// hero 行 1：今日新单 + 金额（主卡补「问助手」，预填该卡关键数字，创始人单 X）
 			a.cosOrdersCard(c, p, func() {
 				ro := bd.Today
 				ui.Text(c, fmt.Sprintf("今日新单 %d（%s：%d）· 金额 ¥%.2f（%d 单有金额）",
 					ro.OrderCount, ro.PreviousDay, ro.PreviousDayCount,
 					float64(ro.AmountTotalCents)/100, ro.AmountCovered)).
 					FontSize(textBody).TextColor(p.Foreground)
+				ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
+					a.cosAskCardBtn(c, s, s.key("orders-ask-hero"), cosSecOrders, a.cosAskPromptOrders(s))
+				})
 			})
 			// hero 行 2：今日已完成
 			a.cosOrdersCard(c, p, func() {

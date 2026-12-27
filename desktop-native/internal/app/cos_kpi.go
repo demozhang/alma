@@ -279,18 +279,19 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	k := st.data
-	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Justify(ui.End).Children(func() {
-		a.cosAskAgentBtn(c, s, "cos-ask-kpi", cosSecKPI, a.cosAskPromptKPI(s))
-	})
+	// 「问 Agent」头部行已删（单 X）：入口唯一=底部常驻对话框；hero 卡有「问助手」。
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
-			// hero：总体结论 + 指标计量口径
+			// hero：总体结论 + 指标计量口径（主卡补「问助手」，预填该卡关键数字）
 			a.cosBriefCard(c, p, func() {
 				ui.Text(c, "总体："+coskpiStateLabel(k.Overall.State)).FontSize(textBody).TextColor(p.Foreground)
 				ui.Text(c, k.Overall.Headline).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 				ui.Text(c, fmt.Sprintf("指标 %d 项：可算 %d · 代理 %d · 缺 %d（目标为建议值，非考核线）",
 					k.Summary.MetricTotal, k.Summary.Measured, k.Summary.Proxy, k.Summary.Unavailable)).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+				ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
+					a.cosAskCardBtn(c, s, s.key("kpi-ask-hero"), cosSecKPI, a.cosAskPromptKPI(s))
+				})
 			})
 			// 维度指标
 			for _, dim := range k.Dimensions {

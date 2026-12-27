@@ -96,21 +96,21 @@ func cosAskGet() *cosAskState {
 	return cosAskSt
 }
 
-// cosAskAgentBtn 分区头部的「问 Agent」按钮：开/关页内对话抽屉。
-// Key 构造前用 Context.Key 设（mygo 纪律：有状态控件构造后 .Key() 会 panic）。
-func (a *App) cosAskAgentBtn(c *ui.Context, s *cosPanel, key, section, prompt string) ui.Element {
-	return ui.Button(c.Key(key), "问 Agent").OnClick(func() {
-		a.cosAskToggle(s, section, prompt)
-	})
-}
-
-// cosAskToggle 开抽屉（本分区没线程就建线程并把上下文摘要自动发出）；
-// 再点本分区的「问 Agent」收起。
-func (a *App) cosAskToggle(s *cosPanel, section, prompt string) {
+// cosAskOpenFor 展开本分区抽屉（入口唯一：底部常驻对话框——创始人 2026-12-28
+// 「不要：问agent，直接下面有对话框就行」，头部全局按钮已全删）。
+// firstMessage 非空时作为首条消息自动发出（逐卡「问助手」预填）；空=只建线程
+// 不发消息（点输入框/发送用户自己文本的场景）。
+func (a *App) cosAskOpenFor(s *cosPanel, section, firstMessage string) {
 	st := cosAskGet()
 	if st.open && st.section == section {
-		st.gen++
-		st.open = false
+		if st.busy {
+			return // 线程创建中：不重复起
+		}
+		if st.thr[section] != "" && strings.TrimSpace(firstMessage) != "" {
+			gen := st.gen
+			st.pending, st.err = firstMessage, ""
+			a.cosAskSend(s, section, st.thr[section], firstMessage, nil, gen, false)
+		}
 		return
 	}
 	st.gen++
@@ -118,16 +118,27 @@ func (a *App) cosAskToggle(s *cosPanel, section, prompt string) {
 	st.open, st.section, st.err, st.pending, st.generating, st.model = true, section, "", "", false, ""
 	if st.thr[section] != "" {
 		st.input = ""
+		if strings.TrimSpace(firstMessage) != "" {
+			st.pending, st.err = firstMessage, ""
+			a.cosAskSend(s, section, st.thr[section], firstMessage, nil, gen, false)
+		}
 		a.cosAskPollLoop(s, section, gen)
 		return
 	}
 	st.busy = true
-	go a.cosAskEnsureThread(s, section, prompt, gen)
+	go a.cosAskEnsureThread(s, section, firstMessage, gen)
 }
 
-// cosAskEnsureThread 建本分区的 COS 助手线程（dm/new + 改标题），
-// 然后把上下文摘要作为第一条用户消息自动发出（页内对话没有「去确认」的机会，
-// 自动发出是交互的一部分；发出前乐观气泡先显示）。
+// cosAskClose 收起回单行。
+func (a *App) cosAskClose() {
+	st := cosAskGet()
+	st.gen++
+	st.open = false
+}
+
+// cosAskEnsureThread 建本分区的 COS 助手线程（dm/new + 改标题）；
+// firstMessage 非空则建好后自动发出（乐观气泡先显示；发出是交互的一部分，
+// 页内对话没有「去确认」的机会）。空=只建线程。
 func (a *App) cosAskEnsureThread(s *cosPanel, section, prompt string, gen int) {
 	st := cosAskGet()
 	c := a.client
@@ -161,12 +172,17 @@ func (a *App) cosAskEnsureThread(s *cosPanel, section, prompt string, gen int) {
 				st.err = "会话创建失败：" + err.Error()
 				return
 			}
-			st.thr[section], st.pending, st.err = tid, prompt, ""
+			st.thr[section], st.err = tid, ""
+			if strings.TrimSpace(prompt) != "" {
+				st.pending = prompt
+			}
 		})
 		if err != nil {
 			return
 		}
-		a.cosAskSend(s, section, tid, prompt, nil, gen, true)
+		if strings.TrimSpace(prompt) != "" {
+			a.cosAskSend(s, section, tid, prompt, nil, gen, true)
+		}
 		// 首开路径也要起轮询（2026-12-27 创始人真机报「对话无结果」的根因：
 		// 之前只有重开抽屉才起 poll，首开后 bot 回复永远不进抽屉）。
 		// tid 直传：thr 写入还在异步队列，从状态读会拿到空。
@@ -345,6 +361,99 @@ func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int, knownTid ...s
 	}()
 }
 
+// cosAskBarView 底部常驻对话框单行（入口唯一）：每个分区内容区底部固定一条
+// 「问 COS 助手…」输入行（+发送），始终可见；点输入框/发消息即展开消息流，
+// 收起钮回单行（创始人 2026-12-28：「不要：问agent，直接下面有对话框就行」
+// 「整体的功能区都要这样」）。
+func (a *App) cosAskBarView(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	st := cosAskGet()
+	submitKey := "Enter"
+	if sk, _ := a.settingAt("keybindings.sendMessage").(string); sk != "" {
+		submitKey = sk
+	}
+	var ta ui.Element
+	ui.Row(c).FillWidth().Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).
+		Padding(8, 12, 10, 12).AlignItems(ui.Center).Children(func() {
+		box := ui.Box(c.Key("cos-ask-bar")).Grow(1).MinWidth(0)
+		box.Children(func() { ta = ui.TextInput(c.Key("cos-ask-bar-in"), &st.input) })
+		ta.Grow(1).MinWidth(0).Placeholder("问 COS 助手…").
+			OnTextKey(func(k ui.TextKey) bool {
+				if k.Composing() {
+					return false
+				}
+				if kbSFormat(k.Mods, k.Key) != submitKey {
+					return false
+				}
+				if text := strings.TrimSpace(k.Text()); text != "" {
+					a.cosAskBarSend(s, text)
+					k.SetText("")
+					st.input = ""
+				}
+				return true
+			})
+		ui.Button(c.Key("cos-ask-bar-send"), "发送").Shrink(0).Margin(6, 0, 0, 0).
+			OnClick(func() {
+				if text := strings.TrimSpace(st.input); text != "" {
+					a.cosAskBarSend(s, text)
+					st.input = ""
+				}
+			})
+	})
+	// 点输入框即展开消息流（创始人：「点输入框/发消息即展开消息流」）。
+	if ta.Valid() && ta.Focused() && !st.open {
+		a.cosAskOpenFor(s, st.section, "")
+	}
+}
+
+// cosAskBarSend 单行发送：有线程走正常提交；没线程/线程在建则展开当首条发。
+func (a *App) cosAskBarSend(s *cosPanel, text string) {
+	st := cosAskGet()
+	if st.thr[st.section] != "" && !st.busy && a.cosAskSubmit(s, text) {
+		return
+	}
+	a.cosAskOpenFor(s, st.section, text)
+}
+
+// cosAskCardBtn 逐卡「问助手」小按钮（预填该卡关键数字，只拼内存数据）；
+// 创始人删的是分区头部的全局按钮，逐卡小按钮明确保留。
+func (a *App) cosAskCardBtn(c *ui.Context, s *cosPanel, key, section, prompt string) ui.Element {
+	return ui.Button(c.Key(key), "问助手").Shrink(0).OnClick(func() {
+		a.cosAskOpenFor(s, section, prompt)
+	})
+}
+
+// cosAskRuleJump 规则→分区跳转映射（Lead 拍板 2026-12-28：R4/R5 类→订单监控；
+// 其余规则语义不明，不猜——没有跳转按钮，只有问助手）。
+func cosAskRuleJump(rule string) string {
+	switch strings.TrimSpace(rule) {
+	case "R4", "R5":
+		return cosSecOrders
+	}
+	return ""
+}
+
+// cosAskPromptAlertRule 单张报警规则卡的预填：规则/标题/命中数/负责人。
+func cosAskPromptAlertRule(r cosAlertRule) string {
+	return cosAskJoin(
+		"【承诺 OS · 报警】规则 "+r.Rule+" "+r.Title,
+		fmt.Sprintf("%d 条命中 · 负责人 %s", r.Count, orDash(r.Owner)),
+		"这条报警我需要怎么处理？",
+	)
+}
+
+// cosAskPromptAlertNote 单张通知卡的预填：标题/状态/时间/摘要。
+func cosAskPromptAlertNote(n cosWfNote) string {
+	lines := []string{
+		"【承诺 OS · 报警通知】" + orDash(n.Title),
+		"状态 " + orDash(n.Status) + " · " + cosalertsTime(n.At),
+	}
+	if s := strings.TrimSpace(n.Summary); s != "" {
+		lines = append(lines, s)
+	}
+	lines = append(lines, "这条通知我需要怎么处理？")
+	return cosAskJoin(lines...)
+}
+
 // cosAskDrawerView 内容区底部的对话抽屉：占 40%，分区内容压缩到上方继续可见。
 func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosAskGet()
@@ -358,8 +467,7 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, "COS 助手 · "+cosAskSectionLabel(st.section)).
 				FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 			ui.Button(c.Key("cos-ask-close"), "收起").Shrink(0).OnClick(func() {
-				st.gen++
-				st.open = false
+				a.cosAskClose()
 			})
 		})
 		if st.err != "" {
@@ -623,28 +731,6 @@ func (a *App) cosAskPromptApprovals(s *cosPanel) string {
 	return cosAskJoin(lines...)
 }
 
-// cosAskPromptTodo 待办：总数/L2 数 + 前 3 条标题。
-func (a *App) cosAskPromptTodo(s *cosPanel) string {
-	in := s.inbox
-	lines := []string{
-		"【承诺 OS · 待办】租户：" + cosAskTenant(s),
-		fmt.Sprintf("待办 %d 条（L2 处置 %d）：", in.Total, in.Levels["L2"]),
-	}
-	for i, it := range in.Items {
-		if i == 3 {
-			lines = append(lines, fmt.Sprintf("……另有 %d 条", len(in.Items)-3))
-			break
-		}
-		tag := "L1"
-		if it.Bucket == "stuck" || it.Priority >= 3 {
-			tag = "L2"
-		}
-		lines = append(lines, "- ["+tag+"] "+it.Title)
-	}
-	lines = append(lines, "请帮我排处理顺序并给处置建议。")
-	return cosAskJoin(lines...)
-}
-
 // cosAskPromptBrief 今日运营：总体结论 + 今日新单/存量/流程各一行。
 func (a *App) cosAskPromptBrief(s *cosPanel) string {
 	bf := s.brief
@@ -694,26 +780,6 @@ func (a *App) cosAskPromptOrders(s *cosPanel) string {
 	)
 }
 
-// cosAskPromptAlerts 报警：类数/通知数/失败巡检数 + 命中最多的规则。
-func (a *App) cosAskPromptAlerts(s *cosPanel) string {
-	al, wf := cosalertsSt.data.Alerts, cosalertsSt.data.Wf
-	failed := 0
-	for _, n := range wf.Notifications {
-		if n.Status != "ok" {
-			failed++
-		}
-	}
-	lines := []string{
-		"【承诺 OS · 报警】租户：" + cosAskTenant(s),
-		fmt.Sprintf("当前报警 %d 类 · 通知 %d 条 · 失败巡检 %d 条", len(al.Alerts), len(wf.Notifications), failed),
-	}
-	if rules := cosalertsSortRules(al.Alerts); len(rules) > 0 {
-		lines = append(lines, fmt.Sprintf("命中最多的规则：%s（%d 条）", rules[0].Rule, rules[0].Count))
-	}
-	lines = append(lines, "请帮我判断哪些报警需要立即处置。")
-	return cosAskJoin(lines...)
-}
-
 // cosAskPromptLearning 学习闭环：场景/案例数 + 一致率主行（无能力时如实说尚无）。
 func (a *App) cosAskPromptLearning(s *cosPanel) string {
 	ov := coslearningGetState().data
@@ -723,33 +789,6 @@ func (a *App) cosAskPromptLearning(s *cosPanel) string {
 		cosLearningAgreementHead(ov),
 		"请基于学习闭环数据给出改进建议。",
 	)
-}
-
-// cosAskPromptMentions 提及我：条数 + 前 3 条（发送人 @频道：正文前 80 字）。
-func (a *App) cosAskPromptMentions(s *cosPanel) string {
-	var items []cosMention
-	if st := cosmentionsGetState(); st.data != nil {
-		items = st.data.Items
-	}
-	lines := []string{"【承诺 OS · 提及我】租户：" + cosAskTenant(s)}
-	if len(items) == 0 {
-		lines = append(lines, "暂无 @ 我的消息。")
-	} else {
-		lines = append(lines, fmt.Sprintf("%d 条 @ 我的提及：", len(items)))
-		for i, it := range items {
-			if i == 3 {
-				lines = append(lines, fmt.Sprintf("……另有 %d 条", len(items)-3))
-				break
-			}
-			txt := it.Text
-			if r := []rune(txt); len(r) > 80 {
-				txt = string(r[:80]) + "…"
-			}
-			lines = append(lines, fmt.Sprintf("- %s @%s：%s", orDash(it.Sender), orDash(it.Channel), txt))
-		}
-	}
-	lines = append(lines, "以上 @ 我的消息，我该怎么回复/处理？")
-	return cosAskJoin(lines...)
 }
 
 // cosAskPromptLedger 决策账：窗口/有效决策数/缺口数。
