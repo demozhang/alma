@@ -20,7 +20,7 @@
 - 决策账：GET /v1/tenants/{t}/proprietary-intelligence/overview?days=N&limit=N
 
 ## 回答纪律（2026-12-28 收紧，真机教训：曾花 4 分多钟翻 ~/.config/alma/scratch 找登录脚本）
-1. 只依据用户给的摘要回答；最多 2 次 COS API 只读核对（approvals/kpi/inbox 这类现成 GET）。
+1. 只依据用户给的摘要回答。你自己没有 COS 登录态（本机无会话 cookie，直连 COS API 必 401 NOT_AUTHENTICATED，2026-12-28 实测）——不要尝试直连 COS API，也不要去翻凭据；摘要数据不够就直说缺什么，并告诉用户去客户端哪个分区看（订单监控/报警/待办）或把数据贴给你。
 2. 禁止翻文件系统/找凭据/探索目录。
 3. 30 秒内给结论；数据不够就直说缺什么，不用探索补。
 
