@@ -46,13 +46,20 @@ type cosApproval struct {
 }
 
 // risk 取 payload.summary.risk（换车/补漏分层策略落的那一格）。
+// 2026-12-27 实测 platform.group_swap 的 summary.risk 是对象 {level, reasons}，
+// 旧实现只认字符串导致风险徽标一直不显示；这里两种形态都兼容。
 func (a cosApproval) risk() string {
-	if s, ok := a.Payload["summary"].(map[string]any); ok {
-		if r, ok := s["risk"].(string); ok {
-			return r
-		}
+	s, ok := a.Payload["summary"].(map[string]any)
+	if !ok {
+		return ""
 	}
-	return ""
+	switch r := s["risk"].(type) {
+	case string:
+		return strings.TrimSpace(r)
+	case map[string]any:
+		return cosApprovalStr(r, "level")
+	}
+	return cosApprovalStr(a.Payload, "risk")
 }
 
 // amountCents 取 payload.summary.total_cents（JSON 数字解成 float64）。
@@ -71,10 +78,14 @@ func (a cosApproval) amountCents() int64 {
 	return 0
 }
 
-// describe 给一句话摘要：先用 reason，没有就按 action 给白话（复杂展开后置）。
+// describe 给一句话摘要：先用 reason，再用自动巡检触发原因（payload.autopilot_alert），
+// 都没有才按 action 给白话；具体车辆/任务/风险见 cos_approval_format.go 的 title/facts。
 func (a cosApproval) describe() string {
 	if strings.TrimSpace(a.Reason) != "" {
 		return a.Reason
+	}
+	if s := cosApprovalStr(a.Payload, "autopilot_alert"); s != "" {
+		return s
 	}
 	switch {
 	case strings.Contains(a.Action, "swap"):
@@ -84,7 +95,7 @@ func (a cosApproval) describe() string {
 	case strings.Contains(a.Action, "schedule") || strings.Contains(a.Action, "dispatch"):
 		return "派车安排，待确认"
 	default:
-		return a.Action
+		return ""
 	}
 }
 
@@ -497,16 +508,25 @@ func (a *App) cosListView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 func (a *App) cosApprovalCard(c *ui.Context, s *cosPanel, ap cosApproval, p *theme.Palette) {
 	ui.Column(c.Key("ap-"+ap.ID)).FillWidth().Padding(12).Margin(0, 12, 8, 12).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
+		// 标题用可读摘要（车辆/日期/趟数），不再是 8 张一样的原始 action 名。
 		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, ap.Action).FontSize(textBody).TextColor(p.Foreground).Grow(1)
+			ui.Text(c, ap.title()).FontSize(textBody).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 			if r := ap.risk(); r != "" {
 				ui.Badge(c, "风险 "+riskLabel(r))
 			}
 		})
-		if cents := ap.amountCents(); cents > 0 {
+		if cents := ap.amountCents(); cents > 0 && ap.Action != "reconcile.backfill_missing" {
 			ui.Text(c, fmt.Sprintf("金额 ¥%.2f", float64(cents)/100)).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0)
 		}
-		ui.Text(c, ap.describe()).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		if why := ap.describe(); why != "" {
+			ui.Text(c, why).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
+		}
+		for _, line := range ap.facts() {
+			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+		}
+		if meta := ap.metaLine(); meta != "" {
+			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
 		ui.Row(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
 			ui.PrimaryButton(c, "批准").Key("ap-ok-" + ap.ID).OnClick(func() { a.cosDecide(s, ap.ID, true) })
 			ui.Button(c, "驳回").Key("ap-no-"+ap.ID).Margin(8, 0, 0, 0).OnClick(func() { a.cosDecide(s, ap.ID, false) })

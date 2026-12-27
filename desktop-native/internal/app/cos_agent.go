@@ -603,24 +603,23 @@ func cosAskJoin(lines ...string) string {
 
 // ---- 各分区上下文摘要（只拼内存数据；明细最多列 3 条，多了说剩余条数）----
 
-// cosAskPromptApprovals 审批：待批数 + 前 3 张的 action/金额。
+// cosAskPromptApprovals 审批：逐张列出可读摘要（车辆/日期/趟数/任务/风险/触发原因），
+// 让 COS 助手能按编号逐张给建议；不只是原始 action 名（2026-12-27 用户截图：
+// 8 张 platform.group_swap 在上下文里全是同一行，助手无法区分）。
 func (a *App) cosAskPromptApprovals(s *cosPanel) string {
 	lines := []string{
 		"【承诺 OS · 审批】租户：" + cosAskTenant(s),
 		fmt.Sprintf("待批 %d 张：", len(s.approvals)),
 	}
+	const maxList = 12
 	for i, ap := range s.approvals {
-		if i == 3 {
-			lines = append(lines, fmt.Sprintf("……另有 %d 张", len(s.approvals)-3))
+		if i == maxList {
+			lines = append(lines, fmt.Sprintf("……另有 %d 张（未列出）", len(s.approvals)-maxList))
 			break
 		}
-		if cents := ap.amountCents(); cents > 0 {
-			lines = append(lines, fmt.Sprintf("- %s ¥%.2f", ap.Action, float64(cents)/100))
-		} else {
-			lines = append(lines, "- "+ap.Action)
-		}
+		lines = append(lines, fmt.Sprintf("%d) %s", i+1, ap.promptLine()))
 	}
-	lines = append(lines, "这些待批审批我该怎么处理？请逐张给建议，批准/驳回我会在客户端亲手操作。")
+	lines = append(lines, "这些待批审批我该怎么处理？请逐张按编号给建议（批准/驳回/先核实），批准或驳回我会在客户端亲手操作。")
 	return cosAskJoin(lines...)
 }
 
