@@ -56,9 +56,6 @@ type cosUnloadIntentResult struct {
 // cosIntentErr 把 agent-intents 的 4xx/5xx RFC7807 体（detail/code/title）拼进错误：
 // 403 FEATURE_NOT_AVAILABLE / 409 INTENT_NOT_ELIGIBLE / 422 的 detail 原样展示。
 func cosIntentErr(status int, body []byte) error {
-	if status >= 500 {
-		return cosErrf(status, "%s", cosHTTPErrText(status, ""))
-	}
 	var e struct {
 		Code   string `json:"code"`
 		Title  string `json:"title"`
@@ -75,10 +72,22 @@ func cosIntentErr(status int, body []byte) error {
 	if r := []rune(d); len(r) > 200 {
 		d = string(r[:200]) + "…"
 	}
+	// 5xx：FastAPI 裸 500 的 body 就是 "Internal Server Error"（没信息量）→ 换成
+	// 人话提示；有原文（如 "boom"）则保留原文 + 追加提示（守卫 TestCosIntentErr 钉死）。
+	if status >= 500 {
+		hint := cosHTTPErrText(status, "")
+		if d == "" || strings.EqualFold(d, "Internal Server Error") {
+			return cosErrf(status, "%s", hint)
+		}
+	}
 	if c := strings.TrimSpace(e.Code); c != "" {
 		return cosErrf(status, "失败（HTTP %d %s）：%s", status, c, d)
 	}
-	return cosErrf(status, "失败（HTTP %d）：%s", status, d)
+	msg := fmt.Sprintf("失败（HTTP %d）：%s", status, d)
+	if status >= 500 {
+		msg += " —— " + cosHTTPErrText(status, "")
+	}
+	return cosErrf(status, "%s", msg)
 }
 
 // intentPost agent-intents 的 POST 公共路（带租户 cookie；错误走 cosIntentErr）。
