@@ -249,12 +249,16 @@ func (a *App) cosDiagLine(c *ui.Context, s *cosPanel, p *theme.Palette, section,
 			if d.verdict[key] != "" {
 				ink = p.Foreground
 			}
-			ui.Text(c, line).FontSize(textXs).TextColor(ink).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+			// 结论行过长截断：首行 + 省略号（看依据展开全文已有）。
+			ui.Text(c, firstLine(line)).FontSize(textXs).TextColor(ink).Grow(1).MinWidth(0).
+				MaxLines(1).Ellipsis("…")
 		})
 		// 操作行：采纳（两步确认）· 看依据（展开该卡诊断对话全文）· 重新诊断
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
 			confirmKey := "diag-ok-" + key
-			if accept != nil && d.verdict[key] != "" {
+			// 采纳只在诊断结论是具体可执行动作时出；需核对/要你判断/信息不足 → 不出
+			// （语义：没有可执行动作就没有可采纳的）。
+			if accept != nil && d.verdict[key] != "" && cosDiagActionable(d.verdict[key]) {
 				if cosapprUI().expanded[confirmKey] {
 					lbl := acceptLabel
 					if lbl == "" {
@@ -347,8 +351,50 @@ func cosDiagPromptApproval(ap cosApproval) string {
 	if ts := strings.TrimSpace(ap.ExpiresAt); ts != "" {
 		lines = append(lines, "过期："+cosApprTime(ts))
 	}
+	// payload 关键明细（对账补漏：汇总 + 候选前 5 条——让诊断能判断重复/真实，而不是
+	// 只看到「对账补漏，待确认」+ 金额就说信息不足）。
+	if strings.Contains(ap.Action, "reconcile") || strings.Contains(ap.Action, "backfill") {
+		if line := cosReconcileSummaryLine(ap); line != "" {
+			lines = append(lines, "明细汇总："+line)
+		}
+		if cs, ok := ap.Payload["candidates"].([]any); ok && len(cs) > 0 {
+			n := len(cs)
+			show := n
+			if show > 5 {
+				show = 5
+			}
+			lines = append(lines, fmt.Sprintf("候选明细（共 %d 条，列前 %d 条）：", n, show))
+			for i := 0; i < show; i++ {
+				if m, ok := cs[i].(map[string]any); ok {
+					lines = append(lines, "- "+cosReconcileCandLine(m))
+				}
+			}
+		}
+	}
 	lines = append(lines, "请按两行给结论：第一行「建议：<批准|驳回|需核对…>」，第二行「依据：<一句话事实>」。不要执行任何操作，只给建议。")
 	return strings.Join(lines, "\n")
+}
+
+// cosDiagActionable 诊断结论是否「具体可执行动作」——只有这类才显示「采纳」：
+// 批准/驳回/验收/返工/同意/通过 → true；需核对/需人判断/信息不足（含 核对/核实/
+// 判断/不足 等词，否定优先）或解析不出动作/空 → false（只留 看依据·重新诊断）。
+// 纯函数，测试靶。
+func cosDiagActionable(verdict string) bool {
+	v := strings.TrimSpace(verdict)
+	if v == "" {
+		return false
+	}
+	for _, w := range []string{"核对", "核实", "判断", "不足", "补充", "不确定", "人工", "缺"} {
+		if strings.Contains(v, w) {
+			return false
+		}
+	}
+	for _, w := range []string{"批准", "驳回", "验收", "返工", "同意", "通过"} {
+		if strings.Contains(v, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // cosTodoDiagAccept 待办「采纳」对应的动作：优先 verdict 里点名的（返工/验收…），
