@@ -57,10 +57,10 @@ func (c *cosClient) mentions(limit int) (*cosMentionsResp, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode == 403 {
 		// 实测 403 body：{"code":"TENANT_FORBIDDEN","detail":"当前账号不属于该工作区。"}
-		return nil, fmt.Errorf("当前账号不是该租户成员，「提及我」仅对租户成员可见")
+		return nil, cosErrf(403, "当前账号不是该租户成员，「提及我」仅对租户成员可见")
 	}
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("提及拉取失败（HTTP %d）", resp.StatusCode)
+		return nil, cosErrf(resp.StatusCode, "提及拉取失败（HTTP %d）", resp.StatusCode)
 	}
 	var out cosMentionsResp
 	if err := decodeJSONBody(resp.Body, &out); err != nil {
@@ -115,7 +115,10 @@ func (a *App) cosmentionsFetch(s *cosPanel) {
 	// fetching 在渲染线程同步置位（content 渲染中调用本函数），清除走 cosMutateState。
 	st.fetching, st.loading, st.err = true, true, ""
 	go func() {
-		out, err := s.client.mentions(100)
+		out, err := cosFetchRetry2(func() (*cosMentionsResp, error) { return s.client.mentions(100) })
+		if err != nil && a.cosAuthGone(s, err) {
+			return // 阶段三：401 自愈回登录页
+		}
 		a.cosMutateState(s, func() {
 			st.fetching, st.loading, st.tenant = false, false, cur
 			if err != nil {

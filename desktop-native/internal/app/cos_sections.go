@@ -152,7 +152,7 @@ func (c *cosClient) inbox() (*cosInbox, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("待办拉取失败（HTTP %d）", resp.StatusCode)
+		return nil, cosErrf(resp.StatusCode, "待办拉取失败（HTTP %d）", resp.StatusCode)
 	}
 	var out cosInbox
 	if err := decodeJSONBody(resp.Body, &out); err != nil {
@@ -176,9 +176,9 @@ func (c *cosClient) brief() (*cosBrief, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		if resp.StatusCode == 404 {
-			return nil, fmt.Errorf("当前租户没有「今日运营」数据源（盛包插件专属）")
+			return nil, cosErrf(404, "当前租户没有「今日运营」数据源（盛包插件专属）")
 		}
-		return nil, fmt.Errorf("今日运营拉取失败（HTTP %d）", resp.StatusCode)
+		return nil, cosErrf(resp.StatusCode, "今日运营拉取失败（HTTP %d）", resp.StatusCode)
 	}
 	var out cosBrief
 	if err := decodeJSONBody(resp.Body, &out); err != nil {
@@ -374,6 +374,9 @@ func (a *App) cosRefreshMain(s *cosPanel) {
 		var err3 error
 		if s.section == cosSecBrief || s.brief != nil {
 			bf, err3 = s.client.brief()
+		}
+		if err1 != nil && a.cosAuthGone(s, err1) {
+			return // 阶段三：会话过期自愈回登录页
 		}
 		a.cosMutateState(s, func() {
 			s.loading = false

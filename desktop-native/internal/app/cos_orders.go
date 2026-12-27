@@ -126,9 +126,9 @@ func (c *cosClient) orderLifecycle() (*cosOrdersBoard, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		if resp.StatusCode == 404 {
-			return nil, fmt.Errorf("当前租户没有该数据源（盛包插件专属）")
+			return nil, cosErrf(404, "当前租户没有该数据源（盛包插件专属）")
 		}
-		return nil, fmt.Errorf("订单监控拉取失败（HTTP %d）", resp.StatusCode)
+		return nil, cosErrf(resp.StatusCode, "订单监控拉取失败（HTTP %d）", resp.StatusCode)
 	}
 	var out cosOrdersBoard
 	if err := decodeJSONBody(resp.Body, &out); err != nil {
@@ -170,7 +170,10 @@ func (a *App) cosordersEnsure(s *cosPanel) {
 	}
 	st.loading, st.err = true, ""
 	go func() {
-		bd, err := s.client.orderLifecycle()
+		bd, err := cosFetchRetry2(func() (*cosOrdersBoard, error) { return s.client.orderLifecycle() })
+		if err != nil && a.cosAuthGone(s, err) {
+			return // 阶段三：401 自愈回登录页
+		}
 		a.cosMutateState(s, func() {
 			st.loading = false
 			if err != nil {

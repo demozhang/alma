@@ -19,6 +19,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -121,6 +122,45 @@ func cosBaseURL() string {
 		return u
 	}
 	return "http://127.0.0.1:8010"
+}
+
+// cosHTTPError 拉取失败带 HTTP 状态码（阶段三：重试/自愈的判定依据——
+// 401 自愈回登录页、其余 4xx 不重试、网络错与 5xx 退避重试 2 次）。
+// 文案与旧 fmt.Errorf 完全一致，只加类型不改用户可见文案。
+type cosHTTPError struct {
+	Status int
+	Msg    string
+}
+
+func (e *cosHTTPError) Error() string { return e.Msg }
+
+// cosErrf 构造带状态码的错误（各拉取路径统一走它，判定不靠字符串匹配）。
+func cosErrf(status int, format string, a ...any) error {
+	return &cosHTTPError{Status: status, Msg: fmt.Sprintf(format, a...)}
+}
+
+// 重试退避（测试可换成 0 值提速；生产 1s/2s）。
+var cosFetchRetryDelays = [2]time.Duration{time.Second, 2 * time.Second}
+
+// cosFetchRetry2 拉取自动重试（阶段三：分区拉取失败带退避重试 2 次，仍失败
+// 才显示错误+重试按钮）：网络错与 5xx 重试；4xx（401/403/404 等）不重试——
+// 重试无意义，如实快失败（401 另有 cosAuthGone 自愈）。
+func cosFetchRetry2[T any](op func() (T, error)) (T, error) {
+	var zero T
+	for i := 0; ; i++ {
+		v, err := op()
+		if err == nil {
+			return v, nil
+		}
+		var he *cosHTTPError
+		if errors.As(err, &he) && he.Status < 500 {
+			return zero, err
+		}
+		if i >= len(cosFetchRetryDelays) {
+			return zero, err
+		}
+		time.Sleep(cosFetchRetryDelays[i])
+	}
 }
 
 func newCosClient() *cosClient {
@@ -238,7 +278,7 @@ func (c *cosClient) listTenants() ([]cosTenant, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
-		return nil, fmt.Errorf("列租户失败（HTTP %d）：%s", resp.StatusCode, strings.TrimSpace(string(b)))
+		return nil, cosErrf(resp.StatusCode, "列租户失败（HTTP %d）：%s", resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 	var raw any
 	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
@@ -280,7 +320,7 @@ func (c *cosClient) login(email, password string) error {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 400))
-		return fmt.Errorf("登录失败（HTTP %d）：%s", resp.StatusCode, strings.TrimSpace(string(b)))
+		return cosErrf(resp.StatusCode, "登录失败（HTTP %d）：%s", resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 	if ck := cookiePairs(resp.Header["Set-Cookie"]); ck != "" {
 		c.mu.Lock()
@@ -310,7 +350,7 @@ func (c *cosClient) approvalsByStatus(status string) ([]cosApproval, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 400))
-		return nil, fmt.Errorf("拉取失败（HTTP %d）：%s", resp.StatusCode, strings.TrimSpace(string(b)))
+		return nil, cosErrf(resp.StatusCode, "拉取失败（HTTP %d）：%s", resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 	var raw any
 	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
@@ -357,7 +397,7 @@ func (c *cosClient) decide(id string, approve bool, reason string) error {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 400))
-		return fmt.Errorf("%s 失败（HTTP %d）：%s", map[bool]string{true: "批准", false: "驳回"}[approve], resp.StatusCode, strings.TrimSpace(string(b)))
+		return cosErrf(resp.StatusCode, "%s 失败（HTTP %d）：%s", map[bool]string{true: "批准", false: "驳回"}[approve], resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 	return nil
 }
@@ -685,6 +725,28 @@ func (a *App) cosLogout(s *cosPanel) {
 		s.client.mu.Unlock()
 		_ = os.Remove(cosSessionFile())
 	})
+}
+
+// cosAuthGone 会话过期自愈（阶段三）：拉取路径见 401 → 回登录页 + 一条说明
+// （此前部分分区静默）。清 cookie/失效会话文件/清分区态，同 cosLogout 的路数；
+// 在拉取 goroutine 里调（其内部 cosMutateState 排队主线程），返回是否已处理。
+func (a *App) cosAuthGone(s *cosPanel, err error) bool {
+	var he *cosHTTPError
+	if !errors.As(err, &he) || he.Status != 401 {
+		return false
+	}
+	a.cosMutateState(s, func() {
+		s.authed = false
+		s.err = "会话已过期，请重新登录"
+		s.client.mu.Lock()
+		s.client.cookie, s.client.tenant = "", ""
+		s.client.mu.Unlock()
+		_ = os.Remove(cosSessionFile()) // 失效会话不留着再撞
+		if s.win == nil {
+			cosClearSections(s)
+		}
+	})
+	return true
 }
 
 // OpenCosApprovalsWindow 打开（或前置）原生 COS 审批面板。

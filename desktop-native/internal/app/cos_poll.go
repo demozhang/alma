@@ -66,7 +66,8 @@ func (a *App) cosPollTick(s *cosPanel) {
 	}
 	list, err := s.client.pending()
 	if err != nil {
-		return // 失败当轮静默跳过：后台轮询不打扰，用户可见的错误走手动刷新路径
+		a.cosAuthGone(s, err) // 阶段三：会话过期自愈（其余错误静默跳过，不打扰）
+		return
 	}
 	in, _ := s.client.inbox() // 待办计数尽力而为：失败只是待办角标不动，不拖累审批侧
 	a.cosMutateState(s, func() {
