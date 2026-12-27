@@ -428,7 +428,11 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	dc := ov.DecisionCases
 	ui.Column(c.Key("cos-ledger")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "决策留痕与闭环（周/月复盘用；每天要办的去工作台）").
+				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		})
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 4, 12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, fmt.Sprintf("近 %d 天 · 有效决策 %d 条 · %s", ov.WindowDays, dc.Total, cosalertsTime(ov.GeneratedAt))).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 			// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；决策闭环卡有「问助手」。
@@ -477,30 +481,38 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						{"三者闭合", dc.Closure.WithBoth, dc.Closure.ClosedRate},
 					}
 					for _, stg := range stages {
-						ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-							ui.Text(c, stg.name).FontSize(textXs).TextColor(p.Foreground).Shrink(0)
-							ui.Text(c, fmt.Sprintf("%d 条", stg.n)).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-							ui.Text(c, cosledgerPct(stg.rate)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-						})
-						// 分母=有效决策 total；total=0 或 rate 无数据时不编比例（空轨如实）。
+						// 一行式漏斗（运营 IA 压紧）：名 | 细条 | 条数 | 百分比（数字右对齐）。
 						ratio := float32(0)
 						if stg.rate != nil {
 							ratio = float32(*stg.rate * 100)
 						}
-						cosBar(c, p, ratio, p.Primary)
+						ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.Text(c, stg.name).FontSize(textXs).TextColor(p.Foreground).Shrink(0).Width(52)
+							ui.Box(c).Grow(1).MinWidth(0).Height(4).Radius(2).Background(p.Muted).Children(func() {
+								if ratio > 0 {
+									ui.Box(c).WidthPercent(ratio).Height(4).Radius(2).Background(p.Primary)
+								}
+							})
+							ui.Text(c, fmt.Sprintf("%d 条", stg.n)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(48).TextAlign(ui.End).MaxLines(1)
+							ui.Text(c, cosledgerPct(stg.rate)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(52).TextAlign(ui.End).MaxLines(1)
+						})
 					}
 					// 按动作分组（分母只计有效决策）：名+条（闭合率）+百分比小行条。
 					for _, r := range dc.ByAction {
-						ui.Row(c).FillWidth().Margin(5, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-							ui.Text(c, fmt.Sprintf("%s · %d 条", r.Action, r.Total)).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-							ui.Text(c, "结果 "+cosledgerPct(r.OutcomeRate)+" · 反馈 "+cosledgerPct(r.FeedbackRate)+" · 闭合 "+cosledgerPct(r.ClosedRate)).
-								FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-						})
 						ratio := float32(0)
 						if r.ClosedRate != nil {
 							ratio = float32(*r.ClosedRate * 100)
 						}
-						cosBar(c, p, ratio, cvIndAmber(p))
+						ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.Text(c, r.Action).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(120).MaxLines(1).Ellipsis("…")
+							ui.Box(c).Grow(1).MinWidth(0).Height(4).Radius(2).Background(p.Muted).Children(func() {
+								if ratio > 0 {
+									ui.Box(c).WidthPercent(ratio).Height(4).Radius(2).Background(cvIndAmber(p))
+								}
+							})
+							ui.Text(c, fmt.Sprintf("%d", r.Total)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(40).TextAlign(ui.End).MaxLines(1)
+							ui.Text(c, cosledgerPct(r.ClosedRate)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(52).TextAlign(ui.End).MaxLines(1)
+						})
 					}
 					if ex := dc.Excluded; ex.AutoDispatchRoutineRuns > 0 || ex.ExpiredApprovals > 0 {
 						ui.Text(c, fmt.Sprintf("已排除：例行派车空跑 %d · 过期未决审批 %d",
@@ -635,23 +647,28 @@ func (a *App) cosLedgerCaseRow(c *ui.Context, s *cosPanel, p *theme.Palette, cs 
 	}
 }
 
-// cosLedgerElementRow 一个要素一行（单 Y 反文字墙）：名+x/总数+百分比+细进度条；
-// <50% 才红（去掉满屏红框）；无分母不编 0%（不画条）。
+// cosLedgerElementRow 一个要素一行（运营 IA 压紧）：名 | 细条 | x/13 | 百分比，
+// 一行放下；<50% 才红（基准词汇表）；无分母不画条不编 0%。
 func (a *App) cosLedgerElementRow(c *ui.Context, p *theme.Palette, el cosLedgerElement) {
-	col := ui.Column(c).FillWidth().MinWidth(0).Margin(5, 0, 0, 0)
-	col.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, el.Label).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-			ui.Text(c, fmt.Sprintf("%d/%d %s", el.Present, el.Total, cosledgerPct(el.Rate))).
-				FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-		})
-		if el.Rate != nil {
-			fill := cosIndGreen(p)
-			if *el.Rate < cosLedgerLowRate {
-				fill = p.Destructive // <50% 才红
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+		ui.Text(c, el.Label).FontSize(textXs).TextColor(p.Foreground).Shrink(0).Width(110).MaxLines(1).Ellipsis("…")
+		ui.Box(c).Grow(1).MinWidth(0).Height(4).Radius(2).Background(p.Muted).Children(func() {
+			if el.Rate != nil {
+				fill := cosIndGreen(p)
+				if *el.Rate < cosLedgerLowRate {
+					fill = p.Destructive // <50% 才红
+				}
+				r := float32(*el.Rate * 100)
+				if r > 100 {
+					r = 100
+				}
+				if r > 0 {
+					ui.Box(c).WidthPercent(r).Height(4).Radius(2).Background(fill)
+				}
 			}
-			cosBar(c, p, float32(*el.Rate*100), fill)
-		}
+		})
+		ui.Text(c, fmt.Sprintf("%d/%d", el.Present, el.Total)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(52).TextAlign(ui.End).MaxLines(1)
+		ui.Text(c, cosledgerPct(el.Rate)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(52).TextAlign(ui.End).MaxLines(1)
 	})
 }
 
