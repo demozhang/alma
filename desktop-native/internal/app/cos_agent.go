@@ -386,23 +386,13 @@ func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int, knownTid ...s
 					pg = &cosAskPage{}
 					st.pages[section] = pg
 				}
-				// 无新消息（总长与尾 id 都没变）：保留已加载的更早页不覆盖；
-				// 有新消息：新尾页与已加载列表在边界 id 处拼接（找不到边界就
-				// 整体替换，如实不编）。
-				noNew := pg.total != nil && twm.MessagesTotal != nil &&
-					*pg.total == *twm.MessagesTotal && len(pg.msgs) > 0 &&
-					len(twm.Messages) > 0 && pg.msgs[len(pg.msgs)-1].ID == twm.Messages[len(twm.Messages)-1].ID
-				if !noNew {
-					pg.msgs = cosMergeLoaded(pg.msgs, twm.Messages)
-					if twm.MessagesTotal != nil && len(pg.msgs) >= *twm.MessagesTotal {
-						pg.oldest = "" // 已加载覆盖全路径=到头
-					} else if len(pg.msgs) > 0 {
-						pg.oldest = pg.msgs[0].ID
-					}
-				}
-				if twm.MessagesTotal != nil {
-					pg.total = twm.MessagesTotal
-				}
+				// 合并新尾页（2026-12-28 真机「抽屉只显示 user 气泡」根因修复）：
+				// 旧逻辑「total 与尾 id 都没变 → 认为无新消息、跳过合并」——但流式
+				// 生成时助手消息早已存在（同 id、同 total），只是 text 分片陆续到齐；
+				// 一跳过，抽屉就永远停在 [user, 助手空壳]（空壳 text 被过滤 → 只剩
+				// user 气泡），而 cosDiagWatch 走 c.Thread 每轮看最新 text 所以卡片
+				// 诊断结论反而有。现在一律经 cosAskMergePage 合并（边界拼接已保更早页）。
+				cosAskMergePage(pg, twm.Messages, twm.MessagesTotal)
 				st.generating = twm.IsGenerating
 				st.model = twm.Model
 				// 服务端已落库那条用户消息 → 乐观气泡退役（按文本对账）。
@@ -513,6 +503,21 @@ func cosAskPromptAlertNote(n cosWfNote) string {
 	}
 	lines = append(lines, "这条通知我需要怎么处理？")
 	return cosAskJoin(lines...)
+}
+
+// cosAskMergePage 把新拉的尾页合进已加载页（旧「noNew 短路」已删，见调用点注释）：
+// 内容变了（流式 text 到齐）但 total/尾 id 未变时也要用新页覆盖尾部；重算 oldest。
+// 纯逻辑，测试靶。
+func cosAskMergePage(pg *cosAskPage, page []api.Message, total *int) {
+	pg.msgs = cosMergeLoaded(pg.msgs, page)
+	if total != nil && len(pg.msgs) >= *total {
+		pg.oldest = "" // 已加载覆盖全路径=到头
+	} else if len(pg.msgs) > 0 {
+		pg.oldest = pg.msgs[0].ID
+	}
+	if total != nil {
+		pg.total = total
+	}
 }
 
 // cosMergeLoaded 新尾页与已加载列表在边界 id 处拼接（已加载更早页保留）；
