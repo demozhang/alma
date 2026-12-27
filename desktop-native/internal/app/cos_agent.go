@@ -154,7 +154,8 @@ func (a *App) cosAskEnsureThread(s *cosPanel, section, prompt string, gen int) {
 		a.cosAskSend(s, section, tid, prompt, gen, true)
 		// 首开路径也要起轮询（2026-12-27 创始人真机报「对话无结果」的根因：
 		// 之前只有重开抽屉才起 poll，首开后 bot 回复永远不进抽屉）。
-		a.cosAskPollLoop(s, section, gen)
+		// tid 直传：thr 写入还在异步队列，从状态读会拿到空。
+		a.cosAskPollLoop(s, section, gen, tid)
 	}()
 }
 
@@ -214,12 +215,21 @@ func (a *App) cosAskSubmit(s *cosPanel, text string) bool {
 
 // cosAskPollLoop 抽屉开着才轮询：1.5s 一次拿线程完整消息整体覆盖；
 // 关抽屉/切分区（gen 变）即停。流式不做，完整消息即可。
-func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int) {
+// knownTid：调用方已知的线程 id（首开路径里 thr 的写入还在异步队列里，
+// 从状态读会拿到空串直接退出——2026-12-27 创始人真机报「对话无结果」
+// 的第二层根因）；空则回落到状态。
+func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int, knownTid ...string) {
 	c := a.client
 	if c == nil {
 		return
 	}
-	tid := cosAskGet().thr[section]
+	tid := ""
+	if len(knownTid) > 0 {
+		tid = knownTid[0]
+	}
+	if tid == "" {
+		tid = cosAskGet().thr[section]
+	}
 	if tid == "" {
 		return
 	}
