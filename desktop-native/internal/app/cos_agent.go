@@ -152,6 +152,9 @@ func (a *App) cosAskEnsureThread(s *cosPanel, section, prompt string, gen int) {
 			return
 		}
 		a.cosAskSend(s, section, tid, prompt, gen, true)
+		// 首开路径也要起轮询（2026-12-27 创始人真机报「对话无结果」的根因：
+		// 之前只有重开抽屉才起 poll，首开后 bot 回复永远不进抽屉）。
+		a.cosAskPollLoop(s, section, gen)
 	}()
 }
 
