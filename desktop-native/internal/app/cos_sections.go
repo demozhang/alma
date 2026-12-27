@@ -229,9 +229,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				hdr = tname + " · " + s.client.email
 			}
 			ui.Text(c, hdr).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).Grow(1).MaxLines(1)
-			if s.note != "" {
-				ui.Text(c, s.note).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 8, 0, 8).MaxLines(1)
-			}
+			// 操作反馈挪右下 toast（取经 P2）：顶栏不再显示 s.note。
 			ui.Button(c, "刷新").Key(s.key("refresh")).OnClick(func() { a.cosRefreshMain(s) })
 			if len(s.tenants) > 1 {
 				// 租户下拉直选（切片 2'4 任务 A，替掉旧循环按钮）：mygo 主题弹层菜单
@@ -284,6 +282,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					// 工作台「详情」进入（2'6 闭环照旧可达）。
 					a.cosWorkbenchContent(c, s, p)
 				}
+				// 操作反馈 toast（右下角，4 秒自动消失）：在常驻对话条上方。
+				a.cosToastView(c, s, p)
 				// 底部常驻对话框（单 X）：展开=消息流抽屉，收起=单行输入；
 				// 每个分区内容区底部固定，始终可见。
 				if cosAskGet().open {
@@ -793,7 +793,7 @@ func (a *App) cosApprListRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *c
 func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap *cosApproval) {
 	expired := cosApprExpired(*ap, time.Now())
 	ui.Column(c).Grow(1).FillWidth().Padding(12).Children(func() {
-		ui.Row(c).FillWidth().Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			ui.Text(c, ap.Action).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 			if r := ap.risk(); r != "" {
 				g2Badge(c, "风险 "+riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
@@ -801,6 +801,7 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 			if expired {
 				ui.Badge(c, "已过期")
 			}
+			a.cosApprMoreMenu(c, s, p, *ap, cosSecApprovals) // 低频操作收「…」
 		})
 		if cents := ap.amountCents(); cents > 0 {
 			ui.Text(c, fmt.Sprintf("金额 ¥%.2f", float64(cents)/100)).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0)
@@ -896,6 +897,24 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 		if !expired {
 			ui.TextInput(c.Key(s.key("appr-reason-"+ap.ID)), cosApprReason(s, *ap)).FillWidth().
 				Margin(8, 0, 0, 0).Placeholder("理由（默认：" + s.origin + "批准/驳回）")
+			// 理由快捷 chip（取经 P2·Zendesk 宏）：默认文案 / 上一次用过的——点即填入。
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+				def := ui.ButtonBase(c.Key(s.key("appr-reason-def-" + ap.ID))).Shrink(0).Label("默认文案")
+				def.Children(func() { ui.Text(c, "默认文案").FontSize(textXs).TextColor(p.MutedForeground) })
+				if def.Clicked() {
+					*cosApprReason(s, *ap) = ""
+				}
+				if lr := cosapprUI().lastReason; lr != "" {
+					chip := ui.ButtonBase(c.Key(s.key("appr-reason-last-" + ap.ID))).Shrink(0).
+						Label("上次：" + cosDiagClip(lr, 18))
+					chip.Children(func() {
+						ui.Text(c, "上次："+cosDiagClip(lr, 18)).FontSize(textXs).TextColor(p.MutedForeground)
+					})
+					if chip.Clicked() {
+						*cosApprReason(s, *ap) = lr
+					}
+				}
+			})
 		}
 		ui.Row(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
 			if expired {
@@ -1041,8 +1060,9 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 		} else {
 			ui.Text(c, cosTodoBucketLabel(it.Bucket)).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 		}
-		// hover 才出动作（Linear）：默认干净；鼠标进来（或已在确认态/展开态）才显按钮行。
-		if card.Hovered() || full || cosTodoConfirming(it) {
+		// 动作行常显（创始人 2026-12-27「这些功能在哪儿」：hover 隐藏=找不到；通用验收项：
+		// 功能入口不许藏 hover/手势）。card.Hovered() 只做高亮。
+		if true {
 			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 				if hasSummary {
 					tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(0, 0, 6, 0).

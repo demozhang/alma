@@ -148,10 +148,57 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	now := time.Now()
 	counts := cosWbCounts(s, len(mentions), now)
 
-	// 头部一句人话（有要办给计数，没有给引导）。
+	// 头部一句人话（有要办给计数+键盘提示，没有给引导）。
 	head := "这里办找你做的事：审批、待办和 @ 你的消息"
 	if counts[""] > 0 {
-		head = fmt.Sprintf("要办 %d 件 —— AI 分诊后按结论筛：可直接批的采纳，其余你来拍板", counts[""])
+		head = fmt.Sprintf("要办 %d 件 —— AI 分诊后按结论筛：可直接批的采纳，其余你来拍板（J/K 选 · Enter 进详情）", counts[""])
+	}
+	// 工作台键盘（大厂取经 P2·Linear）：J/K 上下条、Enter 进详情、Esc 收起。
+	// 只在文本框没焦点时生效（底部对话框/筛选框里打字不抢）。
+	if !cosapprUI().wbFocus && counts[""] > 0 && !c.TextFocused() {
+		refs := cosWbFocusRefs(s, mentions)
+		sel := cosapprUI().wbSel
+		idx := -1
+		for i, r := range refs {
+			if r == sel {
+				idx = i
+				break
+			}
+		}
+		if c.Shortcut(0, ui.KeyJ) {
+			if idx < 0 {
+				idx = 0
+			} else if idx+1 < len(refs) {
+				idx++
+			}
+			cosapprUI().wbSel = refs[idx]
+		}
+		if c.Shortcut(0, ui.KeyK) {
+			if idx <= 0 {
+				idx = 0
+			} else {
+				idx--
+			}
+			cosapprUI().wbSel = refs[idx]
+		}
+		if c.Shortcut(0, ui.KeyEnter) && sel != "" {
+			switch {
+			case strings.HasPrefix(sel, "ap-"):
+				cosapprUI().selected = strings.TrimPrefix(sel, "ap-")
+				a.cosEnterSection(s, cosSecApprovals)
+			case strings.HasPrefix(sel, "todo-"):
+				a.cosEnterSection(s, cosSecTodo)
+			case strings.HasPrefix(sel, "mention-"):
+				a.OpenCosConsoleWindow()
+			}
+		}
+		if c.Shortcut(0, ui.KeyEscape) {
+			if cosAskGet().open {
+				a.cosAskClose() // 先收对话抽屉
+			} else if sel != "" {
+				cosapprUI().wbSel = "" // 再清选中
+			}
+		}
 	}
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, head).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
@@ -265,6 +312,9 @@ func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap 
 	expired := cosApprExpired(*ap, now)
 	age := cosApprAgeMinutes(*ap, now)
 	row := cosWbRowBase(c, "wb-ap-"+ap.ID, p)
+	if cosapprUI().wbSel == "ap-"+ap.ID {
+		row.Background(p.Primary.Alpha(0.08)) // J/K 选中高亮
+	}
 	row.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 			g2Badge(c, "审批", cvIndAmber(p), ui.Color{}, p.Border)
@@ -323,6 +373,7 @@ func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap 
 					cosapprUI().selected = ap.ID
 					a.cosEnterSection(s, cosSecApprovals)
 				}
+				a.cosApprMoreMenu(c, s, p, *ap, cosSecWorkbench) // 低频操作收「…」
 			})
 		}
 		// 诊断行（有状态常显）。
@@ -346,6 +397,9 @@ func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap 
 // + 诊断；已诊断 → 诊断行常显。
 func (a *App) cosWbTodoRow(c *ui.Context, s *cosPanel, p *theme.Palette, it cosInboxItem, badge string, badgeCol ui.Color) {
 	row := cosWbRowBase(c, "wb-todo-"+it.RefID, p)
+	if cosapprUI().wbSel == "todo-"+it.RefID {
+		row.Background(p.Primary.Alpha(0.08))
+	}
 	row.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 			g2Badge(c, badge, badgeCol, ui.Color{}, p.Border)
@@ -381,6 +435,9 @@ func (a *App) cosWbTodoRow(c *ui.Context, s *cosPanel, p *theme.Palette, it cosI
 func (a *App) cosWbMentionRow(c *ui.Context, s *cosPanel, p *theme.Palette, m cosMention) {
 	key := "wb-mention-" + m.ID
 	row := cosWbRowBase(c, key, p)
+	if cosapprUI().wbSel == "mention-"+m.ID {
+		row.Background(p.Primary.Alpha(0.08))
+	}
 	row.Children(func() {
 		age := 0
 		if t, err := time.Parse(time.RFC3339, strings.TrimSpace(m.CreatedAt)); err == nil {
