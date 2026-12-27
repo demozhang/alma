@@ -620,10 +620,14 @@ func (a *App) cosLedgerCaseRow(c *ui.Context, s *cosPanel, p *theme.Palette, cs 
 		b.Background(p.Muted.Alpha(0.3)) // 悬停态（基准 §3）
 	}
 	b.Children(func() {
+		// P0-3 紧凑表格行：时间 | 类型 | 标题(Grow) | 完整率 chip（右对齐列）。
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, cosalertsTime(cs.At)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-			ui.Text(c, cs.Title).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-			g2Badge(c, fmt.Sprintf("完整 %.0f%%", cs.Completeness*100), chipCol, ui.Color{}, p.Border)
+			ui.Text(c, cosalertsTime(cs.At)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(80).MaxLines(1)
+			ui.Text(c, cs.Action).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(110).MaxLines(1).Ellipsis("…")
+			ui.Text(c, cs.Title).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			ui.Text(c, fmt.Sprintf("%.0f%%", cs.Completeness*100)).FontSize(textXs).TextColor(chipCol).
+				Shrink(0).Width(44).TextAlign(ui.End).MaxLines(1)
+			g2Badge(c, "完整", chipCol, ui.Color{}, p.Border)
 		})
 		if open {
 			miss := "留痕齐全"
