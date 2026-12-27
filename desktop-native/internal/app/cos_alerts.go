@@ -361,9 +361,10 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 				}
 			}
 		}
-		// 行4：「去处理」右下小钮——常显（创始人「这些功能在哪儿」：hover 隐藏=找不到）。
-		if jump := cosAskRuleJump(r.Rule); jump != "" {
-			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Justify(ui.End).Children(func() {
+		// 行4：右下小钮（常显）：建议调整（规则提案，走既有审批线）+ 去处理（R4/R5 跳订单）。
+		ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Justify(ui.End).Children(func() {
+			a.cosSuggestBtn(c, s, p, "alert-"+r.Rule, r.Rule, r.Rule+" "+r.Title)
+			if jump := cosAskRuleJump(r.Rule); jump != "" {
 				jb := ui.ButtonBase(c.Key(s.key("alerts-jump-" + r.Rule))).Shrink(0).Label("去处理")
 				jb.Children(func() {
 					ui.Text(c, "去处理").FontSize(textXs).TextColor(p.Primary)
@@ -371,8 +372,10 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 				if jb.Clicked() {
 					a.cosEnterSection(s, jump)
 				}
-			})
-		}
+			}
+		})
+		// 建议调整小表单（open 才画）：① 为什么 ② 改成什么 → 提交建议。
+		a.cosSuggestForm(c, s, p, "alert-"+r.Rule, r.Rule)
 	})
 }
 
