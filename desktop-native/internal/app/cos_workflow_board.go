@@ -127,7 +127,9 @@ type cosBoardResp struct {
 
 // cosBoardPage 拉一页流程实例。不走 cosShengbaoGet（它 1MB 读上限，一页 50 个
 // 实例带 steps/history 可能顶到）——本方法自管 8MB 上限，404 翻译同口径。
-func (c *cosClient) cosBoardPage(limit, offset int) (*cosBoardResp, error) {
+// status 非空 → 按状态过滤分页（2026-12-28 起 GET 透传 status，服务层在计数/
+// 分页前过滤；不传 = 与旧行为一致的全量列表）。
+func (c *cosClient) cosBoardPage(limit, offset int, status string) (*cosBoardResp, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
@@ -136,6 +138,9 @@ func (c *cosClient) cosBoardPage(limit, offset int) (*cosBoardResp, error) {
 	}
 	path := fmt.Sprintf("/v1/tenants/%s/app-plugins/%s/workflows?limit=%d&offset=%d",
 		tenant, cosAlertsPlugin, limit, offset)
+	if st := strings.TrimSpace(status); st != "" {
+		path += "&status=" + url.QueryEscape(st)
+	}
 	resp, err := c.do("GET", path, nil)
 	if err != nil {
 		return nil, err
@@ -333,6 +338,13 @@ type cosboardState struct {
 	loaded   int                     // 已加载实例数（含追加页；按 id 去重）
 	expanded map[string]bool         // 展开详情的实例 id
 	adv      map[string]*cosboardAdv // 实例 id → 推进表单状态
+
+	// 按状态分列翻页（2026-12-28 起 GET 透传 status）：每列各自的 offset/在途/错误。
+	// colOff[st] = 已在「status=st 过滤列表」里取到第几条（首屏取自初始页里该状态的
+	// 条数——同一排序下过滤列表的前缀，数学上就是对的 offset）。
+	colOff  map[string]int
+	colBusy map[string]bool
+	colErr  map[string]string
 }
 
 var cosboardSt *cosboardState
@@ -379,7 +391,7 @@ func (a *App) cosboardFetch(s *cosPanel) {
 	cur, _ := s.client.tenantInfo()
 	st.fetching, st.loading, st.err = true, true, ""
 	go func() {
-		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return s.client.cosBoardPage(50, 0) })
+		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return s.client.cosBoardPage(50, 0, "") })
 		if err != nil && a.cosAuthGone(s, err) {
 			return // 401 自愈回登录页
 		}
@@ -392,26 +404,52 @@ func (a *App) cosboardFetch(s *cosPanel) {
 			st.data, st.err, st.loaded = resp, "", len(resp.Instances)
 			st.expanded = map[string]bool{} // 换租户/刷新后旧展开不作数
 			st.adv = map[string]*cosboardAdv{}
+			st.colOff = cosBoardInitColOff(resp.Instances)
+			st.colBusy, st.colErr = map[string]bool{}, map[string]string{}
 		})
 	}()
 }
 
-// cosboardMore 「加载更多」：按已加载数续 offset 拉下一页，按 id 去重合并。
-func (a *App) cosboardMore(s *cosPanel) {
+// cosBoardInitColOff 首屏（不带 status 的一页）→ 每个状态列的起始 offset：
+// 该页里这个状态的条数。同一 updated_at 倒序下，过滤列表的前 k 条就是这一页里
+// 该状态的 k 条（过滤不改相对顺序），所以 k 就是该列下一次请求的正确 offset。
+// 纯函数，测试靶。
+func cosBoardInitColOff(insts []cosBoardInstance) map[string]int {
+	off := map[string]int{}
+	for i := range insts {
+		off[cosBoardColKey(insts[i].Status)]++
+	}
+	return off
+}
+
+// cosboardColMore 「加载本列更多」：带 status 向服务端要这一列自己的下一页
+// （offset=colOff[status]），按 id 去重追加；counts 不被过滤响应覆盖（status
+// 过滤后服务端 counts 只统计该状态，不能拿来当全量计数）。「其他」列不翻。
+func (a *App) cosboardColMore(s *cosPanel, statusKey string) {
 	st := cosboardGetState()
-	if st.fetching || st.data == nil || st.loaded >= st.data.Total {
+	if st.data == nil || st.colBusy[statusKey] {
 		return
 	}
-	st.fetching = true
-	off, client := st.loaded, s.client
+	if st.colBusy == nil {
+		st.colBusy = map[string]bool{}
+	}
+	if st.colErr == nil {
+		st.colErr = map[string]string{}
+	}
+	st.colBusy[statusKey], st.colErr[statusKey] = true, ""
+	off, client := st.colOff[statusKey], s.client
 	go func() {
-		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return client.cosBoardPage(50, off) })
+		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return client.cosBoardPage(50, off, statusKey) })
+		if err != nil && a.cosAuthGone(s, err) {
+			return
+		}
 		a.cosMutateState(s, func() {
-			st.fetching = false
-			if err != nil || st.data == nil {
-				if err != nil {
-					st.err = err.Error()
-				}
+			st.colBusy[statusKey] = false
+			if err != nil {
+				st.colErr[statusKey] = err.Error()
+				return
+			}
+			if st.data == nil {
 				return
 			}
 			seen := map[string]bool{}
@@ -425,9 +463,14 @@ func (a *App) cosboardMore(s *cosPanel) {
 					added++
 				}
 			}
-			st.loaded += added
-			// counts/total 以最新一页为准（服务端真值）。
-			st.data.Counts, st.data.Total = resp.Counts, resp.Total
+			if len(resp.Instances) > 0 && added == 0 {
+				// 服务端把 status 忽略了（旧版 API）：回的全是已加载过的行——
+				// 如实报错并停住，不假装翻到了。
+				st.colErr[statusKey] = "服务端未按状态过滤（该 API 还没部署 status 参数）：本页全是已载入的重复实例"
+				return
+			}
+			st.colOff[statusKey] += len(resp.Instances)
+			st.loaded = len(st.data.Instances)
 		})
 	}()
 }
@@ -471,17 +514,6 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 			ui.Text(c, fmt.Sprintf("已加载 %d / 共 %d 条", st.loaded, data.Total)).
 				FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-			if st.loaded < data.Total {
-				lbl := "加载更多"
-				if st.fetching {
-					lbl = "加载中…"
-				}
-				mb := ui.ButtonBase(c.Key(s.key("board-more"))).Shrink(0).Label(lbl)
-				mb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
-				if mb.Clicked() && !st.fetching {
-					a.cosboardMore(s)
-				}
-			}
 			ui.Button(c, "刷新").Key(s.key("board-refresh")).Shrink(0).
 				OnClick(func() { a.cosboardFetch(s) })
 		})
@@ -501,6 +533,7 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 // cosboardColumn 一列：列头（名+服务端计数+已加载）+ 卡列表（列内滚动）。
 // counts 传进来只为一件事：「进行中」列头副行显示步骤细分（待签收/待运营确认）。
 func (a *App) cosboardColumn(c *ui.Context, s *cosPanel, p *theme.Palette, col cosBoardCol, insts []cosBoardInstance, counts map[string]int) {
+	st := cosboardGetState()
 	loadedHere := len(insts)
 	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Margin(0, 0, 0, 8).Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(6).Padding(2, 2, 4, 2).Children(func() {
@@ -528,13 +561,28 @@ func (a *App) cosboardColumn(c *ui.Context, s *cosPanel, p *theme.Palette, col c
 		}
 		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
-				if loadedHere == 0 {
-					ui.Text(c, fmt.Sprintf("已载入的页里没有此状态的实例（服务端共 %d 条；服务端按最近更新排序，翻到才出现）", col.Total)).
-						FontSize(textXs).TextColor(p.MutedForeground).Padding(4, 2).MaxLines(3).Wrap()
+				if loadedHere == 0 && col.Total == 0 {
+					ui.Text(c, "本列 0 条").FontSize(textXs).
+						TextColor(p.MutedForeground).Padding(4, 2).MaxLines(2).Wrap()
 					return
 				}
 				for i := range insts {
 					a.cosboardCard(c, s, p, insts[i])
+				}
+				// 按状态翻本列更多（status 透传分页；「其他」列服务端没这过滤→不翻）。
+				if col.Key != cosBoardOtherCol && col.Total > loadedHere {
+					lbl := fmt.Sprintf("加载本列更多（已载 %d / 共 %d）", loadedHere, col.Total)
+					if st.colBusy[col.Key] {
+						lbl = "加载中…"
+					}
+					mb := ui.ButtonBase(c.Key(s.key("board-col-more-" + col.Key))).Shrink(0).Label(lbl)
+					mb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
+					if mb.Clicked() && !st.colBusy[col.Key] {
+						a.cosboardColMore(s, col.Key)
+					}
+					if e := st.colErr[col.Key]; e != "" {
+						ui.Text(c, e).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
+					}
 				}
 			})
 		})

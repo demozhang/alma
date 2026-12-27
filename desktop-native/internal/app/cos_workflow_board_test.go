@@ -122,3 +122,17 @@ func TestCosBoardAdvanceAction(t *testing.T) {
 		t.Fatalf("default → advance, got %q", got)
 	}
 }
+
+func TestCosBoardInitColOff(t *testing.T) {
+	insts := []cosBoardInstance{{Status: "in_progress"}, {Status: "closed"}, {Status: "in_progress"}, {Status: "weird"}}
+	off := cosBoardInitColOff(insts)
+	if off["in_progress"] != 2 || off["closed"] != 1 || off[cosBoardOtherCol] != 1 {
+		t.Fatalf("init col offsets wrong: %v", off)
+	}
+	if len(off) != 3 {
+		t.Fatalf("unexpected offset keys: %v", off)
+	}
+	if len(cosBoardInitColOff(nil)) != 0 {
+		t.Fatal("nil instances must yield empty map")
+	}
+}
