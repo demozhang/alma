@@ -279,6 +279,26 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	k := st.data
+	// 顶部指标带（单 Y，Quorum 移植）：总体 / 可算指标 / 规则命中。趋势不画（无逐期序列在手，不编）。
+	{
+		hitsTotal, topRule, topCount := 0, "", 0
+		for _, h := range k.RuleHits {
+			hitsTotal += h.Count
+			if h.Count > topCount {
+				topCount, topRule = h.Count, h.Rule+" "+h.Title
+			}
+		}
+		delta := ""
+		if topRule != "" {
+			delta = "最多：" + topRule
+		}
+		a.cosMetricStrip(c, p, []cosMetric{
+			{Label: "总体", Value: coskpiStateLabel(k.Overall.State), Delta: k.Overall.Headline},
+			{Label: "可算指标", Value: fmt.Sprintf("%d/%d", k.Summary.Measured, k.Summary.MetricTotal),
+				Delta: fmt.Sprintf("代理 %d · 缺 %d", k.Summary.Proxy, k.Summary.Unavailable)},
+			{Label: "规则命中", Value: fmt.Sprintf("%d 单", hitsTotal), Delta: delta},
+		})
+	}
 	// 「问 Agent」头部行已删（单 X）：入口唯一=底部常驻对话框；hero 卡有「问助手」。
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {

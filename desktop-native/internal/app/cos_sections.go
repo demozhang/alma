@@ -567,7 +567,8 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, it.Title).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 			if l2 {
-				ui.Badge(c, "L2 处置")
+				// L2=需要你处置=警告语义（橙，单 Y 状态色统一）。
+				g2Badge(c, "L2 处置", cvIndAmber(p), ui.Color{}, p.Border)
 			}
 		})
 		if strings.TrimSpace(it.Summary) != "" {
@@ -627,6 +628,21 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	bf := s.brief
+	// 顶部指标带（单 Y，Quorum 移植）：今日新单+环比 / 金额 / 存量签收率 / 人工待办占比。
+	// 迷你趋势不画：brief 无 history 数据，无则不画不编。
+	{
+		ro, ex, wf := bf.TodayOrders, bf.Execution, bf.Workflow
+		a.cosMetricStrip(c, p, []cosMetric{
+			{Label: "今日新单", Value: fmt.Sprintf("%d", ro.Count),
+				Delta:       cosMetricDelta(ro.Count, ro.PreviousDayCount, ro.DeltaPercent),
+				Directional: true, Up: ro.Delta >= 0, GoodUp: true},
+			{Label: "金额", Value: fmt.Sprintf("¥%.2f", ro.AmountTotal)},
+			{Label: "存量签收率", Value: fmt.Sprintf("%.1f%%", ex.SignedRate*100),
+				Delta: fmt.Sprintf("已签收 %d / 存量 %d", ex.Signed, ex.ActiveOrders)},
+			{Label: "人工待办占比", Value: fmt.Sprintf("%.0f%%", float64(wf.ManualPending)/float64(maxF(wf.Total, 1))*100),
+				Delta: fmt.Sprintf("人工待办 %d / 流程 %d", wf.ManualPending, wf.Total)},
+		})
+	}
 	// 「问 Agent」头部行已删（单 X）：入口唯一=底部常驻对话框；hero 卡上有「问助手」。
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
