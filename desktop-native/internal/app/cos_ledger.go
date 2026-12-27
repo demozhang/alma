@@ -423,7 +423,7 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, fmt.Sprintf("近 %d 天 · 有效决策 %d 条 · %s", ov.WindowDays, dc.Total, cosalertsTime(ov.GeneratedAt))).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			a.cosAskAgentBtn(c, s, "cos-ask-ledger", cosSecLedger, a.cosAskPromptLedger(s))
+			// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；决策闭环卡有「问助手」。
 		})
 		// 平台级端点：非盛包租户也是 200 全零 → 空态如实说没数据（没有换租户引导分支）。
 		if dc.Total == 0 {
@@ -476,6 +476,10 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 					ui.Text(c, dc.OutcomeWriteback.Note).
 						FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).MaxLines(4).Wrap()
+					// 主卡补「问助手」（预填该卡关键数字，创始人单 X）。
+					ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
+						a.cosAskCardBtn(c, s, s.key("ledger-ask-closure"), cosSecLedger, a.cosAskPromptLedger(s))
+					})
 				})
 				// 3. 六要素覆盖行（<50% 红边；无分母不编 0%）
 				a.cosLedgerCard(c, p, func() {

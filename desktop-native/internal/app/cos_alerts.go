@@ -267,7 +267,7 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, fmt.Sprintf("报警 %d 类 · 通知 %d 条 · %s",
 				len(al.Alerts), len(wf.Notifications), cosalertsAgentLabel(wf))).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			a.cosAskAgentBtn(c, s, "cos-ask-alerts", cosSecAlerts, a.cosAskPromptAlerts(s))
+			// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；逐卡有「问助手」。
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			// 当前报警（error 在前）；头部带重算时间（generated_at，空则不编）
@@ -281,7 +281,7 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					Margin(0, 12, 10, 12)
 			}
 			for _, r := range cosalertsSortRules(al.Alerts) {
-				a.cosAlertsRuleCard(c, p, r)
+				a.cosAlertsRuleCard(c, s, p, r)
 			}
 			// 最近通知（失败在前，其余保持后端顺序：新→旧）
 			a.cosAlertsSectionHead(c, p, "最近通知（只列有业务进展或失败）", len(wf.Notifications))
@@ -299,7 +299,7 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					FontSize(textBody).TextColor(p.MutedForeground).Margin(0, 12, 10, 12).Wrap()
 			}
 			for _, n := range cosalertsSortNotes(wf.Notifications) {
-				a.cosAlertsNoteCard(c, p, n)
+				a.cosAlertsNoteCard(c, s, p, n)
 			}
 		})
 	})
@@ -310,7 +310,7 @@ func (a *App) cosAlertsSectionHead(c *ui.Context, p *theme.Palette, label string
 		Margin(10, 12, 6, 12)
 }
 
-func (a *App) cosAlertsRuleCard(c *ui.Context, p *theme.Palette, r cosAlertRule) {
+func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r cosAlertRule) {
 	// 严重度语义色徽标（仓库现成常量：红=Destructive、琥珀=cvIndAmber 深浅色、其余 Muted）。
 	label, ink := "提示", p.MutedForeground
 	switch r.Severity {
@@ -330,10 +330,19 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, p *theme.Palette, r cosAlertRule)
 		}
 		ui.Text(c, fmt.Sprintf("%d 条命中 · 负责人 %s", r.Count, orDash(r.Owner))).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		// 逐卡操作（创始人单 X）：问助手（预填该卡关键数字）；R4/R5 能对上分区的加「去处理」
+		// 跳订单监控（映射表 cosAskRuleJump，其余规则不猜不给跳转）。
+		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
+			if jump := cosAskRuleJump(r.Rule); jump != "" {
+				ui.Button(c.Key(s.key("alerts-jump-"+r.Rule)), "去处理").Shrink(0).Margin(0, 6, 0, 0).
+					OnClick(func() { a.cosEnterSection(s, jump) })
+			}
+			a.cosAskCardBtn(c, s, s.key("alerts-ask-"+r.Rule), cosSecAlerts, cosAskPromptAlertRule(r))
+		})
 	})
 }
 
-func (a *App) cosAlertsNoteCard(c *ui.Context, p *theme.Palette, n cosWfNote) {
+func (a *App) cosAlertsNoteCard(c *ui.Context, s *cosPanel, p *theme.Palette, n cosWfNote) {
 	failed := n.Status != "ok"
 	ui.Column(c.Key("alerts-note-"+n.ID)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
@@ -350,6 +359,9 @@ func (a *App) cosAlertsNoteCard(c *ui.Context, p *theme.Palette, n cosWfNote) {
 		}
 		ui.Text(c, cosalertsTime(n.At)+" · "+orDash(n.Trigger)).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
+			a.cosAskCardBtn(c, s, s.key("alerts-note-ask-"+n.ID), cosSecAlerts, cosAskPromptAlertNote(n))
+		})
 	})
 }
 

@@ -518,17 +518,20 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, fmt.Sprintf("学习场景 %d 个 · 案例 %d · 更新于 %s",
 				len(ov.Scopes), ov.Summary.CasesTotal, cosalertsTime(ov.GeneratedAt))).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			a.cosAskAgentBtn(c, s, "cos-ask-learning", cosSecLearning, a.cosAskPromptLearning(s))
+			// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；hero 卡有「问助手」。
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Padding(12).Children(func() {
-				// 1. effect hero：影子一致率 + note
+				// 1. effect hero：影子一致率 + note（主卡补「问助手」，预填该卡关键数字）
 				a.cosLearningCard(c, p, func() {
 					ui.Text(c, cosLearningAgreementHead(ov)).FontSize(textBody).TextColor(p.Foreground)
 					if strings.TrimSpace(ov.Effect.Note) != "" {
 						ui.Text(c, ov.Effect.Note).FontSize(textXs).TextColor(p.MutedForeground).
 							Margin(6, 0, 0, 0).MaxLines(4).Wrap()
 					}
+					ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
+						a.cosAskCardBtn(c, s, s.key("learning-ask-hero"), cosSecLearning, a.cosAskPromptLearning(s))
+					})
 				})
 				// 2. scope 列表卡（点行试算）
 				a.cosLearningCard(c, p, func() {
