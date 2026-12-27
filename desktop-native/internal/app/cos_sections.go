@@ -220,6 +220,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				switch s.section {
 				case cosSecTodo:
 					a.cosTodoContent(c, s, p)
+				case cosSecMentions:
+					a.cosmentionsContent(c, s, p)
 				case cosSecBrief:
 					a.cosBriefContent(c, s, p)
 				case cosSecKPI:
@@ -257,6 +259,7 @@ func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			l2 = s.inbox.Levels["L2"]
 		}
 		a.cosNavRow(c, s, p, cosSecTodo, "待办", l2)
+		a.cosNavRow(c, s, p, cosSecMentions, "提及我", 0) // 日常组；本轮无角标（已读回写/未读计数留后续）
 		a.cosNavRow(c, s, p, cosSecBrief, "今日运营", 0)
 		a.cosNavRow(c, s, p, cosSecKPI, "运营 KPI", 0)
 		a.cosNavRow(c, s, p, cosSecOrders, "订单监控", 0)
@@ -332,6 +335,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cosordersEnsure(s)
 	case cosSecAlerts:
 		a.cosalertsEnsure(s)
+	case cosSecMentions:
+		a.cosmentionsEnsure(s)
 	case cosSecLearning:
 		a.coslearningEnsure(s)
 	case cosSecLedger:
@@ -385,6 +390,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cosordersEnsure(s)
 	case cosSecAlerts:
 		a.cosalertsFetch(s)
+	case cosSecMentions:
+		a.cosmentionsFetch(s)
 	case cosSecLearning:
 		a.coslearningFetch(s)
 	case cosSecLedger:

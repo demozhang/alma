@@ -343,6 +343,8 @@ func cosAskSectionLabel(section string) string {
 		return "订单监控"
 	case cosSecAlerts:
 		return "报警通知"
+	case cosSecMentions:
+		return "提及我"
 	case cosSecLearning:
 		return "学习闭环"
 	case cosSecLedger:
@@ -491,6 +493,33 @@ func (a *App) cosAskPromptLearning(s *cosPanel) string {
 		cosLearningAgreementHead(ov),
 		"请基于学习闭环数据给出改进建议。",
 	)
+}
+
+// cosAskPromptMentions 提及我：条数 + 前 3 条（发送人 @频道：正文前 80 字）。
+func (a *App) cosAskPromptMentions(s *cosPanel) string {
+	var items []cosMention
+	if st := cosmentionsGetState(); st.data != nil {
+		items = st.data.Items
+	}
+	lines := []string{"【承诺 OS · 提及我】租户：" + cosAskTenant(s)}
+	if len(items) == 0 {
+		lines = append(lines, "暂无 @ 我的消息。")
+	} else {
+		lines = append(lines, fmt.Sprintf("%d 条 @ 我的提及：", len(items)))
+		for i, it := range items {
+			if i == 3 {
+				lines = append(lines, fmt.Sprintf("……另有 %d 条", len(items)-3))
+				break
+			}
+			txt := it.Text
+			if r := []rune(txt); len(r) > 80 {
+				txt = string(r[:80]) + "…"
+			}
+			lines = append(lines, fmt.Sprintf("- %s @%s：%s", orDash(it.Sender), orDash(it.Channel), txt))
+		}
+	}
+	lines = append(lines, "以上 @ 我的消息，我该怎么回复/处理？")
+	return cosAskJoin(lines...)
 }
 
 // cosAskPromptLedger 决策账：窗口/有效决策数/缺口数。
