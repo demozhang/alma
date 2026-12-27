@@ -1,0 +1,178 @@
+package app
+
+// COS「提及我」分区（盘点切片 2'3，2026-12-28）：只读列表，日常组（审批/待办之后）。
+//
+// 真值（值班实测 + 本会话 curl 复核，2026-12-27/28，钉死别猜）：
+//   GET /v1/tenants/{t}/slack/mentions?limit=（1..200，默认 100）
+//   → {items:[{id, channel, sender, text, created_at, mentions[]}], count}
+//   实现出处 commitment-os core/app/api/slack_mentions.py：只回「@了当前登录者、
+//   且不是本人发的」消息，hdm-* 频道排除。
+//   权限坑（实测 body {"code":"TENANT_FORBIDDEN","detail":"当前账号不属于该工作区。"}）：
+//   平台管理员（tenant_id=null 的 admin）对该端点 403——只认租户成员；客户端如实
+//   显示「仅对租户成员可见」，不当网络错误、不同租户不自动重试（等换租户/手动刷新）。
+//
+// 红线：只读；不新造写操作；403/空态如实不编数。
+// 留后续切片：已读回写与未读角标、L2 门控推送（bot 被 @ 直达 Alma，守护侧的活）。
+
+import (
+	"fmt"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const cosSecMentions = "mentions"
+
+// cosMention 是一条 @ 提及（slack_mentions.py 的行形）。
+type cosMention struct {
+	ID        string   `json:"id"`
+	Channel   string   `json:"channel"`
+	Sender    string   `json:"sender"`
+	Text      string   `json:"text"`
+	CreatedAt string   `json:"created_at"`
+	Mentions  []string `json:"mentions"`
+}
+
+type cosMentionsResp struct {
+	Items []cosMention `json:"items"`
+	Count int          `json:"count"`
+}
+
+// mentions 拉提及列表（服务端已过滤：@ 当前登录者且非本人发、hdm-* 排除）。
+func (c *cosClient) mentions(limit int) (*cosMentionsResp, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	if limit < 1 || limit > 200 {
+		limit = 100
+	}
+	resp, err := c.do("GET", fmt.Sprintf("/v1/tenants/%s/slack/mentions?limit=%d", tenant, limit), nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 403 {
+		// 实测 403 body：{"code":"TENANT_FORBIDDEN","detail":"当前账号不属于该工作区。"}
+		return nil, fmt.Errorf("当前账号不是该租户成员，「提及我」仅对租户成员可见")
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("提及拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosMentionsResp
+	if err := decodeJSONBody(resp.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ---- 分区状态（本文件包级单例；不动 cosPanel 结构体）----
+
+type cosmentionsState struct {
+	tenant   string // 数据/错误属于哪个租户（换租户据此重拉；同租户错误不自动重试）
+	loading  bool
+	fetching bool // 渲染线程同步置位，防重复起 goroutine
+	err      string
+	data     *cosMentionsResp
+}
+
+var cosmentionsSt *cosmentionsState
+
+func cosmentionsGetState() *cosmentionsState {
+	if cosmentionsSt == nil {
+		cosmentionsSt = &cosmentionsState{}
+	}
+	return cosmentionsSt
+}
+
+// cosmentionsEnsure 进入分区/发现租户变了就拉一次（幂等）；
+// 同租户已报过错（含 403）不自动重试——等换租户或手动刷新，不重试轰炸。
+func (a *App) cosmentionsEnsure(s *cosPanel) {
+	st := cosmentionsGetState()
+	if st.fetching || st.loading {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if st.data != nil && st.err == "" && st.tenant == cur {
+		return
+	}
+	if st.err != "" && st.tenant == cur {
+		return
+	}
+	a.cosmentionsFetch(s)
+}
+
+// cosmentionsFetch 拉一次（顶栏刷新也走这；风格同学习闭环分区）。
+func (a *App) cosmentionsFetch(s *cosPanel) {
+	st := cosmentionsGetState()
+	if st.fetching {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	// fetching 在渲染线程同步置位（content 渲染中调用本函数），清除走 cosMutateState。
+	st.fetching, st.loading, st.err = true, true, ""
+	go func() {
+		out, err := s.client.mentions(100)
+		a.cosMutateState(s, func() {
+			st.fetching, st.loading, st.tenant = false, false, cur
+			if err != nil {
+				st.err, st.data = err.Error(), nil
+				return
+			}
+			st.data, st.err = out, ""
+		})
+	}()
+}
+
+// ---- 视图 ----
+
+// cosmentionsContent 提及我分区：403/错误如实 / 加载 / 空态 / 提及卡 + 问 Agent。
+func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	st := cosmentionsGetState()
+	cur, _ := s.client.tenantInfo()
+	if !st.fetching && (st.tenant != cur || (st.data == nil && st.err == "")) {
+		a.cosmentionsFetch(s)
+	}
+	if st.err != "" {
+		cosErrLine(c, p, st.err) // 403 的租户成员提示也走这，如实显示不当网络错误
+		return
+	}
+	if st.data == nil {
+		cosLoadingLine(c, p)
+		return
+	}
+	items := st.data.Items
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, fmt.Sprintf("拉到 %d 条 @ 你的提及", len(items))).
+			FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		a.cosAskAgentBtn(c, s, "cos-ask-mentions", cosSecMentions, a.cosAskPromptMentions(s))
+	})
+	if len(items) == 0 {
+		cosEmptyLine(c, p, "没有 @ 你的消息 ✓")
+		return
+	}
+	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+		ui.Column(c).Padding(12).Children(func() {
+			for _, it := range items {
+				a.cosMentionCard(c, p, it)
+			}
+		})
+	})
+}
+
+// cosMentionCard 一条提及：发送人 · 频道 · 时间 + 正文（Wrap 最多 3 行）。
+func (a *App) cosMentionCard(c *ui.Context, p *theme.Palette, it cosMention) {
+	ui.Column(c.Key("mention-"+it.ID)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
+		Radius(radiusSm).Border(1, p.Border).Children(func() {
+		ui.Row(c).FillWidth().Children(func() {
+			ui.Text(c, orDash(it.Sender)).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			ui.Text(c, orDash(it.Channel)+" · "+cosalertsTime(it.CreatedAt)).
+				FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+		})
+		ui.Text(c, it.Text).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+			Margin(4, 0, 0, 0).MaxLines(3).Wrap()
+	})
+}
