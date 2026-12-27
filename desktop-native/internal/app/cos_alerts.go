@@ -245,19 +245,19 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.cosalertsFetch(s)
 	}
 	if st.err != "" {
-		ui.Column(c).Padding(12).Children(func() {
-			ui.Text(c, st.err).FontSize(13).TextColor(p.Foreground)
+		ui.Column(c).Children(func() {
+			cosErrLine(c, p, st.err)
 			if strings.Contains(st.err, "数据源") {
 				ui.Text(c, "换到盛包租户可看报警与通知（顶栏「换租户」）").FontSize(11).
-					TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
+					TextColor(p.MutedForeground).Margin(0, 12, 0, 12)
 			}
-			ui.Button(c, "重试").Key(s.key("alerts-retry")).Margin(8, 0, 0, 0).
+			ui.Button(c, "重试").Key(s.key("alerts-retry")).Margin(0, 12, 12, 12).
 				OnClick(func() { a.cosalertsFetch(s) })
 		})
 		return
 	}
 	if st.data == nil {
-		ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+		cosLoadingLine(c, p)
 		return
 	}
 	al, wf := st.data.Alerts, st.data.Wf
@@ -318,7 +318,7 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, p *theme.Palette, r cosAlertRule)
 	case "warn":
 		fg, label = p.Foreground, "警告"
 	}
-	ui.Column(c.Key("alerts-rule-"+r.Rule)).FillWidth().Padding(10).Margin(0, 12, 6, 12).
+	ui.Column(c.Key("alerts-rule-"+r.Rule)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, r.Rule+" "+r.Title).FontSize(12).TextColor(fg).Grow(1).MinWidth(0).MaxLines(2).Wrap()
@@ -334,7 +334,7 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, p *theme.Palette, r cosAlertRule)
 
 func (a *App) cosAlertsNoteCard(c *ui.Context, p *theme.Palette, n cosWfNote) {
 	failed := n.Status != "ok"
-	ui.Column(c.Key("alerts-note-"+n.ID)).FillWidth().Padding(10).Margin(0, 12, 6, 12).
+	ui.Column(c.Key("alerts-note-"+n.ID)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, orDash(n.Title)).FontSize(12).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()

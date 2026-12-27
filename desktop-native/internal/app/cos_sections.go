@@ -435,7 +435,7 @@ func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 
 func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.Palette) {
 	l2 := it.Bucket == "stuck" || it.Priority >= 3
-	ui.Column(c.Key("todo-"+it.RefID)).FillWidth().Padding(10).Margin(0, 12, 6, 12).
+	ui.Column(c.Key("todo-"+it.RefID)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, it.Title).FontSize(12).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()

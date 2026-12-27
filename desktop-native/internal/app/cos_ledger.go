@@ -406,16 +406,16 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.cosledgerFetch(s)
 	}
 	if st.err != "" {
-		ui.Column(c).Padding(12).Children(func() {
-			ui.Text(c, st.err).FontSize(13).TextColor(p.Foreground)
-			ui.Button(c, "重试").Key(s.key("ledger-retry")).Margin(8, 0, 0, 0).
+		ui.Column(c).Children(func() {
+			cosErrLine(c, p, st.err)
+			ui.Button(c, "重试").Key(s.key("ledger-retry")).Margin(0, 12, 12, 12).
 				OnClick(func() { a.cosledgerFetch(s) })
 		})
 		return
 	}
 	ov := st.data
 	if ov == nil {
-		ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+		cosLoadingLine(c, p)
 		return
 	}
 	dc := ov.DecisionCases
@@ -428,7 +428,7 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		// 平台级端点：非盛包租户也是 200 全零 → 空态如实说没数据（没有换租户引导分支）。
 		if dc.Total == 0 {
 			ui.Column(c).Grow(1).FillWidth().Children(func() {
-				ui.Text(c, cosLedgerEmptyText).FontSize(13).TextColor(p.MutedForeground).Padding(12).Wrap()
+				cosEmptyLine(c, p, cosLedgerEmptyText)
 				if len(ov.Gaps) > 0 {
 					a.cosLedgerCard(c, p, func() {
 						ui.Text(c, fmt.Sprintf("缺口提示 %d 条", len(ov.Gaps))).FontSize(12).TextColor(p.Foreground)
