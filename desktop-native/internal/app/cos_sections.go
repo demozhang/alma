@@ -561,7 +561,7 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			}
 		}).Margin(12, 12, 4, 12)
 	}
-	ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+	ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Children(func() {
 		if !narrow {
 			// 左列：待批列表（标题行=可读摘要+风险徽标，选中高亮）。
 			left := ui.Column(c.Key("appr-list")).Shrink(0).Width(280).FillHeight().

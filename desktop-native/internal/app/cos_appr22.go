@@ -367,7 +367,7 @@ func (a *App) cosapprProcessedContent(c *ui.Context, s *cosPanel, p *theme.Palet
 	}
 	all := append(append([]cosApproval{}, ps.approved...), ps.rejected...)
 	sort.SliceStable(all, func(i, j int) bool { return all[i].DecidedAt > all[j].DecidedAt })
-	ui.Column(c.Key("cos-appr-done")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+	ui.Column(c.Key("cos-appr-done")).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Children(func() {
 		if ps.err != "" {
 			cosErrLine(c, p, "部分失败："+ps.err+"（已显示拿到的部分）")
 		}
