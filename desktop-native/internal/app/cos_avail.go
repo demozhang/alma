@@ -105,7 +105,11 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 	go func() {
 		hidden := map[string]bool{}
 		if _, err := s.client.brief(); cosAvailHiddenByErr(err) {
-			hidden[cosSecBrief] = true
+			// 今日运营两态（无人车版，cos_unmanned_brief.go）：盛包专属 brief 404 但
+			// platform/tasks 可用（无人车租户）→ 不裁，显示无人车版；两者都不可用才裁。
+			if _, uerr := s.client.platformTasks(); cosAvailHiddenByErr(uerr) {
+				hidden[cosSecBrief] = true
+			}
 		}
 		if _, err := s.client.kpi(); cosAvailHiddenByErr(err) {
 			hidden[cosSecKPI] = true
@@ -115,6 +119,11 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 		}
 		if _, err := s.client.cosAlerts(); cosAvailHiddenByErr(err) {
 			hidden[cosSecAlerts] = true
+		}
+		// 流程看板与报警通知同数据源（app-plugins/shengbao-waylink/workflows）：
+		// alerts 被裁则看板同裁，不再重复探一次。
+		if hidden[cosSecAlerts] {
+			hidden[cosSecBoard] = true
 		}
 		if _, err := s.client.mentions(100); cosAvailHiddenByErr(err) {
 			hidden[cosSecMentions] = true

@@ -1,0 +1,375 @@
+package app
+
+// 无人车版「今日运营」（2026-12-28 创始人：「运营主要还是经营指标 任务指标 整体订单和
+// 任务进行情况 不论是无人车还是盛包」）。
+//
+// 背景：盛包专属的 operations-brief 在无人车租户 404（今日运营/订单/KPI 被可用性裁掉），
+// 无人车租户的今日运营是空的。真值（curl TEN-2304 2026-12-28 + openapi 参数核对）：
+//   GET /v1/tenants/{t}/platform/tasks[?day=] → {day, total:421, counts:{enroute:7,
+//       completed:227, cancelled:181, planned:6}, effective_counts:{…}, items:[{task_no,
+//       task_date, status, effective_status, planned_depart_at, completed_at, plate_no,
+//       vehicle_code, origin, dest, …}], read_only, source}
+//   GET /v1/tenants/{t}/platform/vehicle-summary → {total:97, counts:{offline:29, online:48,
+//       charging:20}, maintenance:2, low_battery:15, read_only, source}
+//   GET /v1/tenants/{t}/screen-brief[?screen=home&day=] → {title, day, generated_at,
+//       lines:[{tone: warn|ok|info, text}], source}（两租户都有）
+//   · platform/tasks、vehicle-summary：无人车 200，盛包 403 FEATURE_NOT_AVAILABLE → 只看可用性走。
+//   · 盛包仍走 operations-brief（cosBriefContent 原路不动）。
+// 红线：只读 GET；不新造写口；缺数据如实「—」不编。
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// ---- 数据模型 ----
+
+type cosPlatformTask struct {
+	TaskNo          string `json:"task_no"`
+	TaskDate        string `json:"task_date"`
+	Status          string `json:"status"`
+	EffectiveStatus string `json:"effective_status"`
+	PlannedDepartAt string `json:"planned_depart_at"`
+	CompletedAt     string `json:"completed_at"`
+	PlateNo         string `json:"plate_no"`
+	VehicleCode     string `json:"vehicle_code"`
+	Origin          string `json:"origin"`
+	Dest            string `json:"dest"`
+}
+
+type cosPlatformTasks struct {
+	Day             string            `json:"day"`
+	Total           int               `json:"total"`
+	Counts          map[string]int    `json:"counts"`
+	EffectiveCounts map[string]int    `json:"effective_counts"`
+	Items           []cosPlatformTask `json:"items"`
+	ReadOnly        bool              `json:"read_only"`
+	Source          string            `json:"source"`
+}
+
+type cosVehicleSummary struct {
+	Total       int            `json:"total"`
+	Counts      map[string]int `json:"counts"`
+	Maintenance int            `json:"maintenance"`
+	LowBattery  int            `json:"low_battery"`
+	Source      string         `json:"source"`
+}
+
+type cosScreenBriefLine struct {
+	Tone string `json:"tone"`
+	Text string `json:"text"`
+}
+
+type cosScreenBrief struct {
+	Title       string               `json:"title"`
+	Day         string               `json:"day"`
+	GeneratedAt string               `json:"generated_at"`
+	Lines       []cosScreenBriefLine `json:"lines"`
+	Source      string               `json:"source"`
+}
+
+// ---- 客户端只读方法 ----
+
+func (c *cosClient) getTenantJSON(path string, out any, errLabel string) error {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return fmt.Errorf("未登录")
+	}
+	resp, err := c.do("GET", "/v1/tenants/"+tenant+path, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		if resp.StatusCode == 404 || resp.StatusCode == 403 {
+			return cosErrf(resp.StatusCode, "%s不可用（HTTP %d）", errLabel, resp.StatusCode)
+		}
+		return cosErrf(resp.StatusCode, "%s拉取失败（HTTP %d）", errLabel, resp.StatusCode)
+	}
+	return decodeJSONBody(resp.Body, out)
+}
+
+func (c *cosClient) platformTasks() (*cosPlatformTasks, error) {
+	var out cosPlatformTasks
+	if err := c.getTenantJSON("/platform/tasks", &out, "平台任务"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *cosClient) vehicleSummary() (*cosVehicleSummary, error) {
+	var out cosVehicleSummary
+	if err := c.getTenantJSON("/platform/vehicle-summary", &out, "车辆概况"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *cosClient) screenBrief() (*cosScreenBrief, error) {
+	var out cosScreenBrief
+	if err := c.getTenantJSON("/screen-brief", &out, "值班解释"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ---- 状态（包级单例）----
+
+type cosUnmannedState struct {
+	tenant  string
+	loading bool
+	err     string
+	tasks   *cosPlatformTasks
+	veh     *cosVehicleSummary
+	screen  *cosScreenBrief
+}
+
+var cosUnmannedSt *cosUnmannedState
+
+func cosUnmannedGet() *cosUnmannedState {
+	if cosUnmannedSt == nil {
+		cosUnmannedSt = &cosUnmannedState{}
+	}
+	return cosUnmannedSt
+}
+
+// cosUnmannedEnsure 拉无人车今日运营三件套（幂等；换租户重拉）。
+func (a *App) cosUnmannedEnsure(s *cosPanel) {
+	st := cosUnmannedGet()
+	cur, _ := s.client.tenantInfo()
+	if st.loading {
+		return
+	}
+	if st.tasks != nil && st.tenant == cur {
+		return
+	}
+	c := s.client
+	if c == nil {
+		return
+	}
+	st.loading, st.err, st.tenant = true, "", cur
+	go func() {
+		tasks, e1 := c.platformTasks()
+		var veh *cosVehicleSummary
+		var screen *cosScreenBrief
+		if e1 == nil {
+			veh, _ = c.vehicleSummary()
+			screen, _ = c.screenBrief()
+		}
+		a.cosMutateState(s, func() {
+			st.loading = false
+			if e1 != nil {
+				st.err = e1.Error()
+				return
+			}
+			st.tasks, st.veh, st.screen, st.err = tasks, veh, screen, ""
+		})
+	}()
+}
+
+// cosUnmannedAvailable 该租户是否走无人车版今日运营（无 brief 数据源但有 platform/tasks）。
+// 用当前租户可用性缓存 + 已在手的无人车数据判定：不额外发请求。
+func cosUnmannedAvailable() bool {
+	st := cosUnmannedGet()
+	return st.tasks != nil && st.err == ""
+}
+
+// ---- 纯函数 ----
+
+// cosPlatformTaskStatusLabel 平台任务状态中文（counts 键真值：planned/enroute/completed/cancelled）。
+func cosPlatformTaskStatusLabel(st string) string {
+	switch st {
+	case "planned":
+		return "计划"
+	case "enroute":
+		return "在途"
+	case "completed":
+		return "已完成"
+	case "cancelled":
+		return "已取消"
+	case "":
+		return "—"
+	}
+	return st
+}
+
+// cosPlatformTaskStatusInk 任务状态语义色：在途=Primary；计划=琥珀；完成=绿；取消=灰。
+func cosPlatformTaskStatusInk(p *theme.Palette, st string) ui.Color {
+	switch st {
+	case "completed":
+		return cosIndGreen(p)
+	case "cancelled":
+		return p.MutedForeground
+	case "planned":
+		return cvIndAmber(p)
+	}
+	return p.Primary
+}
+
+// cosActiveTasks 从平台任务里挑「进行中/待发」（enroute 在前、planned 次之），
+// 每类按计划发车时间升序；最多 n 条。纯函数，测试靶。
+func cosActiveTasks(items []cosPlatformTask, n int) []cosPlatformTask {
+	var act []cosPlatformTask
+	for _, t := range items {
+		st := t.EffectiveStatus
+		if st == "" {
+			st = t.Status
+		}
+		if st == "enroute" || st == "planned" {
+			act = append(act, t)
+		}
+	}
+	rank := func(t cosPlatformTask) int {
+		st := t.EffectiveStatus
+		if st == "" {
+			st = t.Status
+		}
+		if st == "enroute" {
+			return 0
+		}
+		return 1
+	}
+	sort.SliceStable(act, func(i, j int) bool {
+		if rank(act[i]) != rank(act[j]) {
+			return rank(act[i]) < rank(act[j])
+		}
+		return act[i].PlannedDepartAt < act[j].PlannedDepartAt
+	})
+	if n > 0 && len(act) > n {
+		act = act[:n]
+	}
+	return act
+}
+
+// cosToneInk screen-brief line tone → 语义色（warn 琥珀 / ok 绿 / 其余灰）。
+func cosToneInk(p *theme.Palette, tone string) ui.Color {
+	switch tone {
+	case "warn":
+		return cvIndAmber(p)
+	case "ok", "good":
+		return cosIndGreen(p)
+	case "error":
+		return p.Destructive
+	}
+	return p.MutedForeground
+}
+
+// ---- 视图 ----
+
+// cosUnmannedBriefContent 无人车版「今日运营」：任务指标 + 车辆指标 + 值班解释 + 进行中任务。
+func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	a.cosUnmannedEnsure(s)
+	st := cosUnmannedGet()
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Children(func() {
+		ui.Text(c, "今日运营 · 任务与车辆（无人车）").FontSize(textXs).TextColor(p.MutedForeground).
+			Grow(1).MinWidth(0).MaxLines(1)
+	})
+	if st.err != "" {
+		ui.Column(c).Padding(12).Children(func() {
+			cosErrLine(c, p, st.err)
+		})
+		return
+	}
+	if st.tasks == nil {
+		cosLoadingLine(c, p)
+		return
+	}
+	t, v := st.tasks, st.veh
+	// 顶部指标带（三段等高：值/副行；缺数据「—」不编）
+	vehOnline, vehCharging, vehOffline := 0, 0, 0
+	if v != nil {
+		vehOnline = v.Counts["online"]
+		vehCharging = v.Counts["charging"]
+		vehOffline = v.Counts["offline"]
+	}
+	m := []cosMetric{
+		{Label: "今日任务", Value: fmt.Sprintf("%d", t.Total),
+			Delta: fmt.Sprintf("完成 %d · 取消 %d", t.Counts["completed"], t.Counts["cancelled"])},
+		{Label: "进行中", Value: fmt.Sprintf("%d", t.Counts["enroute"]),
+			Delta: fmt.Sprintf("计划待发 %d", t.Counts["planned"])},
+	}
+	if v != nil {
+		m = append(m,
+			cosMetric{Label: "车辆", Value: fmt.Sprintf("%d", v.Total),
+				Delta: fmt.Sprintf("在线 %d · 充电 %d · 离线 %d", vehOnline, vehCharging, vehOffline)},
+			cosMetric{Label: "低电车辆", Value: fmt.Sprintf("%d", v.LowBattery),
+				Delta: fmt.Sprintf("维保 %d 台", v.Maintenance)},
+		)
+	}
+	a.cosMetricStrip(c, p, m)
+
+	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+		ui.Column(c).Padding(12).Children(func() {
+			// 值班解释（screen-brief lines；tone 语义色点 + 原文）
+			if sc := st.screen; sc != nil && len(sc.Lines) > 0 {
+				a.cosBriefCard(c, p, func() {
+					ui.Text(c, sc.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+					for _, ln := range sc.Lines {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+							ui.Box(c).Width(6).Height(6).Radius(3).Background(cosToneInk(p, ln.Tone))
+							ui.Text(c, ln.Text).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).
+								Grow(1).MinWidth(0).Wrap()
+						})
+					}
+				})
+			}
+			// 整体任务进行情况：进行中/待发任务（enroute 在前、计划发车升序；最多 10 条）
+			act := cosActiveTasks(t.Items, 10)
+			a.cosBriefCard(c, p, func() {
+				ui.Text(c, fmt.Sprintf("进行中与待发任务 · %d 条（今日共 %d）", len(act), t.Total)).
+					FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+				if len(act) == 0 {
+					ui.Text(c, "当前没有在途或待发任务").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+					return
+				}
+				for _, tk := range act {
+					stt := tk.EffectiveStatus
+					if stt == "" {
+						stt = tk.Status
+					}
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+						ui.Text(c, orDash(tk.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+						g2Badge(c, cosPlatformTaskStatusLabel(stt), cosPlatformTaskStatusInk(p, stt), ui.Color{}, p.Border)
+						ui.Text(c, orDash(tk.PlateNo)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+						ui.Text(c, orDash(tk.Origin)+" → "+orDash(tk.Dest)).FontSize(textXs).TextColor(p.MutedForeground).
+							Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+						if tk.PlannedDepartAt != "" {
+							ui.Text(c, cosalertsTime(tk.PlannedDepartAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+						}
+					})
+				}
+			})
+			// 数据新鲜度小字尾行
+			ui.Text(c, fmt.Sprintf("数据日 %s · 来源 %s（只读）", orDash(t.Day), orDash(t.Source))).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
+		})
+	})
+}
+
+// cosUnmannedBriefTry briefErr 时的无人车回退：brief 报「盛包专属数据源」不可用时，
+// 若 platform/tasks 数据源可用 → 渲染无人车版今日运营并返回 true（加载中先骨架也 true）；
+// 不可用（403 → st.err 落定）或其它错误 → false，让调用方走原错误行。
+func (a *App) cosUnmannedBriefTry(c *ui.Context, s *cosPanel, p *theme.Palette) bool {
+	st := cosUnmannedGet()
+	if st.err != "" {
+		return false
+	}
+	if st.tasks == nil && !st.loading {
+		if !strings.Contains(s.briefErr, "盛包") {
+			return false // 不是「盛包专属数据源」类错误（网络/5xx）→ 不切无人车版
+		}
+		a.cosUnmannedEnsure(s)
+	}
+	if st.tasks != nil || st.loading {
+		a.cosUnmannedBriefContent(c, s, p)
+		return true
+	}
+	return false
+}

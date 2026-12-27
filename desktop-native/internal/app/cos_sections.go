@@ -306,6 +306,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.coslearningContent(c, s, p)
 					case cosSecLedger:
 						a.cosledgerContent(c, s, p)
+					case cosSecBoard:
+						a.cosboardContent(c, s, p)
 					case cosSecWorkbench:
 						a.cosWorkbenchContent(c, s, p)
 					default:
@@ -389,6 +391,9 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecKPI, label: "运营 KPI", group: "分析"},
 		{sec: cosSecLearning, label: "学习闭环", group: "分析"},
 		{sec: cosSecLedger, label: "决策账", group: "分析"},
+		// 流程看板（2026-12-28 派单）：流程实例按状态分列的只读看板——盛包专属
+		// （与报警通知同数据源，无人车 404 被可用性裁掉）。
+		{sec: cosSecBoard, label: "流程看板", group: "分析"},
 	}
 	// 按租户数据源可用性裁剪（cos_avail.go）：盛包专属 4 项在无人车租户不出现；
 	// 提及我 403 隐藏（导航已不列提及我——工作台并入）。未探完前全显示。
@@ -553,6 +558,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.coslearningEnsure(s)
 	case cosSecLedger:
 		a.cosledgerEnsure(s)
+	case cosSecBoard:
+		a.cosboardEnsure(s)
 	}
 }
 
@@ -620,6 +627,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.coslearningFetch(s)
 	case cosSecLedger:
 		a.cosledgerFetch(s)
+	case cosSecBoard:
+		a.cosboardFetch(s)
 	}
 }
 
@@ -1305,6 +1314,12 @@ func cosAgeLabel(min int) string {
 // cosBriefContent 今日运营分区：结论 hero + 今日新单 + 存量 + 规则卡点 + 首要风险。
 func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s.briefErr != "" {
+		// 今日运营两态（2026-12-28 创始人「经营指标/任务指标/整体订单和任务进行情况，
+		// 不论是无人车还是盛包」）：盛包 operations-brief 不可用（404 盛包专属）时 →
+		// 看是不是无人车租户（platform/tasks 可用）→ 渲染无人车版今日运营；都不是才示错。
+		if a.cosUnmannedBriefTry(c, s, p) {
+			return
+		}
 		ui.Column(c).Padding(12).Children(func() {
 			ui.Text(c, s.briefErr).FontSize(textBody).TextColor(p.MutedForeground)
 		})
@@ -1335,14 +1350,19 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.cosMetricStrip(c, p, []cosMetric{
 			{Label: "今日新单", Value: fmt.Sprintf("%d", ro.Count),
 				Delta:       cosMetricDelta(ro.Count, ro.PreviousDayCount, ro.DeltaPercent),
-				Directional: true, Up: ro.Delta >= 0, GoodUp: true, Trend: trend},
-			{Label: "金额", Value: fmt.Sprintf("¥%.2f", ro.AmountTotal), Delta: amtDelta},
+				Directional: true, Up: ro.Delta >= 0, GoodUp: true, Trend: trend,
+				// 死数据→活入口（创始人 2026-12-28）：数字都能点去处理。
+				Hint: "订单监控 ›", OnClick: func() { a.cosEnterSection(s, cosSecOrders) }},
+			{Label: "金额", Value: fmt.Sprintf("¥%.2f", ro.AmountTotal), Delta: amtDelta,
+				Hint: "订单监控 ›", OnClick: func() { a.cosEnterSection(s, cosSecOrders) }},
 			// SignedRate 后端已是百分数（52.7 而非 0.527，2026-12-27 盛包真机实测：
 			// 指标带曾再乘 100 显成 5270.0%）——直接用，不再乘。
 			{Label: "存量签收率", Value: fmt.Sprintf("%.1f%%", ex.SignedRate),
-				Delta: fmt.Sprintf("已签收 %d / 存量 %d", ex.Signed, ex.ActiveOrders)},
+				Delta: fmt.Sprintf("已签收 %d / 存量 %d", ex.Signed, ex.ActiveOrders),
+				Hint:  "订单监控 ›", OnClick: func() { a.cosEnterSection(s, cosSecOrders) }},
 			{Label: "人工待办占比", Value: fmt.Sprintf("%.0f%%", float64(wf.ManualPending)/float64(maxF(wf.Total, 1))*100),
-				Delta: fmt.Sprintf("人工待办 %d / 流程 %d", wf.ManualPending, wf.Total)},
+				Delta: fmt.Sprintf("人工待办 %d / 流程 %d", wf.ManualPending, wf.Total),
+				Hint:  "流程看板 ›", OnClick: func() { a.cosEnterSection(s, cosSecBoard) }},
 		})
 	}
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
@@ -1380,6 +1400,40 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					ex.ActiveOrders, ex.InProgress, wf.Total, wf.InProgress)).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1)
 			})
+			// 1.5 任务指标（创始人 2026-12-28「运营主要还是经营指标 任务指标 整体订单和
+			//     任务进行情况」）：今日四任务（备货/发货/验收/关单）条数 + 超期/今日到期，
+			//     数据来自 order-lifecycle 的 tasks（同订单监控同源；没拉到不画不编）。
+			a.cosordersEnsure(s)
+			if ost := cosordersSt; ost != nil && ost.board != nil && len(ost.board.Tasks) > 0 {
+				a.cosBriefCard(c, p, func() {
+					ui.Text(c, "今日任务指标（点任务行去订单监控）").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+					for _, t := range ost.board.Tasks {
+						t := t
+						row := ui.ButtonBase(c.Key(s.key("brief-task-" + t.Key))).FillWidth().Shrink(0).
+							Radius(radiusXs).Padding(3).AlignItems(ui.Center)
+						if row.Hovered() {
+							row.Background(rowHover(p))
+						}
+						row.Children(func() {
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+								ui.Text(c, t.Label).FontSize(textXs).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+								ui.Text(c, fmt.Sprintf("%d 单", t.Count)).FontSize(textXs).FontWeight(600).
+									TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+								due := fmt.Sprintf("今日到期 %d", t.DueToday)
+								if t.Overdue > 0 {
+									ui.Text(c, fmt.Sprintf("超期 %d", t.Overdue)).FontSize(textXs).TextColor(p.Destructive).Shrink(0).MaxLines(1)
+								}
+								ui.Text(c, due).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+							})
+						})
+						if row.Clicked() {
+							a.cosEnterSection(s, cosSecOrders)
+						}
+					}
+					ui.Text(c, "点「订单监控」看阶段分布与任务明细 →").FontSize(textXs).TextColor(p.MutedForeground).
+						Margin(4, 0, 0, 0)
+				})
+			}
 			// 2. 规则卡点（截图 3）：前 3 条 + 细进度条（占最大条比例，语义色）+ 条数右对齐；
 			//    R4/R5 可点跳订单监控（cosAskRuleJump 现成映射，其余不猜）；
 			//    「展开全部 N 条 ▾」右对齐小文字钮（放卡右上）。
@@ -1526,7 +1580,9 @@ func cosBriefRuleInk(p *theme.Palette, rule string) ui.Color {
 	return p.Primary
 }
 
-// cosBriefRiskRow 一条首要风险：色点 + 类别:标题 / 「怎么办」1 行截断 / 点击展开完整+证据。
+// cosBriefRiskRow 一条首要风险：色点 + 类别:标题 / 「怎么办」1 行截断 / 点击展开完整+证据；
+// 展开后右下一颗「问 COS 助手 ›」（预填该卡内容发首条，2026-12-28「死数据」：
+// 风险要能直接问出处治）。
 func (a *App) cosBriefRiskRow(c *ui.Context, s *cosPanel, p *theme.Palette, idx int, pr cosBriefPriority) {
 	key := fmt.Sprintf("brief-risk-%d", idx)
 	open := cosapprUI().expanded[key]
@@ -1534,38 +1590,65 @@ func (a *App) cosBriefRiskRow(c *ui.Context, s *cosPanel, p *theme.Palette, idx 
 	if pr.Severity == "error" {
 		ink = p.Destructive
 	}
-	b := ui.ButtonBase(c.Key(s.key(key))).FillWidth().Shrink(0).Radius(radiusXs).Padding(4).
-		AlignItems(ui.Start).Margin(2, 0, 0, 0).Label(pr.Category + "：" + pr.Title)
-	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.4))
+	wrap := func(txt string) {
+		ui.Text(c, txt).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
-	b.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Box(c).Width(6).Height(6).Radius(3).Background(ink)
-			ui.Text(c, pr.Category+"："+pr.Title).FontSize(textSm).TextColor(p.Foreground).
-				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-		})
-		if act := strings.TrimSpace(pr.Action); act != "" {
+	ui.Column(c).FillWidth().Margin(2, 0, 0, 0).Children(func() {
+		b := ui.ButtonBase(c.Key(s.key(key))).FillWidth().Shrink(0).Radius(radiusXs).Padding(4).
+			AlignItems(ui.Start).Label(pr.Category + "：" + pr.Title)
+		if b.Hovered() {
+			b.Background(p.Muted.Alpha(0.4))
+		}
+		b.Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Box(c).Width(6).Height(6).Radius(3).Background(ink)
+				ui.Text(c, pr.Category+"："+pr.Title).FontSize(textSm).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			})
+			if act := strings.TrimSpace(pr.Action); act != "" {
+				if open {
+					wrap("怎么办：" + act)
+				} else {
+					ui.Text(c, "怎么办："+act).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+				}
+			}
 			if open {
-				ui.Text(c, "怎么办："+act).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				for _, ev := range pr.Evidence {
+					wrap("证据：" + ev)
+				}
+			}
+		})
+		if b.Clicked() {
+			ast := cosapprUI()
+			if ast.expanded[key] {
+				delete(ast.expanded, key)
 			} else {
-				ui.Text(c, "怎么办："+act).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+				ast.expanded[key] = true
 			}
 		}
 		if open {
-			for _, ev := range pr.Evidence {
-				ui.Text(c, "证据："+ev).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			}
+			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
+				qb := ui.ButtonBase(c.Key(s.key(key + "-ask"))).Shrink(0).Label("问 COS 助手 ›")
+				qb.Children(func() {
+					ui.Text(c, "问 COS 助手 ›").FontSize(textXs).TextColor(p.Primary)
+				})
+				if qb.Clicked() {
+					lines := []string{"【承诺 OS · 首要风险】" + pr.Category + "：" + pr.Title}
+					if act := strings.TrimSpace(pr.Action); act != "" {
+						lines = append(lines, "系统建议："+act)
+					}
+					for i, ev := range pr.Evidence {
+						if i >= 2 {
+							break
+						}
+						lines = append(lines, "证据："+ev)
+					}
+					lines = append(lines, "这条风险我现在能做什么？需要先看哪些数据？")
+					a.cosAskOpenFor(s, cosSecBrief, cosAskJoin(lines...))
+				}
+			})
 		}
 	})
-	if b.Clicked() {
-		ast := cosapprUI()
-		if ast.expanded[key] {
-			delete(ast.expanded, key)
-		} else {
-			ast.expanded[key] = true
-		}
-	}
 }
 
 func (a *App) cosBriefCard(c *ui.Context, p *theme.Palette, children func()) ui.Element {

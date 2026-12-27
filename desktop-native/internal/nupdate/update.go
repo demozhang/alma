@@ -551,6 +551,16 @@ func codesignValid(app string) bool {
 	return exec.Command("/usr/bin/codesign", "--verify", "--deep", "--strict", app).Run() == nil
 }
 
+// devSignedNoTeam reports whether app carries a valid but team-less code
+// signature — a local development build ("Alma Local Dev Code Signing",
+// ALMA_MAC_SIGN_IDENTITY in scripts/package.sh). Such a build must not
+// chase team-signed official updates (verifyApp would reject them and the
+// About pane would show a red error on every check); DisabledReason turns
+// auto-update off for it instead. Unsigned or team-signed apps → false.
+func devSignedNoTeam(app string) bool {
+	return codesignValid(app) && teamID(app) == ""
+}
+
 func teamID(app string) string {
 	out, _ := exec.Command("/usr/bin/codesign", "-dv", app).CombinedOutput()
 	for _, line := range strings.Split(string(out), "\n") {

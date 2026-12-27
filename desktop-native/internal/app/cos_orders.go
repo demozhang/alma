@@ -25,6 +25,7 @@ package app
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -49,6 +50,47 @@ type cosOrdersTask struct {
 	DueToday    int            `json:"due_today"`
 	Unscheduled int            `json:"unscheduled"`
 	RuleCounts  map[string]int `json:"rule_counts"`
+	// Samples 任务样例行（控制台「待办任务」同源，2026-12-28 创始人「映射过来
+	// 就行」；服务端 limit 只裁 samples，实测每任务回 8 条，视图只展前 4）。
+	Samples []cosOrdersTaskSample `json:"samples"`
+}
+
+// cosOrdersTaskSample 任务样例行（order-lifecycle tasks[].samples，2026-12-28 curl 实测）。
+type cosOrdersTaskSample struct {
+	OrderNo      string   `json:"order_no"`
+	Customer     string   `json:"customer"`
+	Goods        string   `json:"goods"`
+	Status       string   `json:"status"`
+	StatusLabel  string   `json:"status_label"`
+	StageLabel   string   `json:"stage_label"`
+	BusinessDate string   `json:"business_date"`
+	AgeDays      int      `json:"age_days"`
+	PlannedDate  string   `json:"planned_date"`
+	DueState     string   `json:"due_state"`
+	OverdueDays  *int     `json:"overdue_days"`
+	RuleIDs      []string `json:"rule_ids"`
+}
+
+// cosOrdersTaskDueText 样例行到期文案（照控制台 slack.html due 分支：
+// overdue→超期 N 天 / today→今日到期 / open_workflow→流程办理中 / 其余→计划日
+// 或业务日；超期天数缺失如实「超期」不编数）。纯函数，测试靶。
+func cosOrdersTaskDueText(s cosOrdersTaskSample) string {
+	switch s.DueState {
+	case "overdue":
+		if s.OverdueDays != nil {
+			return fmt.Sprintf("超期 %d 天", *s.OverdueDays)
+		}
+		return "超期"
+	case "today":
+		return "今日到期"
+	case "open_workflow":
+		return "流程办理中"
+	default:
+		if strings.TrimSpace(s.PlannedDate) != "" {
+			return "计划 " + s.PlannedDate
+		}
+		return "业务日 " + orDash(s.BusinessDate)
+	}
 }
 
 type cosOrdersStat struct {
@@ -269,63 +311,17 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					ac.ShippedWaiting, ac.PartialSigned, ac.Signed, ac.SignedWithReceipt, ac.SignedWithoutRcpt)).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 			})
-			// 今日任务四卡（运营 IA：横向 4 小卡，Wrap 换行）——每卡：任务名+大数字+超期小字。
+			// 今天要完成 / 跟进的任务（2026-12-28 创始人「无人车和盛包这些功能
+			// 映射过来就行」：控制台「待办任务」页 tasks[] 逐任务一张卡——任务名
+			// +计数+今日到期/超期/未排期/规则 chip + 动作提示 + 前 4 条样例订单
+			// （点单号→下方订单列表按单号搜；只读，不新造写口）。
 			if len(bd.Tasks) > 0 {
-				trow := ui.Row(c).FillWidth().Wrap().Gap(8).Margin(0, 0, 8, 0)
-				trow.Children(func() {
-					for _, t := range bd.Tasks {
-						t := t
-						cell := ui.Column(c).MinWidth(150).Grow(1).Padding(10).Radius(radiusSm).Border(1, p.Border)
-						cell.Children(func() {
-							ui.Text(c, t.Label).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
-							ui.Text(c, fmt.Sprintf("%d 单", t.Count)).FontSize(20).FontWeight(600).TextColor(p.Foreground).Margin(2, 0, 0, 0)
-							lineCol := p.MutedForeground
-							if t.Overdue > 0 {
-								lineCol = p.Destructive
-							}
-							ui.Text(c, fmt.Sprintf("超期 %d · 今日到期 %d", t.Overdue, t.DueToday)).FontSize(textXs).TextColor(lineCol).MaxLines(1)
-							if t.Unscheduled > 0 {
-								ui.Text(c, fmt.Sprintf("未排期 %d", t.Unscheduled)).FontSize(textXs).TextColor(p.MutedForeground)
-							}
-						})
-					}
-				})
-				// 任务细节（规则命中/动作提示）收进紧凑一行卡，默认折叠。
-				a.cosOrdersCard(c, p, func() {
-					key := "orders-tasks-detail"
-					full := cosapprUI().expanded[key]
-					if !full {
-						tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label("任务提示与规则命中")
-						tb.Children(func() {
-							ui.Text(c, "任务提示与规则命中 ▸").FontSize(textXs).TextColor(p.MutedForeground)
-						})
-						if tb.Clicked() {
-							cosapprUI().expanded[key] = true
-						}
-						return
-					}
-					tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label("收起")
-					tb.Children(func() {
-						ui.Text(c, "任务提示与规则命中 ▾").FontSize(textXs).TextColor(p.MutedForeground)
+				for _, t := range bd.Tasks {
+					t := t
+					a.cosOrdersCard(c, p, func() {
+						a.cosOrdersTaskBlock(c, s, p, t)
 					})
-					if tb.Clicked() {
-						delete(cosapprUI().expanded, key)
-					}
-					for _, t := range bd.Tasks {
-						if len(t.RuleCounts) > 0 {
-							rs := make([]string, 0, len(t.RuleCounts))
-							for r, n := range t.RuleCounts {
-								rs = append(rs, fmt.Sprintf("%s %d", r, n))
-							}
-							ui.Text(c, t.Label+" 规则命中："+strings.Join(rs, " · ")).
-								FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
-						}
-						if strings.TrimSpace(t.ActionHint) != "" {
-							ui.Text(c, t.Label+"："+t.ActionHint).FontSize(textXs).TextColor(p.MutedForeground).
-								Margin(2, 0, 0, 0).MaxLines(2).Wrap()
-						}
-					}
-				})
+				}
 			}
 			// 备货/验收时长（null=缺数据，不是 0；缺了如实说）
 			a.cosOrdersCard(c, p, func() {
@@ -394,4 +390,77 @@ func (a *App) cosOrdersCard(c *ui.Context, p *theme.Palette, children func()) ui
 	card.Margin(0, 0, 8, 0)
 	card.Children(children)
 	return card
+}
+
+// cosOrdersTaskBlock 一张任务卡（照控制台「待办任务」块 1:1 映射）：
+// 标题行（任务名+计数+今日到期/超期/未排期 chip+规则 chip）→ 动作提示 →
+// 样例订单行（前 4 条；点单号把下方订单列表设为该单号搜索）。
+func (a *App) cosOrdersTaskBlock(c *ui.Context, s *cosPanel, p *theme.Palette, t cosOrdersTask) {
+	ei := func(txt string, ink ui.Color) {
+		g2Badge(c, txt, ink, ui.Color{}, p.Border)
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
+		ui.Text(c, t.Label).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
+		ui.Text(c, fmt.Sprintf("%d 单", t.Count)).FontSize(textSm).FontWeight(600).TextColor(p.Primary).MaxLines(1)
+		if t.DueToday > 0 {
+			ei(fmt.Sprintf("今日到期 %d", t.DueToday), cvIndAmber(p))
+		}
+		if t.Overdue > 0 {
+			ei(fmt.Sprintf("已超期 %d", t.Overdue), p.Destructive)
+		}
+		if t.Unscheduled > 0 {
+			ei(fmt.Sprintf("未排期 %d", t.Unscheduled), p.MutedForeground)
+		}
+		// 规则 chip：key 排序（map 顺序不稳，展示要稳）。
+		if len(t.RuleCounts) > 0 {
+			ks := make([]string, 0, len(t.RuleCounts))
+			for k := range t.RuleCounts {
+				ks = append(ks, k)
+			}
+			sort.Strings(ks)
+			for _, k := range ks {
+				ei(fmt.Sprintf("%s %d", k, t.RuleCounts[k]), p.MutedForeground)
+			}
+		}
+	})
+	if strings.TrimSpace(t.ActionHint) != "" {
+		ui.Text(c, t.ActionHint).FontSize(textXs).TextColor(p.MutedForeground).
+			Margin(3, 0, 0, 0).MaxLines(2).Wrap()
+	}
+	samples := t.Samples
+	if len(samples) > 4 {
+		samples = samples[:4]
+	}
+	if len(samples) == 0 {
+		ui.Text(c, "当前没有这类任务。").FontSize(textXs).TextColor(p.MutedForeground).
+			Margin(3, 0, 0, 0).MaxLines(1)
+		return
+	}
+	for i := range samples {
+		x := samples[i]
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+			ob := ui.ButtonBase(c.Key(s.key("task-" + t.Key + "-" + x.OrderNo))).Shrink(0).
+				Label(x.OrderNo)
+			ob.Children(func() {
+				ui.Text(c, orDash(x.OrderNo)).FontSize(textXs).TextColor(p.Primary).MaxLines(1)
+			})
+			if ob.Clicked() {
+				// 点单号→下方「订单」列表按单号搜（同一分区内，不新造页面）。
+				lst := cosOrdersListState()
+				lst.q, lst.status, lst.rule = x.OrderNo, "", ""
+				a.cosOrderListReload(s, lst)
+			}
+			who := orDash(x.Customer)
+			if strings.TrimSpace(x.Goods) != "" {
+				who += " · " + x.Goods
+			}
+			ui.Text(c, who).FontSize(textXs).TextColor(p.MutedForeground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if lb := strings.TrimSpace(x.StatusLabel); lb != "" {
+				ei(lb, p.MutedForeground)
+			}
+			ui.Text(c, cosOrdersTaskDueText(x)).FontSize(textXs).
+				TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+		})
+	}
 }

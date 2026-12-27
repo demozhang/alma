@@ -86,21 +86,45 @@ type cosMetric struct {
 	Up          bool      // 方向：↑/↓（Directional 时用）
 	GoodUp      bool      // 涨是否好事（好涨绿/好跌红/坏涨红/坏跌绿）
 	Trend       []float64 // 迷你趋势（空=不画，无 history 不编）
+	// OnClick 非 nil = 整卡可点（2026-12-28 创始人「死数据」：数字要能跳去处理）；
+	// Hint 是右上角跳转提示小字（「订单监控 ›」等；空=不显示）。
+	OnClick func()
+	Hint    string
 }
 
-// cosMetricStrip 一排指标卡（Wrap 响应式窄窗换行）。
+// cosMetricStrip 一排指标卡（Wrap 响应式窄窗换行）；OnClick 非 nil 的卡整卡
+// 可点（hover 背色 + 右上角跳转提示小字）——创始人 2026-12-28「死数据」：
+// 每个数字都是活入口（去订单监控/流程看板）。
 func (a *App) cosMetricStrip(c *ui.Context, p *theme.Palette, metrics []cosMetric) {
 	if len(metrics) == 0 {
 		return
 	}
 	row := ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(8).Padding(12, 12, 4, 12)
 	row.Children(func() {
-		for _, m := range metrics {
-			card := ui.Column(c).MinWidth(150).Grow(1).Padding(10).Radius(radiusMd).
-				Border(1, p.Border)
+		for i, m := range metrics {
+			m := m
+			i := i
+			clickable := m.OnClick != nil
+			var card ui.Element
+			if clickable {
+				card = ui.ButtonBase(c.Key(fmt.Sprintf("cos-metric-%d", i))).MinWidth(150).Grow(1).
+					Padding(10).Radius(radiusMd).Border(1, p.Border).AlignItems(ui.Start)
+				if card.Hovered() {
+					card.Background(rowHover(p))
+				}
+			} else {
+				card = ui.Column(c).MinWidth(150).Grow(1).Padding(10).Radius(radiusMd).
+					Border(1, p.Border)
+			}
 			card.Children(func() {
-				ui.Text(c, m.Label).FontSize(textXs).LineHeight(lhXs).
-					TextColor(p.MutedForeground).MaxLines(1)
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+					ui.Text(c, m.Label).FontSize(textXs).LineHeight(lhXs).
+						TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+					if m.Hint != "" {
+						ui.Text(c, m.Hint).FontSize(textXs).LineHeight(lhXs).
+							TextColor(p.Primary).Shrink(0).MaxLines(1)
+					}
+				})
 				ui.Text(c, m.Value).FontSize(20).LineHeight(1.2).FontWeight(600).
 					TextColor(p.Foreground).Margin(2, 0, 0, 0).MaxLines(1)
 				// 三段等高（创始人截图 5）：每卡必有副行——没有写「—」（不编）；
@@ -150,6 +174,9 @@ func (a *App) cosMetricStrip(c *ui.Context, p *theme.Palette, metrics []cosMetri
 					}
 				}
 			})
+			if clickable && card.Clicked() {
+				m.OnClick()
+			}
 		}
 	})
 }
