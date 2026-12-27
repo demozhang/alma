@@ -169,6 +169,101 @@ func (c *cosClient) orderLifecycleOf(externalID string) (*cosOrderLifecycle, err
 	return &out, nil
 }
 
+// cosOrderObjectFields 取某子单的对象字段（objects/order?q= 再按 external_id 精确匹配）。
+// 用途：「照这单再下一单」要 客户/商品/数量/收货人/电话/地址——lifecycle 里没有这些。
+type cosOrderObjRow struct {
+	ExternalID string         `json:"external_id"`
+	Fields     map[string]any `json:"fields"`
+}
+
+type cosOrderObjList struct {
+	Objects []cosOrderObjRow `json:"objects"`
+	Total   int              `json:"total"`
+}
+
+func (c *cosClient) cosOrderObjectOf(externalID string) (map[string]any, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	path := "/v1/tenants/" + tenant + "/app-plugins/" + cosAlertsPlugin +
+		"/objects/order?limit=20&q=" + urlQueryEscape(strings.TrimSpace(externalID))
+	resp, err := c.do("GET", path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, cosErrf(resp.StatusCode, "订单对象拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosOrderObjList
+	if err := decodeJSONBody(resp.Body, &out); err != nil {
+		return nil, err
+	}
+	want := strings.TrimSpace(externalID)
+	for i := range out.Objects {
+		if strings.TrimSpace(out.Objects[i].ExternalID) == want {
+			return out.Objects[i].Fields, nil
+		}
+	}
+	return nil, nil
+}
+
+// cosReorderSentence 「照这单再下一单」的下单语句（纯函数，测试靶；与 Web 控制台
+// 「生成下单语句」同一文案格式）：
+//
+//	下单：客户「…」，商品「…」，数量 N[，交货 YYYY-MM-DD]，收货：收货人 / 电话 / 地址。
+//
+// 某段缺就不拼（不编）。数量是 float64（JSON 数字）；整数不带小数点。
+func cosReorderSentence(customer, goods, qty, date, recv, phone, addr string) string {
+	customer, goods = strings.TrimSpace(customer), strings.TrimSpace(goods)
+	qty = strings.TrimSpace(qty)
+	if qty == "" {
+		qty = "1"
+	}
+	parts := []string{"下单：客户「" + customer + "」", "商品「" + goods + "」", "数量 " + qty}
+	if d := strings.TrimSpace(date); d != "" {
+		parts[len(parts)-1] += "，交货 " + d
+	}
+	var contact []string
+	for _, v := range []string{recv, phone, addr} {
+		if t := strings.TrimSpace(v); t != "" {
+			contact = append(contact, t)
+		}
+	}
+	if len(contact) > 0 {
+		parts = append(parts, "收货："+strings.Join(contact, " / "))
+	}
+	return strings.Join(parts, "，") + "。"
+}
+
+// cosQuantityText 对象字段里的数量（JSON 数字 float64 / 字符串都容）→ 文本；缺回 ""。
+func cosQuantityText(v any) string {
+	switch n := v.(type) {
+	case float64:
+		if n == float64(int64(n)) {
+			return fmt.Sprintf("%d", int64(n))
+		}
+		return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.4f", n), "0"), ".")
+	case string:
+		return strings.TrimSpace(n)
+	}
+	return ""
+}
+
+// cosStrField map 里取字符串字段（缺/非串回 ""）。
+func cosStrField(m map[string]any, k string) string {
+	if m == nil {
+		return ""
+	}
+	if v, ok := m[k].(string); ok {
+		return strings.TrimSpace(v)
+	}
+	return ""
+}
+
 // ---- 纯函数 ----
 
 // cosFSLabel 履约状态中文（照 console slack.html FS_ZH 真值表；未知原样）。
@@ -310,6 +405,7 @@ type cosOrderListState struct {
 	detailLoading bool
 	detailErr     string
 	detail        *cosOrderLifecycle
+	detailObj     map[string]any // 该单的对象字段（objects/order，用于「照这单再下一单」）
 }
 
 var cosAlertsRuleOrders = map[string]*cosOrderListState{} // rule → state
@@ -457,7 +553,7 @@ func (a *App) cosOrderDetailToggle(s *cosPanel, st *cosOrderListState, id string
 		return
 	}
 	st.detailID = id
-	st.detail, st.detailErr = nil, ""
+	st.detail, st.detailErr, st.detailObj = nil, "", nil
 	c := s.client
 	if c == nil {
 		st.detailErr = "COS 客户端未就绪"
@@ -466,6 +562,10 @@ func (a *App) cosOrderDetailToggle(s *cosPanel, st *cosOrderListState, id string
 	st.detailLoading = true
 	go func() {
 		lc, err := c.orderLifecycleOf(id)
+		var obj map[string]any
+		if err == nil {
+			obj, _ = c.cosOrderObjectOf(id) // 缺了不影响 lifecycle 展示
+		}
 		a.cosMutateState(s, func() {
 			if st.detailID != id {
 				return // 已切走
@@ -475,7 +575,7 @@ func (a *App) cosOrderDetailToggle(s *cosPanel, st *cosOrderListState, id string
 				st.detailErr = err.Error()
 				return
 			}
-			st.detail = lc
+			st.detail, st.detailObj = lc, obj
 		})
 	}()
 }
@@ -655,14 +755,14 @@ func (a *App) cosOrderRowView(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 				return
 			}
 			if st.detail != nil {
-				a.cosOrderLifecycleView(c, p, st.detail)
+				a.cosOrderLifecycleView(c, s, p, st.detail, st.detailObj)
 			}
 		})
 	}
 }
 
 // cosOrderLifecycleView 单笔生命周期：当前节点/路径/建议动作/断点/节点时间线/命中告警。
-func (a *App) cosOrderLifecycleView(c *ui.Context, p *theme.Palette, lc *cosOrderLifecycle) {
+func (a *App) cosOrderLifecycleView(c *ui.Context, s *cosPanel, p *theme.Palette, lc *cosOrderLifecycle, obj map[string]any) {
 	// 单号行（创始人 2026-12-28「显示单号」+「想复制单号粘贴到对话，复制不了」）：
 	// 文本 Selectable（可拖选）+ 挨着放小复制钮（同抽屉消息复制 ghostIcon+
 	// WriteClipboard，点一下进剪贴板）；父单号同款。缺父单号不显示不编。
@@ -725,6 +825,35 @@ func (a *App) cosOrderLifecycleView(c *ui.Context, p *theme.Palette, lc *cosOrde
 		}
 		ui.Text(c, "节点："+strings.Join(parts, " → ")).FontSize(textXs).TextColor(p.MutedForeground).
 			Margin(2, 0, 0, 0).Wrap()
+	}
+	// 「照这单再下一单」（创始人 2026-12-28）：从对象字段带出 客户/商品/数量/交货/收货人
+	// /电话/地址 → 拼成与 Web 控制台「生成下单语句」同一格式的句子 → 复制到剪贴板。
+	// 只有拿到对象字段才画（缺就如实不画，不编）。
+	if len(obj) > 0 {
+		cust := cosStrField(obj, "customer_name")
+		if cust == "" {
+			cust = lc.Customer
+		}
+		goods := cosStrField(obj, "goods_name")
+		if goods == "" {
+			goods = lc.Goods
+		}
+		date := cosStrField(obj, "planned_ship_date")
+		if date == "" {
+			date = cosStrField(obj, "delivery_date")
+		}
+		sent := cosReorderSentence(cust, goods, cosQuantityText(obj["quantity"]), date,
+			cosStrField(obj, "receiver_name"), cosStrField(obj, "receiver_phone"), cosStrField(obj, "dropoff_address"))
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
+			rb := ui.PrimaryButton(c, "照这单再下一单（复制下单语句）").Key(s.key("ord-reorder-" + lc.ExternalID))
+			rb.Shrink(0)
+			if rb.Clicked() {
+				c.WriteClipboard(sent)
+				a.cosMutateState(s, func() { s.note = "已复制的下单语句——到控制台「上线·下单」粘贴发送" })
+			}
+			ui.Text(c, sent).FontSize(textXs).TextColor(p.MutedForeground).
+				Grow(1).MinWidth(0).MaxLines(2).Wrap()
+		})
 	}
 }
 
