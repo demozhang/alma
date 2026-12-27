@@ -132,6 +132,7 @@ type cosBrief struct {
 		Delta            int     `json:"delta"`
 		DeltaPercent     float64 `json:"delta_percent"`
 		AmountTotal      float64 `json:"amount_total"`
+		AmountCovered    int     `json:"amount_covered"` // 有金额的单数（PROBE 实测 153）——金额卡副行
 		// Trend 真值（PROBE 2026-12-28 盛包实测）：[{date,count}] 近 7 日逐日新单——
 		// 指标带迷你趋势的数据源（此前误以为无 history 不画，实数据在场）。
 		Trend []struct {
@@ -1225,12 +1226,12 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	bf := s.brief
-	// 分区头人话一句（运营 IA）。
+	// 分区头压短（创始人截图 6）：一句够。
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Children(func() {
-		ui.Text(c, "今天的数字与要盯的事（数字带 + 结论；要办的去工作台）").
+		ui.Text(c, "今日运营 · 数字与要盯的事").
 			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 	})
-	// 顶部指标带（单 Y，Quorum 移植）：今日新单+环比 / 金额 / 存量签收率 / 人工待办占比。
+	// 顶部指标带（三段等高，创始人截图 5）：今日新单+环比 / 金额 / 存量签收率 / 人工待办占比。
 	// 迷你趋势：today_orders.trend 真值在场（近 7 日逐日新单，PROBE 2026-12-28）——有就画。
 	{
 		ro, ex, wf := bf.TodayOrders, bf.Execution, bf.Workflow
@@ -1238,11 +1239,15 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		for _, t := range ro.Trend {
 			trend = append(trend, float64(t.Count))
 		}
+		amtDelta := ""
+		if ro.AmountCovered > 0 {
+			amtDelta = fmt.Sprintf("%d 单有金额", ro.AmountCovered)
+		}
 		a.cosMetricStrip(c, p, []cosMetric{
 			{Label: "今日新单", Value: fmt.Sprintf("%d", ro.Count),
 				Delta:       cosMetricDelta(ro.Count, ro.PreviousDayCount, ro.DeltaPercent),
 				Directional: true, Up: ro.Delta >= 0, GoodUp: true, Trend: trend},
-			{Label: "金额", Value: fmt.Sprintf("¥%.2f", ro.AmountTotal)},
+			{Label: "金额", Value: fmt.Sprintf("¥%.2f", ro.AmountTotal), Delta: amtDelta},
 			// SignedRate 后端已是百分数（52.7 而非 0.527，2026-12-27 盛包真机实测：
 			// 指标带曾再乘 100 显成 5270.0%）——直接用，不再乘。
 			{Label: "存量签收率", Value: fmt.Sprintf("%.1f%%", ex.SignedRate),
@@ -1251,50 +1256,44 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				Delta: fmt.Sprintf("人工待办 %d / 流程 %d", wf.ManualPending, wf.Total)},
 		})
 	}
-	// 「问 Agent」头部行已删（单 X）：入口唯一=底部常驻对话框；hero 卡上有「问助手」。
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
-			// hero（运营 IA 压紧）：结论 1 行（粗体）+ 摘要 1 行（折叠，展开看全文）
+			// 1. 总体卡：结论 1 行 + 摘要 1 行（textXs）+ 「展开 ▾」右对齐小文字钮
+			//    + 事实行（只留指标带没有的：履约中 / 流程进行中——截图 1 删重复 summary 卡）。
 			a.cosBriefCard(c, p, func() {
-				ui.Text(c, "总体："+bf.Overall.VerdictLabel).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
 				key := "brief-summary-full"
 				full := cosapprUI().expanded[key]
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "总体："+bf.Overall.VerdictLabel).FontSize(textSm).FontWeight(600).
+						TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+					lbl := "展开 ▾"
+					if full {
+						lbl = "收起 ▴"
+					}
+					tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
+					tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
+					if tb.Clicked() {
+						ast := cosapprUI()
+						if ast.expanded[key] {
+							delete(ast.expanded, key)
+						} else {
+							ast.expanded[key] = true
+						}
+					}
+				})
 				if full {
-					ui.Text(c, bf.Overall.Summary).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-					tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(2, 0, 0, 0)
-					tb.Children(func() { ui.Text(c, "收起").FontSize(textXs).TextColor(p.MutedForeground) })
-					if tb.Clicked() {
-						delete(cosapprUI().expanded, key)
-					}
+					ui.Text(c, bf.Overall.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 				} else {
-					ui.Text(c, bf.Overall.Summary).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1).Wrap()
-					tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(2, 0, 0, 0)
-					tb.Children(func() { ui.Text(c, "展开").FontSize(textXs).TextColor(p.MutedForeground) })
-					if tb.Clicked() {
-						cosapprUI().expanded[key] = true
-					}
+					ui.Text(c, bf.Overall.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1).Ellipsis("…")
 				}
+				ex, wf := bf.Execution, bf.Workflow
+				ui.Text(c, fmt.Sprintf("存量 %d 单 · 履约中 %d · 流程 %d 条 · 进行中 %d",
+					ex.ActiveOrders, ex.InProgress, wf.Total, wf.InProgress)).
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1)
 			})
-			// 今日新单 + 存量执行（运营 IA：指标带已有大数字，这段只作补充小字）
-			a.cosBriefCard(c, p, func() {
-				ro := bf.TodayOrders
-				sign := "+"
-				if ro.Delta < 0 {
-					sign = ""
-				}
-				ui.Text(c, fmt.Sprintf("今日新单 %d（昨日 %d，%s%d，%.1f%%）· 金额 ¥%.2f",
-					ro.Count, ro.PreviousDayCount, sign, ro.Delta, ro.DeltaPercent, ro.AmountTotal)).
-					FontSize(textXs).TextColor(p.MutedForeground)
-				ex := bf.Execution
-				ui.Text(c, fmt.Sprintf("存量 %d 单：已签收 %d（%.1f%%）· 履约中 %d",
-					ex.ActiveOrders, ex.Signed, ex.SignedRate, ex.InProgress)).
-					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
-				wf := bf.Workflow
-				ui.Text(c, fmt.Sprintf("流程 %d 条：进行中 %d · 人工待办 %d（%.0f%%）",
-					wf.Total, wf.InProgress, wf.ManualPending, float64(wf.ManualPending)/float64(maxF(wf.Total, 1))*100)).
-					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
-			})
-			// 规则卡点（运营 IA：默认前 3 行，展开全部）
+			// 2. 规则卡点（截图 3）：前 3 条 + 细进度条（占最大条比例，语义色）+ 条数右对齐；
+			//    R4/R5 可点跳订单监控（cosAskRuleJump 现成映射，其余不猜）；
+			//    「展开全部 N 条 ▾」右对齐小文字钮（放卡右上）。
 			var ruleRows []cosBriefRule
 			for _, r := range bf.Workflow.ByRule {
 				if r.InProgress > 0 {
@@ -1303,87 +1302,176 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 			if len(ruleRows) > 0 {
 				a.cosBriefCard(c, p, func() {
-					ui.Text(c, "规则卡点（进行中）").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
 					key := "brief-rules-full"
+					full := cosapprUI().expanded[key]
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+						ui.Text(c, "规则卡点（进行中）").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+							Grow(1).MinWidth(0)
+						if len(ruleRows) > 3 {
+							lbl := "展开全部 ▾"
+							if full {
+								lbl = "收起 ▴"
+							}
+							tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
+							tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
+							if tb.Clicked() {
+								ast := cosapprUI()
+								if ast.expanded[key] {
+									delete(ast.expanded, key)
+								} else {
+									ast.expanded[key] = true
+								}
+							}
+						}
+					})
 					show := ruleRows
-					if !cosapprUI().expanded[key] && len(show) > 3 {
+					if !full && len(show) > 3 {
 						show = show[:3]
+					}
+					max := 1
+					for _, r := range show {
+						if r.InProgress > max {
+							max = r.InProgress
+						}
 					}
 					for _, r := range show {
-						ui.Text(c, fmt.Sprintf("%s %s · %d 条", r.Rule, r.Title, r.InProgress)).
-							FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1)
-					}
-					if len(ruleRows) > 3 {
-						label := fmt.Sprintf("展开全部 %d 条 ▸", len(ruleRows))
-						if cosapprUI().expanded[key] {
-							label = "收起 ▾"
-						}
-						tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(2, 0, 0, 0)
-						tb.Children(func() { ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground) })
-						if tb.Clicked() {
-							ast := cosapprUI()
-							if ast.expanded[key] {
-								delete(ast.expanded, key)
-							} else {
-								ast.expanded[key] = true
-							}
-						}
+						a.cosBriefRuleRow(c, s, p, r, max)
 					}
 				})
 			}
-			// 首要风险（运营 IA：一张卡，默认前 3 条，展开全部）
+			// 3. 首要风险（截图 4）：每条补一行「怎么办」（1 行截断，点击展开完整+证据）；
+			//    「展开全部 N 条 ▾」右对齐小文字钮（卡右上）。
 			if len(bf.Priorities) > 0 {
 				a.cosBriefCard(c, p, func() {
-					ui.Text(c, "首要风险").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
 					key := "brief-risks-full"
+					full := cosapprUI().expanded[key]
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+						ui.Text(c, "首要风险").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+							Grow(1).MinWidth(0)
+						if len(bf.Priorities) > 3 {
+							lbl := "展开全部 ▾"
+							if full {
+								lbl = "收起 ▴"
+							}
+							tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
+							tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
+							if tb.Clicked() {
+								ast := cosapprUI()
+								if ast.expanded[key] {
+									delete(ast.expanded, key)
+								} else {
+									ast.expanded[key] = true
+								}
+							}
+						}
+					})
 					show := bf.Priorities
-					if !cosapprUI().expanded[key] && len(show) > 3 {
+					if !full && len(show) > 3 {
 						show = show[:3]
 					}
-					for _, pr := range show {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-							ink := cvIndAmber(p)
-							if pr.Severity == "error" {
-								ink = p.Destructive
-							}
-							ui.Box(c).Width(6).Height(6).Radius(3).Background(ink)
-							ui.Text(c, pr.Category+"："+pr.Title).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-						})
-						if pr.Action != "" && cosapprUI().expanded[key] {
-							ui.Text(c, "怎么办："+pr.Action).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 10).Wrap()
-						}
-					}
-					if len(bf.Priorities) > 3 {
-						label := fmt.Sprintf("展开全部 %d 条 ▸", len(bf.Priorities))
-						if cosapprUI().expanded[key] {
-							label = "收起 ▾"
-						}
-						tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(2, 0, 0, 0)
-						tb.Children(func() { ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground) })
-						if tb.Clicked() {
-							ast := cosapprUI()
-							if ast.expanded[key] {
-								delete(ast.expanded, key)
-							} else {
-								ast.expanded[key] = true
-							}
-						}
-					} else {
-						// 不折叠时也把怎么办亮出来（只有 1-3 条，不挤）
-						for _, pr := range show {
-							if pr.Action != "" {
-								ui.Text(c, "怎么办："+pr.Action).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 6).Wrap()
-							}
-						}
+					for i, pr := range show {
+						a.cosBriefRiskRow(c, s, p, i, pr)
 					}
 				})
 			}
-			// 数据新鲜度（时间本地化：UTC 入库、展示本地时区——cosalertsTime 同口径；
-			// 此前原样上屏 2026-12-27T12:04:24+00:00，整治片数据账修）
+			// 数据新鲜度（时间本地化；小字尾行）
 			ui.Text(c, fmt.Sprintf("数据更新于 %s · 新鲜度 %s", cosalertsTime(bf.GeneratedAt), freshLabel(bf.Sync.DataFresh))).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
 		})
 	})
+}
+
+// cosBriefRuleRow 一条规则卡点：R号 标题 …… 条数（右对齐）+ 细进度条（占最大条比例，
+// 语义色=对应报警严重度[已加载才知]；未加载用 Primary 中性，不编）。可跳的整行可点。
+func (a *App) cosBriefRuleRow(c *ui.Context, s *cosPanel, p *theme.Palette, r cosBriefRule, max int) {
+	ink := cosBriefRuleInk(p, r.Rule)
+	ratio := float32(r.InProgress) * 100 / float32(maxF(max, 1))
+	body := func() {
+		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, r.Rule+" "+r.Title).FontSize(textXs).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				ui.Text(c, fmt.Sprintf("%d 条", r.InProgress)).FontSize(textXs).TextColor(p.MutedForeground).
+					Shrink(0).Width(52).TextAlign(ui.End).MaxLines(1)
+			})
+			cosBar(c, p, ratio, ink)
+		})
+	}
+	if jump := cosAskRuleJump(r.Rule); jump != "" {
+		b := ui.ButtonBase(c.Key(s.key("brief-rule-"+r.Rule))).FillWidth().Shrink(0).
+			Radius(radiusXs).Padding(4).AlignItems(ui.Start).Margin(2, 0, 0, 0).Label(r.Rule + " " + r.Title)
+		if b.Hovered() {
+			b.Background(p.Muted.Alpha(0.4))
+		}
+		b.Children(body)
+		if b.Clicked() {
+			a.cosEnterSection(s, jump)
+		}
+		return
+	}
+	col := ui.Column(c).FillWidth().Margin(4, 0, 4, 0)
+	col.Children(body)
+}
+
+// cosBriefRuleInk 规则严重度语义色：报警数据已加载就按同一规则查（error 红/warn 琥珀/
+// info 灰）；没加载用 Primary 中性——不编严重度。
+func cosBriefRuleInk(p *theme.Palette, rule string) ui.Color {
+	if st := cosalertsSt; st != nil && st.data != nil && st.data.Alerts != nil {
+		for _, r := range st.data.Alerts.Alerts {
+			if r.Rule == rule {
+				switch r.Severity {
+				case "error":
+					return p.Destructive
+				case "warn":
+					return cvIndAmber(p)
+				}
+				return p.MutedForeground
+			}
+		}
+	}
+	return p.Primary
+}
+
+// cosBriefRiskRow 一条首要风险：色点 + 类别:标题 / 「怎么办」1 行截断 / 点击展开完整+证据。
+func (a *App) cosBriefRiskRow(c *ui.Context, s *cosPanel, p *theme.Palette, idx int, pr cosBriefPriority) {
+	key := fmt.Sprintf("brief-risk-%d", idx)
+	open := cosapprUI().expanded[key]
+	ink := cvIndAmber(p)
+	if pr.Severity == "error" {
+		ink = p.Destructive
+	}
+	b := ui.ButtonBase(c.Key(s.key(key))).FillWidth().Shrink(0).Radius(radiusXs).Padding(4).
+		AlignItems(ui.Start).Margin(2, 0, 0, 0).Label(pr.Category + "：" + pr.Title)
+	if b.Hovered() {
+		b.Background(p.Muted.Alpha(0.4))
+	}
+	b.Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Box(c).Width(6).Height(6).Radius(3).Background(ink)
+			ui.Text(c, pr.Category+"："+pr.Title).FontSize(textSm).TextColor(p.Foreground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		})
+		if act := strings.TrimSpace(pr.Action); act != "" {
+			if open {
+				ui.Text(c, "怎么办："+act).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			} else {
+				ui.Text(c, "怎么办："+act).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+			}
+		}
+		if open {
+			for _, ev := range pr.Evidence {
+				ui.Text(c, "证据："+ev).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			}
+		}
+	})
+	if b.Clicked() {
+		ast := cosapprUI()
+		if ast.expanded[key] {
+			delete(ast.expanded, key)
+		} else {
+			ast.expanded[key] = true
+		}
+	}
 }
 
 func (a *App) cosBriefCard(c *ui.Context, p *theme.Palette, children func()) ui.Element {
