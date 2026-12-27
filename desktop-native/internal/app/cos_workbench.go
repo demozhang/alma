@@ -167,6 +167,9 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		}
 	})
 
+	// ③「深挖今天」协作房间卡（Alma Agent 融合）：入口/进行中/今日结论。
+	a.cosDigestCard(c, s, p)
+
 	if counts[""] == 0 {
 		if s.err != "" || s.inboxErr != "" {
 			if s.err != "" {
