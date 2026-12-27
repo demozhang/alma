@@ -97,3 +97,28 @@ func TestCosBoardAgeText(t *testing.T) {
 		t.Fatalf("unknown age must show —, got %q", got)
 	}
 }
+
+func TestCosBoardNextStepName(t *testing.T) {
+	steps := []cosBoardStep{{Key: "a", Name: "运营确认剩余发货/拆批计划"}, {Key: "b", Name: "等待源端发齐回读"}, {Key: "c", Name: "已关单（发齐/终态回读）"}}
+	if got := cosboardNextStepName(steps, "a"); got != "等待源端发齐回读" {
+		t.Fatalf("next after a = %q", got)
+	}
+	if got := cosboardNextStepName(steps, "c"); got != "" {
+		t.Fatalf("next after last must be empty, got %q", got)
+	}
+	if got := cosboardNextStepName(steps, "nope"); got != "" {
+		t.Fatalf("unknown current must be empty, got %q", got)
+	}
+	if got := cosboardNextStepName(nil, "a"); got != "" {
+		t.Fatalf("nil steps must be empty, got %q", got)
+	}
+}
+
+func TestCosBoardAdvanceAction(t *testing.T) {
+	if got := cosboardAdvanceAction(cosBoardInstance{CanConfirmOps: true}); got != "confirm_ops" {
+		t.Fatalf("can_confirm_ops → confirm_ops, got %q", got)
+	}
+	if got := cosboardAdvanceAction(cosBoardInstance{}); got != "advance" {
+		t.Fatalf("default → advance, got %q", got)
+	}
+}
