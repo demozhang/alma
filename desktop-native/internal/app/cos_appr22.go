@@ -375,10 +375,15 @@ func (a *App) cosapprProcessedContent(c *ui.Context, s *cosPanel, p *theme.Palet
 			cosEmptyLine(c, p, "没有已处理的审批 ✓")
 			return
 		}
+		// 结构对齐 KPI 分区（真机验证过边距正常的形态）：Padding(12) 包裹列 + 卡片
+		// Margin(0,0,8,0)——创始人 2026-12-27 报已处理卡「都顶到最右边」，旧结构
+		// 卡片自带左右 Margin 直挂 Scroll，右缘贴边。
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			for _, ap := range all {
-				a.cosapprProcessedCard(c, p, ap)
-			}
+			ui.Column(c).FillWidth().Padding(12).Children(func() {
+				for _, ap := range all {
+					a.cosapprProcessedCard(c, p, ap)
+				}
+			})
 		})
 	})
 }
@@ -392,7 +397,7 @@ func (a *App) cosapprProcessedCard(c *ui.Context, p *theme.Palette, ap cosApprov
 	case "rejected":
 		verb = "已驳回"
 	}
-	ui.Column(c.Key("ap-done-"+ap.ID)).FillWidth().Padding(10).Margin(0, 12, 8, 12).
+	ui.Column(c.Key("ap-done-"+ap.ID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			ui.Text(c, ap.Action).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
