@@ -357,8 +357,17 @@ func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap 
 			}
 		})
 		// 小字行：车牌 · action（紧凑）
-		if pl := cosApprPlateLine(*ap); pl != "" {
-			ui.Text(c, pl+" · "+ap.Action).FontSize(textXs).TextColor(p.MutedForeground).
+		// 内容摘要（创始人「没内容」：对账补漏卡只有标题没内容）：facts 一行
+		// （换车=车牌；对账补漏=条数/金额/业务日/首条候选；其它=summary 字符串值）；
+		// 没有 facts 至少给 action。
+		if facts := cosApprovalFacts(*ap); facts != "" {
+			if cosApprPlateLine(*ap) != "" {
+				facts += " · " + ap.Action
+			}
+			ui.Text(c, facts).FontSize(textXs).TextColor(p.MutedForeground).
+				Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+		} else if ap.Action != "" {
+			ui.Text(c, ap.Action).FontSize(textXs).TextColor(p.MutedForeground).
 				Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 		}
 		// hover 才出动作（Linear）：批准 / 驳回（两步确认+可填理由）/ 诊断 / 详情。
@@ -657,8 +666,8 @@ func (a *App) cosWbFocusApproval(c *ui.Context, s *cosPanel, p *theme.Palette, a
 			ui.Text(c, d).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
 		why := ap.Action
-		if pl := cosApprPlateLine(*ap); pl != "" {
-			why = pl + " · " + why
+		if f := cosApprovalFacts(*ap); f != "" {
+			why = f + " · " + why
 		}
 		if cents := ap.amountCents(); cents > 0 {
 			why += fmt.Sprintf(" · 金额 ¥%.2f", float64(cents)/100)

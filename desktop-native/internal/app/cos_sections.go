@@ -816,8 +816,8 @@ func (a *App) cosApprListRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *c
 		})
 		// 小字：车牌（有就显示）· action（中文域不明时保留原值，基准 raw 仅作辅助行）。
 		sub := ap.Action
-		if p := cosApprPlateLine(*ap); p != "" {
-			sub = p + " · " + sub
+		if f := cosApprovalFacts(*ap); f != "" {
+			sub = f + " · " + sub
 		}
 		ui.Text(c, sub).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 	})
@@ -845,6 +845,10 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 			ui.Text(c, fmt.Sprintf("金额 ¥%.2f", float64(cents)/100)).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0)
 		}
 		ui.Text(c, ap.describe()).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		// 内容摘要（对账补漏等非换车审批：条数/金额/业务日/首条候选——真值来自 payload）。
+		if facts := cosApprovalFacts(*ap); facts != "" && cosApprPlateLine(*ap) == "" {
+			ui.Text(c, facts).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
+		}
 		if ts := strings.TrimSpace(ap.ExpiresAt); ts != "" {
 			suffix := ""
 			if expired {
@@ -1466,20 +1470,25 @@ func (a *App) cosBriefRuleRow(c *ui.Context, s *cosPanel, p *theme.Palette, r co
 			cosBar(c, p, ratio, ink)
 		})
 	}
-	if jump := cosAskRuleJump(r.Rule); jump != "" {
-		b := ui.ButtonBase(c.Key(s.key("brief-rule-"+r.Rule))).FillWidth().Shrink(0).
-			Radius(radiusXs).Padding(4).AlignItems(ui.Start).Margin(2, 0, 0, 0).Label(r.Rule + " " + r.Title)
-		if b.Hovered() {
-			b.Background(p.Muted.Alpha(0.4))
+	// 行：左 = 可点跳转主体（R4/R5 跳订单监控）或纯内容；右 = 「建议调整」小文字钮（规则提案）。
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+		if jump := cosAskRuleJump(r.Rule); jump != "" {
+			b := ui.ButtonBase(c.Key(s.key("brief-rule-" + r.Rule))).Grow(1).MinWidth(0).Shrink(0).
+				Radius(radiusXs).Padding(4).AlignItems(ui.Start).Label(r.Rule + " " + r.Title)
+			if b.Hovered() {
+				b.Background(p.Muted.Alpha(0.4))
+			}
+			b.Children(body)
+			if b.Clicked() {
+				a.cosEnterSection(s, jump)
+			}
+		} else {
+			col := ui.Column(c).Grow(1).MinWidth(0).Children(body)
+			_ = col
 		}
-		b.Children(body)
-		if b.Clicked() {
-			a.cosEnterSection(s, jump)
-		}
-		return
-	}
-	col := ui.Column(c).FillWidth().Margin(4, 0, 4, 0)
-	col.Children(body)
+		a.cosSuggestBtn(c, s, p, "brief-"+r.Rule, r.Rule, r.Rule+" "+r.Title)
+	})
+	a.cosSuggestForm(c, s, p, "brief-"+r.Rule, r.Rule)
 }
 
 // cosBriefRuleInk 规则严重度语义色：报警数据已加载就按同一规则查（error 红/warn 琥珀/
