@@ -518,11 +518,14 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	ui.Column(c.Key("cos-learning")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "学到的规矩与影子一致率（点场景卡做只读试算）").
+				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		})
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 4, 12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, fmt.Sprintf("学习场景 %d 个 · 案例 %d · 更新于 %s",
 				len(ov.Scopes), ov.Summary.CasesTotal, cosalertsTime(ov.GeneratedAt))).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；hero 卡有「问助手」。
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Padding(12).Children(func() {
@@ -563,20 +566,27 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	})
 }
 
-// cosLearningScopeRow 一个场景一行，整行可点（mygo 有状态控件：Key 必须在构造前用
-// Context.Key 设，构造后再 .Key() 会 panic）。
+// cosLearningScopeRow 一个场景一张小卡（运营 IA：场景名 + 案例数/转测试集/影子数
+// 小徽标一行；点卡做只读试算）。mygo 有状态控件：Key 构造前 Context.Key 设。
 func (a *App) cosLearningScopeRow(c *ui.Context, s *cosPanel, p *theme.Palette, sc cosLearningScope, idx int) {
 	rowKey := fmt.Sprintf("learning-scope-%d-%s", idx, sc.Key)
-	b := ui.ButtonBase(c.Key(s.key(rowKey))).FillWidth().Shrink(0).Radius(6).Padding(8).
-		AlignItems(ui.Start)
+	b := ui.ButtonBase(c.Key(s.key(rowKey))).FillWidth().Shrink(0).Radius(radiusSm).
+		Border(1, p.Border).Padding(8).AlignItems(ui.Start).Margin(0, 0, 6, 0)
 	if b.Hovered() {
 		b.Background(rowHover(p))
 	}
 	b.Children(func() {
 		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
-			ui.Text(c, sc.Label).FontSize(textSm).TextColor(p.Foreground).MaxLines(2).Wrap()
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, sc.Label).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				// 小徽标：案例数 / 转测试集 / 影子（数值为 0 时也如实标 0，不隐藏——数字口径）
+				g2Badge(c, fmt.Sprintf("案例 %d", sc.CasesTotal), p.MutedForeground, ui.Color{}, p.Border)
+				g2Badge(c, fmt.Sprintf("转测试 %d", sc.EvalCasesTotal), p.MutedForeground, ui.Color{}, p.Border)
+				g2Badge(c, fmt.Sprintf("影子 %d", sc.ShadowDecisionsTotal), p.MutedForeground, ui.Color{}, p.Border)
+			})
 			ui.Text(c, cosLearningScopeLine(sc)).FontSize(textXs).TextColor(p.MutedForeground).
-				Margin(3, 0, 0, 0).MaxLines(3).Wrap()
+				Margin(3, 0, 0, 0).MaxLines(1).Ellipsis("…")
 		})
 	})
 	if b.Clicked() {
@@ -588,7 +598,7 @@ func (a *App) cosLearningTrialCard(c *ui.Context, p *theme.Palette, tr *cosLearn
 	card := cvCard(c, p)
 	card.Margin(0, 0, 8, 0)
 	card.Children(func() {
-		ui.Text(c, "只读试算 · "+tr.ScopeLabel).FontSize(textSm).TextColor(p.Foreground)
+		ui.Text(c, "只读试算 · "+tr.ScopeLabel).FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
 		if len(tr.Features) > 0 {
 			ui.Text(c, "输入特征 "+cosLearningFeaturesText(tr.Features)).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
@@ -607,10 +617,10 @@ func (a *App) cosLearningTrialCard(c *ui.Context, p *theme.Palette, tr *cosLearn
 			return
 		}
 		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "判断 "+r.DecisionLabel).FontSize(textBody).TextColor(p.Foreground).Grow(1).MinWidth(0)
+			ui.Text(c, "判断 "+r.DecisionLabel).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
 			// 能力可空（如场景没有生效能力），空了不编版本号。
 			if r.Capability != nil {
-				ui.Badge(c, r.Capability.Name+"@"+r.Capability.Version)
+				g2Badge(c, r.Capability.Name+"@"+r.Capability.Version, cosIndGreen(p), ui.Color{}, p.Border)
 			}
 		})
 		if r.SignatureLabel != "" {
