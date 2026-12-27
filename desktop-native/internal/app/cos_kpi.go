@@ -270,8 +270,11 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if st.dataErr != "" {
 		ui.Column(c).Children(func() {
 			cosErrLine(c, p, st.dataErr)
-			ui.Text(c, "换到盛包租户可看运营 KPI").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 12, 0, 12)
-			ui.Row(c).FillWidth().Padding(0, 12, 12, 12).Children(func() { a.cosSwitchToShengbaoBtn(c, s, p) })
+			// 空态按钮行内（值班统一形态：说明+按钮同一行，不整行横条）。
+			ui.Row(c).AlignItems(ui.Center).Padding(0, 12, 12, 12).Children(func() {
+				ui.Text(c, "换到盛包租户可看运营 KPI").FontSize(textXs).TextColor(p.MutedForeground)
+				a.cosSwitchToShengbaoBtn(c, s, p)
+			})
 		})
 		return
 	}
