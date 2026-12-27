@@ -442,11 +442,11 @@ func (a *App) cosListView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, s.err).FontSize(12).TextColor(p.Foreground).Padding(12).Key(s.key("err"))
 		}
 		if s.loading {
-			ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+			cosLoadingLine(c, p)
 			return
 		}
 		if len(s.approvals) == 0 {
-			ui.Text(c, "没有待批审批 ✓").FontSize(14).TextColor(p.MutedForeground).Padding(12)
+			cosEmptyLine(c, p, "没有待批审批 ✓")
 			return
 		}
 		ui.Text(c, fmt.Sprintf("待批 %d 张", len(s.approvals))).FontSize(12).TextColor(p.MutedForeground).Padding(12, 12, 4, 12)

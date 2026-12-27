@@ -261,18 +261,18 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	a.coskpiEnsure(s)
 	st := coskpiGet()
 	if st.loading && st.data == nil {
-		ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+		cosLoadingLine(c, p)
 		return
 	}
 	if st.dataErr != "" {
-		ui.Column(c).Padding(12).Children(func() {
-			ui.Text(c, st.dataErr).FontSize(13).TextColor(p.Foreground)
-			ui.Text(c, "换到盛包租户可看运营 KPI（顶栏「换租户」）").FontSize(11).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
+		ui.Column(c).Children(func() {
+			cosErrLine(c, p, st.dataErr)
+			ui.Text(c, "换到盛包租户可看运营 KPI（顶栏「换租户」）").FontSize(11).TextColor(p.MutedForeground).Margin(0, 12, 12, 12)
 		})
 		return
 	}
 	if st.data == nil {
-		ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+		cosLoadingLine(c, p)
 		return
 	}
 	k := st.data

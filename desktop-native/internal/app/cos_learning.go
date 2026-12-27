@@ -493,15 +493,15 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.coslearningFetch(s)
 	}
 	if st.err != "" {
-		ui.Column(c).Padding(12).Children(func() {
-			ui.Text(c, st.err).FontSize(13).TextColor(p.Foreground)
-			ui.Button(c, "重试").Key(s.key("learning-retry")).Margin(8, 0, 0, 0).
+		ui.Column(c).Children(func() {
+			cosErrLine(c, p, st.err)
+			ui.Button(c, "重试").Key(s.key("learning-retry")).Margin(0, 12, 12, 12).
 				OnClick(func() { a.coslearningFetch(s) })
 		})
 		return
 	}
 	if st.data == nil {
-		ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+		cosLoadingLine(c, p)
 		return
 	}
 	ov := st.data
@@ -511,7 +511,7 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, "更新于 "+ov.GeneratedAt).FontSize(11).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
 			ui.Button(c, "刷新").Key(s.key("learning-refresh")).OnClick(func() { a.coslearningFetch(s) })
 		})
-		ui.Text(c, cosLearningEmptyText).FontSize(13).TextColor(p.MutedForeground).Padding(12).Wrap()
+		cosEmptyLine(c, p, cosLearningEmptyText)
 		return
 	}
 	ui.Column(c.Key("cos-learning")).Grow(1).MinHeight(0).FillWidth().Children(func() {
