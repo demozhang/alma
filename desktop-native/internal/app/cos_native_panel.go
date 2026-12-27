@@ -430,6 +430,17 @@ func (c *cosClient) approvalsByStatus(status string) ([]cosApproval, error) {
 
 // doAction 通用写口：服务端提供的 actions[]（inbox/通知）在客户端渲染成按钮后
 // 由这里执行（两步确认在调用方）。错误口径同 decide（HTTP 码+body 摘要如实）。
+// cosHTTPErrText 5xx 统一人话（创始人 2026-12-28）：服务端内部错误时别只甩
+// Internal Server Error —— 常见原因是当前登录账号没有写权限（平台管理员在
+// RLS 下对租户业务表只读，写会 500 permission denied）。提示换租户账号登录。
+// 非 5xx 原样返回 fallback。
+func cosHTTPErrText(status int, fallback string) string {
+	if status >= 500 {
+		return fmt.Sprintf("服务端内部错误（HTTP %d）——常见：当前账号无写权限（平台管理员只读，请换租户账号登录）", status)
+	}
+	return fallback
+}
+
 func (c *cosClient) doAction(method, endpoint string, body map[string]any) error {
 	b, _ := json.Marshal(body)
 	resp, err := c.do(method, endpoint, b)
@@ -439,7 +450,8 @@ func (c *cosClient) doAction(method, endpoint string, body map[string]any) error
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 400))
-		return fmt.Errorf("%s 失败（HTTP %d）：%s", method, resp.StatusCode, strings.TrimSpace(string(raw)))
+		return fmt.Errorf("%s", cosHTTPErrText(resp.StatusCode,
+			fmt.Sprintf("%s 失败（HTTP %d）：%s", method, resp.StatusCode, strings.TrimSpace(string(raw)))))
 	}
 	return nil
 }
@@ -471,7 +483,8 @@ func (c *cosClient) decide(id string, approve bool, reason string) error {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 400))
-		return cosErrf(resp.StatusCode, "%s 失败（HTTP %d）：%s", map[bool]string{true: "批准", false: "驳回"}[approve], resp.StatusCode, strings.TrimSpace(string(b)))
+		return cosErrf(resp.StatusCode, "%s", cosHTTPErrText(resp.StatusCode,
+			fmt.Sprintf("%s 失败（HTTP %d）：%s", map[bool]string{true: "批准", false: "驳回"}[approve], resp.StatusCode, strings.TrimSpace(string(b)))))
 	}
 	return nil
 }
