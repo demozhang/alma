@@ -31,3 +31,23 @@ func TestCosDigestPrompt(t *testing.T) {
 		}
 	}
 }
+
+func TestCosPalFilter(t *testing.T) {
+	items := []cosPalItem{
+		{key: "wb", label: "工作台"},
+		{key: "refresh", label: "刷新当前数据"},
+		{key: "digest", label: "深挖今天（开协作房间）"},
+	}
+	if got := cosPalFilter(items, ""); len(got) != 3 {
+		t.Fatalf("空查询应全返回，got %d", len(got))
+	}
+	if got := cosPalFilter(items, "刷新"); len(got) != 1 || got[0].key != "refresh" {
+		t.Fatalf("子串匹配失败：%v", got)
+	}
+	if got := cosPalFilter(items, "DIGEST"); len(got) != 1 || got[0].key != "digest" {
+		t.Fatalf("key 大小写不敏感匹配失败：%v", got)
+	}
+	if got := cosPalFilter(items, "不存在的命令"); len(got) != 0 {
+		t.Fatalf("无匹配应空：%v", got)
+	}
+}
