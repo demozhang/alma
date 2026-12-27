@@ -186,11 +186,9 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 			ui.Text(c, orDash(it.Channel)+" · "+cosalertsTime(it.CreatedAt)).
 				FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 		})
+		// 创始人 2026-12-27「能处理的就在这个桌面端处理 不在跳转到web」：
+		// 上下文就地全文展开（API 无频道历史端点，全文即全部可得上下文，不编 surrounds）。
 		ui.Text(c, it.Text).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-			Margin(4, 0, 0, 0).MaxLines(3).Wrap()
-		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
-			ui.Button(c.Key(s.key("mention-console-"+it.ID)), "去控制台看上下文").Shrink(0).
-				OnClick(func() { a.OpenCosConsoleWindow() })
-		})
+			Margin(4, 0, 0, 0).Wrap()
 	})
 }

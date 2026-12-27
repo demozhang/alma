@@ -370,6 +370,22 @@ func (c *cosClient) approvalsByStatus(status string) ([]cosApproval, error) {
 	return out, nil
 }
 
+// doAction 通用写口：服务端提供的 actions[]（inbox/通知）在客户端渲染成按钮后
+// 由这里执行（两步确认在调用方）。错误口径同 decide（HTTP 码+body 摘要如实）。
+func (c *cosClient) doAction(method, endpoint string, body map[string]any) error {
+	b, _ := json.Marshal(body)
+	resp, err := c.do(method, endpoint, b)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 400))
+		return fmt.Errorf("%s 失败（HTTP %d）：%s", method, resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return nil
+}
+
 // decide 批准/驳回一张审批。
 func (c *cosClient) decide(id string, approve bool, reason string) error {
 	verb := "approve"

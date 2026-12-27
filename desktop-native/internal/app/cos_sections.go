@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,6 +82,18 @@ type cosInboxItem struct {
 	Priority        int    `json:"priority"`
 	AgeMinutes      int    `json:"age_minutes"`
 	DraftApprovalID string `json:"draft_approval_id"`
+	// Actions 服务端提供的处置动作（inbox items[].actions[] 真值 2026-12-27 实测：
+	// {label, method, endpoint, body}）。创始人 2026-12-27「能处理的就在这个桌面端
+	// 处理 不在跳转到web」：客户端按列表渲染按钮+两步确认，确认后 POST 并重拉。
+	Actions []cosInboxAction `json:"actions"`
+}
+
+// cosInboxAction 服务端驱动的动作描述（见 cosInboxItem.Actions）。
+type cosInboxAction struct {
+	Label    string         `json:"label"`
+	Method   string         `json:"method"`
+	Endpoint string         `json:"endpoint"`
+	Body     map[string]any `json:"body"`
 }
 
 type cosInbox struct {
@@ -233,7 +246,10 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		})
 		// 主体：导航 | 内容（MinWidth(0)：Grow Row 缺它会保 min-content 宽顶出窗口右缘，创始人 2026-12-27 真机报）
 		ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Children(func() {
-			a.cosNavRail(c, s, p)
+			// 默认模式分区菜单在左工作区（cosSidebarNav）；herdr 侧栏模式左栏没位置才留视图内导航。
+			if a.hdsSidebarOn() {
+				a.cosNavRail(c, s, p)
+			}
 			ui.Column(c.Key("cos-content")).Grow(1).MinWidth(0).FillHeight().Clip().Children(func() {
 				switch s.section {
 				case cosSecTodo:
@@ -278,38 +294,67 @@ func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	nav := ui.Column(c.Key("cos-nav")).Shrink(0).Width(132).FillHeight().Padding(8, 6, 8, 8).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
 	nav.Children(func() {
-		a.cosNavRow(c, s, p, cosSecApprovals, "审批", len(s.approvals))
-		l2 := 0
-		if s.inbox != nil {
-			l2 = cosTodoBadgeCount(s.inbox.Levels, s.inbox.Items)
+		cosNavEntries(s, func(sec, label string, badge int) {
+			a.cosNavRow(c, s, p, sec, label, badge)
+		})
+	})
+}
+
+// cosNavEntries 九分区按序回调（左工作区菜单与 herdr 视图内导航共用，角标口径单源）：
+// 审批=待批数；待办=L2+三桶去重（cosTodoBadgeCount）；提及我=未读提及（打开分区清零，
+// 本地已读记忆见 cos_mentions_read.go）；报警=失败巡检数；其余无角标。
+func cosNavEntries(s *cosPanel, add func(sec, label string, badge int)) {
+	add(cosSecApprovals, "审批", len(s.approvals))
+	l2 := 0
+	if s.inbox != nil {
+		l2 = cosTodoBadgeCount(s.inbox.Levels, s.inbox.Items)
+	}
+	add(cosSecTodo, "待办", l2)
+	mt, _ := s.client.tenantInfo()
+	unread := 0
+	if mst := cosmentionsGetState(); mst.data != nil && mst.tenant == mt {
+		ids := make([]string, 0, len(mst.data.Items))
+		for _, it := range mst.data.Items {
+			ids = append(ids, it.ID)
 		}
-		a.cosNavRow(c, s, p, cosSecTodo, "待办", l2)
-		// 提及我角标=未读提及数（2026-12-28 创始人点名下沿；口径注释同步补一条）：
-		// 只算当前租户已拉到的数据；打开分区即清零（本地已读记忆，见 cos_mentions_read.go）。
-		mt, _ := s.client.tenantInfo()
-		unread := 0
-		if mst := cosmentionsGetState(); mst.data != nil && mst.tenant == mt {
-			ids := make([]string, 0, len(mst.data.Items))
-			for _, it := range mst.data.Items {
-				ids = append(ids, it.ID)
+		unread = cosUnreadCount(cosReadsGet().readsFor(mt), ids)
+	}
+	add(cosSecMentions, "提及我", unread)
+	add(cosSecBrief, "今日运营", 0)
+	add(cosSecKPI, "运营 KPI", 0)
+	add(cosSecOrders, "订单监控", 0)
+	ab := 0
+	if st := cosalertsSt; st != nil && st.data != nil {
+		for _, n := range st.data.Wf.Notifications {
+			if n.Status != "ok" {
+				ab++
 			}
-			unread = cosUnreadCount(cosReadsGet().readsFor(mt), ids)
 		}
-		a.cosNavRow(c, s, p, cosSecMentions, "提及我", unread)
-		a.cosNavRow(c, s, p, cosSecBrief, "今日运营", 0)
-		a.cosNavRow(c, s, p, cosSecKPI, "运营 KPI", 0)
-		a.cosNavRow(c, s, p, cosSecOrders, "订单监控", 0)
-		ab := 0 // 报警通知角标：失败巡检数（cos_alerts.go）
-		if st := cosalertsSt; st != nil && st.data != nil {
-			for _, n := range st.data.Wf.Notifications {
-				if n.Status != "ok" {
-					ab++
-				}
-			}
-		}
-		a.cosNavRow(c, s, p, cosSecAlerts, "报警通知", ab)
-		a.cosNavRow(c, s, p, cosSecLearning, "学习闭环", 0)
-		a.cosNavRow(c, s, p, cosSecLedger, "决策账", 0)
+	}
+	add(cosSecAlerts, "报警通知", ab)
+	add(cosSecLearning, "学习闭环", 0)
+	add(cosSecLedger, "决策账", 0)
+}
+
+// cosSidebarNav 左工作区分区菜单（创始人 2026-12-27「这个功能菜单是不是放在左面工作区？
+// 这个说过了」）：COS 视图活跃时左栏显示分区列表（替代对话列表），视图内二级导航
+// 在默认模式撤掉（herdr 侧栏模式左栏是代理列表没位置，保留视图内导航）。
+func (a *App) cosSidebarNav(c *ui.Context, p *theme.Palette) {
+	s := cosMainSt
+	if s == nil {
+		return
+	}
+	ui.Row(c).FillWidth().Shrink(0).Padding(10, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "承诺 OS").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1)
+		ui.Button(c, "返回对话").Key("cos-sb-back").Shrink(0).
+			OnClick(func() { a.navigate("") })
+	})
+	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+		ui.Column(c).FillWidth().Padding(4, 8, 10, 8).Children(func() {
+			cosNavEntries(s, func(sec, label string, badge int) {
+				a.cosNavRow(c, s, p, sec, label, badge)
+			})
+		})
 	})
 }
 
@@ -771,6 +816,34 @@ func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	})
 }
 
+// cosInboxDoAction 两步确认后执行一条服务端提供的动作：POST endpoint+body，
+// 成功重拉 inbox 并如实报结果；失败显示错误不假装成功。
+func (a *App) cosInboxDoAction(s *cosPanel, act cosInboxAction) {
+	a.cosMutateState(s, func() { s.note = act.Label + " 执行中…" })
+	go func() {
+		err := s.client.doAction(act.Method, act.Endpoint, act.Body)
+		a.cosMutateState(s, func() {
+			if err != nil {
+				s.note = ""
+				s.inboxErr = act.Label + " 失败：" + err.Error()
+				return
+			}
+			s.note = act.Label + " 已完成"
+			s.inboxErr = ""
+		})
+		if err == nil {
+			go func() {
+				in, e := s.client.inbox()
+				a.cosMutateState(s, func() {
+					if e == nil {
+						s.inbox = in
+					}
+				})
+			}()
+		}
+	}()
+}
+
 func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.Palette) {
 	l2 := it.Bucket == "stuck" || it.Priority >= 3
 	notify := cosTodoNotifyBuckets[it.Bucket] // 三桶标签（空=非通知桶）
@@ -815,11 +888,28 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 			// 桶名用中文（基准：raw 字段名不上屏）；未知桶如实原样。
 			ui.Text(c, fmt.Sprintf("%s · %s 前", cosTodoBucketLabel(it.Bucket), cosAgeLabel(it.AgeMinutes))).
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			if notify != "" {
-				// 2'7：三桶的回复/接力/复核动作都是写操作——客户端不做（只读线），
-				// 「去处理」开控制台对应位置（actions[] 的 POST 端点不在客户端调）。
-				ui.Button(c.Key(s.key("todo-console-"+it.RefID)), "去处理").Shrink(0).Margin(8, 0, 0, 0).
-					OnClick(func() { a.OpenCosConsoleWindow() })
+			// 服务端提供的处置动作按列表渲染（两步确认；旧「去处理开控制台」撤掉——
+			// 创始人 2026-12-27「能处理的就在这个桌面端处理 不在跳转到web」）。
+			for i, act := range it.Actions {
+				if act.Endpoint == "" || act.Method == "" {
+					continue
+				}
+				confKey := "todo-act-" + it.RefID + "-" + strconv.Itoa(i)
+				conf := cosapprUI().expanded[confKey]
+				label := act.Label
+				if conf {
+					label = "确认：" + act.Label + "？"
+				}
+				ui.Button(c.Key(s.key(confKey)), label).Shrink(0).Margin(8, 0, 0, 0).
+					OnClick(func() {
+						ast := cosapprUI()
+						if !conf {
+							ast.expanded[confKey] = true // 第一步：进入确认态
+							return
+						}
+						delete(ast.expanded, confKey) // 第二步：执行
+						a.cosInboxDoAction(s, act)
+					})
 			}
 			if it.DraftApprovalID != "" {
 				ui.Button(c, "去审批").Key("todo-go-" + it.RefID).OnClick(func() {
