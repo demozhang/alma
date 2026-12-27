@@ -136,3 +136,28 @@ func TestCosBoardInitColOff(t *testing.T) {
 		t.Fatal("nil instances must yield empty map")
 	}
 }
+
+func TestCosBoardMentionDraft(t *testing.T) {
+	in := cosBoardInstance{WorkflowName: "R10 部分发货未发齐闭环", ObjectID: "10270", CurrentStepName: "运营确认剩余发货/拆批计划"}
+	got := cosBoardMentionDraft(in)
+	want := "@盛包仓管 请跟进：R10 部分发货未发齐闭环 · 单号 10270（当前步骤：运营确认剩余发货/拆批计划） —— 承诺 OS 流程看板"
+	if got != want {
+		t.Fatalf("draft=%q\nwant %q", got, want)
+	}
+	// 空名回退规则号；空步骤不拼括号。
+	in2 := cosBoardInstance{RuleID: "R4", ObjectID: "X1"}
+	if got := cosBoardMentionDraft(in2); got != "@盛包仓管 请跟进：R4 · 单号 X1 —— 承诺 OS 流程看板" {
+		t.Fatalf("fallback draft=%q", got)
+	}
+}
+
+func TestCosAskRuleJumpToBoard(t *testing.T) {
+	for _, r := range []string{"R1", "R2", "R3", "R4", "R5", "R7", "R8", "R9", "R10", "R11"} {
+		if got := cosAskRuleJump(r); got != cosSecBoard {
+			t.Fatalf("%s → %q, want board", r, got)
+		}
+	}
+	if got := cosAskRuleJump("R6"); got != "" {
+		t.Fatalf("R6 has no workflow template, want no jump, got %q", got)
+	}
+}
