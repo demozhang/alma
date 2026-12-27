@@ -120,6 +120,11 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 		if _, err := s.client.cosAlerts(); cosAvailHiddenByErr(err) {
 			hidden[cosSecAlerts] = true
 		}
+		// 流程看板与报警通知同数据源（app-plugins/shengbao-waylink/workflows）：
+		// alerts 被裁则看板同裁，不再重复探一次。
+		if hidden[cosSecAlerts] {
+			hidden[cosSecBoard] = true
+		}
 		if _, err := s.client.mentions(100); cosAvailHiddenByErr(err) {
 			hidden[cosSecMentions] = true
 		}
