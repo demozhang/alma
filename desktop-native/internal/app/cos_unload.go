@@ -79,6 +79,14 @@ type cosUnloadState struct {
 	msgErr     string
 	msgs       []cosIntakeMsg
 	msgLoaded  bool
+	// ③ 按车牌确认（手动，cos_unload_plate.go）
+	plateIn      string
+	platePrev    *cosUnloadPreview
+	platePrevNo  string // 预览时的车牌（改了车牌=预览失效）
+	plateBusy    bool
+	plateSubBusy bool
+	plateErr     string
+	plateResult  *cosUnloadIntentResult
 }
 
 var cosUnloadSt *cosUnloadState
@@ -385,10 +393,29 @@ func (a *App) cosUnloadPanel(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				})
 				ui.Text(c, orDash(r.ReplyText)).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).
 					Margin(4, 0, 0, 0).Wrap()
+				if cosUnloadCanManualHint(r.Outcome) {
+					// 照片 OCR 任务对不上/未知车牌 → 提示改用手动车牌确认，把 OCR 出的车牌带过去。
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+						hint := "可改用手动车牌确认"
+						if pn := strings.TrimSpace(r.Links.PlateNo); pn != "" {
+							hint += "（已带入 " + pn + "）"
+						}
+						mb := ui.ButtonBase(c.Key("unload-to-manual")).Shrink(0).Label(hint + " ▸")
+						mb.Children(func() { ui.Text(c, hint+" ▸").FontSize(textXs).TextColor(p.Primary) })
+						if mb.Clicked() {
+							if pn := strings.TrimSpace(r.Links.PlateNo); pn != "" {
+								st.plateIn = pn
+							}
+							st.platePrev, st.platePrevNo, st.plateErr, st.plateResult = nil, "", "", nil
+						}
+					})
+				}
 			})
 		}
-		// ② 客户群最近来料（只读）
-		ui.Text(c, "② 客户群最近来料（只读）").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 0, 0)
+		// ③ 按车牌确认（手动）：车牌输入 → 只读预览 → 发起卸货确认（生成待批）。
+		a.cosUnloadPlateSection(c, s, p)
+		// ③ 客户群最近来料（只读）
+		ui.Text(c, "③ 客户群最近来料（只读）").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 0, 0)
 		if st.msgErr != "" {
 			cosErrLine(c, p, st.msgErr)
 		}

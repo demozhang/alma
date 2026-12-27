@@ -4,6 +4,7 @@ package app
 
 import (
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -47,5 +48,40 @@ func TestCosUnloadAddImageLimits(t *testing.T) {
 	st2.addImage("big.jpg", huge)
 	if len(st2.images) != 0 || st2.err == "" {
 		t.Fatalf("超 8MB 应拒绝：n=%d err=%q", len(st2.images), st2.err)
+	}
+}
+
+func TestCosUnloadCanManualHint(t *testing.T) {
+	for _, out := range []string{"no_task_for_plate", "plate_unknown"} {
+		if !cosUnloadCanManualHint(out) {
+			t.Fatalf("%s 应给「改用手牌确认」入口", out)
+		}
+	}
+	for _, out := range []string{"unload_pending_confirmation", "no_plate", "ok", ""} {
+		if cosUnloadCanManualHint(out) {
+			t.Fatalf("%s 不该给改手牌入口", out)
+		}
+	}
+}
+
+func TestCosIntentErr(t *testing.T) {
+	// RFC7807 体：detail + code 原样展示
+	err := cosIntentErr(403, []byte(`{"code":"FEATURE_NOT_AVAILABLE","detail":"当前工作区未启用该功能。"}`))
+	if err == nil || !strings.Contains(err.Error(), "FEATURE_NOT_AVAILABLE") || !strings.Contains(err.Error(), "当前工作区未启用该功能") {
+		t.Fatalf("403 detail 应原样：%v", err)
+	}
+	var he *cosHTTPError
+	if !errors.As(err, &he) || he.Status != 403 {
+		t.Fatalf("应类型化 403：%v", err)
+	}
+	// 409 不可确认
+	err = cosIntentErr(409, []byte(`{"code":"INTENT_NOT_ELIGIBLE","detail":"车牌 鲁B40047T 当前没有在跑的卸货任务可标"}`))
+	if err == nil || !strings.Contains(err.Error(), "INTENT_NOT_ELIGIBLE") {
+		t.Fatalf("409 detail 应原样：%v", err)
+	}
+	// 非 JSON 体：原文兜底
+	err = cosIntentErr(500, []byte("boom"))
+	if err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("非 JSON 体应原文兜底：%v", err)
 	}
 }
