@@ -262,7 +262,7 @@ func TestE2EN3aReply(t *testing.T) {
 	mt.RightClickAt(r.X+30, r.Y+r.H/2)
 	h.until("menu 3", 2*time.Second, func() bool { return h.a.n3a.menu != nil })
 	mt.ClickAt(n3aMenuItemAt(t, h, "Reply"))
-	h.until("strip", 2*time.Second, func() bool { return mt.HasText("Replying to Alma") })
+	h.until("strip", 2*time.Second, func() bool { return mt.HasText("Replying to Orvia") })
 	excerpt := "Options Option A is **faster**. Option B is cheaper."
 	if !mt.HasText(excerpt) {
 		t.Fatalf("strip excerpt; texts %q", mt.Texts())
@@ -273,26 +273,26 @@ func TestE2EN3aReply(t *testing.T) {
 
 	// Escape in the composer cancels the reply.
 	mt.Key(0, ui.KeyEscape)
-	h.until("strip gone", 2*time.Second, func() bool { return !mt.HasText("Replying to Alma") })
+	h.until("strip gone", 2*time.Second, func() bool { return !mt.HasText("Replying to Orvia") })
 	// The cancel button does too.
 	mt.RightClickAt(r.X+30, r.Y+r.H/2)
 	h.until("menu 4", 2*time.Second, func() bool { return h.a.n3a.menu != nil })
 	mt.ClickAt(n3aMenuItemAt(t, h, "Reply"))
-	h.until("strip 2", 2*time.Second, func() bool { return mt.HasText("Replying to Alma") })
+	h.until("strip 2", 2*time.Second, func() bool { return mt.HasText("Replying to Orvia") })
 	mt.ClickAt(d6Center(n3aFind(t, mt, "Cancel reply")))
-	h.until("strip gone 2", 2*time.Second, func() bool { return !mt.HasText("Replying to Alma") })
+	h.until("strip gone 2", 2*time.Second, func() bool { return !mt.HasText("Replying to Orvia") })
 
 	// Reply and send.
 	mt.RightClickAt(r.X+30, r.Y+r.H/2)
 	h.until("menu 5", 2*time.Second, func() bool { return h.a.n3a.menu != nil })
 	mt.ClickAt(n3aMenuItemAt(t, h, "Reply"))
-	h.until("strip 3", 2*time.Second, func() bool { return mt.HasText("Replying to Alma") })
+	h.until("strip 3", 2*time.Second, func() bool { return mt.HasText("Replying to Orvia") })
 	h.settle(200 * time.Millisecond)
 	mt.Type("Go with B")
 	mt.Key(0, ui.KeyEnter)
 	h.until("answer", 30*time.Second, func() bool { return mt.HasText("Done. The forecast says sunny all week.") })
 	h.until("idle", 20*time.Second, func() bool { return !h.a.generating[h.main] })
-	if mt.HasText("Replying to Alma") {
+	if mt.HasText("Replying to Orvia") {
 		t.Fatal("the strip stays after sending")
 	}
 	th, err := h.c.Thread(context.Background(), h.main)
@@ -314,10 +314,10 @@ func TestE2EN3aReply(t *testing.T) {
 	}
 	// The sent bubble's quote, after the server's own copy replaced the optimistic one.
 	h.settle(500 * time.Millisecond)
-	if len(d6Uniq(mt, "Alma: "+excerpt)) == 0 {
+	if len(d6Uniq(mt, "Orvia: "+excerpt)) == 0 {
 		t.Fatalf("no quote; texts %q", mt.Texts())
 	}
-	q := d6Uniq(mt, "Alma: "+excerpt)[0]
+	q := d6Uniq(mt, "Orvia: "+excerpt)[0]
 	g := n3aFind(t, mt, "Go with B")
 	if q.Y+q.H > g.Y+1 {
 		t.Fatalf("quote %v should sit above the bubble %v", q, g)
@@ -344,7 +344,7 @@ func TestE2EN3aReplyJump(t *testing.T) {
 	mt := h.mt
 	n3aOpen(h, "Booked, as you asked earlier.")
 	h.until("quotes", 5*time.Second, func() bool {
-		return mt.HasText("Alma: The cheapest flight is 420 on Friday.") && mt.HasText("Something deleted")
+		return mt.HasText("Orvia: The cheapest flight is 420 on Friday.") && mt.HasText("Something deleted")
 	})
 	if mt.HasText("Filler question 0") {
 		t.Skip("the window shows the whole thread: nothing to jump to")
@@ -355,7 +355,7 @@ func TestE2EN3aReplyJump(t *testing.T) {
 	if len(d6Uniq(mt, "You: Something deleted")) != 0 {
 		t.Fatal("a quote whose original is gone should not be a button")
 	}
-	q := d6Uniq(mt, "Alma: The cheapest flight is 420 on Friday.")
+	q := d6Uniq(mt, "Orvia: The cheapest flight is 420 on Friday.")
 	mt.ClickAt(d6Center(q[len(q)-1]))
 	h.until("scrolled", 5*time.Second, func() bool {
 		r, ok := mt.Find("The cheapest flight is 420 on Friday.")

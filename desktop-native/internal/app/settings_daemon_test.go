@@ -116,7 +116,7 @@ func TestSettingsDaemonToggleOnAndOffHandoff(t *testing.T) {
 		keychainService: func() string { return "com.yetone.alma" },
 		buildSpec: func(p int, appVersion, keychainService string) (daemon.Spec, error) {
 			return daemon.Spec{
-				Program: "/Applications/Alma.app/Contents/Resources/alma-server/go/alma-server",
+				Program: "/Applications/Orvia.app/Contents/Resources/alma-server/go/alma-server",
 				Port:    p,
 				DataDir: "/Users/test/Library/Application Support/alma",
 				Env: map[string]string{
@@ -216,7 +216,7 @@ func TestSettingsDaemonEnableRollbackOnFailure(t *testing.T) {
 		appVersion:           func() string { return "0.4.2752" },
 		keychainService:      func() string { return "com.yetone.alma" },
 		buildSpec: func(p int, appVersion, keychainService string) (daemon.Spec, error) {
-			return daemon.Spec{Program: "/Applications/Alma.app/alma-server", Port: p}, nil
+			return daemon.Spec{Program: "/Applications/Orvia.app/alma-server", Port: p}, nil
 		},
 		writeConfig: func(spec daemon.Spec) (string, error) { return "/tmp/test.plist", nil },
 		install: func(spec daemon.Spec) error {

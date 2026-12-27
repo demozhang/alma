@@ -22,7 +22,7 @@ func TestBotDMHerdrCards(t *testing.T) {
 	dm := "th_bot_dm_herdr"
 	a := New()
 	a.botsEnsureMaps()
-	a.bots.bots = []api.BotProfile{{ID: "alma", Slug: "alma", Name: "Alma", Color: "#d97757", DmThreadID: &dm, Enabled: true}}
+	a.bots.bots = []api.BotProfile{{ID: "alma", Slug: "alma", Name: "Orvia", Color: "#d97757", DmThreadID: &dm, Enabled: true}}
 	t.Cleanup(a.Close)
 	st := &herdr.State{HerdrOnline: true, Live: true, Connected: true, Snapshot: herdr.Snapshot{
 		Workspaces: []herdr.Workspace{{ID: "w2", Label: "alma"}},
@@ -44,7 +44,7 @@ func TestBotDMHerdrCards(t *testing.T) {
 	}
 	base := time.Date(2026, 12, 22, 20, 34, 0, 0, time.UTC)
 	ts := a.state(dm)
-	ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: dm, Title: "Alma"}}
+	ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: dm, Title: "Orvia"}}
 	report := botIMMsgAt(t, "b5", "assistant", base.Add(9*time.Minute), map[string]any{"type": "text", "text": "那个 chat 做完了"})
 	if err := json.Unmarshal([]byte(`{"personal":{"type":"message","status":"done","herdrPaneId":"hc:t9b","herdrWorkspaceId":"w2"}}`), &report.Metadata); err != nil {
 		t.Fatal(err)

@@ -102,7 +102,7 @@ func TestE2EDqDiffQuote(t *testing.T) {
 				t.Fatalf("herdr composer quote %+v", d.quote)
 			}
 			if a.tk.quote != nil {
-				t.Error("the quote went to Alma's composer, which the herdr page does not show")
+				t.Error("the quote went to Orvia's composer, which the herdr page does not show")
 			}
 			shot(t, tt, name("2-line-card"))
 			d.quote = nil

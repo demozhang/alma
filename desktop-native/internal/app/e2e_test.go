@@ -24,7 +24,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/ledger"
 )
 
-const fakeReply = "Hello from **native** Alma. Here is a list:\n\n1. one\n2. two\n\n```go\nfmt.Println(\"hi\")\n```\n\n- alpha\n- beta\n"
+const fakeReply = "Hello from **native** Orvia. Here is a list:\n\n1. one\n2. two\n\n```go\nfmt.Println(\"hi\")\n```\n\n- alpha\n- beta\n"
 
 // fakeLLM serves /v1/chat/completions (streaming and not) and /v1/models.
 func fakeLLM(t *testing.T) string {

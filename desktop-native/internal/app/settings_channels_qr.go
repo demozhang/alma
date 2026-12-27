@@ -303,7 +303,7 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 		chCard(c.Key("fs-bot"), p, sgStackY, func() {
 			chBrandHeader(c, p, chBrandFeishu, 20, sgInlineX, q("bot", "{{brand}} Bot", "brand", brandName))
 			ui.Column(c).Gap(sgStackY).Children(func() {
-				if chSwitchRow(c, p, q("enableBot", "Enable {{brand}} Bot", "brand", brandName), q("enableBotDescription", "Connect Alma to {{region}} for messaging", "region", region), on, nil) {
+				if chSwitchRow(c, p, q("enableBot", "Enable {{brand}} Bot", "brand", brandName), q("enableBotDescription", "Connect Orvia to {{region}} for messaging", "region", region), on, nil) {
 					chUpdate(s, brand, "enabled", !on)
 				}
 				if !on {

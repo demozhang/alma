@@ -134,7 +134,7 @@ func TestClientOnlySettings(t *testing.T) {
 		t.Fatalf("sections %q, want %q", tabs, want)
 	}
 	for tab, text := range map[string]string{
-		"general": "Run Alma on this computer", "ui": "Font Size", "themeConfig": "Dark Themes",
+		"general": "Run Orvia on this computer", "ui": "Font Size", "themeConfig": "Dark Themes",
 		"keybindings": "Send Message", "network": "Remote computers", "about": "Current version",
 	} {
 		r.sw = settingsWindow{}
@@ -207,7 +207,7 @@ func TestClientOnlySettingsWithoutARow(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	row.wait(t, "the row", func() bool { gd1Frames(tt); return tt.HasText("Run Alma on this computer") })
+	row.wait(t, "the row", func() bool { gd1Frames(tt); return tt.HasText("Run Orvia on this computer") })
 }
 
 // The row's writes keep their order, and one made while another runs goes

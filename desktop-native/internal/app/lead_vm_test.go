@@ -213,7 +213,7 @@ func TestLeadCardText(t *testing.T) {
 		t.Fatalf("meta %q %q %q", b, s, a)
 	}
 	ch = api.LeadChild{Agent: "alma", State: "working"}
-	if b, s, a := leadMeta(ch, now); b != "Alma · " || s != "Working" || a != "" {
+	if b, s, a := leadMeta(ch, now); b != "Orvia · " || s != "Working" || a != "" {
 		t.Fatalf("meta here %q %q %q", b, s, a)
 	}
 	if leadTitle("  ") != "Untitled" || leadTitle(" Fix ") != "Fix" {
@@ -236,7 +236,7 @@ func TestLeadBanners(t *testing.T) {
 		},
 	}
 	bs := leadBanners(l)
-	want := []string{"Led by Ship 1.2", "Continued from Untitled", "Continued in Fix build · Claude Code on Mac mini", "Continued in Notes · Alma"}
+	want := []string{"Led by Ship 1.2", "Continued from Untitled", "Continued in Fix build · Claude Code on Mac mini", "Continued in Notes · Orvia"}
 	if len(bs) != len(want) {
 		t.Fatalf("banners %+v", bs)
 	}
@@ -294,7 +294,7 @@ func TestLeadHandoffChoices(t *testing.T) {
 
 func TestLeadAllAgentsAndPerComputerChoices(t *testing.T) {
 	wantLabels := map[string]string{
-		"alma":     "Alma",
+		"alma":     "Orvia",
 		"claude":   "Claude Code",
 		"codex":    "Codex",
 		"pi":       "pi",
@@ -320,7 +320,7 @@ func TestLeadAllAgentsAndPerComputerChoices(t *testing.T) {
 
 	tg := &api.LeadTargets{
 		Agents: []api.LeadTargetAgent{
-			{ID: "alma", Label: "Alma", Installed: true},
+			{ID: "alma", Label: "Orvia", Installed: true},
 			{ID: "claude", Label: "Claude Code", Installed: true},
 			{ID: "omp", Label: "omp", Installed: true},
 			{ID: "opencode", Label: "OpenCode", Installed: false},

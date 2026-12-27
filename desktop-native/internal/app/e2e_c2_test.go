@@ -143,10 +143,10 @@ func TestE2EC2Units(t *testing.T) {
 
 	// Prompt apps.
 	icon := "🚀"
-	if got := c2PaRunnerTitle(&api.QwPaApp{Name: "Translate", Icon: &icon}); got != "🚀 Translate - Alma" {
+	if got := c2PaRunnerTitle(&api.QwPaApp{Name: "Translate", Icon: &icon}); got != "🚀 Translate - Orvia" {
 		t.Errorf("title %q", got)
 	}
-	if got := c2PaRunnerTitle(&api.QwPaApp{Name: "Notes"}); got != "📝 Notes - Alma" {
+	if got := c2PaRunnerTitle(&api.QwPaApp{Name: "Notes"}); got != "📝 Notes - Orvia" {
 		t.Errorf("title %q", got)
 	}
 	if k1, k2 := c2PaRunnerKey("x"), c2PaRunnerKey("x"); k1 == k2 || !strings.HasPrefix(k1, "x-") {

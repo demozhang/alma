@@ -110,13 +110,13 @@ func TestHdsMergeHeld(t *testing.T) {
 	a.settingsTree = map[string]any{"ui": map[string]any{"sidebarMergeAgents": true}}
 	a.navigate("t1")
 	if a.hdsMergeHeld() {
-		t.Fatal("held on an Alma thread")
+		t.Fatal("held on an Orvia thread")
 	}
 	// From the Herdr side's own list: no hold.
 	a.hds.mergeStay = false
 	a.ux3Open(ux3Target{Host: herdr.LocalHostID, Pane: "p2"})
 	if a.hdsMergeHeld() || !a.hdsSidebarOn() || a.hdsShownSide() != hdsSideHerdr {
-		t.Fatal("an agent opened from the Herdr side turned the sidebar to Alma's")
+		t.Fatal("an agent opened from the Herdr side turned the sidebar to Orvia's")
 	}
 }
 
@@ -185,11 +185,11 @@ func TestHdsAutoSwitchSidebarSetting(t *testing.T) {
 	a.navigate("t1")
 	a.leadOpen(api.LeadOpen{Pane: "p1"})
 	if !a.hdsOn() || !a.hdsSidebarOn() || a.hdsShownSide() != hdsSideHerdr {
-		t.Fatalf("default on Alma->Herdr: on=%v sidebar=%v shown=%d", a.hdsOn(), a.hdsSidebarOn(), a.hdsShownSide())
+		t.Fatalf("default on Orvia->Herdr: on=%v sidebar=%v shown=%d", a.hdsOn(), a.hdsSidebarOn(), a.hdsShownSide())
 	}
 	a.leadOpen(api.LeadOpen{ThreadID: "t1"})
 	if a.hdsOn() || a.hdsSidebarOn() || a.hdsShownSide() != hdsSideAlma {
-		t.Fatalf("default on Herdr->Alma: on=%v sidebar=%v shown=%d", a.hdsOn(), a.hdsSidebarOn(), a.hdsShownSide())
+		t.Fatalf("default on Herdr->Orvia: on=%v sidebar=%v shown=%d", a.hdsOn(), a.hdsSidebarOn(), a.hdsShownSide())
 	}
 
 	// Turned off: Herdr -> Alma opens the Alma thread while keeping Herdr's sidebar.
@@ -206,7 +206,7 @@ func TestHdsAutoSwitchSidebarSetting(t *testing.T) {
 		t.Fatalf("current = %q, want t1", a.current)
 	}
 	if !a.hdsSidebarOn() || a.hdsShownSide() != hdsSideHerdr || a.hdsSideHold() != hdsHoldHerdr {
-		t.Fatalf("off Herdr->Alma should hold Herdr sidebar: sidebar=%v shown=%d hold=%d", a.hdsSidebarOn(), a.hdsShownSide(), a.hdsSideHold())
+		t.Fatalf("off Herdr->Orvia should hold Herdr sidebar: sidebar=%v shown=%d hold=%d", a.hdsSidebarOn(), a.hdsShownSide(), a.hdsSideHold())
 	}
 	// Opening a Herdr pane again clears hold and stays on Herdr.
 	a.hdsOpenPane(herdr.LocalHostID, "p2")
@@ -218,14 +218,14 @@ func TestHdsAutoSwitchSidebarSetting(t *testing.T) {
 	a.hds.sideHold = hdsHoldNone
 	a.navigate("t1")
 	if a.hdsSidebarOn() || a.hdsShownSide() != hdsSideAlma {
-		t.Fatalf("starting on Alma: sidebar=%v shown=%d", a.hdsSidebarOn(), a.hdsShownSide())
+		t.Fatalf("starting on Orvia: sidebar=%v shown=%d", a.hdsSidebarOn(), a.hdsShownSide())
 	}
 	a.leadOpen(api.LeadOpen{Pane: "p3"})
 	if a.cvRoute() != herdr.PaneRoute(herdr.LocalHostID, "p3") {
 		t.Fatalf("route = %q, want p3", a.cvRoute())
 	}
 	if a.hdsSidebarOn() || a.hdsShownSide() != hdsSideAlma || a.hdsSideHold() != hdsHoldAlma {
-		t.Fatalf("off Alma->Herdr should hold Alma sidebar: sidebar=%v shown=%d hold=%d", a.hdsSidebarOn(), a.hdsShownSide(), a.hdsSideHold())
+		t.Fatalf("off Orvia->Herdr should hold Orvia sidebar: sidebar=%v shown=%d hold=%d", a.hdsSidebarOn(), a.hdsShownSide(), a.hdsSideHold())
 	}
 	// Explicit release switches sidebar to match the open Herdr pane.
 	a.hds.sideHold = hdsHoldNone

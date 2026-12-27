@@ -83,10 +83,10 @@ func TestA2ReadyCopy(t *testing.T) {
 	if ti, _ := a2ReadyCopy("zh-CN", "1.2.3"); !strings.Contains(ti, "1.2.3") || !strings.Contains(ti, "已下载") {
 		t.Errorf("zh: %q", ti)
 	}
-	if ti, b := a2ReadyCopy("en", "1.2.3"); ti != "Alma v1.2.3 is ready" || b != "Restart Alma to finish updating." {
+	if ti, b := a2ReadyCopy("en", "1.2.3"); ti != "Orvia v1.2.3 is ready" || b != "Restart Orvia to finish updating." {
 		t.Errorf("en: %q %q", ti, b)
 	}
-	if ti, _ := a2SilentCopy("ja", ""); ti != "Alma を更新中" {
+	if ti, _ := a2SilentCopy("ja", ""); ti != "Orvia を更新中" {
 		t.Errorf("ja silent: %q", ti)
 	}
 }

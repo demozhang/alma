@@ -18,12 +18,12 @@ func TestBkStuckPanel(t *testing.T) {
 	a.current = ""
 	tt := ui.NewTester(a.View, 1200, 800)
 	tt.Frame()
-	if !tt.HasText("Starting the Alma server…") || tt.HasText("Retry") {
+	if !tt.HasText("Starting the Orvia server…") || tt.HasText("Retry") {
 		t.Fatalf("before the deadline: %v", tt.Texts())
 	}
 	a.bkOverdue.Store(true)
 	tt.Frame()
-	for _, s := range []string{"The Alma server isn't answering", "Retry", "Open Log Folder"} {
+	for _, s := range []string{"The Orvia server isn't answering", "Retry", "Open Log Folder"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %v", s, tt.Texts())
 		}
@@ -34,7 +34,7 @@ func TestBkStuckPanel(t *testing.T) {
 	a.threadsReady = true
 	a.client = api.NewClient("http://127.0.0.1:1")
 	tt.Frame()
-	if tt.HasText("The Alma server isn't answering") {
+	if tt.HasText("The Orvia server isn't answering") {
 		t.Fatalf("panel with the chats loaded: %v", tt.Texts())
 	}
 
@@ -43,7 +43,7 @@ func TestBkStuckPanel(t *testing.T) {
 	b.SetBackendError(errors.New("alma-server exited during startup: exit status 1"))
 	tb := ui.NewTester(b.View, 1200, 800)
 	tb.Frame()
-	for _, s := range []string{"The Alma server didn't start", "alma-server exited during startup: exit status 1", "Retry", "Open Log Folder"} {
+	for _, s := range []string{"The Orvia server didn't start", "alma-server exited during startup: exit status 1", "Retry", "Open Log Folder"} {
 		if !tb.HasText(s) {
 			t.Fatalf("no %q: %v", s, tb.Texts())
 		}

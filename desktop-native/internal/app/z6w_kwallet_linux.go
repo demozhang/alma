@@ -19,7 +19,7 @@ import (
 const (
 	z6wKWFolder = "Chromium Keys"
 	z6wKWEntry  = "Chromium Safe Storage"
-	z6wKWApp    = "Alma"
+	z6wKWApp    = "Orvia"
 )
 
 var z6wGetenv = os.Getenv

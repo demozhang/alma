@@ -78,7 +78,7 @@ func TestE2EHdsMerge(t *testing.T) {
 		a.navigate("")
 		e.idle(800 * time.Millisecond)
 		if _, ok := tt.Find("Refactor the hosts list"); ok {
-			t.Fatal("off: an agent in Alma's sidebar")
+			t.Fatal("off: an agent in Orvia's sidebar")
 		}
 		shot(t, tt, name("1-off"))
 
@@ -87,7 +87,7 @@ func TestE2EHdsMerge(t *testing.T) {
 		away()
 		e.idle(1200 * time.Millisecond)
 		if _, ok := tt.Find("Notes on the garden"); !ok {
-			t.Fatal("on: Alma's threads gone")
+			t.Fatal("on: Orvia's threads gone")
 		}
 		if _, ok := tt.Find("Refactor the hosts list"); !ok {
 			t.Fatal("on: no agent rows")

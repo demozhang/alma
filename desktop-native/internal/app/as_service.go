@@ -193,7 +193,7 @@ func (a *App) asSetHotkey(hk string) asSnapshot {
 	if !s.supported() {
 		s.mu.Lock()
 		s.hotkey = ""
-		s.err = &asError{"unsupported_platform", "Appshots requires macOS and the Alma Computer Use helper."}
+		s.err = &asError{"unsupported_platform", "Appshots requires macOS and the Orvia Computer Use helper."}
 		s.mu.Unlock()
 		return s.state()
 	}

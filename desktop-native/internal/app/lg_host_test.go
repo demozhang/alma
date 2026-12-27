@@ -338,7 +338,7 @@ func TestLegionRemoteModelsDeployRefsAndEvents(t *testing.T) {
 	models := r.lgAlmaModels("")
 	if !slices.ContainsFunc(models, func(o selOpt) bool { return o.value == "rprov:m1" }) ||
 		slices.ContainsFunc(models, func(o selOpt) bool { return o.value == "lprov:m0" }) {
-		t.Fatalf("lgAlmaModels = %+v", models)
+		t.Fatalf("lgOrviaModels = %+v", models)
 	}
 	sources := r.lgRecruitSources()
 	if !slices.ContainsFunc(sources, func(o selOpt) bool { return o.value == "alma:rt1" && o.label == "Remote chat" }) ||

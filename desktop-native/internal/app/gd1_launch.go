@@ -378,7 +378,7 @@ func (a *App) gd1OpenLaunchTarget() {
 		return
 	}
 	if err := a.gd1OpenRemoteHost(hostID); err != nil {
-		log.Printf("[RemoteLaunch] %s unreachable, opening this computer's Alma: %v", hostID, err)
+		log.Printf("[RemoteLaunch] %s unreachable, opening this computer's Orvia: %v", hostID, err)
 		a.gd1ShowLocal()
 		host := gd1LabelOf(hosts, hostID)
 		if host == "" {
@@ -645,7 +645,7 @@ func (a *App) gd1ConnectClientOnly(hostID, firstErr string) {
 			a.gd1Quit()
 			return true
 		}})
-		opts := mygo.MessageOptions{Type: mygo.MessageInfo, Title: "Alma", Message: copy.noHostMessage, Detail: copy.noHostDetail,
+		opts := mygo.MessageOptions{Type: mygo.MessageInfo, Title: "Orvia", Message: copy.noHostMessage, Detail: copy.noHostDetail,
 			DefaultButton: 0, CancelButton: len(actions) - 1}
 		if hostID != "" {
 			if label == "" {

@@ -39,7 +39,7 @@ func TestSlpLive(t *testing.T) {
 	}
 	slwUser32.NewProc("SetProcessDpiAwarenessContext").Call(^uintptr(0) - 3)
 	tag := strconv.Itoa(os.Getpid())
-	text := slpText{Line: "Alma 远程控制中", Hint: "按住 Esc 显示屏幕"}
+	text := slpText{Line: "Orvia 远程控制中", Hint: "按住 Esc 显示屏幕"}
 
 	// Something to click under the curtain, from another process.
 	log := filepath.Join(dir, "curtain-"+tag+".log")
@@ -48,7 +48,7 @@ func TestSlpLive(t *testing.T) {
 	if err := os.WriteFile(ps, []byte(slwInputTargetPS), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	title := "Alma curtain target " + tag
+	title := "Orvia curtain target " + tag
 	cmd := exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-STA", "-File", ps, title, log, "260", "200")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

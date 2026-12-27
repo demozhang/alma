@@ -90,7 +90,7 @@ func TestHdsSectionsGroupedAndTimeCohesion(t *testing.T) {
 
 	// Workspace difference summary detects mixed workspaces.
 	snap := herdr.Snapshot{Workspaces: []herdr.Workspace{
-		{ID: "w1", Label: "Alma"},
+		{ID: "w1", Label: "Orvia"},
 		{ID: "w2", Label: "Herdr"},
 	}}
 	_, multi := hdsGroupWorkspaceSummary(snap, []hdsUnit{{Lead: cvDone}, {Lead: cvIdleMember}})

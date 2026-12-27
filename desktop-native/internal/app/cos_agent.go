@@ -158,7 +158,7 @@ func (a *App) cosAskEnsureThread(s *cosPanel, section, prompt string, gen int) {
 			if st.gen != gen {
 				return
 			}
-			st.busy, st.err = false, "Alma 服务未就绪，稍后再试"
+			st.busy, st.err = false, "Orvia 服务未就绪，稍后再试"
 		})
 		return
 	}
@@ -232,7 +232,7 @@ func (a *App) cosAskSend(s *cosPanel, section, threadID, text string, atts []str
 	if sock == nil || c == nil {
 		a.cosMutateState(s, func() {
 			if st := cosAskGet(); st.gen == gen {
-				st.pending, st.err = "", "Alma 服务未连接，发送失败"
+				st.pending, st.err = "", "Orvia 服务未连接，发送失败"
 			}
 		})
 		return
@@ -326,7 +326,7 @@ func (a *App) cosAskPickFiles(s *cosPanel) {
 func (a *App) cosAskStop(s *cosPanel, threadID string) {
 	sock := a.socket
 	if sock == nil {
-		a.cosMutateState(s, func() { cosAskGet().err = "Alma 服务未连接，无法停止" })
+		a.cosMutateState(s, func() { cosAskGet().err = "Orvia 服务未连接，无法停止" })
 		return
 	}
 	gen := cosAskGet().gen

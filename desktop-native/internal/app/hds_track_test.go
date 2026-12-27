@@ -88,7 +88,7 @@ func TestHdsSwitcherHugsLeft(t *testing.T) {
 		for range 4 {
 			tt.Frame()
 		}
-		alma, ok1 := tt.Find("Alma")
+		alma, ok1 := tt.Find("Orvia")
 		herd, ok2 := tt.Find("Herdr")
 		desk, ok3 := tt.Find("Desktop")
 		if !ok1 || !ok2 || !ok3 {
@@ -96,22 +96,22 @@ func TestHdsSwitcherHugsLeft(t *testing.T) {
 		}
 		if on {
 			if d := herd.W - alma.W; d > 1 || d < -1 {
-				t.Errorf("track on: tabs not even thirds: Alma %v, Herdr %v", alma, herd)
+				t.Errorf("track on: tabs not even thirds: Orvia %v, Herdr %v", alma, herd)
 			}
 			a.Close()
 			continue
 		}
 		if alma.X+6 != 16 {
-			t.Errorf("track off: Alma's content starts at %v, want 16 (tab %v)", alma.X+6, alma)
+			t.Errorf("track off: Orvia's content starts at %v, want 16 (tab %v)", alma.X+6, alma)
 		}
 		if got := herd.X - (alma.X + alma.W); got != hdsSegGap {
-			t.Errorf("track off: gap Alma→Herdr = %v, want %v", got, hdsSegGap)
+			t.Errorf("track off: gap Orvia→Herdr = %v, want %v", got, hdsSegGap)
 		}
 		if desk.X+desk.W > 280-10+0.5 {
 			t.Errorf("track off: Desktop overflows: %v", desk)
 		}
 		if alma.W >= (280-20)/3 {
-			t.Errorf("track off: Alma tab %v still a third of the width", alma)
+			t.Errorf("track off: Orvia tab %v still a third of the width", alma)
 		}
 		a.Close()
 	}
@@ -151,8 +151,8 @@ func TestHdsDesktopTabNeedsAnotherComputer(t *testing.T) {
 	for range 4 {
 		tt.Frame()
 	}
-	if _, ok := tt.Find("Alma"); ok {
-		t.Fatalf("a toggle with Alma alone; texts %v", tt.Texts())
+	if _, ok := tt.Find("Orvia"); ok {
+		t.Fatalf("a toggle with Orvia alone; texts %v", tt.Texts())
 	}
 }
 
@@ -172,16 +172,16 @@ func TestHdsTwoTabsShareTheRow(t *testing.T) {
 	for range 4 {
 		tt.Frame()
 	}
-	alma, ok1 := tt.Find("Alma")
+	alma, ok1 := tt.Find("Orvia")
 	herd, ok2 := tt.Find("Herdr")
 	if !ok1 || !ok2 {
 		t.Fatalf("missing tabs; texts %v", tt.Texts())
 	}
 	if alma.X+6 != 16 {
-		t.Errorf("Alma's content starts at %v, want 16 (tab %v)", alma.X+6, alma)
+		t.Errorf("Orvia's content starts at %v, want 16 (tab %v)", alma.X+6, alma)
 	}
 	if d := herd.W - alma.W; d > 1 || d < -1 {
-		t.Errorf("tabs not even halves: Alma %v, Herdr %v", alma, herd)
+		t.Errorf("tabs not even halves: Orvia %v, Herdr %v", alma, herd)
 	}
 	if end := herd.X + herd.W; end < 280-10-1 {
 		t.Errorf("Herdr ends at %v: room left empty on the right", end)
@@ -199,7 +199,7 @@ func TestHdsTwoTabsShareTheRow(t *testing.T) {
 // only while every label fits its third (Discord: Alex).
 func TestHdsSwitcherTrackKeepsWords(t *testing.T) {
 	segs := []hdsSegDef{
-		{hdsSideAlma, "Alma", "Alma", nil, nil, 2},
+		{hdsSideAlma, "Orvia", "Orvia", nil, nil, 2},
 		{hdsSideHerdr, "Herdr", "Herdr", nil, nil, 0},
 		{hdsSideScreen, "Desktop", "远程桌面", nil, hdsIMonitor, 0},
 	}
@@ -226,7 +226,7 @@ func TestHdsSwitcherTrackKeepsWords(t *testing.T) {
 		for range 4 {
 			tt.Frame()
 		}
-		for _, s := range []string{"Alma", "Herdr", "Desktop"} {
+		for _, s := range []string{"Orvia", "Herdr", "Desktop"} {
 			// The tab's accessible name and its drawn label: a bare tab
 			// has the name only.
 			if got := len(tt.FindAll(s)); got < 2 {

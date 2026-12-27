@@ -182,7 +182,7 @@ func bdFilesE2E(t *testing.T, dark bool) {
 		Board bdBoard `json:"board"`
 	}
 	work := t.TempDir()
-	bdJSON(t, http.MethodPost, base+"/api/boards", map[string]any{"name": "Alma 0.5 " + scheme, "cwd": work}, &made)
+	bdJSON(t, http.MethodPost, base+"/api/boards", map[string]any{"name": "Orvia 0.5 " + scheme, "cwd": work}, &made)
 	bdJSON(t, http.MethodPatch, base+"/api/boards/"+made.Board.ID, map[string]any{"parallel": 0}, nil)
 	t.Cleanup(func() {
 		req, _ := http.NewRequest(http.MethodDelete, base+"/api/boards/"+made.Board.ID, nil)

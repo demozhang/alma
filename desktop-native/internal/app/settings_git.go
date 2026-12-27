@@ -19,8 +19,8 @@ import (
 
 func init() {
 	settingsPages["git"] = (*App).settingsGit
-	if _, ok := settingsDefaults["git.poweredByAlma"]; !ok {
-		settingsDefaults["git.poweredByAlma"] = false
+	if _, ok := settingsDefaults["git.poweredByOrvia"]; !ok {
+		settingsDefaults["git.poweredByOrvia"] = false
 	}
 	if _, ok := settingsDefaults["git.leadFixCI"]; !ok {
 		settingsDefaults["git.leadFixCI"] = true
@@ -70,7 +70,7 @@ func (a *App) settingsGit(c *ui.Context, p *theme.Palette) {
 		sGroup(c.Key("git-snapshot-ignore"), p, "", func() {
 			a2Mark(c, p, "settings-git-snapshot-ignore", sRowOf(c.Key("snapshot-ignore-mode"), p, sRowSpec{
 				title: T("settings.git.snapshotIgnoreMode", "Snapshot directory Git ignore"),
-				desc:  T("settings.git.snapshotIgnoreModeDesc", "How Alma ignores .alma-snapshots in Git repositories when creating snapshots"),
+				desc:  T("settings.git.snapshotIgnoreModeDesc", "How Orvia ignores .alma-snapshots in Git repositories when creating snapshots"),
 				control: func() {
 					if v, ok := s.rowSelect(c, p, "git-snapshot-ignore-mode", ignoreMode, snapshotIgnoreOpts); ok {
 						s.set("git.snapshotIgnoreMode", v)
@@ -79,9 +79,9 @@ func (a *App) settingsGit(c *ui.Context, p *theme.Palette) {
 			}))
 		})
 		sGroup(c.Key("git-powered-by"), p, "", func() {
-			s.toggleRow(c, p, "settings-git-powered-by", "git.poweredByAlma",
-				T("settings.git.poweredByAlma", "Powered by Alma badge"),
-				T("settings.git.poweredByAlmaDesc", "PR descriptions, issues and docs Alma writes end with a small badge"), false)
+			s.toggleRow(c, p, "settings-git-powered-by", "git.poweredByOrvia",
+				T("settings.git.poweredByOrvia", "Powered by Orvia badge"),
+				T("settings.git.poweredByOrviaDesc", "PR descriptions, issues and docs Orvia writes end with a small badge"), false)
 		})
 		sGroup(c.Key("git-lead-fix-ci"), p, "", func() {
 			s.toggleRow(c, p, "settings-git-lead-fix-ci", "git.leadFixCI",

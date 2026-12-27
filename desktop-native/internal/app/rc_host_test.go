@@ -65,9 +65,9 @@ func rcServer(t *testing.T, files map[string]string) (*api.Client, *[]string) {
 		case "/api/attachments/file":
 			b, _ := io.ReadAll(r.Body)
 			mu.Lock()
-			uploads = append(uploads, r.Header.Get("X-Alma-Filename")+"="+string(b))
+			uploads = append(uploads, r.Header.Get("X-Orvia-Filename")+"="+string(b))
 			mu.Unlock()
-			_ = json.NewEncoder(w).Encode(api.CmpUploadedFile{FilePath: "/remote/uploads/" + r.Header.Get("X-Alma-Filename"), Size: int64(len(b))})
+			_ = json.NewEncoder(w).Encode(api.CmpUploadedFile{FilePath: "/remote/uploads/" + r.Header.Get("X-Orvia-Filename"), Size: int64(len(b))})
 		case "/api/attachments/image":
 			_ = json.NewEncoder(w).Encode(api.CmpUploadedImage{URL: "http://localhost:23001/api/gallery/cache/upload-1.jpg"})
 		case "/api/gallery/cache/upload-1.jpg":
@@ -368,7 +368,7 @@ func TestRcSyncHostToggle(t *testing.T) {
 	r.hds.reg.Select(remoteID)
 	r.rcFollow(remoteID)
 	if r.rc.sel != "" || r.rc.pending != "" {
-		t.Fatalf("rcFollow moved Alma side while disabled: sel=%q pending=%q", r.rc.sel, r.rc.pending)
+		t.Fatalf("rcFollow moved Orvia side while disabled: sel=%q pending=%q", r.rc.sel, r.rc.pending)
 	}
 	r.rcAlign(r.hds.reg.State())
 	if r.rc.sel != "" || r.hds.reg.State().Selected != remoteID {

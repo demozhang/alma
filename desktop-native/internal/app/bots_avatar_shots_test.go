@@ -99,7 +99,7 @@ func TestBotAvatarMoodShots(t *testing.T) {
 		dm := func(s string) *string { return &s }
 		av := func(s string) *string { return &s }
 		a.bots.bots = []api.BotProfile{
-			{ID: "b0", Name: "Alma", Slug: "alma", IsDefault: true, Enabled: true, Avatar: av("f:orb:calm")},
+			{ID: "b0", Name: "Orvia", Slug: "alma", IsDefault: true, Enabled: true, Avatar: av("f:orb:calm")},
 			{ID: "b1", Name: "Writer", Slug: "writer", Enabled: true, Avatar: av("f:squircle:happy"), Color: "#e8a33d", DmThreadID: dm("dm1")},
 			{ID: "b2", Name: "Translator", Slug: "translator", Enabled: true, Avatar: av("f:" + botAvatarShapes[2%len(botAvatarShapes)].id + ":calm"), Color: "#4bb39a", DmThreadID: dm("dm2")},
 			{ID: "b3", Name: "Reviewer", Slug: "reviewer", Enabled: true, Avatar: av("f:" + botAvatarShapes[3%len(botAvatarShapes)].id + ":calm"), Color: "#7c8cf8", DmThreadID: dm("dm3")},

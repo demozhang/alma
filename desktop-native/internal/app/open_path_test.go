@@ -173,7 +173,7 @@ func TestOpenPathFolderReuseAndCreate(t *testing.T) {
 		t.Fatalf("current = %q, want th-1", a.current)
 	}
 	if a.cv.page != "" || a.hdsOn() {
-		t.Fatalf("expected Alma chat view, cv.page=%q hdsOn=%v", a.cv.page, a.hdsOn())
+		t.Fatalf("expected Orvia chat view, cv.page=%q hdsOn=%v", a.cv.page, a.hdsOn())
 	}
 	f.mu.Lock()
 	if len(f.createdWS) != 0 {

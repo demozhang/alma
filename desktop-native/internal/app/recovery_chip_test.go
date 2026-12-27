@@ -112,7 +112,7 @@ func TestRecoveryRowRendersChipNotBubble(t *testing.T) {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 	}
-	if !tt.HasText("Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do.") {
+	if !tt.HasText("Orvia restarted while this task was running, so it continued from where it stopped. Nothing you need to do.") {
 		t.Fatalf("chip did not open: %q", tt.Texts())
 	}
 	check("open")

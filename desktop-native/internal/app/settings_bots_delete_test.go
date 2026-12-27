@@ -27,10 +27,10 @@ func TestSettingsBotsDeleteFromRow(t *testing.T) {
 			mu.Lock()
 			g := gone
 			mu.Unlock()
-			body := `{"bots":[{"id":"alma","slug":"alma","name":"Alma","color":"#1f1f23","isDefault":true,"enabled":true},` +
+			body := `{"bots":[{"id":"alma","slug":"alma","name":"Orvia","color":"#1f1f23","isDefault":true,"enabled":true},` +
 				`{"id":"writer","slug":"writer","name":"Writer","color":"#ec4899","enabled":true}],"proposals":[]}`
 			if g {
-				body = `{"bots":[{"id":"alma","slug":"alma","name":"Alma","color":"#1f1f23","isDefault":true,"enabled":true}],"proposals":[]}`
+				body = `{"bots":[{"id":"alma","slug":"alma","name":"Orvia","color":"#1f1f23","isDefault":true,"enabled":true}],"proposals":[]}`
 			}
 			w.Write([]byte(body))
 			return true
@@ -70,7 +70,7 @@ func TestSettingsBotsDeleteFromRow(t *testing.T) {
 	}
 
 	// The default bot's context menu has no delete.
-	if err := sh.tt.RightClick("Alma  @alma  (Default)"); err != nil {
+	if err := sh.tt.RightClick("Orvia  @alma  (Default)"); err != nil {
 		t.Fatal(err)
 	}
 	if got := sh.tt.Menu(); slices.Contains(got, "Delete Bot…") || len(got) == 0 {

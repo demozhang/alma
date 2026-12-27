@@ -24,7 +24,7 @@ func TestSlwLiveCloseWindow(t *testing.T) {
 		t.Fatalf("desktop: %v", err)
 	}
 	tag := strconv.Itoa(os.Getpid())
-	title := "Alma slw close target " + tag
+	title := "Orvia slw close target " + tag
 	ps := filepath.Join(dir, "close-"+tag+".ps1")
 	if err := os.WriteFile(ps, []byte(slwInputCoverPS), 0o644); err != nil {
 		t.Fatal(err)

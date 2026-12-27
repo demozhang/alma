@@ -69,11 +69,11 @@ func TestArtConvAlmaUnchanged(t *testing.T) {
 	s := &artState{threadID: "t1", wsID: "ws1", wsPath: "/repo"}
 	x := a.artConvOf(s)
 	if x.herdr() || x.hd != nil {
-		t.Fatalf("an Alma thread's dock taken for a herdr chat: %+v", x)
+		t.Fatalf("an Orvia thread's dock taken for a herdr chat: %+v", x)
 	}
 	for _, act := range []artAct{artActAnnotate, artActDeleteWorktree, artActArchiveThread} {
 		if ok, why := x.supports(act); !ok {
-			t.Fatalf("Alma thread can't do %d: %s", act, why)
+			t.Fatalf("Orvia thread can't do %d: %s", act, why)
 		}
 	}
 	n := &api.ArtFileNode{Name: "a.go", Path: "src/a.go", Type: "file"}
@@ -104,7 +104,7 @@ func TestArtConvAlmaUnchanged(t *testing.T) {
 	q := &tkQuote{filePath: "/repo/a.go", content: "package a", start: 1, end: 1}
 	x.quote(q)
 	if a.tk.quote != q || !a.tk.quoteFocus {
-		t.Fatalf("Quote: Alma quote card %v", a.tk.quote)
+		t.Fatalf("Quote: Orvia quote card %v", a.tk.quote)
 	}
 
 	if err := x.cleanupWorktree(cl, "ws1", "delete"); err != nil {
@@ -128,7 +128,7 @@ func TestArtConvHerdrRefusesDestructive(t *testing.T) {
 	s := &artState{hd: true, threadID: "hd:local:p2", wsID: "ws1", wsPath: "/repo"}
 	x := a.artConvOf(s)
 	if !x.herdr() {
-		t.Fatal("a herdr chat's dock taken for an Alma thread")
+		t.Fatal("a herdr chat's dock taken for an Orvia thread")
 	}
 	for _, act := range []artAct{artActAnnotate, artActDeleteWorktree, artActArchiveThread} {
 		if ok, why := x.supports(act); ok || why == "" {
@@ -175,11 +175,11 @@ func TestArtConvHerdrGoneSaysSo(t *testing.T) {
 		}
 		for k, v := range a.draft {
 			if v != "" {
-				t.Fatalf("%s wrote Alma draft %q: %q", name, k, v)
+				t.Fatalf("%s wrote Orvia draft %q: %q", name, k, v)
 			}
 		}
 		if a.tk.quote != nil {
-			t.Fatalf("%s set Alma's quote card", name)
+			t.Fatalf("%s set Orvia's quote card", name)
 		}
 	}
 }

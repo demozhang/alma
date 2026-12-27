@@ -116,10 +116,10 @@ func TestZ6WKWalletUnseal(t *testing.T) {
 		"isEnabled()",
 		"networkWallet()",
 		"folderDoesNotExist(string:kdewallet,string:Chromium Keys)",
-		"open(string:kdewallet,int64:0,string:Alma)",
-		"hasFolder(int32:7,string:Chromium Keys,string:Alma)",
-		"readPassword(int32:7,string:Chromium Keys,string:Chromium Safe Storage,string:Alma)",
-		"close(int32:7,boolean:false,string:Alma)",
+		"open(string:kdewallet,int64:0,string:Orvia)",
+		"hasFolder(int32:7,string:Chromium Keys,string:Orvia)",
+		"readPassword(int32:7,string:Chromium Keys,string:Chromium Safe Storage,string:Orvia)",
+		"close(int32:7,boolean:false,string:Orvia)",
 	}
 	if strings.Join(f.calls, "\n") != strings.Join(want, "\n") {
 		t.Errorf("calls:\n%s\nwant:\n%s", strings.Join(f.calls, "\n"), strings.Join(want, "\n"))

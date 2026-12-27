@@ -94,7 +94,7 @@ func TestSettingsLoadRetriesTransient503AndRenders(t *testing.T) {
 			if n <= 2 {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusServiceUnavailable)
-				_, _ = w.Write([]byte(`{"error":"Alma server is starting"}`))
+				_, _ = w.Write([]byte(`{"error":"Orvia server is starting"}`))
 				return
 			}
 			_, _ = w.Write([]byte(`{"general":{"theme":"light"}}`))
@@ -132,7 +132,7 @@ func TestSettingsLoadPersistent503ShowsRetryAndRecovers(t *testing.T) {
 			if !healthy.Load() {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusServiceUnavailable)
-				_, _ = w.Write([]byte(`{"error":"Alma server is starting"}`))
+				_, _ = w.Write([]byte(`{"error":"Orvia server is starting"}`))
 				return
 			}
 			_, _ = w.Write([]byte(`{"general":{"theme":"light"}}`))
@@ -152,7 +152,7 @@ func TestSettingsLoadPersistent503ShowsRetryAndRecovers(t *testing.T) {
 	if tt.HasText("Loading settings...") {
 		t.Fatal("still showing loading spinner after retries exhausted")
 	}
-	if !tt.HasText("alma api 503: Alma server is starting") {
+	if !tt.HasText("alma api 503: Orvia server is starting") {
 		t.Fatalf("missing 503 error detail; texts=%v", tt.Texts())
 	}
 	if got := calls.Load(); got != 3 { // 1 initial + 2 retries
@@ -224,7 +224,7 @@ func TestSettingsLoadRecoversAfterCanceledOnReopenAndTabSwitch(t *testing.T) {
 			if r.URL.Path == "/api/settings" {
 				if !healthy.Load() {
 					w.WriteHeader(http.StatusServiceUnavailable)
-					_, _ = w.Write([]byte(`{"error":"Alma server is starting"}`))
+					_, _ = w.Write([]byte(`{"error":"Orvia server is starting"}`))
 					return
 				}
 				_, _ = w.Write([]byte(`{"general":{"theme":"light"}}`))
@@ -267,7 +267,7 @@ func TestSettingsLoadRendersWhenCompanionToolModelFails503(t *testing.T) {
 				return
 			}
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte(`{"error":"Alma server is starting"}`))
+			_, _ = w.Write([]byte(`{"error":"Orvia server is starting"}`))
 		default:
 			_, _ = w.Write([]byte(`{}`))
 		}
@@ -294,7 +294,7 @@ func TestSettingsLoadWakesBackoffImmediately(t *testing.T) {
 		if r.URL.Path == "/api/settings" {
 			if calls.Add(1) == 1 {
 				w.WriteHeader(http.StatusServiceUnavailable)
-				_, _ = w.Write([]byte(`{"error":"Alma server is starting"}`))
+				_, _ = w.Write([]byte(`{"error":"Orvia server is starting"}`))
 				close(firstDone)
 				return
 			}
@@ -343,7 +343,7 @@ func TestRcSettingsLoadRetries503AndRecovers(t *testing.T) {
 		if r.URL.Path == "/api/settings" {
 			if calls.Add(1) == 1 {
 				w.WriteHeader(http.StatusServiceUnavailable)
-				_, _ = w.Write([]byte(`{"error":"Alma server is starting"}`))
+				_, _ = w.Write([]byte(`{"error":"Orvia server is starting"}`))
 				return
 			}
 			_, _ = w.Write([]byte(`{"chat":{"defaultModel":"p:m"}}`))
@@ -371,7 +371,7 @@ func TestSettingsShouldRetry(t *testing.T) {
 		{context.Canceled, false},
 		{context.DeadlineExceeded, true},
 		{errors.New("connection refused"), true},
-		{&api.Error{Status: http.StatusServiceUnavailable, Message: "Alma server is starting"}, true},
+		{&api.Error{Status: http.StatusServiceUnavailable, Message: "Orvia server is starting"}, true},
 		{&api.Error{Status: http.StatusBadGateway, Message: "bad gateway"}, true},
 		{&api.Error{Status: http.StatusTooManyRequests, Message: "slow down"}, true},
 		{&api.Error{Status: http.StatusBadRequest, Message: "bad request"}, false},

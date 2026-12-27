@@ -329,7 +329,7 @@ func TestE2EE2TeamEscCentre(t *testing.T) {
 	}
 	general, _ := list[0].(map[string]any)["threadId"].(string)
 	for i := 0; i < 40; i++ {
-		req("POST", "/api/team/channels/"+general+"/submit", map[string]any{"text": fmt.Sprintf("Post number %02d", i), "askTeamAlma": false})
+		req("POST", "/api/team/channels/"+general+"/submit", map[string]any{"text": fmt.Sprintf("Post number %02d", i), "askTeamOrvia": false})
 	}
 
 	p := &pump{ch: make(chan func(), 4096)}

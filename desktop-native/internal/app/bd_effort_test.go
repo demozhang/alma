@@ -14,7 +14,7 @@ import (
 func TestBdReasoningEffortFieldAndEdits(t *testing.T) {
 	a := &App{ctx: context.Background()}
 	st := a.bdSt()
-	st.boards = []bdBoard{{ID: "b1", Name: "Alma", Agent: "claude"}}
+	st.boards = []bdBoard{{ID: "b1", Name: "Orvia", Agent: "claude"}}
 	st.boardID = "b1"
 	st.launches = map[string]herdr.AgentLaunch{
 		"claude": {

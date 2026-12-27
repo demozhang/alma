@@ -85,6 +85,6 @@ func TestApAbsPageServes(t *testing.T) {
 		t.Fatalf("unregistered folder: %d", code)
 	}
 	if len(asked) != n {
-		t.Fatalf("refused requests reached the Alma server: %v", asked[n:])
+		t.Fatalf("refused requests reached the Orvia server: %v", asked[n:])
 	}
 }

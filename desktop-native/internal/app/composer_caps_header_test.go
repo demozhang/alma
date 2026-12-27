@@ -58,7 +58,7 @@ func TestCmpSkillsHeaderMatchesTools(t *testing.T) {
 	if tt.HasText("|") || tt.HasText("清除全部") {
 		t.Fatalf("the skills header still has the old links: %q", tt.Texts())
 	}
-	if !tt.HasText("让 Alma 根据你的消息自动选择最相关的技能。") {
+	if !tt.HasText("让 Orvia 根据你的消息自动选择最相关的技能。") {
 		t.Fatalf("no auto line under the skills buttons: %q", tt.Texts())
 	}
 	var sk ui.Rect
