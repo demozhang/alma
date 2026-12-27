@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -509,14 +510,151 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			list = append(list, ap)
 		}
 	}
-	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-		if len(list) == 0 {
-			cosEmptyLine(c, p, "没有匹配的审批（关键词："+strings.TrimSpace(st.filter)+"）")
-			return
+	if len(list) == 0 {
+		cosEmptyLine(c, p, "没有匹配的审批（关键词："+strings.TrimSpace(st.filter)+"）")
+		return
+	}
+	// 双栏（单 Y，Quorum Runs 列表→detail 移植）：宽窗左列表右详情；窄窗列表收起为下拉。
+	// 选中项不在列表（过滤/新拉）就回落第一张。
+	selID := st.selected
+	found := false
+	for _, ap := range list {
+		if ap.ID == selID {
+			found = true
+			break
 		}
-		for _, ap := range list {
-			a.cosApprovalCard(c, s, ap, p)
+	}
+	if !found {
+		selID = list[0].ID
+	}
+	var sel *cosApproval
+	for i := range list {
+		if list[i].ID == selID {
+			sel = &list[i]
+			break
 		}
+	}
+	w, _ := c.Size()
+	narrow := w < 760 // 窄窗保底：列表收起为下拉直选（同租户下拉的 PopoverMenuButton 机制）
+	if narrow {
+		label := "选择审批"
+		if sel != nil {
+			label = sel.Action
+		}
+		ui.PopoverMenuButton(c, label, func(m *ui.Menu) {
+			for i := range list {
+				ap := &list[i]
+				t := ap.Action
+				if d := ap.describe(); d != "" {
+					if r := []rune(d); len(r) > 28 {
+						d = string(r[:28]) + "…"
+					}
+					t += " · " + d
+				}
+				it := m.Item(t).Checked(ap.ID == selID)
+				if it.Chosen() {
+					cosapprUI().selected = ap.ID
+				}
+			}
+		}).Margin(12, 12, 4, 12)
+	}
+	ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		if !narrow {
+			// 左列：待批列表（标题行=可读摘要+风险徽标，选中高亮）。
+			left := ui.Column(c.Key("appr-list")).Shrink(0).Width(280).FillHeight().
+				BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
+			left.Children(func() {
+				ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+					ui.Column(c).Padding(8).Children(func() {
+						for i := range list {
+							a.cosApprListRow(c, s, p, &list[i], selID)
+						}
+					})
+				})
+			})
+		}
+		// 右列：选中项详情（下钻+会签+理由+操作；常驻条在内容区底部，双栏不压它）。
+		right := ui.Column(c.Key("appr-detail")).Grow(1).MinWidth(0).FillHeight()
+		right.Children(func() {
+			if sel == nil {
+				cosEmptyLine(c, p, "没有待批审批 ✓")
+				return
+			}
+			a.cosApprDetailPane(c, s, p, sel)
+		})
+	})
+}
+
+// cosApprListRow 双栏左列一行：action+风险徽标（语义色）+可读摘要；选中 Muted 底高亮。
+func (a *App) cosApprListRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *cosApproval, selID string) {
+	b := ui.ButtonBase(c.Key(s.key("appr-row-"+ap.ID))).FillWidth().Shrink(0).Radius(radiusMd).
+		Padding(8).AlignItems(ui.Start).Margin(0, 0, 4, 0)
+	if ap.ID == selID {
+		b.Background(p.Muted)
+	}
+	b.Children(func() {
+		ui.Row(c).FillWidth().Children(func() {
+			ui.Text(c, ap.Action).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			if r := ap.risk(); r != "" {
+				g2Badge(c, riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
+			}
+		})
+		if d := ap.describe(); d != "" {
+			ui.Text(c, d).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+				Margin(2, 0, 0, 0).MaxLines(2).Wrap()
+		}
+	})
+	if b.Clicked() {
+		cosapprUI().selected = ap.ID
+	}
+}
+
+// cosApprDetailPane 双栏右列：选中项详情（摘要/过期/下钻/会签/理由/操作）——
+// 原卡片里的详情下钻/理由编辑/批准驳回都移到这里（Quorum detail 移植）。
+func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap *cosApproval) {
+	expired := cosApprExpired(*ap, time.Now())
+	ui.Column(c).Grow(1).FillWidth().Padding(12).Children(func() {
+		ui.Row(c).FillWidth().Children(func() {
+			ui.Text(c, ap.Action).FontSize(textBody).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			if r := ap.risk(); r != "" {
+				g2Badge(c, "风险 "+riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
+			}
+			if expired {
+				ui.Badge(c, "已过期")
+			}
+		})
+		if cents := ap.amountCents(); cents > 0 {
+			ui.Text(c, fmt.Sprintf("金额 ¥%.2f", float64(cents)/100)).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0)
+		}
+		ui.Text(c, ap.describe()).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		if ts := strings.TrimSpace(ap.ExpiresAt); ts != "" {
+			suffix := ""
+			if expired {
+				suffix = "（已过期，只读）"
+			}
+			ui.Text(c, "过期 "+cosApprTime(ts)+suffix).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		}
+		a.cosApprDetail(c, p, *ap) // 下钻（payload 已带详情，零二次请求）
+		// 会签展示位（Quorum 式多模型合议，诚实版）：后端未就绪，如实空态+预留结构。
+		// 预留数据形：[]struct{ Model, Stance string; Reason string }（stance: agree/disagree/silent）。
+		ui.Text(c, "会签").FontSize(textSm).TextColor(p.Foreground).Margin(10, 0, 0, 0)
+		ui.Text(c, "暂无会签（后端就绪后显示多模型建议与异议）").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		// 理由可编辑（默认回落 s.origin+批准/驳回；空=默认）；Key 构造前设。
+		if !expired {
+			ui.TextInput(c.Key(s.key("appr-reason-"+ap.ID)), cosApprReason(s, *ap)).FillWidth().
+				Margin(8, 0, 0, 0).Placeholder("理由（默认：" + s.origin + "批准/驳回）")
+		}
+		ui.Row(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
+			if expired {
+				expNote := "该审批已过期（" + cosApprTime(ap.ExpiresAt) + "），请求未发出"
+				ui.Button(c.Key(s.key("ap-ok-"+ap.ID)), "批准").Shrink(0).OnClick(func() { s.note = expNote })
+				ui.Button(c.Key(s.key("ap-no-"+ap.ID)), "驳回").Margin(8, 0, 0, 0).Shrink(0).OnClick(func() { s.note = expNote })
+				return
+			}
+			ui.PrimaryButton(c, "批准").Key("ap-ok-" + ap.ID).OnClick(func() { a.cosDecide(s, ap.ID, true) })
+			ui.Button(c, "驳回").Key("ap-no-"+ap.ID).Margin(8, 0, 0, 0).OnClick(func() { a.cosDecide(s, ap.ID, false) })
+		})
 	})
 }
 
