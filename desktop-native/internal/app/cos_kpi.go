@@ -311,7 +311,6 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					k.Summary.MetricTotal, k.Summary.Measured, k.Summary.Proxy, k.Summary.Unavailable)).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
-					a.cosAskCardBtn(c, s, s.key("kpi-ask-hero"), cosSecKPI, a.cosAskPromptKPI(s))
 				})
 			})
 			// 维度指标

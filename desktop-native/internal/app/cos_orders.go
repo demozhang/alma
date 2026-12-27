@@ -223,7 +223,6 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					float64(ro.AmountTotalCents)/100, ro.AmountCovered)).
 					FontSize(textBody).TextColor(p.Foreground)
 				ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
-					a.cosAskCardBtn(c, s, s.key("orders-ask-hero"), cosSecOrders, a.cosAskPromptOrders(s))
 				})
 			})
 			// hero 行 2：今日已完成

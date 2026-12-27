@@ -341,6 +341,14 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		pr.pendingReturn = ""
 	}
 	a.cosMutateState(s, func() { s.section = sec })
+	// 常驻对话随分区走：换分区收起展开态并停旧分区轮询（创始人 2026-12-27
+	// 「换到别的栏目，这个对话不消失 还是在这儿」——对话是一区一份，换区即收起；
+	// 再进该分区时线程与历史都在，展开即恢复）。
+	if st := cosAskGet(); st.open {
+		st.gen++
+		st.open = false
+		st.pending, st.generating = "", false
+	}
 	switch sec {
 	case cosSecTodo:
 		if s.inbox == nil && s.inboxErr == "" {
@@ -932,7 +940,6 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				ui.Text(c, bf.Overall.Headline).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 				ui.Text(c, bf.Overall.Summary).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 				ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
-					a.cosAskCardBtn(c, s, s.key("brief-ask-hero"), cosSecBrief, a.cosAskPromptBrief(s))
 				})
 			})
 			// 今日新单 + 存量执行

@@ -344,7 +344,6 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 				ui.Button(c.Key(s.key("alerts-jump-"+r.Rule)), "去处理").Shrink(0).Margin(0, 6, 0, 0).
 					OnClick(func() { a.cosEnterSection(s, jump) })
 			}
-			a.cosAskCardBtn(c, s, s.key("alerts-ask-"+r.Rule), cosSecAlerts, cosAskPromptAlertRule(r))
 		})
 	})
 }
@@ -367,7 +366,6 @@ func (a *App) cosAlertsNoteCard(c *ui.Context, s *cosPanel, p *theme.Palette, n 
 		ui.Text(c, cosalertsTime(n.At)+" · "+orDash(n.Trigger)).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
-			a.cosAskCardBtn(c, s, s.key("alerts-note-ask-"+n.ID), cosSecAlerts, cosAskPromptAlertNote(n))
 		})
 	})
 }

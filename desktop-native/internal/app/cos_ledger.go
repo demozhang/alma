@@ -513,7 +513,6 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).MaxLines(4).Wrap()
 					// 主卡补「问助手」（预填该卡关键数字，创始人单 X）。
 					ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
-						a.cosAskCardBtn(c, s, s.key("ledger-ask-closure"), cosSecLedger, a.cosAskPromptLedger(s))
 					})
 				})
 				// 3. 六要素覆盖（单 Y 反文字墙）：细进度条行（名+x/总数+百分比，

@@ -533,7 +533,6 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 							Margin(6, 0, 0, 0).MaxLines(4).Wrap()
 					}
 					ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
-						a.cosAskCardBtn(c, s, s.key("learning-ask-hero"), cosSecLearning, a.cosAskPromptLearning(s))
 					})
 				})
 				// 2. scope 列表卡（点行试算）

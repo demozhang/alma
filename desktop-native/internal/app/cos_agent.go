@@ -51,6 +51,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -202,6 +203,30 @@ func (a *App) cosAskEnsureThread(s *cosPanel, section, prompt string, gen int) {
 
 // cosAskSend 经共享 socket 发一轮 generate_response（与主界面 composer 同帧型）。
 // first=true 是自动发出的首条（失败要清乐观气泡并如实报错）。
+// cosAskPasteHandler 粘贴进 COS 助手输入框：图片→临时文件、文件列表→路径，
+// 都进 st.atts（现有附件机制：随消息作 text part 发出，COS 助手 bot 本机自读，
+// 同「添加文件」路径）；纯文本返回 false 走输入框默认粘贴。
+// 剪贴板 API 真值同首页 composer（composer_attach.go cmpPaste：
+// svc.ReadClipboardData(transfer.PNG / FileList+URIList)）。
+func (a *App) cosAskPasteHandler(c *ui.Context, s *cosPanel) func(string) bool {
+	return func(text string) bool {
+		st := cosAskGet()
+		svc := c.Services()
+		if files, err := svc.ReadClipboardData(transfer.FileList, transfer.URIList).Files(); err == nil && len(files) > 0 {
+			a.cosMutateState(s, func() { st.atts[st.section] = append(st.atts[st.section], files...) })
+			return true
+		}
+		if data, err := svc.ReadClipboardData(transfer.PNG).Read(transfer.PNG); err == nil && len(data) > 0 {
+			f := filepath.Join(os.TempDir(), fmt.Sprintf("cos-ask-%d.png", time.Now().UnixNano()))
+			if os.WriteFile(f, data, 0o600) == nil {
+				a.cosMutateState(s, func() { st.atts[st.section] = append(st.atts[st.section], f) })
+				return true
+			}
+		}
+		return false
+	}
+}
+
 func (a *App) cosAskSend(s *cosPanel, section, threadID, text string, atts []string, gen int, first bool) {
 	sock, c := a.socket, a.client
 	if sock == nil || c == nil {
@@ -410,6 +435,7 @@ func (a *App) cosAskBarView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		box := ui.Box(c.Key("cos-ask-bar")).Grow(1).MinWidth(0)
 		box.Children(func() { ta = ui.TextInput(c.Key("cos-ask-bar-in"), &st.input) })
 		ta.Grow(1).MinWidth(0).Placeholder("问 COS 助手…").
+			OnPaste(a.cosAskPasteHandler(c, s)).
 			OnTextKey(func(k ui.TextKey) bool {
 				if k.Composing() {
 					return false
@@ -673,6 +699,7 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ta.Lines(2, 10).Placeholder("问 COS 助手…").Label("COS 助手输入").TextColor(p.Foreground).
 				Margin(4.875, 0, 0, 0).Padding(9.75, 9.8, 9.75, 9.8).FontSize(textSm).LineHeight(lhSm).
 				Background(ui.Transparent).BorderWidth(0).Disabled(disabled).
+				OnPaste(a.cosAskPasteHandler(c, s)).
 				OnTextKey(func(k ui.TextKey) bool {
 					if k.Composing() {
 						return false
