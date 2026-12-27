@@ -42,6 +42,8 @@ type cosApproval struct {
 	Reason      string         `json:"reason"`
 	RequestedAt string         `json:"requested_at"`
 	ExpiresAt   string         `json:"expires_at"`
+	DecidedAt   string         `json:"decided_at"` // 已处理才有（实测 rejected/approved 行都有）
+	DecidedBy   string         `json:"decided_by"` // 决定人（实测如「盛包」）
 	Payload     map[string]any `json:"payload"`
 }
 
@@ -278,14 +280,19 @@ func (c *cosClient) login(email, password string) error {
 }
 
 // pending 拉本租户待批审批。
-func (c *cosClient) pending() ([]cosApproval, error) {
+// pending 拉本租户待批审批（与 approvalsByStatus 同一条路，角标/分区同源）。
+func (c *cosClient) pending() ([]cosApproval, error) { return c.approvalsByStatus("pending") }
+
+// approvalsByStatus 按状态拉一页审批（只读；既有端点 approvals?status=，
+// pending/approved/rejected 实测都在）。
+func (c *cosClient) approvalsByStatus(status string) ([]cosApproval, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
 	if tenant == "" {
 		return nil, fmt.Errorf("未登录")
 	}
-	resp, err := c.do(http.MethodGet, "/v1/tenants/"+tenant+"/approvals?status=pending", nil)
+	resp, err := c.do(http.MethodGet, "/v1/tenants/"+tenant+"/approvals?status="+status, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -495,19 +502,62 @@ func (a *App) cosListView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 func (a *App) cosApprovalCard(c *ui.Context, s *cosPanel, ap cosApproval, p *theme.Palette) {
+	st := cosapprUI()
+	expired := cosApprExpired(ap, time.Now())
 	ui.Column(c.Key("ap-"+ap.ID)).FillWidth().Padding(12).Margin(0, 12, 8, 12).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, ap.Action).FontSize(textBody).TextColor(p.Foreground).Grow(1)
+			ui.Text(c, ap.Action).FontSize(textBody).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 			if r := ap.risk(); r != "" {
 				ui.Badge(c, "风险 "+riskLabel(r))
+			}
+			if expired {
+				ui.Badge(c, "已过期")
 			}
 		})
 		if cents := ap.amountCents(); cents > 0 {
 			ui.Text(c, fmt.Sprintf("金额 ¥%.2f", float64(cents)/100)).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0)
 		}
 		ui.Text(c, ap.describe()).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		if ts := strings.TrimSpace(ap.ExpiresAt); ts != "" {
+			suffix := ""
+			if expired {
+				suffix = "（已过期，只读）"
+			}
+			ui.Text(c, "过期 "+cosApprTime(ts)+suffix).FontSize(textXs).LineHeight(lhXs).
+				TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		}
+		// 详情下钻：展开/收起（payload 已带详情，零二次请求）。
+		open := st.expanded[ap.ID]
+		detailLabel := "详情"
+		if open {
+			detailLabel = "收起"
+		}
+		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Children(func() {
+			ui.Button(c.Key(s.key("appr-detail-"+ap.ID)), detailLabel).Shrink(0).OnClick(func() {
+				if st.expanded[ap.ID] {
+					delete(st.expanded, ap.ID)
+				} else {
+					st.expanded[ap.ID] = true
+				}
+			})
+		})
+		if open {
+			a.cosApprDetail(c, p, ap)
+		}
+		// 理由可编辑：默认回落 s.origin+批准/驳回，空=默认；Key 构造前设。
+		if !expired {
+			ui.TextInput(c.Key(s.key("appr-reason-"+ap.ID)), cosApprReason(s, ap)).FillWidth().
+				Margin(6, 0, 0, 0).Placeholder("理由（默认：" + s.origin + "批准/驳回）")
+		}
 		ui.Row(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
+			if expired {
+				// 已过期：只读——点按钮如实提示，不发请求（过期判定见 cosApprExpired）。
+				expNote := "该审批已过期（" + cosApprTime(ap.ExpiresAt) + "），请求未发出"
+				ui.Button(c.Key(s.key("ap-ok-"+ap.ID)), "批准").Shrink(0).OnClick(func() { s.note = expNote })
+				ui.Button(c.Key(s.key("ap-no-"+ap.ID)), "驳回").Margin(8, 0, 0, 0).Shrink(0).OnClick(func() { s.note = expNote })
+				return
+			}
 			ui.PrimaryButton(c, "批准").Key("ap-ok-" + ap.ID).OnClick(func() { a.cosDecide(s, ap.ID, true) })
 			ui.Button(c, "驳回").Key("ap-no-"+ap.ID).Margin(8, 0, 0, 0).OnClick(func() { a.cosDecide(s, ap.ID, false) })
 		})
@@ -585,9 +635,14 @@ func (a *App) cosFetchInto(s *cosPanel) {
 
 func (a *App) cosDecide(s *cosPanel, id string, approve bool) {
 	verb := map[bool]string{true: "批准", false: "驳回"}[approve]
+	// 理由可编辑（切片 2'2）：卡上输入框有值用它的；空回落默认文案。
+	reason := cosApprReasonText(id)
+	if reason == "" {
+		reason = s.origin + verb
+	}
 	a.cosMutateState(s, func() { s.note = verb + "中…" })
 	go func() {
-		err := s.client.decide(id, approve, s.origin+verb)
+		err := s.client.decide(id, approve, reason)
 		a.cosMutateState(s, func() {
 			if err != nil {
 				s.note, s.err = "", err.Error()

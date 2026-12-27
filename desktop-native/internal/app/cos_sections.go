@@ -409,6 +409,11 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cosalertsFetch(s)
 	case cosSecMentions:
 		a.cosmentionsFetch(s)
+	case cosSecApprovals:
+		// 手动刷新联动「已处理」tab：置空下次进 tab 重拉一次（待批由 cosRefreshMain 直拉）。
+		if st := cosapprUI(); st.tab == "done" {
+			st.processed = nil
+		}
 	case cosSecLearning:
 		a.coslearningFetch(s)
 	case cosSecLedger:
@@ -450,7 +455,7 @@ func (a *App) cosSetTenant(s *cosPanel, next cosTenant) {
 
 // ---- 三个分区内容 ----
 
-// cosApprovalsContent 审批分区：错误/加载/空态 + 待批卡片（复用独立面板的卡片）。
+// cosApprovalsContent 审批分区：待批/已处理两个 tab + 关键词过滤 + 详情下钻卡片。
 func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s.err != "" {
 		ui.Text(c, s.err).FontSize(textSm).TextColor(p.Foreground).Padding(12)
@@ -459,19 +464,54 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		ui.Text(c, "加载中…").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
 		return
 	}
+	st := cosapprUI()
+	// 头：两个 tab + 过滤框（仅待批 tab）+ 问 Agent
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+		a.cosapprTabBtn(c, p, st, "pending", fmt.Sprintf("待批 %d", len(s.approvals)))
+		a.cosapprTabBtn(c, p, st, "done", "已处理")
+		if st.tab == "pending" {
+			// 过滤框（纯前端子串）；TextInput 有状态：Key 构造前设。
+			ui.TextInput(c.Key(s.key("appr-filter")), &st.filter).Grow(1).MinWidth(0).
+				Margin(8, 0, 0, 0).Placeholder("过滤：action / 车牌 / 理由")
+		}
+		a.cosAskAgentBtn(c, s, "cos-ask-approvals", cosSecApprovals, a.cosAskPromptApprovals(s))
+	})
+	if st.tab == "done" {
+		a.cosapprProcessedContent(c, s, p)
+		return
+	}
 	if len(s.approvals) == 0 {
 		ui.Text(c, "没有待批审批 ✓").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
 		return
 	}
-	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, fmt.Sprintf("待批 %d 张", len(s.approvals))).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		a.cosAskAgentBtn(c, s, "cos-ask-approvals", cosSecApprovals, a.cosAskPromptApprovals(s))
-	})
+	// 过滤后的列表（纯前端，零请求）。
+	var list []cosApproval
+	for _, ap := range s.approvals {
+		if cosApprMatch(ap, st.filter) {
+			list = append(list, ap)
+		}
+	}
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-		for _, ap := range s.approvals {
+		if len(list) == 0 {
+			cosEmptyLine(c, p, "没有匹配的审批（关键词："+strings.TrimSpace(st.filter)+"）")
+			return
+		}
+		for _, ap := range list {
 			a.cosApprovalCard(c, s, ap, p)
 		}
 	})
+}
+
+// cosapprTabBtn 审批分区的 tab 按钮（选中态 Muted 底）；Key 构造前设。
+func (a *App) cosapprTabBtn(c *ui.Context, p *theme.Palette, st *cosapprUIState, tab, label string) {
+	b := ui.ButtonBase(c.Key("cos-appr-tab-"+tab)).Shrink(0).Radius(radiusMd).
+		Padding(3.25, 9.75).AlignItems(ui.Center).Label(label).Margin(0, 6, 0, 0)
+	if st.tab == tab {
+		b.Background(p.Muted)
+	}
+	if b.Clicked() && st.tab != tab {
+		st.tab = tab
+	}
 }
 
 // cosTodoContent 待办分区：L2 处置类在前（角标同源），卡片只读。
