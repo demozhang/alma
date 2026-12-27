@@ -217,6 +217,7 @@ const (
 
 // cosMainShell 登录后的主栏：顶栏 + 左窄导航 + 内容区。
 func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	a.cosPaletteKey(c) // ⌘K 命令面板（cos_palette.go）
 	ui.Column(c).Fill().Children(func() {
 		// 顶栏对齐 Alma 标题带（度量参考 mainpane.go topBar/topBarH，不搬它的结构）：
 		// 同高、垂直居中，文字走标题带字阶（textSm/500/Foreground）。
@@ -250,6 +251,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				OnClick(func() { a.OpenCosConsoleWindow() })
 			ui.Button(c, "退出").Key(s.key("logout")).Margin(6, 0, 0, 0).OnClick(func() { a.cosLogout(s) })
 		})
+		a.cosPaletteOverlay(c, s, p) // ⌘K 面板浮层（open 才画）
 		// 主体：导航 | 内容（MinWidth(0)：Grow Row 缺它会保 min-content 宽顶出窗口右缘，创始人 2026-12-27 真机报）
 		ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Children(func() {
 			// 默认模式分区菜单在左工作区（cosSidebarNav）；herdr 侧栏模式左栏没位置才留视图内导航。
@@ -834,6 +836,42 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 		ui.Text(c, "会签").FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 0, 0)
 		ui.Text(c, "暂无会签（后端就绪后显示多模型建议与异议）").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		// 上下文折叠块（取经 P1·Zendesk 右列上下文）：时间线 + 来源证据，默认折叠。
+		ctxKey := "appr-ctx-" + ap.ID
+		ctxOpen := cosapprUI().expanded[ctxKey]
+		ctxBtn := ui.ButtonBase(c.Key(s.key(ctxKey))).Shrink(0).Margin(10, 0, 0, 0)
+		ctxBtn.Children(func() {
+			ui.Text(c, map[bool]string{true: "上下文 ▾", false: "上下文 ▸"}[ctxOpen]).
+				FontSize(textXs).TextColor(p.MutedForeground)
+		})
+		if ctxBtn.Clicked() {
+			ast := cosapprUI()
+			if ast.expanded[ctxKey] {
+				delete(ast.expanded, ctxKey)
+			} else {
+				ast.expanded[ctxKey] = true
+			}
+		}
+		if ctxOpen {
+			if strings.TrimSpace(ap.RequestedAt) != "" {
+				cosApprLine(c, p, "提出", cosApprTime(ap.RequestedAt))
+			}
+			if strings.TrimSpace(ap.ExpiresAt) != "" {
+				cosApprLine(c, p, "过期", cosApprTime(ap.ExpiresAt))
+			}
+			cosApprLine(c, p, "审批号", ap.ID)
+			if params, ok := ap.Payload["params"].(map[string]any); ok {
+				if src, ok := params["source"].(string); ok && src != "" {
+					cosApprLine(c, p, "来源", src)
+				}
+			}
+			if ar, ok := ap.Payload["autopilot_reason"].(string); ok && ar != "" {
+				cosApprLine(c, p, "提案原因", ar)
+			}
+			if rb, ok := ap.Payload["requested_by"].(string); ok && strings.TrimSpace(rb) != "" {
+				cosApprLine(c, p, "提出人", rb)
+			}
+		}
 		// AI 诊断（①）：带对象的一次诊断——结论落审批右列（AI 辅助位）；未诊断给「诊断」钮。
 		diagKey := "ap-" + ap.ID
 		prompt := cosDiagPromptApproval(*ap)

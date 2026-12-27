@@ -155,7 +155,20 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	}
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, head).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		if counts[""] > 0 && !cosapprUI().wbFocus {
+			// 逐条处理（取经 P1·Superhuman）：一屏一条大卡+大按钮，处理完自动下一张。
+			fb := ui.ButtonBase(c.Key("wb-focus-start")).Shrink(0).Radius(999).
+				Padding(3.25, 9.75).AlignItems(ui.Center).Label("逐条处理")
+			fb.Children(func() { ui.Text(c, "逐条处理").FontSize(textXs).TextColor(p.MutedForeground) })
+			if fb.Clicked() {
+				st := cosapprUI()
+				st.wbFocus, st.wbFocusKey = true, ""
+			}
+		}
 	})
+
+	// ③「深挖今天」协作房间卡（Alma Agent 融合）：入口/进行中/今日结论。
+	a.cosDigestCard(c, s, p)
 
 	if counts[""] == 0 {
 		if s.err != "" || s.inboxErr != "" {
@@ -170,6 +183,11 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		ui.Column(c).Padding(12).Children(func() {
 			cosEmptyLine(c, p, "都办完了 ✓ —— 新审批、待办和 @ 你的消息会出现在这里；底部对话框随时问助手")
 		})
+		return
+	}
+
+	if cosapprUI().wbFocus {
+		a.cosWbFocusView(c, s, p, now)
 		return
 	}
 
@@ -428,4 +446,215 @@ func firstLine(s string) string {
 		return s[:i]
 	}
 	return s
+}
+
+// ---- 工作台「逐条处理」模式（取经 P1·Superhuman）----
+// 一屏一条大卡+大按钮；处理完（动作后该卡从数据消失）自动下一张；也可点「下一张」跳。
+
+// cosWbFocusRefs 逐条处理的顺序（与队列同：审批 > L2 > 三桶 > 提及）。
+func cosWbFocusRefs(s *cosPanel, mentions []cosMention) []string {
+	var refs []string
+	for i := range s.approvals {
+		refs = append(refs, "ap-"+s.approvals[i].ID)
+	}
+	for _, it := range s.inboxItems() {
+		if _, ok := cosTodoNotifyBuckets[it.Bucket]; ok {
+			continue
+		}
+		if it.Bucket == "stuck" || it.Priority >= 3 {
+			refs = append(refs, "todo-"+it.RefID)
+		}
+	}
+	for _, it := range s.inboxItems() {
+		if _, ok := cosTodoNotifyBuckets[it.Bucket]; ok {
+			refs = append(refs, "todo-"+it.RefID)
+		}
+	}
+	for _, m := range mentions {
+		refs = append(refs, "mention-"+m.ID)
+	}
+	return refs
+}
+
+// cosWbFocusView 逐条处理视图：一屏一条（大卡）。
+func (a *App) cosWbFocusView(c *ui.Context, s *cosPanel, p *theme.Palette, now time.Time) {
+	mt, _ := s.client.tenantInfo()
+	mst := cosmentionsGetState()
+	var mentions []cosMention
+	if mst.data != nil && mst.tenant == mt {
+		mentions = mst.data.Items
+	}
+	refs := cosWbFocusRefs(s, mentions)
+	st := cosapprUI()
+	if len(refs) == 0 {
+		st.wbFocus = false
+		return
+	}
+	idx := 0
+	for i, r := range refs {
+		if r == st.wbFocusKey {
+			idx = i
+			break
+		}
+	}
+	cur := refs[idx]
+	st.wbFocusKey = cur
+
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, fmt.Sprintf("逐条处理 · 第 %d / %d 张", idx+1, len(refs))).
+			FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+		next := ui.ButtonBase(c.Key("wb-focus-next")).Shrink(0).Margin(0, 6, 0, 0).Label("下一张")
+		next.Children(func() { ui.Text(c, "下一张").FontSize(textXs).TextColor(p.MutedForeground) })
+		if next.Clicked() {
+			st.wbFocusKey = refs[(idx+1)%len(refs)]
+		}
+		exit := ui.ButtonBase(c.Key("wb-focus-exit")).Shrink(0).Margin(6, 0, 0, 0).Label("退出")
+		exit.Children(func() { ui.Text(c, "退出").FontSize(textXs).TextColor(p.MutedForeground) })
+		if exit.Clicked() {
+			st.wbFocus = false
+		}
+	})
+
+	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+		ui.Column(c).Padding(16, 28, 16, 28).Children(func() {
+			switch {
+			case strings.HasPrefix(cur, "ap-"):
+				id := strings.TrimPrefix(cur, "ap-")
+				for i := range s.approvals {
+					if s.approvals[i].ID == id {
+						a.cosWbFocusApproval(c, s, p, &s.approvals[i], now)
+						return
+					}
+				}
+			case strings.HasPrefix(cur, "todo-"):
+				ref := strings.TrimPrefix(cur, "todo-")
+				for _, it := range s.inboxItems() {
+					if it.RefID == ref {
+						a.cosWbFocusTodo(c, s, p, it)
+						return
+					}
+				}
+			case strings.HasPrefix(cur, "mention-"):
+				id := strings.TrimPrefix(cur, "mention-")
+				for _, m := range mentions {
+					if m.ID == id {
+						a.cosWbFocusMention(c, s, p, m)
+						return
+					}
+				}
+			}
+			cosEmptyLine(c, p, "这张已不在了 —— 点「下一张」继续")
+		})
+	})
+}
+
+// cosWbFocusApproval 逐条处理的审批大卡：大标题 + 摘要 + 大按钮 + 诊断。
+func (a *App) cosWbFocusApproval(c *ui.Context, s *cosPanel, p *theme.Palette, ap *cosApproval, now time.Time) {
+	expired := cosApprExpired(*ap, now)
+	ui.Column(c).FillWidth().Padding(16).Radius(radiusMd).Border(1, p.Border).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			g2Badge(c, "审批", cvIndAmber(p), ui.Color{}, p.Border)
+			if r := ap.risk(); r != "" {
+				g2Badge(c, "风险 "+riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
+			}
+			if expired {
+				g2Badge(c, "已过期", p.MutedForeground, ui.Color{}, p.Border)
+			}
+		})
+		title := firstLine(ap.describe())
+		if title == "" {
+			title = "待批审批"
+		}
+		ui.Text(c, title).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap()
+		if d := strings.TrimSpace(ap.describe()); d != "" && d != title {
+			ui.Text(c, d).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
+		why := ap.Action
+		if pl := cosApprPlateLine(*ap); pl != "" {
+			why = pl + " · " + why
+		}
+		if cents := ap.amountCents(); cents > 0 {
+			why += fmt.Sprintf(" · 金额 ¥%.2f", float64(cents)/100)
+		}
+		if ts := strings.TrimSpace(ap.ExpiresAt); ts != "" {
+			why += " · 过期 " + cosApprTime(ts)
+		}
+		ui.Text(c, why).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		ui.Row(c).FillWidth().Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+			if !expired {
+				ui.PrimaryButton(c, "批准").Key(s.key("wb-fc-ap-ok-" + ap.ID)).Shrink(0).
+					OnClick(func() { a.cosDecide(s, ap.ID, true) })
+				ui.Button(c.Key(s.key("wb-fc-ap-no-"+ap.ID)), "驳回").Shrink(0).Margin(8, 0, 0, 0).
+					OnClick(func() { a.cosDecide(s, ap.ID, false) })
+			}
+			a.cosDiagBtn(c, s, p, cosSecWorkbench, "ap-"+ap.ID, cosDiagPromptApproval(*ap))
+		})
+		diagKey := "ap-" + ap.ID
+		prompt := cosDiagPromptApproval(*ap)
+		var dAccept func()
+		dLabel := ""
+		if lbl, ok := cosApprDiagAccept(s, *ap, cosDiagGet().verdict[diagKey]); ok {
+			dLabel = lbl
+			if lbl == "驳回" {
+				dAccept = func() { a.cosDecide(s, ap.ID, false) }
+			} else {
+				dAccept = func() { a.cosDecide(s, ap.ID, true) }
+			}
+		}
+		a.cosDiagLine(c, s, p, cosSecWorkbench, diagKey, prompt, dLabel, dAccept)
+	})
+}
+
+// cosWbFocusTodo 逐条处理的待办/通知大卡：大标题 + 摘要 + 动作大按钮 + 诊断。
+func (a *App) cosWbFocusTodo(c *ui.Context, s *cosPanel, p *theme.Palette, it cosInboxItem) {
+	ui.Column(c).FillWidth().Padding(16).Radius(radiusMd).Border(1, p.Border).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			if it.Bucket == "stuck" || it.Priority >= 3 {
+				g2Badge(c, "L2 处置", cvIndAmber(p), ui.Color{}, p.Border)
+			}
+			if notify := cosTodoNotifyBuckets[it.Bucket]; notify != "" {
+				g2Badge(c, notify, cvIndAmber(p), ui.Color{}, p.Border)
+			}
+			ui.Text(c, cosTodoBucketLabel(it.Bucket)+" · "+cosAgeLabel(it.AgeMinutes)+"前").
+				FontSize(textXs).TextColor(cosSLAInk(p, it.AgeMinutes)).Grow(1).MinWidth(0).MaxLines(1)
+		})
+		ui.Text(c, it.Title).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap()
+		if d := strings.TrimSpace(it.Summary); d != "" {
+			ui.Text(c, d).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
+		ui.Row(c).FillWidth().Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+			a.cosInboxActionButtons(c, s, it)
+			a.cosDiagBtn(c, s, p, cosSecWorkbench, "todo-"+it.RefID, cosDiagPromptTodo(it))
+		})
+		diagKey := "todo-" + it.RefID
+		prompt := cosDiagPromptTodo(it)
+		var accept func()
+		acceptLabel := ""
+		if act, ok := cosTodoDiagAccept(it, cosDiagGet().verdict[diagKey]); ok {
+			act := act
+			accept = func() { a.cosInboxDoAction(s, act) }
+			acceptLabel = act.Label
+		}
+		a.cosDiagLine(c, s, p, cosSecWorkbench, diagKey, prompt, acceptLabel, accept)
+	})
+}
+
+// cosWbFocusMention 逐条处理的提及大卡：全文 + 去控制台。
+func (a *App) cosWbFocusMention(c *ui.Context, s *cosPanel, p *theme.Palette, m cosMention) {
+	ui.Column(c).FillWidth().Padding(16).Radius(radiusMd).Border(1, p.Border).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			g2Badge(c, "提及", p.MutedForeground, ui.Color{}, p.Border)
+			ui.Text(c, orDash(m.Sender)+" 在 "+orDash(m.Channel)+" @了你").FontSize(textSm).FontWeight(600).
+				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			ui.Text(c, cosalertsTime(m.CreatedAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+		})
+		ui.Text(c, m.Text).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap()
+		ui.Row(c).FillWidth().Margin(10, 0, 0, 0).Children(func() {
+			console := ui.ButtonBase(c.Key(s.key("wb-fc-mention-console-" + m.ID))).Shrink(0)
+			console.Children(func() { ui.Text(c, "去控制台看上下文").FontSize(textXs).TextColor(p.MutedForeground) })
+			if console.Clicked() {
+				a.OpenCosConsoleWindow()
+			}
+		})
+	})
 }
