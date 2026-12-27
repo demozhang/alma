@@ -460,3 +460,78 @@ func (a *App) cosApprMoreMenu(c *ui.Context, s *cosPanel, p *theme.Palette, ap c
 		}
 	})
 }
+
+// cosApprovalFacts 审批卡内容摘要一行（创始人截图「对账补漏，待确认」只有标题没内容——
+// 工作台行/双栏列表/详情共用；纯函数，测试靶）：
+//
+//	· 换车（group_swap）：cosApprPlateLine 旧牌 → 新牌；
+//	· 对账补漏（reconcile/backfill）：payload.summary{eligible_count, total_cents, skipped}
+//	  + payload.day + 首条候选（candidates[0].task_no/plate_no/amount_cents，真值见
+//	  reconcile.backfill_missing：29 条 · ¥647.93 · 跳过 1 · 业务日 2026-12-27）；
+//	· 其它：payload.summary 里的字符串值（键=值，按 key 排序）。
+//
+// 缺字段如实略过；不编。
+func cosApprovalFacts(ap cosApproval) string {
+	if pl := cosApprPlateLine(ap); pl != "" {
+		return pl
+	}
+	sum, _ := ap.Payload["summary"].(map[string]any)
+	if strings.Contains(ap.Action, "backfill") || strings.Contains(ap.Action, "reconcile") {
+		var parts []string
+		if n, ok := sum["eligible_count"].(float64); ok {
+			parts = append(parts, fmt.Sprintf("%d 条", int(n)))
+		}
+		if c, ok := sum["total_cents"].(float64); ok {
+			parts = append(parts, fmt.Sprintf("¥%.2f", c/100))
+		}
+		if k, ok := sum["skipped"].(float64); ok && k > 0 {
+			parts = append(parts, fmt.Sprintf("跳过 %d", int(k)))
+		}
+		if d, ok := ap.Payload["day"].(string); ok && strings.TrimSpace(d) != "" {
+			parts = append(parts, "业务日 "+d)
+		}
+		if c0 := cosFirstCandidate(ap); c0 != "" {
+			parts = append(parts, "首条 "+c0)
+		}
+		return strings.Join(parts, " · ")
+	}
+	// 其它 action：payload.summary 的字符串值（键值对，排序稳定）
+	if len(sum) > 0 {
+		keys := make([]string, 0, len(sum))
+		for k := range sum {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		var parts []string
+		for _, k := range keys {
+			if v, ok := sum[k].(string); ok && strings.TrimSpace(v) != "" {
+				parts = append(parts, k+"="+v)
+			}
+		}
+		return strings.Join(parts, " · ")
+	}
+	return ""
+}
+
+// cosFirstCandidate 对账补漏的候选首条：task_no 车牌 ¥金额（缺字段略过）。
+func cosFirstCandidate(ap cosApproval) string {
+	cs, ok := ap.Payload["candidates"].([]any)
+	if !ok || len(cs) == 0 {
+		return ""
+	}
+	m, ok := cs[0].(map[string]any)
+	if !ok {
+		return ""
+	}
+	var parts []string
+	if no, _ := m["task_no"].(string); strings.TrimSpace(no) != "" {
+		parts = append(parts, strings.TrimSpace(no))
+	}
+	if plate, _ := m["plate_no"].(string); strings.TrimSpace(plate) != "" {
+		parts = append(parts, strings.TrimSpace(plate))
+	}
+	if c, ok := m["amount_cents"].(float64); ok {
+		parts = append(parts, fmt.Sprintf("¥%.2f", c/100))
+	}
+	return strings.Join(parts, " ")
+}

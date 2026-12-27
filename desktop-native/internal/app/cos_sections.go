@@ -816,8 +816,8 @@ func (a *App) cosApprListRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *c
 		})
 		// 小字：车牌（有就显示）· action（中文域不明时保留原值，基准 raw 仅作辅助行）。
 		sub := ap.Action
-		if p := cosApprPlateLine(*ap); p != "" {
-			sub = p + " · " + sub
+		if f := cosApprovalFacts(*ap); f != "" {
+			sub = f + " · " + sub
 		}
 		ui.Text(c, sub).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 	})
@@ -845,6 +845,10 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 			ui.Text(c, fmt.Sprintf("金额 ¥%.2f", float64(cents)/100)).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0)
 		}
 		ui.Text(c, ap.describe()).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		// 内容摘要（对账补漏等非换车审批：条数/金额/业务日/首条候选——真值来自 payload）。
+		if facts := cosApprovalFacts(*ap); facts != "" && cosApprPlateLine(*ap) == "" {
+			ui.Text(c, facts).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
+		}
 		if ts := strings.TrimSpace(ap.ExpiresAt); ts != "" {
 			suffix := ""
 			if expired {
