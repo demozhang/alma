@@ -436,7 +436,7 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				cosEmptyLine(c, p, cosLedgerEmptyText)
 				if len(ov.Gaps) > 0 {
 					a.cosLedgerCard(c, p, func() {
-						ui.Text(c, fmt.Sprintf("缺口提示 %d 条", len(ov.Gaps))).FontSize(textSm).TextColor(p.Foreground)
+						ui.Text(c, fmt.Sprintf("缺口提示 %d 条", len(ov.Gaps))).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
 						for i, g := range ov.Gaps {
 							ui.Text(c, fmt.Sprintf("%d. %s", i+1, g)).
 								FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
@@ -451,8 +451,8 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				// 1. 专有资产盘点（单 Y 反文字墙）：一卡 6 行 → 6 张小卡网格（中文类名+
 				// 大数字+护城河色阶点），点子卡展开细项（细项用资产 label 不用 raw key）。
 				a.cosLedgerCard(c, p, func() {
-					ui.Text(c, fmt.Sprintf("专有资产盘点（%s）", ov.SchemaVersion)).FontSize(textSm).TextColor(p.Foreground)
-					grid := ui.Row(c).FillWidth().Wrap().Gap(8).Margin(6, 0, 0, 0)
+					ui.Text(c, fmt.Sprintf("专有资产盘点（%s）", ov.SchemaVersion)).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
+					grid := ui.Row(c).FillWidth().Wrap().Gap(8).Margin(10, 0, 0, 0)
 					grid.Children(func() {
 						for _, row := range ov.Inventory {
 							a.cosLedgerAssetMini(c, s, p, row)
@@ -462,7 +462,7 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				// 2. 决策闭环卡（单 Y 反文字墙）：百分比文字行 → 横向漏斗进度条
 				// （有效决策→回读→反馈→闭合，断点一眼见）；action 分组小行条。
 				a.cosLedgerCard(c, p, func() {
-					ui.Text(c, "决策闭环").FontSize(textSm).TextColor(p.Foreground)
+					ui.Text(c, "决策闭环").FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
 					stages := []struct {
 						name string
 						n    int
@@ -517,7 +517,7 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				// 3. 六要素覆盖（单 Y 反文字墙）：细进度条行（名+x/总数+百分比，
 				// <50% 才红），去掉满屏红框；无分母不编 0%。
 				a.cosLedgerCard(c, p, func() {
-					ui.Text(c, "决策六要素留痕").FontSize(textSm).TextColor(p.Foreground)
+					ui.Text(c, "决策六要素留痕").FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
 					for _, k := range cosLedgerElements {
 						el, ok := dc.ElementCoverage[k]
 						if !ok {
@@ -528,7 +528,7 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				})
 				// 4. cases 列表（单 Y 反文字墙）：表格化（时间/标题/完整率 chip），点行展开。
 				a.cosLedgerCard(c, p, func() {
-					ui.Text(c, fmt.Sprintf("决策案例 %d/%d 条", dc.Displayed, dc.Total)).FontSize(textSm).TextColor(p.Foreground)
+					ui.Text(c, fmt.Sprintf("决策案例 %d/%d 条", dc.Displayed, dc.Total)).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
 					for i := range dc.Cases {
 						a.cosLedgerCaseRow(c, s, p, &dc.Cases[i])
 					}
@@ -540,7 +540,7 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				// 5. gaps 一行一条（原文，不改写）
 				if len(ov.Gaps) > 0 {
 					a.cosLedgerCard(c, p, func() {
-						ui.Text(c, fmt.Sprintf("数据缺口 %d 条", len(ov.Gaps))).FontSize(textSm).TextColor(p.Foreground)
+						ui.Text(c, fmt.Sprintf("数据缺口 %d 条", len(ov.Gaps))).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
 						for i, g := range ov.Gaps {
 							ui.Text(c, fmt.Sprintf("%d. %s", i+1, g)).
 								FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
@@ -602,6 +602,8 @@ func (a *App) cosLedgerCaseRow(c *ui.Context, s *cosPanel, p *theme.Palette, cs 
 		Padding(6).AlignItems(ui.Start).Margin(4, 0, 0, 0)
 	if open {
 		b.Background(p.Muted.Alpha(0.5))
+	} else if b.Hovered() {
+		b.Background(p.Muted.Alpha(0.3)) // 悬停态（基准 §3）
 	}
 	b.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {

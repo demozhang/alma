@@ -71,6 +71,10 @@ func cosBar(c *ui.Context, p *theme.Palette, ratio float32, col ui.Color) {
 
 // ---- 顶部指标带（Quorum 顶部 AGREEMENT/JUDGE CONF. 指标带的移植）----
 
+// cosTitle 分区/卡片标题档（设计基准 §1 四级阶梯）：textBody 13 × 1.2 ≈ 15.6，
+// 与 textBody(13)/textSm(12.5)/textXs(11) 拉开明显档位差——配 FontWeight(600) 用。
+const cosTitle = 15.6
+
 // cosMetric 一张指标卡的数据：小标签+大数字+一句环比/备注+可选迷你趋势。
 // Delta 空=不显示（无数据不编）；趋势 Trend 空=不画迷你条（无 history 不编）。
 type cosMetric struct {

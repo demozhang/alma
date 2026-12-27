@@ -10,9 +10,18 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// cosLoadingLine 加载行：分区数据未到位时的占位。
+// cosLoadingLine 加载骨架位（设计基准 §3：不用内容中间的转圈/文本行）：
+// 三条渐变占位条模拟内容轮廓，加载完自然被真内容替换。
 func cosLoadingLine(c *ui.Context, p *theme.Palette) {
-	ui.Text(c, "加载中…").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
+	col := ui.Column(c).FillWidth().Padding(12)
+	col.Children(func() {
+		for _, w := range []float32{62, 44, 78} {
+			track := ui.Row(c).FillWidth().Height(10).Radius(5).Background(p.Muted).Margin(0, 0, 8, 0)
+			track.Children(func() {
+				ui.Box(c).WidthPercent(w).Height(10).Radius(5).Background(p.MutedForeground.Alpha(0.14))
+			})
+		}
+	})
 }
 
 // cosEmptyLine 空态行：文案由各分区原样传入（本函数不改字）；

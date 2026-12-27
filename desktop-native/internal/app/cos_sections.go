@@ -500,7 +500,10 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		return
 	}
 	if len(s.approvals) == 0 {
-		ui.Text(c, "没有待批审批 ✓").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
+		ui.Text(c, "没有待批审批 ✓").FontSize(textBody).TextColor(p.MutedForeground).Padding(12).Wrap()
+		// 空态教会界面（基准 §3）：本来有什么/为什么空/下一步。
+		ui.Text(c, "Agent 提案的新审批会出现在这里；批准/驳回历史看「已处理」标签。").
+			FontSize(textXs).TextColor(p.MutedForeground).Padding(0, 12, 12, 12)
 		return
 	}
 	// 过滤后的列表（纯前端，零请求）。
@@ -511,7 +514,7 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		}
 	}
 	if len(list) == 0 {
-		cosEmptyLine(c, p, "没有匹配的审批（关键词："+strings.TrimSpace(st.filter)+"）")
+		cosEmptyLine(c, p, "没有匹配的审批（关键词："+strings.TrimSpace(st.filter)+"）——清空过滤可看全部 "+fmt.Sprintf("%d", len(s.approvals))+" 张待批")
 		return
 	}
 	// 双栏（单 Y，Quorum Runs 列表→detail 移植）：宽窗左列表右详情；窄窗列表收起为下拉。
@@ -577,7 +580,8 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		right := ui.Column(c.Key("appr-detail")).Grow(1).MinWidth(0).FillHeight()
 		right.Children(func() {
 			if sel == nil {
-				cosEmptyLine(c, p, "没有待批审批 ✓")
+				// 空态教会界面（基准 §3）。
+				cosEmptyLine(c, p, "没有待批审批 ✓ —— Agent 提案的新审批会出现在这里，批准/驳回历史看「已处理」标签。")
 				return
 			}
 			a.cosApprDetailPane(c, s, p, sel)
@@ -590,7 +594,9 @@ func (a *App) cosApprListRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *c
 	b := ui.ButtonBase(c.Key(s.key("appr-row-"+ap.ID))).FillWidth().Shrink(0).Radius(radiusMd).
 		Padding(8).AlignItems(ui.Start).Margin(0, 0, 4, 0)
 	if ap.ID == selID {
-		b.Background(p.Muted)
+		b.Background(p.Primary.Alpha(0.1)) // 选中=Primary 淡底（基准 §2 语义色词汇表）
+	} else if b.Hovered() {
+		b.Background(p.Muted.Alpha(0.5)) // 悬停态（基准 §3 全状态）
 	}
 	b.Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
@@ -615,7 +621,7 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 	expired := cosApprExpired(*ap, time.Now())
 	ui.Column(c).Grow(1).FillWidth().Padding(12).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, ap.Action).FontSize(textBody).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			ui.Text(c, ap.Action).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 			if r := ap.risk(); r != "" {
 				g2Badge(c, "风险 "+riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
 			}
@@ -637,7 +643,7 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 		a.cosApprDetail(c, p, *ap) // 下钻（payload 已带详情，零二次请求）
 		// 会签展示位（Quorum 式多模型合议，诚实版）：后端未就绪，如实空态+预留结构。
 		// 预留数据形：[]struct{ Model, Stance string; Reason string }（stance: agree/disagree/silent）。
-		ui.Text(c, "会签").FontSize(textSm).TextColor(p.Foreground).Margin(10, 0, 0, 0)
+		ui.Text(c, "会签").FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 0, 0)
 		ui.Text(c, "暂无会签（后端就绪后显示多模型建议与异议）").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		// 理由可编辑（默认回落 s.origin+批准/驳回；空=默认）；Key 构造前设。
