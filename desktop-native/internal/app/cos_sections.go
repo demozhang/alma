@@ -419,7 +419,11 @@ func (a *App) cosNavRow(c *ui.Context, s *cosPanel, p *theme.Palette, sec, label
 		b.Background(rowHover(p))
 	}
 	b.Children(func() {
-		ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).TextColor(fg).MaxLines(1)
+		// Slack 式未读加粗（取经 P1）：有角标（需要你处理）的分区名加粗。
+		w := ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).TextColor(fg).MaxLines(1)
+		if badge > 0 {
+			w.FontWeight(600)
+		}
 		if badge > 0 {
 			ui.Text(c, itoa(badge)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		}
