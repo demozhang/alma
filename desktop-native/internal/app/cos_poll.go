@@ -76,6 +76,14 @@ func (a *App) cosPollTick(s *cosPanel) {
 			s.inbox = in
 		}
 	})
+	// 提及我也拉（未读角标保鲜，5 分钟一轮）：失败静默（角标不动）；已读只
+	// 发生在打开分区时（cosmentionsContent），轮询不碰已读。
+	if m, err := s.client.mentions(100); err == nil {
+		a.cosMutateState(s, func() {
+			mst := cosmentionsGetState()
+			mst.data, mst.err, mst.tenant = m, "", id
+		})
+	}
 	cosPollL2Gate(list)
 }
 

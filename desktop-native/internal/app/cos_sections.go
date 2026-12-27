@@ -267,8 +267,9 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 // cosNavRail 左窄导航：八分区 + 角标。
-// 角标口径（钉死，2026-12-27 阶段一）：角标=需要你处理的条数——
-// 审批=待批数、待办=L2 处置数、报警=失败巡检数；其余分区无角标。
+// 角标口径（钉死，2026-12-27 阶段一；2026-12-28 创始人点名下沿补提及我）：
+// 角标=需要你处理的条数——审批=待批数、待办=L2 处置数、报警=失败巡检数、
+// 提及我=未读提及数（本地已读记忆，打开分区即清零）；其余分区无角标。
 func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	nav := ui.Column(c.Key("cos-nav")).Shrink(0).Width(132).FillHeight().Padding(8, 6, 8, 8).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
@@ -279,7 +280,18 @@ func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			l2 = s.inbox.Levels["L2"]
 		}
 		a.cosNavRow(c, s, p, cosSecTodo, "待办", l2)
-		a.cosNavRow(c, s, p, cosSecMentions, "提及我", 0) // 日常组；本轮无角标（已读回写/未读计数留后续）
+		// 提及我角标=未读提及数（2026-12-28 创始人点名下沿；口径注释同步补一条）：
+		// 只算当前租户已拉到的数据；打开分区即清零（本地已读记忆，见 cos_mentions_read.go）。
+		mt, _ := s.client.tenantInfo()
+		unread := 0
+		if mst := cosmentionsGetState(); mst.data != nil && mst.tenant == mt {
+			ids := make([]string, 0, len(mst.data.Items))
+			for _, it := range mst.data.Items {
+				ids = append(ids, it.ID)
+			}
+			unread = cosUnreadCount(cosReadsGet().readsFor(mt), ids)
+		}
+		a.cosNavRow(c, s, p, cosSecMentions, "提及我", unread)
 		a.cosNavRow(c, s, p, cosSecBrief, "今日运营", 0)
 		a.cosNavRow(c, s, p, cosSecKPI, "运营 KPI", 0)
 		a.cosNavRow(c, s, p, cosSecOrders, "订单监控", 0)
