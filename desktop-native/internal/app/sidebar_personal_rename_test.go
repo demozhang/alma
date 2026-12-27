@@ -30,9 +30,9 @@ func TestSidebarPersonalCardRename(t *testing.T) {
 		}
 	}
 	frames()
-	card, ok := tt.Find("Alma")
+	card, ok := tt.Find("Orvia")
 	if !ok {
-		t.Fatal("no Alma card")
+		t.Fatal("no Orvia card")
 	}
 	tt.RightClickAt(card.X+card.W/2, card.Y+card.H/2)
 	frames()
@@ -49,7 +49,7 @@ func TestSidebarPersonalCardRename(t *testing.T) {
 	tt.Key(0, ui.KeyF2)
 	frames()
 	if a.renaming != "" {
-		t.Fatalf("F2 on Alma's chat started a rename of %q", a.renaming)
+		t.Fatalf("F2 on Orvia's chat started a rename of %q", a.renaming)
 	}
 
 	// A rename of a thread no row draws, as the card's menu used to start.

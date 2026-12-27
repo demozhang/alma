@@ -41,7 +41,7 @@ func pjE2ESetup(t *testing.T) (*App, *ui.Tester, *pump, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.PjSaveProjectCard(ctx, ws.ID, "A native desktop client for Alma, written in Go on mygo.",
+	if err := c.PjSaveProjectCard(ctx, ws.ID, "A native desktop client for Orvia, written in Go on mygo.",
 		"Porting the project card dialog and the references dialogs.",
 		[]api.PjResume{{URI: "alma://thread/abc", Label: "Port planning"}, {URI: "alma://thread/def", Label: "Review notes"}}); err != nil {
 		t.Fatal(err)

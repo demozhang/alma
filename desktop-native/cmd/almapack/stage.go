@@ -564,7 +564,7 @@ func (p *packer) stage() error {
 	// mygo.json: desktop-native's, with what packaging adds.
 	ent := filepath.Join(p.wt, "packaging", "entitlements.mac.plist")
 	cfg := map[string]any{
-		"name":       "Alma",
+		"name":       "Orvia",
 		"slug":       "alma",
 		"identifier": envOr("ALMA_NATIVE_IDENTIFIER", "com.yetone.alma"),
 		"version":    p.version,

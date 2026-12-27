@@ -635,7 +635,7 @@ const (
 
 // errSlwCloseDenied: Windows keeps an app run as administrator from being
 // told anything by one that is not (UIPI).
-var errSlwCloseDenied = errors.New("Windows doesn't let Alma close a window of an app that runs as administrator")
+var errSlwCloseDenied = errors.New("Windows doesn't let Orvia close a window of an app that runs as administrator")
 
 func slwCloseWindow(id int64) error {
 	if err := slwCheckDesktop(); err != nil {

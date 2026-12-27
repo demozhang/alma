@@ -153,7 +153,7 @@ func TestChannelBindingPromptEditAndDelete(t *testing.T) {
 			_, _ = w.Write([]byte(`{"channels":[{"externalChatId":"` + chat + `","label":"Eng Group"}]}`))
 			return true
 		case r.URL.Path == "/api/workspaces":
-			_, _ = w.Write([]byte(`[{"id":"ws-1","name":"Alma Repo"}]`))
+			_, _ = w.Write([]byte(`[{"id":"ws-1","name":"Orvia Repo"}]`))
 			return true
 		}
 		return false

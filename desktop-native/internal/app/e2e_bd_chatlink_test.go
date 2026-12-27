@@ -24,8 +24,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
-const bdLinkCtx = "[Board context] Added by Alma; the person sees only the task above.\n" +
-	"- Board: Alma 0.5 (b_1) · this card: c_2, In progress\n" +
+const bdLinkCtx = "[Board context] Added by Orvia; the person sees only the task above.\n" +
+	"- Board: Orvia 0.5 (b_1) · this card: c_2, In progress\n" +
 	"- Also In progress: “Raise the upload limit to 50 MB”; To do: “Write the 0.5 release notes”\n" +
 	"- When you're done: alma board move c_2 review · more work: alma board add \"<title>\" · this card: alma board card c_2"
 
@@ -134,7 +134,7 @@ func TestE2EBdChatLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	fb := &bdFake{}
-	b := &bdBoard{ID: "b_1", Name: "Alma 0.5"}
+	b := &bdBoard{ID: "b_1", Name: "Orvia 0.5"}
 	fb.boards = append(fb.boards, b)
 	fb.cards = append(fb.cards,
 		&bdCard{ID: "c_2", BoardID: "b_1", Title: "Refactor the hosts list", Column: "doing",
@@ -190,7 +190,7 @@ func TestE2EBdChatLink(t *testing.T) {
 	if a.bdSt().detail != "" {
 		t.Fatal("the card's details opened too")
 	}
-	e.wait(t, "the board crumb", func() bool { return tt.HasText("Alma 0.5") })
+	e.wait(t, "the board crumb", func() bool { return tt.HasText("Orvia 0.5") })
 	away()
 	e.idle(800 * time.Millisecond)
 	shot(t, tt, "bdlink-2-chat")
@@ -220,7 +220,7 @@ func TestE2EBdChatLink(t *testing.T) {
 	e.idle(300 * time.Millisecond)
 
 	// The crumb opens the board, that board selected.
-	click("Open board Alma 0.5")
+	click("Open board Orvia 0.5")
 	e.wait(t, "back on the board", func() bool { return a.cvRoute() == bdRoute && a.bdSt().boardID == "b_1" && a.bdSt().cardsFor == "b_1" })
 	away()
 	e.idle(500 * time.Millisecond)

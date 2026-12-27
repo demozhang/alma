@@ -35,7 +35,7 @@ func TestHdsSegmentBadgeStaysInItsTab(t *testing.T) {
 						tw = 0
 					}
 					row.Children(func() {
-						a.hdsSegment(c, pl, hdsSideAlma, hdsSideAlma, "Alma", "Alma", hdsAlmaIcon(), nil, 0, tw, hug)
+						a.hdsSegment(c, pl, hdsSideAlma, hdsSideAlma, "Orvia", "Orvia", hdsAlmaIcon(), nil, 0, tw, hug)
 						a.hdsSegment(c, pl, hdsSideAlma, hdsSideHerdr, "Herdr", "Herdr", hdsBitmapSource(hdsHerdrBM), nil, n, tw, hug)
 						a.hdsSegment(c, pl, hdsSideAlma, hdsSideScreen, "Desktop", "Desktop", nil, hdsIMonitor, 0, tw, hug)
 					})

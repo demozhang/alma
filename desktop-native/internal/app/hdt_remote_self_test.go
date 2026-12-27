@@ -74,7 +74,7 @@ func TestHdtRemoteInputSelfIsWatchOnly(t *testing.T) {
 func TestHdtSelfScreenNoMirror(t *testing.T) {
 	theme.RegisterFonts()
 	if hdtShieldSupported {
-		t.Fatal("this computer's screen streams with Alma's window hidden from captures")
+		t.Fatal("this computer's screen streams with Orvia's window hidden from captures")
 	}
 
 	a := &App{}

@@ -128,10 +128,10 @@ func botRoomFixture(t *testing.T) (*App, *threadState, string, string) {
 	const thread = "th_room_im"
 	a.bots.rooms = []api.BotRoom{{
 		ThreadID: thread,
-		Title:    "Alma, Designer and Product Manager",
+		Title:    "Orvia, Designer and Product Manager",
 		Mode:     "group",
 		Members: []api.BotRoomMember{
-			{BotID: "alma", Slug: "alma", Name: "Alma", Color: "#d97757", Role: "member", Enabled: true},
+			{BotID: "alma", Slug: "alma", Name: "Orvia", Color: "#d97757", Role: "member", Enabled: true},
 			{BotID: "designer", Slug: "designer", Name: "Designer", Color: "#c084fc", Role: "member", Enabled: true},
 			{BotID: "product-manager", Slug: "product-manager", Name: "Product Manager", Color: "#60a5fa", Role: "member", Enabled: true},
 		},
@@ -165,22 +165,22 @@ func botRoomFixture(t *testing.T) (*App, *threadState, string, string) {
 			map[string]any{"type": "reasoning", "text": "WIDTH_THE_USER_WANTS"},
 			map[string]any{"type": "tool-Bash", "toolCallId": "t1", "state": "output-available",
 				"input": map[string]any{"command": "TOOL_COMMAND_TEXT"}, "output": "TOOL_OUTPUT_TEXT"},
-			map[string]any{"type": "text", "text": "@Alma 这张图是不是太宽"}), botAuthorMeta("designer", "designer", "Designer", "#c084fc")),
+			map[string]any{"type": "text", "text": "@Orvia 这张图是不是太宽"}), botAuthorMeta("designer", "designer", "Designer", "#c084fc")),
 		botMeta(botIMMsgAt(t, "b2", "assistant", base.Add(25*time.Second),
 			map[string]any{"type": "step-start"},
 			map[string]any{"type": "reasoning", "text": "TOOL_ONLY_THOUGHT"},
 			map[string]any{"type": "tool-Read", "toolCallId": "t2", "state": "output-available",
 				"input": map[string]any{"file_path": "TOOL_ONLY_PATH"}, "output": "TOOL_ONLY_OUTPUT"},
-		), botAuthorMeta("alma", "alma", "Alma", "#d97757")),
+		), botAuthorMeta("alma", "alma", "Orvia", "#d97757")),
 		botMeta(botIMMsgAt(t, "b3", "assistant", base.Add(40*time.Second),
 			map[string]any{"type": "text", "text": "我贴一下细节"}), botAuthorMeta("designer", "designer", "Designer", "#c084fc")),
 		botMeta(botIMMsgAt(t, "b4", "assistant", base.Add(12*time.Minute),
-			map[string]any{"type": "text", "text": "我来补一版"}), botAuthorMeta("alma", "alma", "Alma", "#d97757")),
+			map[string]any{"type": "text", "text": "我来补一版"}), botAuthorMeta("alma", "alma", "Orvia", "#d97757")),
 		botIMMsgAt(t, "u2", "user", base.Add(13*time.Minute),
 			map[string]any{"type": "text", "text": "收到，辛苦"},
 			map[string]any{"type": "file", "mediaType": "application/pdf", "url": "data:application/pdf;base64,JVBERi0=", "filename": "report.pdf"}),
 		botMeta(botIMMsgAt(t, "b5", "assistant", base.Add(26*time.Hour),
-			map[string]any{"type": "text", "text": "已经改好了"}), botAuthorMeta("alma", "alma", "Alma", "#d97757")),
+			map[string]any{"type": "text", "text": "已经改好了"}), botAuthorMeta("alma", "alma", "Orvia", "#d97757")),
 	}
 	return a, ts, url, thread
 }
@@ -243,7 +243,7 @@ func TestBotRoomIMStream(t *testing.T) {
 			}
 		}
 		// The messages themselves show, mentions inline in their bubble.
-		for _, want := range []string{"看看这张图", "@Alma 这张图是不是太宽", "我贴一下细节", "我来补一版", "收到，辛苦", "已经改好了", "report.pdf"} {
+		for _, want := range []string{"看看这张图", "@Orvia 这张图是不是太宽", "我贴一下细节", "我来补一版", "收到，辛苦", "已经改好了", "report.pdf"} {
 			if !tt.HasText(want) {
 				t.Errorf("dark=%v: message %q missing: %q", dark, want, texts)
 			}
@@ -266,8 +266,8 @@ func TestBotRoomIMStream(t *testing.T) {
 		if n := len(tt.FindAll("Designer")); n != 1 {
 			t.Errorf("dark=%v: %d Designer name rows, want 1 (a group shows it once)", dark, n)
 		}
-		if n := len(tt.FindAll("Alma")); n != 2 {
-			t.Errorf("dark=%v: %d Alma name rows, want 2 (one per group): %q", dark, n, texts)
+		if n := len(tt.FindAll("Orvia")); n != 2 {
+			t.Errorf("dark=%v: %d Orvia name rows, want 2 (one per group): %q", dark, n, texts)
 		}
 		// The image is in a bubble, inside the list, no wider than the bubble.
 		imgs := tt.FindAll("Image")
@@ -488,7 +488,7 @@ func TestBotIMMarkdownAndSilence(t *testing.T) {
 			}
 		}
 		// Plain words with a mention keep the inline accent path.
-		if !tt.HasText("@Alma 这张图是不是太宽") {
+		if !tt.HasText("@Orvia 这张图是不是太宽") {
 			t.Errorf("dark=%v: the mention bubble changed: %q", dark, joined)
 		}
 	}
@@ -522,7 +522,7 @@ func TestBotDMMarkdownReply(t *testing.T) {
 	if !botIMMarkdownRe.MatchString("好的，明天见\n\n</p>") {
 		t.Error("a reply whose only markup is a stray </p> reads as plain text")
 	}
-	if botIMMarkdownRe.MatchString("@Alma 这张图是不是太宽 a<b 1 < 2 > 0") {
+	if botIMMarkdownRe.MatchString("@Orvia 这张图是不是太宽 a<b 1 < 2 > 0") {
 		t.Error("plain words with a mention and comparisons read as Markdown")
 	}
 	dm := "th_bot_dm_md"
@@ -696,7 +696,7 @@ func TestBotIMFileOpens(t *testing.T) {
 	ts.data.Messages = append(ts.data.Messages, botMeta(botIMMsgAt(t, "b6", "assistant", time.Date(2026, 12, 21, 18, 0, 0, 0, time.UTC),
 		map[string]any{"type": "text", "text": "文件在这"},
 		map[string]any{"type": "file", "mediaType": "application/pdf", "url": "/api/gallery/cache/attachment-brief.pdf", "filename": "brief.pdf"}),
-		botAuthorMeta("alma", "alma", "Alma", "#d97757")))
+		botAuthorMeta("alma", "alma", "Orvia", "#d97757")))
 	tt := botIMTester(t, a, ts, false, false, 900)
 	botIMPump(tt)
 	if _, ok := tt.Find("Download file"); !ok {

@@ -158,7 +158,7 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 					g4Text(c, g4T("settings.computerUse.title", "Computer Use"), 13, dnLH(13), 500, p.Foreground)
 				})
 				g4Rich(c, textSm, 16.25, p.MutedForeground,
-					g4T("settings.computerUse.desc1", ""), "`Alma Computer Use.app`", g4T("settings.computerUse.desc2", ""))
+					g4T("settings.computerUse.desc1", ""), "`Orvia Computer Use.app`", g4T("settings.computerUse.desc2", ""))
 			})
 
 			// Helper status

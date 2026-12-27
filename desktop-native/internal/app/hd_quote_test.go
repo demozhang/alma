@@ -92,6 +92,6 @@ func TestHdQuoteSinks(t *testing.T) {
 		t.Errorf("selection action: %q", d.text)
 	}
 	if a.draft[""] != "" || a.tk.quote != nil {
-		t.Errorf("Alma's composer was written: %q %+v", a.draft[""], a.tk.quote)
+		t.Errorf("Orvia's composer was written: %q %+v", a.draft[""], a.tk.quote)
 	}
 }

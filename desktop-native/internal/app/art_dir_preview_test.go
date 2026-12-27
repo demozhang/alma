@@ -22,7 +22,7 @@ func TestArtPreviewKindBundlesAndBinaries(t *testing.T) {
 		"/Library/Foo.framework":       artKindUnsupported,
 		"/work/App.xcodeproj":          artKindUnsupported,
 		"/work/App.xcworkspace":        artKindUnsupported,
-		"/tmp/Alma.dmg":                artKindUnsupported,
+		"/tmp/Orvia.dmg":                artKindUnsupported,
 		"/tmp/installer.pkg":           artKindUnsupported,
 		"/tmp/setup.exe":               artKindUnsupported,
 		"/tmp/app.apk":                 artKindUnsupported,
@@ -36,7 +36,7 @@ func TestArtPreviewKindBundlesAndBinaries(t *testing.T) {
 			t.Errorf("artPreviewKind(%q) = %q, want %q", p, got, want)
 		}
 	}
-	if !artIsBundleExt("/Applications/TailRemote.app") || artIsBundleExt("/tmp/Alma.dmg") || artIsBundleExt("/work/server.key") {
+	if !artIsBundleExt("/Applications/TailRemote.app") || artIsBundleExt("/tmp/Orvia.dmg") || artIsBundleExt("/work/server.key") {
 		t.Errorf("artIsBundleExt mismatch")
 	}
 }

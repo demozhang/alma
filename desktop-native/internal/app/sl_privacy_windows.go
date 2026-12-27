@@ -82,7 +82,7 @@ var (
 )
 
 const (
-	slpClassName = "AlmaPrivacyScreen"
+	slpClassName = "OrviaPrivacyScreen"
 
 	slpWSPopup          = 0x80000000
 	slpWSExTopmost      = 0x00000008
@@ -456,7 +456,7 @@ func (c *slpWin) create() error {
 	}
 	inst, _, _ := slpGetModuleHandleW.Call(0)
 	cls, _ := syscall.UTF16PtrFromString(slpClassName)
-	title, _ := syscall.UTF16PtrFromString("Alma")
+	title, _ := syscall.UTF16PtrFromString("Orvia")
 	ex := uintptr(slpWSExTopmost | slpWSExTransparent | slpWSExToolWindow | slpWSExLayered | slpWSExNoActivate)
 	c.hwnds, c.ids = nil, nil
 	for _, r := range c.rects {

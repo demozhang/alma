@@ -98,7 +98,7 @@ func TestHdcSentFiles(t *testing.T) {
 // that way said "Sent" and drew nothing (#936).
 func TestHdcSentFromOutput(t *testing.T) {
 	widget := func(p string) string {
-		return "✅ Sent " + p + " to the user: their Alma chat draws it as a live widget.\n"
+		return "✅ Sent " + p + " to the user: their Orvia chat draws it as a live widget.\n"
 	}
 	call := func(id, cmd, out string) *herdr.ToolCall {
 		return &herdr.ToolCall{ID: id, Name: "Bash", Done: true, HasResult: true, Input: map[string]any{"command": cmd}, Result: out}
@@ -115,7 +115,7 @@ func TestHdcSentFromOutput(t *testing.T) {
 	}
 	// The title still comes from the command line when it names the file.
 	got := hdcSentCalls(call("c2", `alma send widget /tmp/w/s.html Q3 sales && alma send file /tmp/r.pdf`,
-		widget("/tmp/w/s.html")+"✅ Sent /tmp/r.pdf to the user: it shows in their Alma chat as a file they can open.\n"))
+		widget("/tmp/w/s.html")+"✅ Sent /tmp/r.pdf to the user: it shows in their Orvia chat as a file they can open.\n"))
 	if !reflect.DeepEqual(got, []hdcSent{{path: "/tmp/w/s.html", widget: true, title: "Q3 sales", call: "c2"}, {path: "/tmp/r.pdf", call: "c2"}}) {
 		t.Errorf("a widget and a file: got %+v", got)
 	}
@@ -131,7 +131,7 @@ func TestHdcSentFromOutput(t *testing.T) {
 		t.Errorf("one file, two sends: %+v %+v", a, b)
 	}
 	// An older CLI printed the bare name: the command line still counts.
-	if got := hdcSentFiles(call("c6", `alma send file /tmp/r.pdf`, "✅ Sent r.pdf to the user: it shows in their Alma chat as a file they can open.\n")); !reflect.DeepEqual(got, []string{"/tmp/r.pdf"}) {
+	if got := hdcSentFiles(call("c6", `alma send file /tmp/r.pdf`, "✅ Sent r.pdf to the user: it shows in their Orvia chat as a file they can open.\n")); !reflect.DeepEqual(got, []string{"/tmp/r.pdf"}) {
 		t.Errorf("older CLI: got %q", got)
 	}
 	// Not finished: nothing yet.

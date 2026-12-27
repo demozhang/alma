@@ -48,8 +48,13 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 		if !collapsed {
 			a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
 			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
+			a.cosEntry(c, p)     // cos_page.go: 承诺 OS，与 Boards/Legion 并列
 		}
-		a.threadListView(c, p, collapsed)
+		if !collapsed && a.cv.page == cosRoute && !a.hdsSidebarOn() {
+			a.cosSidebarNav(c, p) // 左工作区分区菜单（创始人 2026-12-27）
+		} else {
+			a.threadListView(c, p, collapsed)
+		}
 		if !collapsed {
 			a.sbFooter(c, p)
 		}

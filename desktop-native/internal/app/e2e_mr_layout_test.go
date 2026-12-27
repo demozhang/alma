@@ -82,7 +82,7 @@ func TestE2EMobileRelayLayout(t *testing.T) {
 		if _, ok := tt.Find("Enable"); ok {
 			t.Errorf("%s off: Enable before signing in", scheme)
 		}
-		for _, s := range []string{"Self-hosted relay", "How to install", "Set up with Alma"} {
+		for _, s := range []string{"Self-hosted relay", "How to install", "Set up with Orvia"} {
 			if _, ok := tt.Find(s); !ok {
 				t.Errorf("%s off: no %q", scheme, s)
 			}
@@ -104,7 +104,7 @@ func TestE2EMobileRelayLayout(t *testing.T) {
 		if st.qrImg == nil {
 			t.Fatalf("%s on: no QR", scheme)
 		}
-		for _, s := range []string{"Pair your phone", "Install Alma on your phone", "Disable", "Sign in again", "Self-hosted relay", "How to install", "Set up with Alma", "Continue projects on another computer"} {
+		for _, s := range []string{"Pair your phone", "Install Orvia on your phone", "Disable", "Sign in again", "Self-hosted relay", "How to install", "Set up with Orvia", "Continue projects on another computer"} {
 			if _, ok := tt.Find(s); !ok {
 				t.Errorf("%s on: no %q", scheme, s)
 			}

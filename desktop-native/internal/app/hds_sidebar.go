@@ -1018,6 +1018,7 @@ func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			in.Children(func() {
 				a.bdEntry(c, p, sel)
 				a.lgEntry(c, p, sel)
+				a.cosEntry(c, p) // cos_page.go: 承诺 OS
 				if a.hdsAllHostsOn(sel) {
 					a.hdsAllList(c, p, sel) // hds_allhosts.go
 				} else {
@@ -1088,7 +1089,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		return
 	}
 	if st.Available == herdr.AvailNo {
-		hdsPlaceholder(c, p, i18n.T("herdr.empty.tooOld", "Update Alma on that computer to use its agents here."), "", false, nil)
+		hdsPlaceholder(c, p, i18n.T("herdr.empty.tooOld", "Update Orvia on that computer to use its agents here."), "", false, nil)
 		return
 	}
 	if a.hdsOnboardCard(c, p, sel) {

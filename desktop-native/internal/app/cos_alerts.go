@@ -1,0 +1,504 @@
+package app
+
+// COS 主栏功能区 P2 切片：报警通知（2026-12-27，设计：commitment-os
+// docs/plans/2026-12-27-COS-Alma-功能区与整体UI设计.md §4 功能分区表）。
+//
+// 内容：流程报警与通知的只读列表。数据源与控制台「报警与通知」页
+// （console/slack.html paintAlerts）同源：
+//
+//	GET /v1/tenants/{t}/app-plugins/shengbao-waylink/alerts?object_type=order
+//	  → {alerts:[{rule,severity,title,summary,count,owner,action,samples[]}],
+//	     counts:{error,warn,info}, generated_at, ...}
+//	GET /v1/tenants/{t}/app-plugins/shengbao-waylink/workflows?limit=1
+//	  → {notifications:[{id,kind,title,summary,at,status,trigger,
+//	     created,closed,superseded,unchanged,reopened,advanced}],
+//	     notifications_hidden_noop, notifications_hidden_routine,
+//	     last_run:{id,at,status,...,error}, counts:{...}, agent:{...,latest_run}}
+//
+// 通知只列有业务进展（关单/重开/推进）或失败的巡检——后端已过滤 routine
+// （notification_rule 写死此口径），客户端不再造过滤；被隐藏的条数如实展示一行。
+//
+// 真值细节与实测数字见 worktree 根 PROBE-alerts.md（字段不猜，实测钉死）。
+// 红线：只读聚合；不新造写操作/后端 API；缺数据如实空态；租户没装盛包插件
+// （两端点 404 PLUGIN_NOT_FOUND）时如实提示换租户。
+//
+// 模式照 P1（cos_sections.go）：客户端只读方法挂 *cosClient（Go 允许同类型
+// 方法分散多文件）；本分区状态用本文件的包级单例 cosalertsSt，不动 cosPanel。
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const (
+	cosSecAlerts = "alerts"
+	// cosAlertsPlugin 是数据源插件 id（与控制台/「今日运营」同源；PROBE 实测：
+	// 别的租户两端点回 404 PLUGIN_NOT_FOUND）。
+	cosAlertsPlugin = "shengbao-waylink"
+)
+
+// ---- 客户端只读方法（挂 *cosClient，同 P1 模式）----
+
+// cosAlertRule 是一条规则命中的报警（R1–R8 字典，severity=error/warn/info）。
+type cosAlertRule struct {
+	Rule     string `json:"rule"`
+	Severity string `json:"severity"`
+	Title    string `json:"title"`
+	Summary  string `json:"summary"`
+	Count    int    `json:"count"`
+	Owner    string `json:"owner"`
+	Action   string `json:"action"`
+}
+
+// cosAlertsResp 是 alerts 端点响应（本分区只用 alerts/counts/generated_at）。
+type cosAlertsResp struct {
+	Alerts      []cosAlertRule `json:"alerts"`
+	Counts      map[string]int `json:"counts"`
+	GeneratedAt string         `json:"generated_at"`
+}
+
+// cosWfNote 是一条流程通知（一次巡检运行；后端只留有业务进展或失败的）。
+// status != "ok" 即失败巡检（L2 排前判据）。
+type cosWfNote struct {
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Title      string `json:"title"`
+	Summary    string `json:"summary"`
+	At         string `json:"at"`
+	Status     string `json:"status"`
+	Trigger    string `json:"trigger"`
+	Created    int    `json:"created"`
+	Closed     int    `json:"closed"`
+	Superseded int    `json:"superseded"`
+	Unchanged  int    `json:"unchanged"`
+	Reopened   int    `json:"reopened"`
+	Advanced   int    `json:"advanced"`
+}
+
+// cosWfLastRun 是最近一次巡检运行记录（last_run；null = 从没巡检过）。
+type cosWfLastRun struct {
+	ID         string `json:"id"`
+	At         string `json:"at"`
+	Status     string `json:"status"`
+	Trigger    string `json:"trigger"`
+	Created    int    `json:"created"`
+	Reopened   int    `json:"reopened"`
+	Advanced   int    `json:"advanced"`
+	Closed     int    `json:"closed"`
+	Superseded int    `json:"superseded"`
+	Unchanged  int    `json:"unchanged"`
+	Error      string `json:"error"`
+}
+
+// cosWfOverview 是 workflows 端点响应（本分区只用通知相关的段）。
+type cosWfOverview struct {
+	Notifications []cosWfNote    `json:"notifications"`
+	HiddenNoop    int            `json:"notifications_hidden_noop"`
+	HiddenRoutine int            `json:"notifications_hidden_routine"`
+	LastRun       *cosWfLastRun  `json:"last_run"`
+	Counts        map[string]int `json:"counts"`
+	Agent         struct {
+		Name      string `json:"name"`
+		Status    string `json:"status"`
+		LatestRun *struct {
+			Status    string `json:"status"`
+			CreatedAt string `json:"created_at"`
+		} `json:"latest_run"`
+	} `json:"agent"`
+}
+
+// cosAlertsData 是分区一次拉取的两份数据。
+type cosAlertsData struct {
+	Alerts *cosAlertsResp
+	Wf     *cosWfOverview
+}
+
+// cosShengbaoGet 发一个盛包插件 GET，404 翻成「换租户」提示（两端点同口径，
+// PROBE 实测 404 body 是 {"code":"PLUGIN_NOT_FOUND"}）。
+func (c *cosClient) cosShengbaoGet(path string) ([]byte, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	resp, err := c.do("GET", "/v1/tenants/"+tenant+"/app-plugins/"+cosAlertsPlugin+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		if resp.StatusCode == 404 {
+			return nil, cosErrf(404, "当前租户没有「报警与通知」数据源（盛包插件专属）")
+		}
+		return nil, cosErrf(resp.StatusCode, "拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// cosAlerts 拉规则命中报警（控制台同源：?object_type=order）。
+func (c *cosClient) cosAlerts() (*cosAlertsResp, error) {
+	b, err := c.cosShengbaoGet("/alerts?object_type=order")
+	if err != nil {
+		return nil, err
+	}
+	var out cosAlertsResp
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// cosWfOverviewGET 拉流程工作流总览（通知列表在后端已过滤 routine，与 limit 无关，
+// PROBE 实测 limit=1 仍回全量通知）。
+func (c *cosClient) cosWfOverviewGET() (*cosWfOverview, error) {
+	b, err := c.cosShengbaoGet("/workflows?limit=1")
+	if err != nil {
+		return nil, err
+	}
+	var out cosWfOverview
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ---- 分区状态（本文件包级单例，不动 cosPanel 结构体）----
+
+type cosalertsState struct {
+	tenant   string // 数据属于哪个租户（换租户/退出后据此重拉）
+	loading  bool
+	fetching bool // 渲染线程同步置位，防重复起 goroutine
+	err      string
+	data     *cosAlertsData
+}
+
+var cosalertsSt *cosalertsState
+
+func cosalertsGetState() *cosalertsState {
+	if cosalertsSt == nil {
+		cosalertsSt = &cosalertsState{}
+	}
+	return cosalertsSt
+}
+
+// cosalertsEnsure 进入分区/发现租户变了就拉一次（幂等；拉取中或数据已是本租户的不重拉）。
+func (a *App) cosalertsEnsure(s *cosPanel) {
+	st := cosalertsGetState()
+	cur, _ := s.client.tenantInfo()
+	if st.fetching || st.loading {
+		return
+	}
+	if st.data != nil && st.err == "" && st.tenant == cur {
+		return
+	}
+	a.cosalertsFetch(s)
+}
+
+// cosalertsFetch 拉两份数据写进单例状态（分区内「刷新」按钮与租户切换重拉共用）。
+func (a *App) cosalertsFetch(s *cosPanel) {
+	st := cosalertsGetState()
+	if st.fetching {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	// fetching 在渲染线程同步置位（cosalertsContent 渲染中调用本函数），
+	// 清除走 cosMutateState（主线程回调），不会重复起 goroutine。
+	st.fetching, st.loading, st.err = true, true, ""
+	go func() {
+		al, err := cosFetchRetry2(func() (*cosAlertsResp, error) { return s.client.cosAlerts() })
+		var wf *cosWfOverview
+		if err == nil {
+			wf, err = cosFetchRetry2(func() (*cosWfOverview, error) { return s.client.cosWfOverviewGET() })
+		}
+		if err != nil && a.cosAuthGone(s, err) {
+			return // 阶段三：401 自愈回登录页
+		}
+		a.cosMutateState(s, func() {
+			st.fetching, st.loading, st.tenant = false, false, cur
+			if err != nil {
+				st.err, st.data = err.Error(), nil
+				return
+			}
+			st.data, st.err = &cosAlertsData{Alerts: al, Wf: wf}, ""
+		})
+	}()
+}
+
+// ---- 视图 ----
+
+// cosalertsContent 报警通知分区：当前报警卡 + 流程通知卡（失败在前）。
+func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	st := cosalertsGetState()
+	cur, _ := s.client.tenantInfo()
+	// 换租户/退出后不拿旧租户的账当新的看：租户不一致就重拉。
+	if !st.fetching && (st.tenant != cur || (st.data == nil && st.err == "")) {
+		a.cosalertsFetch(s)
+	}
+	if st.err != "" {
+		ui.Column(c).Children(func() {
+			cosErrLine(c, p, st.err)
+			// 数据源不可用已被导航裁剪拦截（cos_avail.go）；可用租户的真实错误如实显示。
+			ui.Row(c).FillWidth().Padding(0, 12, 0, 0).Children(func() {
+				ui.Button(c, "重试").Key(s.key("alerts-retry")).Shrink(0).OnClick(func() { a.cosalertsFetch(s) })
+			})
+		})
+		return
+	}
+	if st.data == nil {
+		cosLoadingLine(c, p)
+		return
+	}
+	al, wf := st.data.Alerts, st.data.Wf
+	ui.Column(c.Key("cos-alerts")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		// 分区头：统计 + 刷新
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, fmt.Sprintf("报警 %d 类 · 通知 %d 条 · %s",
+				len(al.Alerts), len(wf.Notifications), cosalertsAgentLabel(wf))).
+				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；逐卡有「问助手」。
+		})
+		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			// 结构对齐 KPI 形态（右缘贴边根治）：Padding(12) 包裹+侧距归零。
+			ui.Column(c).FillWidth().Padding(12).Children(func() {
+				// 当前报警（error 在前）；头部带重算时间（generated_at，空则不编）
+				alHead := "当前报警"
+				if ts := strings.TrimSpace(al.GeneratedAt); ts != "" {
+					alHead += " · 重算于 " + cosalertsTime(ts)
+				}
+				a.cosAlertsSectionHead(c, p, alHead, len(al.Alerts))
+				if len(al.Alerts) == 0 {
+					ui.Text(c, "当前没有规则命中 ✓").FontSize(textBody).TextColor(p.MutedForeground).
+						Margin(0, 0, 10, 0)
+				}
+				for _, r := range cosalertsSortRules(al.Alerts) {
+					a.cosAlertsRuleCard(c, s, p, r)
+				}
+				// 最近通知（失败在前，其余保持后端顺序：新→旧）
+				a.cosAlertsSectionHead(c, p, "最近通知（只列有业务进展或失败）", len(wf.Notifications))
+				if hidden := wf.HiddenNoop + wf.HiddenRoutine; hidden > 0 {
+					ui.Text(c, fmt.Sprintf("已隐藏 %d 条例行记录（无变化空跑 %d、例行建单/替代 %d），运行记录仍可审计",
+						hidden, wf.HiddenNoop, wf.HiddenRoutine)).
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
+				}
+				if lr := wf.LastRun; lr != nil {
+					ui.Text(c, "最近一次巡检 "+cosalertsTime(lr.At)+"："+cosalertsLastRunLabel(lr)).
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
+				}
+				if len(wf.Notifications) == 0 {
+					ui.Text(c, "最近没有需要关注的通知 ✓（值班 Agent 只在有业务进展（关单/重开/推进）或失败时通知）").
+						FontSize(textBody).TextColor(p.MutedForeground).Margin(0, 0, 10, 0).Wrap()
+				}
+				for _, n := range cosalertsSortNotes(wf.Notifications) {
+					a.cosAlertsNoteCard(c, s, p, n)
+				}
+			})
+		})
+	})
+}
+
+func (a *App) cosAlertsSectionHead(c *ui.Context, p *theme.Palette, label string, n int) {
+	// 分组头压成 11px 小字+计数（P0-4 Linear 分组标题）；卡内列已 Padding(12)。
+	ui.Text(c, fmt.Sprintf("%s · %d", label, n)).FontSize(textXs).TextColor(p.MutedForeground).
+		Margin(8, 0, 4, 0)
+}
+
+func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r cosAlertRule) {
+	// 严重度语义色徽标（词汇表：error=红 / warn=琥珀 / 其余灰）。
+	label, ink := "提示", p.MutedForeground
+	switch r.Severity {
+	case "error":
+		label, ink = "错误", p.Destructive
+	case "warn":
+		label, ink = "警告", cvIndAmber(p)
+	}
+	card := ui.Column(c.Key("alerts-rule-"+r.Rule)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
+		Radius(radiusSm).Border(1, p.Border)
+	card.Children(func() {
+		// 行1：规则号+标题一行（粗体）+ 严重度徽标。
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, r.Rule+" "+r.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			g2Badge(c, label, ink, ui.Color{}, p.Border)
+		})
+		// 行2：计数 + 责任人（小字）。
+		ui.Text(c, fmt.Sprintf("%d 条命中 · 负责人 %s", r.Count, orDash(r.Owner))).
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		// 行3：摘要（默认 2 行折叠，展开就地）。
+		if sum := strings.TrimSpace(r.Summary); sum != "" {
+			key := "alert-rule-full-" + r.Rule
+			full := cosapprUI().expanded[key]
+			if full {
+				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			} else {
+				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
+			}
+			if len([]rune(sum)) > 60 { // 长才需要展开钮（短没有意义）
+				tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(2, 0, 0, 0)
+				tb.Children(func() {
+					ui.Text(c, map[bool]string{true: "收起", false: "展开"}[full]).
+						FontSize(textXs).TextColor(p.MutedForeground)
+				})
+				if tb.Clicked() {
+					ast := cosapprUI()
+					if ast.expanded[key] {
+						delete(ast.expanded, key)
+					} else {
+						ast.expanded[key] = true
+					}
+				}
+			}
+		}
+		// 行4：右下小钮（常显）：看订单 ▾（命中该规则的订单下钻，前端筛）+ 建议调整
+		// （规则提案，走既有审批线）+ 去处理（R4/R5 跳订单）。
+		ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Justify(ui.End).Children(func() {
+			a.cosRuleOrdersBtn(c, s, p, r.Rule)
+			a.cosSuggestBtn(c, s, p, "alert-"+r.Rule, r.Rule, r.Rule+" "+r.Title)
+			if jump := cosAskRuleJump(r.Rule); jump != "" {
+				jb := ui.ButtonBase(c.Key(s.key("alerts-jump-" + r.Rule))).Shrink(0).Label("去处理")
+				jb.Children(func() {
+					ui.Text(c, "去处理").FontSize(textXs).TextColor(p.Primary)
+				})
+				if jb.Clicked() {
+					a.cosEnterSection(s, jump)
+				}
+			}
+		})
+		// 建议调整小表单（open 才画）：① 为什么 ② 改成什么 → 提交建议。
+		a.cosSuggestForm(c, s, p, "alert-"+r.Rule, r.Rule)
+	})
+	// 「看订单 ▾」展开区（open 才画）：命中该规则的订单（前端按 rule_hits 筛）+ 单笔生命周期。
+	a.cosRuleOrdersSection(c, s, p, r.Rule)
+}
+
+func (a *App) cosAlertsNoteCard(c *ui.Context, s *cosPanel, p *theme.Palette, n cosWfNote) {
+	failed := n.Status != "ok"
+	ui.Column(c.Key("alerts-note-"+n.ID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
+		Radius(radiusSm).Border(1, p.Border).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, orDash(n.Title)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if failed {
+				g2Badge(c, "失败", p.Destructive, ui.Color{}, p.Border)
+			} else {
+				g2Badge(c, "成功", cosIndGreen(p), ui.Color{}, p.Border)
+			}
+		})
+		if sum := strings.TrimSpace(n.Summary); sum != "" {
+			key := "alert-note-full-" + n.ID
+			full := cosapprUI().expanded[key]
+			if full {
+				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			} else {
+				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
+			}
+			if len([]rune(sum)) > 60 {
+				tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(2, 0, 0, 0)
+				tb.Children(func() {
+					ui.Text(c, map[bool]string{true: "收起", false: "展开"}[full]).
+						FontSize(textXs).TextColor(p.MutedForeground)
+				})
+				if tb.Clicked() {
+					ast := cosapprUI()
+					if ast.expanded[key] {
+						delete(ast.expanded, key)
+					} else {
+						ast.expanded[key] = true
+					}
+				}
+			}
+		}
+		ui.Text(c, cosalertsTime(n.At)+" · "+orDash(n.Trigger)).
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+	})
+}
+
+// ---- 纯函数（可测）----
+
+// cosalertsSortRules 按 severity（error→warn→info）排序，同级按命中条数降序；
+// 稳定排序，未知 severity 排最后。
+func cosalertsSortRules(in []cosAlertRule) []cosAlertRule {
+	rank := func(s string) int {
+		switch s {
+		case "error":
+			return 0
+		case "warn":
+			return 1
+		case "info":
+			return 2
+		default:
+			return 3
+		}
+	}
+	out := append([]cosAlertRule(nil), in...)
+	sort.SliceStable(out, func(i, j int) bool {
+		if rank(out[i].Severity) != rank(out[j].Severity) {
+			return rank(out[i].Severity) < rank(out[j].Severity)
+		}
+		return out[i].Count > out[j].Count
+	})
+	return out
+}
+
+// cosalertsSortNotes 失败通知（status != "ok"）排前，其余保持后端顺序（新→旧）。
+func cosalertsSortNotes(in []cosWfNote) []cosWfNote {
+	fail := func(n cosWfNote) int {
+		if n.Status != "ok" {
+			return 0
+		}
+		return 1
+	}
+	out := append([]cosWfNote(nil), in...)
+	sort.SliceStable(out, func(i, j int) bool { return fail(out[i]) < fail(out[j]) })
+	return out
+}
+
+// cosalertsTime RFC3339 UTC → 本地「月-日 时:分」；解不出就原样返回（不编时间）。
+func cosalertsTime(iso string) string {
+	t, err := time.Parse(time.RFC3339, iso)
+	if err != nil {
+		return iso
+	}
+	return t.Local().Format("01-02 15:04")
+}
+
+// cosalertsAgentLabel 顶行里的巡检 Agent 状态一句话。
+func cosalertsAgentLabel(wf *cosWfOverview) string {
+	lr := wf.Agent.LatestRun
+	if lr == nil {
+		return "巡检 Agent 未运行"
+	}
+	state := "巡检成功"
+	if lr.Status != "ok" {
+		state = "巡检失败"
+	}
+	return state + " · " + cosalertsTime(lr.CreatedAt)
+}
+
+// cosalertsLastRunLabel 最近一次巡检的一句话（成功给进展计数，失败给错误）。
+func cosalertsLastRunLabel(lr *cosWfLastRun) string {
+	if lr.Status != "ok" {
+		return "失败 · " + orDash(lr.Error)
+	}
+	return fmt.Sprintf("完成 · 新建 %d、替代 %d、关单 %d、重开 %d、推进 %d、未变 %d（例行记录，不通知）",
+		lr.Created, lr.Superseded, lr.Closed, lr.Reopened, lr.Advanced, lr.Unchanged)
+}
+
+func orDash(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "—"
+	}
+	return s
+}

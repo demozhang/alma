@@ -287,7 +287,7 @@ func TestE2EN2PersonalRouting(t *testing.T) {
 			page().ov.Notifications = &api.N2NotificationInfo{Status: "error"}
 			return false
 		}
-		return st.HasText("Alma couldn’t read notifications. It will keep trying.")
+		return st.HasText("Orvia couldn’t read notifications. It will keep trying.")
 	})
 	if !st.HasText("com.tinyspeck.slackmacgap") {
 		t.Fatal("the muted app should stay listed by bundle id")
@@ -301,7 +301,7 @@ func TestE2EN2PersonalRouting(t *testing.T) {
 	}
 	h.until("notifications off", 5*time.Second, func() bool { return !page().ov.Settings.Routing.Notifications })
 	h.settle(300 * time.Millisecond)
-	if st.HasText("Apps (switch off to mute)") || st.HasText("Alma couldn’t read notifications. It will keep trying.") {
+	if st.HasText("Apps (switch off to mute)") || st.HasText("Orvia couldn’t read notifications. It will keep trying.") {
 		t.Fatal("the notification block stays while routing is off")
 	}
 }

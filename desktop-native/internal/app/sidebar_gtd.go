@@ -424,9 +424,16 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		if !collapsed {
 			a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
 			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
+			a.cosEntry(c, p)     // cos_page.go: 承诺 OS，三种侧栏形态都要在（GTD 模式）
 		}
 		if collapsed {
 			ui.Box(c).Grow(1)
+			a.sbResizeHandle(c, p)
+			return
+		}
+		// COS 视图活跃：左工作区让给分区菜单（同项目模式，2026-12-27）。
+		if a.cv.page == cosRoute {
+			a.cosSidebarNav(c, p)
 			a.sbResizeHandle(c, p)
 			return
 		}
@@ -845,7 +852,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			mark := func(el ui.Element, ink ui.Color) { marks = append(marks, sbInk{el, ink}) }
 			autoMark := func() {
 				ink := p.Primary.Alpha(0.5)
-				b := ui.Box(c.Key("auto")).Shrink(0).Tooltip(i18n.T("sidebar.gtd.autoTagged", "Tagged by Alma") + ": " + m.AutoTodo.What)
+				b := ui.Box(c.Key("auto")).Shrink(0).Tooltip(i18n.T("sidebar.gtd.autoTagged", "Tagged by Orvia") + ": " + m.AutoTodo.What)
 				b.Children(func() {
 					ui.Icon(c, sbIListTodo).Size(13, 13).TextColor(ink)
 				})
@@ -1074,7 +1081,7 @@ func (a *App) sbBatchMenuItems(c *ui.Context, p *theme.Palette, item func(key st
 	}
 	menuSeparator(c, p)
 	if !s.menuShown.footer {
-		if item("bsumm", sbICompass, p.Foreground, i18n.T("sidebar.gtd.summarizeSelected", "Have Alma read the selected"), p.Foreground) {
+		if item("bsumm", sbICompass, p.Foreground, i18n.T("sidebar.gtd.summarizeSelected", "Have Orvia read the selected"), p.Foreground) {
 			a.sbSummarize(a.sbSelectedIDs())
 			close()
 		}

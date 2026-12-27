@@ -83,7 +83,7 @@ let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let scr = NSScreen.screens[0].frame
 let w = NSWindow(contentRect: NSRect(x: scr.midX - 300, y: scr.midY - 200, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
-w.title = "Alma curtain target"
+w.title = "Orvia curtain target"
 let v = V(frame: w.contentView!.bounds)
 w.contentView = v
 w.makeKeyAndOrderFront(nil)
@@ -285,7 +285,7 @@ func TestSlpLive(t *testing.T) {
 	if slpLocked() {
 		t.Fatal("the Mac is locked")
 	}
-	text := slpText{Line: "In use remotely with Alma", Hint: "Hold Esc to show the screen"}
+	text := slpText{Line: "In use remotely with Orvia", Hint: "Hold Esc to show the screen"}
 	save := func(name string, img image.Image) {
 		f, err := os.Create(filepath.Join(dir, "curtain-"+name+".png"))
 		if err == nil {

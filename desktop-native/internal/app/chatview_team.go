@@ -621,7 +621,7 @@ func cvTeamTextOf(m *api.CVTeamMessage) string {
 
 func cvTeamAuthorOf(m *api.CVTeamMessage) string {
 	if m.Role == "assistant" {
-		return "Alma"
+		return "Orvia"
 	}
 	if au := m.Metadata.TeamAuthor; au != nil {
 		return teamShownName(au.MemberID, au.Name)
@@ -1701,7 +1701,7 @@ func (a *App) cvTeamEmpty(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 		second = "Nobody has joined yet — copy an invite link from the members panel."
 	default:
 		first = "This is the start of #" + name + "."
-		second = "Say @alma to bring the team’s Alma in."
+		second = "Say @alma to bring the team’s Orvia in."
 		if st.almaSilenced() {
 			second = "Everyone in the team sees what is posted here."
 		}
@@ -2047,11 +2047,11 @@ func (a *App) cvTeamSend(st *cvTeamState) {
 			}
 			switch r.Reason {
 			case "rate_member":
-				st.quiet = "Alma stayed quiet — you have used this hour’s answers."
+				st.quiet = "Orvia stayed quiet — you have used this hour’s answers."
 			case "rate_channel":
-				st.quiet = "Alma stayed quiet — this channel has used this hour’s answers."
+				st.quiet = "Orvia stayed quiet — this channel has used this hour’s answers."
 			case "silent":
-				st.quiet = "Alma stayed quiet — the organizer set it to silent."
+				st.quiet = "Orvia stayed quiet — the organizer set it to silent."
 			default:
 				st.quiet = ""
 			}
@@ -2116,7 +2116,7 @@ func (a *App) cvTeamComposer(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 				case st.proposed != nil:
 					ui.Row(c).Padding(9.75, 13, 0, 13).Gap(6.5).AlignItems(ui.Center).Children(func() {
 						cvTeamAlmaAvatar(c, p, 14)
-						ui.Text(c, T("team.composer.draftedByAlma", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+						ui.Text(c, T("team.composer.draftedByOrvia", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 							MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 						discard := T("team.composer.discard", "")
 						if cvTeamTextButton(c.Key("tm-discard"), p, discard, func(fg ui.Color) {
@@ -2322,7 +2322,7 @@ func (a *App) cvTeamAskToggle(c *ui.Context, p *theme.Palette, st *cvTeamState) 
 		return
 	}
 	ask := st.ask(a)
-	label, tip := T("team.composer.askAlma", ""), T("team.composer.askOffHint", "")
+	label, tip := T("team.composer.askOrvia", ""), T("team.composer.askOffHint", "")
 	if ask {
 		label, tip = T("team.composer.almaWillAnswer", ""), T("team.composer.askOnHint", "")
 	}

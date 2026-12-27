@@ -128,7 +128,7 @@ func hdcE2EWidgetCalls(fx *hdcFixture, reply string, pages [][2]string) {
 		id := "t" + string(rune('1'+i))
 		items = append(items, map[string]any{"id": id, "kind": "tool", "time": ts, "tool": map[string]any{
 			"id": id, "name": "Bash", "summary": "alma send widget", "done": true,
-			"result": "✅ Sent " + pg[0] + " to the user: their Alma chat draws it as a live widget.",
+			"result": "✅ Sent " + pg[0] + " to the user: their Orvia chat draws it as a live widget.",
 			"input":  map[string]any{"command": `alma send widget "` + pg[0] + `" "` + pg[1] + `"`}}})
 	}
 	items = append(items, map[string]any{"id": "a1", "kind": "assistant", "time": ts, "text": reply})

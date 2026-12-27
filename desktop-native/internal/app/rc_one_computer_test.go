@@ -58,7 +58,7 @@ func TestRcOneComputerForBothSides(t *testing.T) {
 		t.Fatalf("herdr pick: rc=%q", r.rc.sel)
 	}
 	if !r.hdsOn() {
-		t.Fatalf("a Herdr pick turned the window to Alma: route %q", r.cvRoute())
+		t.Fatalf("a Herdr pick turned the window to Orvia: route %q", r.cvRoute())
 	}
 	// A computer not remembered is not followed.
 	r.rcFollow("gone")
@@ -73,7 +73,7 @@ func TestRcOneComputerForBothSides(t *testing.T) {
 	r.rc.aligned = false
 	r.rcSync()
 	if !r.rc.aligned || reg.State().Selected != herdr.LocalHostID {
-		t.Fatalf("not aligned on the Alma side: herdr=%q", reg.State().Selected)
+		t.Fatalf("not aligned on the Orvia side: herdr=%q", reg.State().Selected)
 	}
 	// On the Herdr side, Alma turns to Herdr's.
 	r.navigate("/agents")

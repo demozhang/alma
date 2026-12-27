@@ -30,10 +30,10 @@ func TestBotRoomSpeakingOneEntry(t *testing.T) {
 		a.botsEnsureMaps()
 		a.bots.rooms = []api.BotRoom{{
 			ThreadID: thread,
-			Title:    "Alma, Designer and Product Manager",
+			Title:    "Orvia, Designer and Product Manager",
 			Mode:     "group",
 			Members: []api.BotRoomMember{
-				{BotID: "alma", Slug: "alma", Name: "Alma", Color: "#d97757", Role: "member", Enabled: true},
+				{BotID: "alma", Slug: "alma", Name: "Orvia", Color: "#d97757", Role: "member", Enabled: true},
 				{BotID: "designer", Slug: "designer", Name: "Designer", Color: "#c084fc", Role: "member", Enabled: true},
 				{BotID: "product-manager", Slug: "product-manager", Name: "Product Manager", Color: "#60a5fa", Role: "member", Enabled: true},
 			},
@@ -142,7 +142,7 @@ func TestBotRoomSpeakingOneEntry(t *testing.T) {
 		if !tt.HasText(thinking) {
 			t.Errorf("dark=%v: capsule missing %q: %q", dark, thinking, texts)
 		}
-		if !tt.HasText("Designer") || !tt.HasText("Alma") || !tt.HasText("Product Manager") {
+		if !tt.HasText("Designer") || !tt.HasText("Orvia") || !tt.HasText("Product Manager") {
 			t.Errorf("dark=%v: member chips missing: %q", dark, texts)
 		}
 		if dir := os.Getenv("ALMA_E2E_SHOTS"); dir != "" {

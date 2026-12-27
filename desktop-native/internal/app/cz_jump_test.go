@@ -77,8 +77,8 @@ func TestN3aQuoteOfYoursHasNoName(t *testing.T) {
 		if role == "user" && name {
 			t.Fatalf("a quote of your message carries a name: %v", tt.Texts())
 		}
-		if role == "assistant" && len(tt.FindAll("Alma")) == 0 {
-			t.Fatalf("a quote of Alma's lost its name: %v", tt.Texts())
+		if role == "assistant" && len(tt.FindAll("Orvia")) == 0 {
+			t.Fatalf("a quote of Orvia's lost its name: %v", tt.Texts())
 		}
 	}
 }

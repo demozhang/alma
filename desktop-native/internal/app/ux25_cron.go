@@ -714,7 +714,7 @@ func (a *App) cronDeliverDialog(c *ui.Context, p *theme.Palette, st *cronState) 
 	a.g4Modal(c, p, "cron-deliver", &st.deliver, true, func(panel ui.Element) {
 		open := st.deliver.open
 		g4AlertHeader(c, p, T("settings.cron.deliver", "Deliver results to"), nil)
-		opts := []selOpt{{"alma", "Alma"}}
+		opts := []selOpt{{"alma", "Orvia"}}
 		for _, pl := range cronPlatforms {
 			opts = append(opts, selOpt{pl, cronPlatformName(pl)})
 		}
@@ -731,7 +731,7 @@ func (a *App) cronDeliverDialog(c *ui.Context, p *theme.Palette, st *cronState) 
 			}
 		}
 		if st.dPlat == "" {
-			g4Sm(c, T("settings.cron.deliverAlma", "Results stay in the task's conversation."), p.MutedForeground)
+			g4Sm(c, T("settings.cron.deliverOrvia", "Results stay in the task's conversation."), p.MutedForeground)
 		} else {
 			g4Input(c.Key("cron-deliver-to"), p, &st.dTo, T("settings.cron.chatId", "Chat ID"))
 			chats, loaded := st.known[st.dPlat]

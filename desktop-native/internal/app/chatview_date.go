@@ -211,6 +211,9 @@ func (a *App) cvPage(c *ui.Context, p *theme.Palette) bool {
 	case a.cvRoute() == lgRoute: // legion (lg_page.go)
 		a.lgPage(c, p)
 		return true
+	case a.cvRoute() == cosRoute: // 承诺 OS (cos_page.go)
+		a.cosPage(c, p)
+		return true
 	case a.hdsOn(): // herdr: AgentsPage (hds_page.go)
 		a.hdsPage(c, p)
 		return true

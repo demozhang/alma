@@ -551,6 +551,30 @@ func codesignValid(app string) bool {
 	return exec.Command("/usr/bin/codesign", "--verify", "--deep", "--strict", app).Run() == nil
 }
 
+// devSignedNoTeam reports whether app carries a valid but team-less code
+// signature — a local development build ("Alma Local Dev Code Signing",
+// ALMA_MAC_SIGN_IDENTITY in scripts/package.sh) or an ad-hoc signed build.
+// Such a build must not chase team-signed official updates (verifyApp would
+// reject them, and worse, an unsigned-invalidated target is accepted by
+// any same-bundle-id app); DisabledReason turns auto-update off for it
+// instead. Team-signed (official) apps → false, auto-update unchanged.
+//
+// Note: `codesign -dv` prints `TeamIdentifier=not set` for a team-less
+// signature, so teamID returns the literal "not set" — not "" (measured
+// 2026-12-28 on the packaged Orvia.app).
+func devSignedNoTeam(app string) bool {
+	if !codesignValid(app) {
+		return false
+	}
+	return teamlessValue(teamID(app))
+}
+
+// teamlessValue reports whether a `TeamIdentifier=` value means "no team".
+func teamlessValue(v string) bool {
+	v = strings.TrimSpace(v)
+	return v == "" || strings.EqualFold(v, "not set")
+}
+
 func teamID(app string) string {
 	out, _ := exec.Command("/usr/bin/codesign", "-dv", app).CombinedOutput()
 	for _, line := range strings.Split(string(out), "\n") {

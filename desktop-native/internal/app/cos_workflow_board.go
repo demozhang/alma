@@ -1,0 +1,808 @@
+package app
+
+// COS 主栏功能区 · 流程看板（2026-12-28 派单：Lead 规格「instances 按状态分列、
+// 列头计数、卡=流程名+对象+owner+账龄、点卡展开步骤/断点/关闭条件；只读，不调
+// Alma Boards API——那会拉起编程 Agent」）。
+//
+// 真值（2026-12-28 curl 盛包 TEN-39A 实测钉死，别猜）：
+//
+//	GET /v1/tenants/{t}/app-plugins/shengbao-waylink/workflows?limit=50&offset=N
+//	  → {instances[], counts{total,in_progress,await_sign,ops_confirm,closed,superseded},
+//	     total, offset, limit, note, …(templates/notifications 同报警端点，这里忽略)}
+//	  instances[]: {id, rule_id, workflow_id, workflow_name, workflow_version,
+//	     object_type, object_id, threshold_days(null|天数), owner, owner_account{display_name,…},
+//	     status, status_label, current_step, current_step_name,
+//	     close_reason, close_reason_label, can_advance, advance_label,
+//	     agent_state_label, created_at, updated_at, closed_at(""=没关),
+//	     order{order_no, customer, goods, business_date, fulfillment_status, …},
+//	     break_info(null | {rule, reason, evidence{…}}),
+//	     history[]{at, note, actor, action, from_step, to_step},
+//	     steps[]{key, name, owner, kind, action_label, hint}}
+//	  · 状态取值（counts 键实测）：in_progress / await_sign / ops_confirm / closed / superseded；
+//	    未知状态如实归「其他」列，不编。
+//	  · limit 服务端封顶 200（试 500 只回 200）；本分区一次 50，「加载更多」按 offset 续拉。
+//	  · 无人车租户同端点 404 PLUGIN_NOT_FOUND → 可用性裁剪照报警通知同一数据源
+//	    （cos_avail.go：alerts 被裁则看板同裁，不再重复探）。
+//
+// 红线：只读；不新造写口；不调 Boards API；缺数据如实「—」不编。
+// 状态纪律：本分区状态是本文件包级单例 cosboardSt，不动 cosPanel。
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const cosSecBoard = "board"
+
+// ---- 数据模型（只声明视图用到的字段，其余交给 json 忽略）----
+
+type cosBoardStep struct {
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Owner       string `json:"owner"`
+	Kind        string `json:"kind"`
+	ActionLabel string `json:"action_label"`
+	Hint        string `json:"hint"`
+}
+
+type cosBoardHistoryItem struct {
+	At       string `json:"at"`
+	Note     string `json:"note"`
+	Actor    string `json:"actor"`
+	Action   string `json:"action"`
+	FromStep string `json:"from_step"`
+	ToStep   string `json:"to_step"`
+}
+
+// cosBoardBreak 是断点信息（break_info；null=没断）。evidence 结构随规则变
+// （R11 是 exceptions[]…），视图只原样摘要 reason，evidence 用 RawMessage 容形状。
+type cosBoardBreak struct {
+	Rule     string          `json:"rule"`
+	Reason   string          `json:"reason"`
+	Evidence json.RawMessage `json:"evidence"`
+}
+
+type cosBoardOrderBrief struct {
+	OrderNo           string `json:"order_no"`
+	Customer          string `json:"customer"`
+	Goods             string `json:"goods"`
+	BusinessDate      string `json:"business_date"`
+	FulfillmentStatus string `json:"fulfillment_status"`
+}
+
+type cosBoardInstance struct {
+	ID               string                `json:"id"`
+	RuleID           string                `json:"rule_id"`
+	WorkflowID       string                `json:"workflow_id"`
+	WorkflowName     string                `json:"workflow_name"`
+	WorkflowVersion  string                `json:"workflow_version"`
+	ObjectType       string                `json:"object_type"`
+	ObjectID         string                `json:"object_id"`
+	ThresholdDays    *int                  `json:"threshold_days"`
+	Owner            string                `json:"owner"`
+	OwnerAccount     *cosBoardOwnerAcct    `json:"owner_account"`
+	Status           string                `json:"status"`
+	StatusLabel      string                `json:"status_label"`
+	CurrentStep      string                `json:"current_step"`
+	CurrentStepName  string                `json:"current_step_name"`
+	CloseReason      string                `json:"close_reason"`
+	CloseReasonLabel string                `json:"close_reason_label"`
+	CanAdvance       bool                  `json:"can_advance"`
+	CanConfirmOps    bool                  `json:"can_confirm_ops"`
+	AdvanceLabel     string                `json:"advance_label"`
+	AgentStateLabel  string                `json:"agent_state_label"`
+	CreatedAt        string                `json:"created_at"`
+	UpdatedAt        string                `json:"updated_at"`
+	ClosedAt         string                `json:"closed_at"`
+	Order            *cosBoardOrderBrief   `json:"order"`
+	BreakInfo        *cosBoardBreak        `json:"break_info"`
+	History          []cosBoardHistoryItem `json:"history"`
+	Steps            []cosBoardStep        `json:"steps"`
+}
+
+type cosBoardOwnerAcct struct {
+	DisplayName string `json:"display_name"`
+	Email       string `json:"email"`
+}
+
+type cosBoardResp struct {
+	Instances []cosBoardInstance `json:"instances"`
+	Counts    map[string]int     `json:"counts"`
+	Total     int                `json:"total"`
+	Offset    int                `json:"offset"`
+	Limit     int                `json:"limit"`
+	Note      string             `json:"note"`
+}
+
+// ---- 客户端只读方法（挂 *cosClient）----
+
+// cosBoardPage 拉一页流程实例。不走 cosShengbaoGet（它 1MB 读上限，一页 50 个
+// 实例带 steps/history 可能顶到）——本方法自管 8MB 上限，404 翻译同口径。
+func (c *cosClient) cosBoardPage(limit, offset int) (*cosBoardResp, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	path := fmt.Sprintf("/v1/tenants/%s/app-plugins/%s/workflows?limit=%d&offset=%d",
+		tenant, cosAlertsPlugin, limit, offset)
+	resp, err := c.do("GET", path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		if resp.StatusCode == 404 {
+			return nil, cosErrf(404, "当前租户没有「流程看板」数据源（盛包插件专属）")
+		}
+		return nil, cosErrf(resp.StatusCode, "流程看板拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosBoardResp
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// cosBoardAdvanceResp 是 POST …/workflows/instances/{id}/advance 的响应 {ok, instance}。
+type cosBoardAdvanceResp struct {
+	OK       bool              `json:"ok"`
+	Instance *cosBoardInstance `json:"instance"`
+}
+
+// cosBoardAdvance 人工推进流程实例（人点 + 可留空 note；POST 既有 advance 端点，
+// 与 Web 控制台「待办任务」页同一个：action=confirm_ops(R4 兼容)/advance）。
+// 只把当前 manual 步骤推进到下一步「等源端回读」；关单仍由 runner 回读决定。
+func (c *cosClient) cosBoardAdvance(instanceID, action, note string) (*cosBoardAdvanceResp, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	body, _ := json.Marshal(map[string]any{"action": action, "note": note})
+	path := "/v1/tenants/" + tenant + "/app-plugins/" + cosAlertsPlugin +
+		"/workflows/instances/" + url.PathEscape(instanceID) + "/advance"
+	resp, err := c.do("POST", path, body)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, cosIntentErr(resp.StatusCode, raw)
+	}
+	var out cosBoardAdvanceResp
+	if err := decodeJSONBody(resp.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ---- 纯函数（分列/账龄口径，测试钉死）----
+
+// cosBoardOtherCol 未知状态的兜底列键（如实归「其他」，不编状态）。
+const cosBoardOtherCol = "other"
+
+// cosBoardColOrder 已知状态列（固定顺序：先要办的，再收尾的）。
+// 真值（服务端 shengbao_workflows.STATUS_ORDER + 2026-12-28 实测）：instance.status
+// 只有三种取值 in_progress / closed / superseded。counts 里的 await_sign /
+// ops_confirm 不是独立状态——它们是 in_progress 实例 current_step 的细分计数
+// （服务端 active_steps），所以只作「进行中」列头副行，不能单独成列（会重复计数）。
+var cosBoardColOrder = []struct{ key, label string }{
+	{"in_progress", "进行中"},
+	{"closed", "已关闭"},
+	{"superseded", "已替代"},
+}
+
+// cosBoardNonStatusCountKeys counts 里不是状态的键（total 是总数；ops_confirm /
+// await_sign 是进行中实例的步骤细分）——算「其他」列时要排除，不然「其他」=总数。
+var cosBoardNonStatusCountKeys = map[string]bool{
+	"total": true, "ops_confirm": true, "await_sign": true,
+}
+
+// cosBoardCol 一列：键 + 中文名 + 服务端总数（counts；「其他」列=counts 里未知状态之和）。
+type cosBoardCol struct {
+	Key   string
+	Label string
+	Total int
+}
+
+// cosBoardColKey 实例状态 → 列键；未知如实归 other。纯函数，测试靶。
+func cosBoardColKey(status string) string {
+	for _, o := range cosBoardColOrder {
+		if o.key == status {
+			return status
+		}
+	}
+	return cosBoardOtherCol
+}
+
+// cosBoardColumns 生成列清单：已知状态里 counts>0 的按固定顺序 + 「其他」（若
+// counts 有未知状态或已加载实例里有未知状态）。counts 缺的键如实 0，不编。
+func cosBoardColumns(counts map[string]int, insts []cosBoardInstance) []cosBoardCol {
+	cols := make([]cosBoardCol, 0, len(cosBoardColOrder)+1)
+	for _, o := range cosBoardColOrder {
+		if n := counts[o.key]; n > 0 {
+			cols = append(cols, cosBoardCol{Key: o.key, Label: o.label, Total: n})
+		}
+	}
+	// 「其他」：counts 里不属于已知状态的键之和。
+	other := 0
+	known := map[string]bool{}
+	for _, o := range cosBoardColOrder {
+		known[o.key] = true
+	}
+	for k, n := range counts {
+		if !known[k] && !cosBoardNonStatusCountKeys[k] {
+			other += n
+		}
+	}
+	hasOther := other > 0
+	if !hasOther {
+		for i := range insts {
+			if cosBoardColKey(insts[i].Status) == cosBoardOtherCol {
+				hasOther = true
+				break
+			}
+		}
+	}
+	if hasOther {
+		cols = append(cols, cosBoardCol{Key: cosBoardOtherCol, Label: "其他", Total: other})
+	}
+	return cols
+}
+
+// cosBoardAgeDays 账龄（天）：created_at 到 now；已关单封在 closed_at。
+// 解析失败回 -1（视图显示「—」，不编 0）。纯函数，测试靶。
+func cosBoardAgeDays(inst cosBoardInstance, now time.Time) int {
+	start, err := time.Parse(time.RFC3339, inst.CreatedAt)
+	if err != nil {
+		return -1
+	}
+	end := now
+	if inst.ClosedAt != "" {
+		if t, err := time.Parse(time.RFC3339, inst.ClosedAt); err == nil {
+			end = t
+		}
+	}
+	d := int(end.Sub(start).Hours() / 24)
+	if d < 0 {
+		d = 0
+	}
+	return d
+}
+
+// cosBoardAgeTone 账龄语义色（纯函数，测试靶）：
+//
+//	阈值缺失（threshold_days=null）→ ""（不标色，不编阈值）
+//	账龄 > 阈值                    → "red"（超期）
+//	账龄距阈值不足 1 天（>= 阈值-1）→ "amber"（临期）
+//	其余                           → ""
+func cosBoardAgeTone(ageDays int, threshold *int) string {
+	if ageDays < 0 || threshold == nil || *threshold <= 0 {
+		return ""
+	}
+	if ageDays > *threshold {
+		return "red"
+	}
+	if ageDays >= *threshold-1 {
+		return "amber"
+	}
+	return ""
+}
+
+// cosBoardAgeText 账龄一行文案。纯函数，测试靶。
+func cosBoardAgeText(ageDays int) string {
+	if ageDays < 0 {
+		return "账龄 —"
+	}
+	return fmt.Sprintf("账龄 %d 天", ageDays)
+}
+
+// ---- 分区状态（包级单例，不动 cosPanel）----
+
+// cosboardAdv 单实例的「推进」小表单状态（人点：填可选备注 → 两步确认 → POST）。
+type cosboardAdv struct {
+	note    string // 备注（可留空；服务端会给默认文案）
+	confirm bool   // 第二步确认态（防误点）
+	busy    bool
+	err     string
+}
+
+type cosboardState struct {
+	tenant   string // 数据属于哪个租户（换租户/退出后据此重拉）
+	loading  bool
+	fetching bool // 渲染线程同步置位，防重复起 goroutine
+	err      string
+	data     *cosBoardResp
+	loaded   int                     // 已加载实例数（含追加页；按 id 去重）
+	expanded map[string]bool         // 展开详情的实例 id
+	adv      map[string]*cosboardAdv // 实例 id → 推进表单状态
+}
+
+var cosboardSt *cosboardState
+
+func cosboardGetState() *cosboardState {
+	if cosboardSt == nil {
+		cosboardSt = &cosboardState{expanded: map[string]bool{}, adv: map[string]*cosboardAdv{}}
+	}
+	return cosboardSt
+}
+
+// advFor 取（懒建）某实例的推进表单状态。
+func (st *cosboardState) advFor(id string) *cosboardAdv {
+	if st.adv == nil {
+		st.adv = map[string]*cosboardAdv{}
+	}
+	a := st.adv[id]
+	if a == nil {
+		a = &cosboardAdv{}
+		st.adv[id] = a
+	}
+	return a
+}
+
+// cosboardEnsure 进入分区/发现租户变了就拉一次（幂等）。
+func (a *App) cosboardEnsure(s *cosPanel) {
+	st := cosboardGetState()
+	if st.fetching || st.loading {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if st.data != nil && st.err == "" && st.tenant == cur {
+		return
+	}
+	a.cosboardFetch(s)
+}
+
+// cosboardFetch 拉第一页（50 条）替换整个看板；「加载更多」走 cosboardMore。
+func (a *App) cosboardFetch(s *cosPanel) {
+	st := cosboardGetState()
+	if st.fetching {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	st.fetching, st.loading, st.err = true, true, ""
+	go func() {
+		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return s.client.cosBoardPage(50, 0) })
+		if err != nil && a.cosAuthGone(s, err) {
+			return // 401 自愈回登录页
+		}
+		a.cosMutateState(s, func() {
+			st.fetching, st.loading, st.tenant = false, false, cur
+			if err != nil {
+				st.err, st.data = err.Error(), nil
+				return
+			}
+			st.data, st.err, st.loaded = resp, "", len(resp.Instances)
+			st.expanded = map[string]bool{} // 换租户/刷新后旧展开不作数
+			st.adv = map[string]*cosboardAdv{}
+		})
+	}()
+}
+
+// cosboardMore 「加载更多」：按已加载数续 offset 拉下一页，按 id 去重合并。
+func (a *App) cosboardMore(s *cosPanel) {
+	st := cosboardGetState()
+	if st.fetching || st.data == nil || st.loaded >= st.data.Total {
+		return
+	}
+	st.fetching = true
+	off, client := st.loaded, s.client
+	go func() {
+		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return client.cosBoardPage(50, off) })
+		a.cosMutateState(s, func() {
+			st.fetching = false
+			if err != nil || st.data == nil {
+				if err != nil {
+					st.err = err.Error()
+				}
+				return
+			}
+			seen := map[string]bool{}
+			for i := range st.data.Instances {
+				seen[st.data.Instances[i].ID] = true
+			}
+			added := 0
+			for i := range resp.Instances {
+				if !seen[resp.Instances[i].ID] {
+					st.data.Instances = append(st.data.Instances, resp.Instances[i])
+					added++
+				}
+			}
+			st.loaded += added
+			// counts/total 以最新一页为准（服务端真值）。
+			st.data.Counts, st.data.Total = resp.Counts, resp.Total
+		})
+	}()
+}
+
+// ---- 视图 ----
+
+// cosboardContent 流程看板分区：错误+重试 / 加载 / 空态 / 列式看板 + 加载更多。
+func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	st := cosboardGetState()
+	cur, _ := s.client.tenantInfo()
+	if !st.fetching && !st.loading && (st.tenant != cur || (st.data == nil && st.err == "")) {
+		a.cosboardFetch(s)
+	}
+	if st.err != "" {
+		ui.Column(c).Children(func() {
+			cosErrLine(c, p, st.err)
+			ui.Row(c).FillWidth().Padding(0, 12, 0, 0).Children(func() {
+				ui.Button(c, "重试").Key(s.key("board-retry")).Shrink(0).OnClick(func() { a.cosboardFetch(s) })
+			})
+		})
+		return
+	}
+	if st.data == nil {
+		cosLoadingLine(c, p)
+		return
+	}
+	data := st.data
+	cols := cosBoardColumns(data.Counts, data.Instances)
+	// 每列已加载的实例（按列分组，列内保持服务端顺序=updated_at 倒序）。
+	byCol := map[string][]cosBoardInstance{}
+	for _, in := range data.Instances {
+		k := cosBoardColKey(in.Status)
+		byCol[k] = append(byCol[k], in)
+	}
+	ui.Column(c.Key("cos-board")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		// 头部一行放完：「流程看板 · 只读」+ 已加载/总数 + 加载更多 + 刷新。
+		// （2026-12-28 真机：底部另起一行「已加载…加载更多」会被列内滚动区压住
+		// → 挪进头部，不再单占一行。）
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, "流程看板（点卡展开步骤/断点；可推进步人点+确认）").
+				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			ui.Text(c, fmt.Sprintf("已加载 %d / 共 %d 条", st.loaded, data.Total)).
+				FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			if st.loaded < data.Total {
+				lbl := "加载更多"
+				if st.fetching {
+					lbl = "加载中…"
+				}
+				mb := ui.ButtonBase(c.Key(s.key("board-more"))).Shrink(0).Label(lbl)
+				mb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
+				if mb.Clicked() && !st.fetching {
+					a.cosboardMore(s)
+				}
+			}
+			ui.Button(c, "刷新").Key(s.key("board-refresh")).Shrink(0).
+				OnClick(func() { a.cosboardFetch(s) })
+		})
+		if len(cols) == 0 || len(data.Instances) == 0 {
+			cosEmptyLine(c, p, "暂无流程实例")
+			return
+		}
+		// 列带（横向排开；窄窗挤就挤——卡是文字列，不断行）。
+		ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Padding(0, 12, 4, 12).AlignItems(ui.Start).Children(func() {
+			for _, col := range cols {
+				a.cosboardColumn(c, s, p, col, byCol[col.Key], data.Counts)
+			}
+		})
+	})
+}
+
+// cosboardColumn 一列：列头（名+服务端计数+已加载）+ 卡列表（列内滚动）。
+// counts 传进来只为一件事：「进行中」列头副行显示步骤细分（待签收/待运营确认）。
+func (a *App) cosboardColumn(c *ui.Context, s *cosPanel, p *theme.Palette, col cosBoardCol, insts []cosBoardInstance, counts map[string]int) {
+	loadedHere := len(insts)
+	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Margin(0, 0, 0, 8).Children(func() {
+		ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(6).Padding(2, 2, 4, 2).Children(func() {
+			ui.Text(c, col.Label).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				Grow(1).MinWidth(0).MaxLines(1)
+			// 列头计数=servers 真值；「其他」列无服务端细目，总数如实 0 时显示已加载数。
+			n := col.Total
+			shown := fmt.Sprintf("%d", n)
+			if col.Key == cosBoardOtherCol && n == 0 {
+				n, shown = loadedHere, fmt.Sprintf("%d", loadedHere)
+			}
+			g2Badge(c, shown, p.MutedForeground, ui.Color{}, p.Border)
+			if n > loadedHere {
+				ui.Text(c, fmt.Sprintf("载 %d", loadedHere)).
+					FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			}
+		})
+		// 进行中的步骤细分（服务端 active_steps 真值：await_sign / ops_confirm）。
+		if col.Key == "in_progress" {
+			wait, ops := counts["await_sign"], counts["ops_confirm"]
+			if wait > 0 || ops > 0 {
+				ui.Text(c, fmt.Sprintf("当前步骤：待签收 %d · 待运营确认 %d", wait, ops)).
+					FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Margin(0, 0, 4, 2).MaxLines(1)
+			}
+		}
+		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Children(func() {
+				if loadedHere == 0 {
+					ui.Text(c, fmt.Sprintf("已载入的页里没有此状态的实例（服务端共 %d 条；服务端按最近更新排序，翻到才出现）", col.Total)).
+						FontSize(textXs).TextColor(p.MutedForeground).Padding(4, 2).MaxLines(3).Wrap()
+					return
+				}
+				for i := range insts {
+					a.cosboardCard(c, s, p, insts[i])
+				}
+			})
+		})
+	})
+}
+
+// cosboardCard 一张实例卡：流程名 · 对象 · owner · 账龄（超期红/临期琥珀）；
+// 点卡就地展开：当前步骤 / 全部步骤 / 断点 / 关闭条件 / 最近动态 / 订单摘要。
+func (a *App) cosboardCard(c *ui.Context, s *cosPanel, p *theme.Palette, in cosBoardInstance) {
+	st := cosboardGetState()
+	open := st.expanded[in.ID]
+	age := cosBoardAgeDays(in, time.Now())
+	tone := cosBoardAgeTone(age, in.ThresholdDays)
+	ageInk := p.MutedForeground
+	switch tone {
+	case "red":
+		ageInk = p.Destructive
+	case "amber":
+		ageInk = cvIndAmber(p)
+	}
+	name := in.WorkflowName
+	if strings.TrimSpace(name) == "" {
+		name = in.RuleID + " " + in.WorkflowID
+	}
+	subject := orDash(in.ObjectID)
+	if in.Order != nil && strings.TrimSpace(in.Order.OrderNo) != "" {
+		subject = in.Order.OrderNo
+	}
+	owner := orDash(in.Owner)
+	if in.OwnerAccount != nil && strings.TrimSpace(in.OwnerAccount.DisplayName) != "" {
+		owner = in.OwnerAccount.DisplayName
+	}
+	b := ui.ButtonBase(c.Key(s.key("board-card-"+in.ID))).FillWidth().Shrink(0).
+		Radius(radiusSm).Border(1, p.Border).Padding(6).AlignItems(ui.Start).Margin(0, 0, 6, 0)
+	if b.Hovered() {
+		b.Background(rowHover(p))
+	}
+	// mygo 的 ButtonBase 孩子是横向 Row：卡内必须自包一层 Column，否则标题行/
+	// 对象行/当前行会被并排压缩成三分之一宽（2026-12-28 真机截图实测）。
+	b.Children(func() {
+		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+			ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, name).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				ui.Text(c, cosBoardAgeText(age)).FontSize(textXs).FontWeight(600).
+					TextColor(ageInk).Shrink(0).MaxLines(1)
+			})
+			ui.Text(c, fmt.Sprintf("对象 %s · %s · %s", subject, owner, orDash(in.StatusLabel))).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+			if !open && strings.TrimSpace(in.CurrentStepName) != "" {
+				ui.Text(c, "当前："+in.CurrentStepName).FontSize(textXs).
+					TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+			}
+			if open {
+				a.cosboardDetail(c, s, p, in)
+			}
+		})
+	})
+	if b.Clicked() {
+		if st.expanded[in.ID] {
+			delete(st.expanded, in.ID)
+		} else {
+			st.expanded[in.ID] = true
+		}
+	}
+}
+
+// cosboardDetail 卡展开体（只在 open 时渲染）：步骤/断点/关闭条件/最近动态/订单/
+// 推进（manual 步骤人点+备注+两步确认）。
+func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in cosBoardInstance) {
+	ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
+		if strings.TrimSpace(in.CurrentStepName) != "" {
+			ui.Text(c, "当前步骤："+in.CurrentStepName).FontSize(textXs).
+				TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+		}
+		if len(in.Steps) > 0 {
+			for _, st := range in.Steps {
+				mark := "·"
+				if st.Key == in.CurrentStep {
+					mark = "▶"
+				}
+				line := fmt.Sprintf("%s %s（%s）", mark, st.Name, orDash(st.Owner))
+				if strings.TrimSpace(st.Hint) != "" {
+					line += " — " + st.Hint
+				}
+				ui.Text(c, line).FontSize(textXs).
+					TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
+			}
+		}
+		if br := in.BreakInfo; br != nil {
+			txt := "断点：" + orDash(br.Reason)
+			if strings.TrimSpace(br.Rule) != "" {
+				txt = "断点（" + br.Rule + "）：" + orDash(br.Reason)
+			}
+			ui.Text(c, txt).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).MaxLines(3).Wrap()
+		}
+		if cr := strings.TrimSpace(in.CloseReasonLabel); cr != "" {
+			ui.Text(c, "关闭条件："+cr).FontSize(textXs).TextColor(p.MutedForeground).
+				Margin(2, 0, 0, 0).Wrap()
+		} else if in.Status == "closed" || in.Status == "superseded" {
+			// 没写关闭原因如实说，不编。
+			ui.Text(c, "关闭条件：—（后端未给 close_reason）").FontSize(textXs).
+				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1)
+		}
+		if strings.TrimSpace(in.AgentStateLabel) != "" {
+			ui.Text(c, "Agent："+in.AgentStateLabel).FontSize(textXs).
+				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
+		}
+		// 最近动态 3 条（history 尾=最新）。
+		if n := len(in.History); n > 0 {
+			from := 0
+			if n > 3 {
+				from = n - 3
+			}
+			for _, h := range in.History[from:] {
+				ui.Text(c, fmt.Sprintf("%s %s", cosalertsTime(h.At), orDash(h.Note))).
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
+			}
+		}
+		if od := in.Order; od != nil {
+			parts := []string{}
+			if strings.TrimSpace(od.Customer) != "" {
+				parts = append(parts, od.Customer)
+			}
+			if strings.TrimSpace(od.Goods) != "" {
+				parts = append(parts, od.Goods)
+			}
+			if strings.TrimSpace(od.BusinessDate) != "" {
+				parts = append(parts, "业务日 "+od.BusinessDate)
+			}
+			if len(parts) > 0 {
+				ui.Text(c, "订单："+strings.Join(parts, " · ")).FontSize(textXs).
+					TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
+			}
+		}
+		// 可推进步（当前步骤 kind=manual）：人点 + 备注 + 两步确认 → POST advance
+		// （与 Web 控制台「待办任务」页同一个端点；关单仍由 runner 回读决定）。
+		if in.CanAdvance && in.Status == "in_progress" {
+			a.cosboardAdvanceBox(c, s, p, in)
+		}
+	})
+}
+
+// cosboardNextStepName 当前步骤的下一步名称（纯函数，测试靶）：
+// steps 里当前步的下一项；没有则回 ""（视图不编）。
+func cosboardNextStepName(steps []cosBoardStep, currentKey string) string {
+	for i := range steps {
+		if steps[i].Key == currentKey && i+1 < len(steps) {
+			return steps[i+1].Name
+		}
+	}
+	return ""
+}
+
+// cosboardAdvanceAction 推进 action（照控制台：R4 的待核实物流 can_confirm_ops →
+// confirm_ops；其他模板 → advance；服务端两者都收，区别只记进 history）。
+func cosboardAdvanceAction(in cosBoardInstance) string {
+	if in.CanConfirmOps {
+		return "confirm_ops"
+	}
+	return "advance"
+}
+
+// cosboardAdvanceBox 可推进步的小表单：备注输入（可空）+「<advance_label>」按钮
+// → 两步确认（显示将进入的下一步「等待源端回读」）→ 确认后 POST；成功后整板重拉。
+func (a *App) cosboardAdvanceBox(c *ui.Context, s *cosPanel, p *theme.Palette, in cosBoardInstance) {
+	st := cosboardGetState()
+	adv := st.advFor(in.ID)
+	lbl := strings.TrimSpace(in.AdvanceLabel)
+	if lbl == "" {
+		lbl = "标记本步已完成"
+	}
+	nextName := cosboardNextStepName(in.Steps, in.CurrentStep)
+	if adv.busy {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			ui.Spinner(c).FontSize(textXs)
+			ui.Text(c, "推进中…").FontSize(textXs).TextColor(p.MutedForeground)
+		})
+		return
+	}
+	if !adv.confirm {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			ui.TextInput(c.Key(s.key("board-adv-note-"+in.ID)), &adv.note).Grow(1).MinWidth(0).
+				Placeholder("备注（可留空）")
+			gb := ui.PrimaryButton(c, lbl).Key(s.key("board-adv-go-" + in.ID))
+			gb.Shrink(0)
+			if gb.Clicked() {
+				adv.confirm, adv.err = true, ""
+			}
+		})
+		if adv.err != "" {
+			ui.Text(c, adv.err).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		}
+		return
+	}
+	// 第二步确认：说清后果（推进后进入下一步，由 runner 回读自动关单）。
+	line := "确认「" + lbl + "」？"
+	if nextName != "" {
+		line += "推进后进入「" + nextName + "」，由 runner 回读源端满足条件自动关单。"
+	} else {
+		line += "推进后等待源端回读。"
+	}
+	ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Margin(3, 0, 0, 0).Wrap()
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+		ob := ui.PrimaryButton(c, "确认推进").Key(s.key("board-adv-ok-" + in.ID))
+		ob.Shrink(0)
+		if ob.Clicked() {
+			a.cosboardAdvanceSubmit(s, in, adv, lbl)
+		}
+		cb := ui.ButtonBase(c.Key(s.key("board-adv-cancel-" + in.ID))).Shrink(0).Label("取消")
+		cb.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
+		if cb.Clicked() {
+			adv.confirm = false
+		}
+		if strings.TrimSpace(adv.note) != "" {
+			ui.Text(c, "备注："+strings.TrimSpace(adv.note)).FontSize(textXs).
+				TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		}
+	})
+	if adv.err != "" {
+		ui.Text(c, adv.err).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+	}
+}
+
+// cosboardAdvanceSubmit 确认后发 POST advance；成功清表单 + 整板重拉 + toast；
+// 失败把服务端 RFC7807 detail 原样显示在表单下（不静默）。
+func (a *App) cosboardAdvanceSubmit(s *cosPanel, in cosBoardInstance, adv *cosboardAdv, lbl string) {
+	if adv.busy {
+		return
+	}
+	adv.busy, adv.err = true, ""
+	note := strings.TrimSpace(adv.note)
+	action := cosboardAdvanceAction(in)
+	client, id := s.client, in.ID
+	go func() {
+		res, err := client.cosBoardAdvance(id, action, note)
+		a.cosMutateState(s, func() {
+			adv.busy = false
+			if err != nil {
+				adv.err = err.Error()
+				adv.confirm = false
+				return
+			}
+			next := ""
+			if res != nil && res.Instance != nil {
+				next = res.Instance.CurrentStepName
+			}
+			delete(cosboardGetState().adv, id)
+			if next != "" {
+				s.note = "已推进（" + lbl + "）→ " + next
+			} else {
+				s.note = "已推进（" + lbl + "）→ 等待源端回读"
+			}
+			a.cosboardFetch(s)
+		})
+	}()
+}
+
+// cosboardSortedStatuses 供测试/调试：已加载实例里出现过的状态（排序，稳定）。
+func cosboardSortedStatuses(insts []cosBoardInstance) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, in := range insts {
+		if !seen[in.Status] {
+			seen[in.Status] = true
+			out = append(out, in.Status)
+		}
+	}
+	sort.Strings(out)
+	return out
+}

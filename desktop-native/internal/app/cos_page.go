@@ -1,0 +1,106 @@
+package app
+
+// COS 主栏视图（2026-12-27，设计：commitment-os docs/plans/2026-12-27-COS嵌入Alma主界面-设计.md）。
+//
+// 为什么有：独立弹窗没意义（要弹窗直接开浏览器）。COS 要做成 Alma 主界面的
+// 一等公民——侧栏一个「承诺 OS」入口（跟 Boards/Legion 并列），点进去主栏
+// 渲染 COS 视图（原生 mygo UI，非 WebView）。
+//
+// 怎么挂的（照 Boards/Legion 的现成口子，不加新机制）：
+//   - 路由：/cos 是主栏页面路由（cv.page），cvPage() 分发到 cosPage；
+//   - 入口：hdsNav（herdr 侧栏）与 sidebar()（Alma 侧栏）各摆一行 cosEntry；
+//   - 数据：完全复用 cos_native_panel.go 的 cosClient 与 cosView 视图，
+//     只是状态实例不同（cosMainSt，win == nil，重画走 App.update）。
+//
+// 红线：不改 Alma 原有结构（只加行/加 case）；不套壳；独立窗兜底保留。
+
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// cosRoute 是承诺 OS 页面的主栏路由（无线程时显示，同 /team、/agents/boards）。
+const cosRoute = "/cos"
+
+// cosIShield 是侧栏入口的图标（盾牌：审批/承诺）。
+var cosIShield = lucide(`<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>`)
+
+// cosMainSt 是主栏 COS 视图的状态（与独立窗的 cosPanelSt 各一份，
+// 数据层各自的 cosClient；会话文件同一份，谁登录都算数）。
+var cosMainSt *cosPanel
+
+// cosMainEnsure 取（首次创建）主栏 COS 视图状态；有持久化会话就静默
+// whoami 复核，有效直接进已登录态（同独立窗的开箱逻辑）。
+func (a *App) cosMainEnsure() *cosPanel {
+	if cosMainSt != nil {
+		return cosMainSt
+	}
+	s := &cosPanel{client: newCosClient(), prefix: "cosm-", origin: "经 Orvia 承诺 OS 视图"}
+	cosMainSt = s
+	a.cosPollStart(s) // 切片 2'5：主界面首次出现即启动 5 分钟低频轮询（角标+新待批 L2，见 cos_poll.go）
+	if s.client.loadSession() {
+		go func() {
+			err := s.client.whoami()
+			a.cosMutateState(s, func() {
+				if err != nil {
+					return // 会话过期，安静回登录页
+				}
+				s.authed = true
+				a.cosAfterLoginMain(s)
+				a.cosFetchInto(s)
+			})
+		}()
+	}
+	return s
+}
+
+// cosEntry 是侧栏的「承诺 OS」行：herdr 侧栏（Boards/Legion 之下）与
+// Alma 侧栏共用。COS 是本机固定服务，不分 host，所以不接 hdsSel。
+func (a *App) cosEntry(c *ui.Context, p *theme.Palette) {
+	active := a.cvRoute() == cosRoute
+	label := "承诺 OS"
+	b := ui.ButtonBase(c.Key("cos-entry")).FillWidth().Shrink(0).Height(32).Gap(8).Radius(7).Padding(0, 8).
+		AlignItems(ui.Center).Label(label).Margin(0, 0, 4, 0)
+	fg := p.Foreground.Alpha(0.78)
+	if active {
+		fg = p.Foreground
+	} else if b.Hovered() {
+		b.Background(rowHover(p))
+	}
+	b.Transition(colorFade(150 * time.Millisecond))
+	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
+	sc := float32(1)
+	if b.Pressed() {
+		sc = .985
+	}
+	if sc = b.AnimateWith(bdPressKey{}, sc, bdPressDur, bdEaseOut); sc != 1 {
+		b.TransformOrigin(.5, .5).Scale(sc, sc)
+	}
+	b.Children(func() {
+		if active && !w3On() {
+			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(7).Background(p.Foreground.Alpha(0.07)).PassThrough().
+				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
+		}
+		ui.Icon(c, cosIShield).Size(14, 14).Shrink(0).TextColor(fg)
+		ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+	})
+	if b.Clicked() {
+		a.navigate(cosRoute)
+	}
+}
+
+// cosPage 是主栏的承诺 OS 页面（/cos）：未登录出登录表单（复用独立面板的），
+// 登录后是功能区（顶栏 + 左窄导航 + 内容，cos_sections.go）。
+func (a *App) cosPage(c *ui.Context, p *theme.Palette) {
+	s := a.cosMainEnsure()
+	ui.Column(c.Key("cos-page")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		if !s.authed {
+			a.cosLoginView(c, s, p)
+			return
+		}
+		a.cosMainShell(c, s, p)
+	})
+}

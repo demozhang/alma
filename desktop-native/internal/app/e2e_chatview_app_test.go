@@ -69,7 +69,7 @@ func TestE2EChatviewApp(t *testing.T) {
 	cvLocalPath = func() string { return local }
 	aboutVersion = func() string { return "0.4.230" } // what ref.mjs's Electron shows
 	cvXmasNow = func() time.Time { return time.Date(2026, 12, 25, 12, 0, 0, 0, time.Local) }
-	const notes = "## What's new\n- Faster startup\n- Fixed **sidebar** flicker\n\nThanks for using Alma."
+	const notes = "## What's new\n- Faster startup\n- Fixed **sidebar** flicker\n\nThanks for using Orvia."
 
 	p := &pump{ch: make(chan func(), 4096)}
 	a := New()

@@ -25,7 +25,7 @@ func (a *App) sbMoreItems(c *ui.Context, p *theme.Palette, t *api.Thread,
 		close()
 	}
 	if a.persMakeMainOffer(t) {
-		if item("pmain", d6UserRoundCheck, p.Foreground, i18n.T("sidebar.contextMenu.makePersonalMain", "Make Alma's main chat"), p.Foreground) {
+		if item("pmain", d6UserRoundCheck, p.Foreground, i18n.T("sidebar.contextMenu.makePersonalMain", "Make Orvia's main chat"), p.Foreground) {
 			a.persMakeMain(t.ID) // d6_persona.go, as Settings → Personal agent's Make main
 			close()
 		}

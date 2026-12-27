@@ -13,13 +13,13 @@ func TestFxBrowserProxySeparate(t *testing.T) {
 
 	set(`{"proxy":{"enabled":true,"type":"http","host":"10.0.0.1","port":7890}}`)
 	if b := x3BrowserProxyGet(); !b.Enabled || b.Host != "10.0.0.1" || b.Port != 7890 {
-		t.Fatalf("no browserProxy: got %+v, want Alma's proxy", b)
+		t.Fatalf("no browserProxy: got %+v, want Orvia's proxy", b)
 	}
 
 	set(`{"proxy":{"enabled":true,"type":"http","host":"10.0.0.1","port":7890},
 		"browserProxy":{"custom":false,"type":"socks5","host":"10.0.0.2","port":1080}}`)
 	if b := x3BrowserProxyGet(); b.Host != "10.0.0.1" {
-		t.Fatalf("custom off: got %+v, want Alma's proxy", b)
+		t.Fatalf("custom off: got %+v, want Orvia's proxy", b)
 	}
 
 	set(`{"proxy":{"enabled":true,"type":"http","host":"10.0.0.1","port":7890},
@@ -29,7 +29,7 @@ func TestFxBrowserProxySeparate(t *testing.T) {
 		t.Fatalf("custom socks5: got %+v", b)
 	}
 	if a := fxNetProxyGet(); a.Host != "10.0.0.1" {
-		t.Fatalf("Alma's own proxy changed to %+v", a)
+		t.Fatalf("Orvia's own proxy changed to %+v", a)
 	}
 
 	set(`{"proxy":{"enabled":true,"type":"http","host":"10.0.0.1","port":7890},

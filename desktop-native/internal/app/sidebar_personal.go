@@ -63,7 +63,7 @@ func (a *App) persCardShown() bool {
 // persCardOff is Settings → Chat's sidebar card switch turned off: no card
 // for Alma.
 func (a *App) persCardOff() bool {
-	return !sidebarAlmaCardOn(a.settingAt("chat.sidebarAlmaCard"), a.settingAt("chat.companionEnabled"))
+	return !sidebarAlmaCardOn(a.settingAt("chat.sidebarOrviaCard"), a.settingAt("chat.companionEnabled"))
 }
 
 // sidebarAlmaCardOn is the card switch's value: as set, else, never set,
@@ -78,7 +78,7 @@ func sidebarAlmaCardOn(card, companion any) bool {
 // persName is the personal agent's name: the card's, and the main
 // conversation's wherever a chat is named (title bar, window title,
 // panes, the palette), whatever title its first turn was given.
-func persName() string { return i18n.T("personal.name", "Alma") }
+func persName() string { return i18n.T("personal.name", "Orvia") }
 
 // threadName is the name a thread goes by: Alma's for her main
 // conversation, else its title.

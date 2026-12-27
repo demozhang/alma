@@ -45,7 +45,7 @@ func TestN1SidebarCardsFollowTheWindowRadius(t *testing.T) {
 		}
 	}
 	if seen < 4 {
-		t.Fatalf("found %d sidebar cards, want the four (Alma, project, GTD, herdr)", seen)
+		t.Fatalf("found %d sidebar cards, want the four (Orvia, project, GTD, herdr)", seen)
 	}
 }
 

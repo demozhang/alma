@@ -186,6 +186,14 @@ func (c *Config) DisabledReason() string {
 	if c.GOOS == "darwin" && ad1Translocated(c.Target) {
 		return "macOS runs Alma from a translocated copy; move Alma.app to Applications"
 	}
+	// 本地开发构建（2026-12-28 创始人「并且后面可以更新」）：用本地开发签名
+	// （codesign 有效但无团队标识）的包不走官方自动更新——官方包由团队
+	// LY7…签，团队不同会被 verifyApp 拒收，每次检查报红字错。这里如实停用：
+	// 升级走源码重打包（scripts/package.sh）；日后换上官方签名的正式版，
+	// 自动更新照常生效（官方包有团队标识，不进这个分支）。
+	if c.GOOS == "darwin" && devSignedNoTeam(c.Target) {
+		return "local development build (dev-signed, no signing team); auto-update disabled — upgrade by repackaging or installing the official release"
+	}
 	probe, err := os.MkdirTemp(filepath.Dir(c.Target), ".alma-update-probe-")
 	if err != nil {
 		if c.ad1CanElevate(err) {

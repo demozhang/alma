@@ -1,0 +1,1680 @@
+package app
+
+// COS 主栏功能区 P1 切片（2026-12-27，设计：commitment-os
+// docs/plans/2026-12-27-COS-Alma-功能区与整体UI设计.md，创始人拍板左窄导航）。
+//
+// COS 视图 = 顶栏 + 左窄导航 + 内容区。三个 section：
+//   approvals 审批（已落地，卡片复用 cosApprovalCard）
+//   todo      待办（GET /v1/tenants/{t}/inbox，L2 处置类在前）
+//   brief     今日运营（GET .../app-plugins/shengbao-waylink/operations-brief）
+//
+// 真值（2026-12-27 实测钉死，别猜）：
+//   inbox  → {generated_at, counts{}, levels:{L2,L1}, total,
+//             items:[{bucket,ref_type,ref_id,title,summary,priority,
+//                     age_minutes,draft_approval_id?,actions,thread}]}
+//   brief  → {generated_at, overall:{state,headline,summary,verdict,verdict_label},
+//             today_orders:{count,previous_day_count,delta,delta_percent,amount_total},
+//             execution:{active_orders,in_progress,signed,signed_rate},
+//             workflow:{total,in_progress,manual_pending,by_rule:[{rule,title,total,in_progress}]},
+//             priorities:[{severity,category,title,evidence[],action}], sync:{data_fresh,last_sync_at}}
+//   brief 只有盛包租户有（app-plugins/shengbao-waylink）；别的租户如实空态，不编数。
+//
+// 红线：只读聚合 + 既有审批线；不新造写操作；不动 Alma 原有结构。
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// decodeJSONBody 解 JSON 响应体。
+func decodeJSONBody(r io.Reader, v any) error { return json.NewDecoder(r).Decode(v) }
+
+// cosAfterLoginMain 主栏视图登录/换租户后的后台拉取：角标数据（待办）与可切租户列表。
+func (a *App) cosAfterLoginMain(s *cosPanel) {
+	a.cosAvailEnsure(s) // 登录后即探当前租户的数据源可用性（cos_avail.go，幂等）
+	go func() {
+		want, _ := s.client.tenantInfo()
+		in, err := s.client.inbox()
+		a.cosMutateState(s, func() {
+			if cur, _ := s.client.tenantInfo(); cur != want {
+				return // 租户守卫
+			}
+			if err == nil {
+				s.inbox = in
+			}
+		})
+	}()
+	go func() {
+		ts, err := s.client.listTenants()
+		if err != nil {
+			return
+		}
+		// 任务 A.3：上次持久化的租户不可访问时如实提示一次（whoami 已回落第一个）。
+		fallback := s.client.consumeTenantFallback()
+		a.cosMutateState(s, func() {
+			s.tenants = ts
+			cur, _ := s.client.tenantInfo()
+			for i, t := range ts {
+				if t.ID == cur {
+					s.tenantIdx = i
+					break
+				}
+			}
+			if fallback {
+				_, tn := s.client.tenantInfo()
+				s.note = "上次的租户已不可访问，已回到：" + tn
+			}
+		})
+	}()
+}
+
+// ---- 客户端只读方法 ----
+
+type cosInboxItem struct {
+	Bucket          string `json:"bucket"`
+	RefType         string `json:"ref_type"`
+	RefID           string `json:"ref_id"`
+	Title           string `json:"title"`
+	Summary         string `json:"summary"`
+	Priority        int    `json:"priority"`
+	AgeMinutes      int    `json:"age_minutes"`
+	DraftApprovalID string `json:"draft_approval_id"`
+	// Actions 服务端提供的处置动作（inbox items[].actions[] 真值 2026-12-27 实测：
+	// {label, method, endpoint, body}）。创始人 2026-12-27「能处理的就在这个桌面端
+	// 处理 不在跳转到web」：客户端按列表渲染按钮+两步确认，确认后 POST 并重拉。
+	Actions []cosInboxAction `json:"actions"`
+}
+
+// cosInboxAction 服务端驱动的动作描述（见 cosInboxItem.Actions）。
+type cosInboxAction struct {
+	Label    string         `json:"label"`
+	Method   string         `json:"method"`
+	Endpoint string         `json:"endpoint"`
+	Body     map[string]any `json:"body"`
+	// URL 学习中心等只读跳转 action 用：实测 learning 桶 items.actions[] =
+	// [{"label":"去学习中心","method":"GET","url":"/admin/learning"}]（无 endpoint）。
+	URL string `json:"url"`
+}
+
+// cosInboxActionKind 服务端 action 的处置分派（纯函数，测试靶）：
+//
+//	GET + url           → "jump"（只读跳转，直接开链接）
+//	POST + endpoint     → "write"（两步确认后 cosInboxDoAction）
+//	其它（字段不全）     → ""（不渲染）
+func cosInboxActionKind(act cosInboxAction) string {
+	m := strings.ToUpper(strings.TrimSpace(act.Method))
+	if m == "GET" && strings.TrimSpace(act.URL) != "" {
+		return "jump"
+	}
+	if m == "POST" && strings.TrimSpace(act.Endpoint) != "" {
+		return "write"
+	}
+	return ""
+}
+
+type cosInbox struct {
+	Total  int            `json:"total"`
+	Levels map[string]int `json:"levels"`
+	Items  []cosInboxItem `json:"items"`
+}
+
+type cosBriefRule struct {
+	Rule       string `json:"rule"`
+	Title      string `json:"title"`
+	Total      int    `json:"total"`
+	InProgress int    `json:"in_progress"`
+}
+
+type cosBriefPriority struct {
+	Severity string   `json:"severity"`
+	Category string   `json:"category"`
+	Title    string   `json:"title"`
+	Evidence []string `json:"evidence"`
+	Action   string   `json:"action"`
+}
+
+type cosBrief struct {
+	GeneratedAt string `json:"generated_at"`
+	Overall     struct {
+		State        string `json:"state"`
+		Headline     string `json:"headline"`
+		Summary      string `json:"summary"`
+		Verdict      string `json:"verdict"`
+		VerdictLabel string `json:"verdict_label"`
+	} `json:"overall"`
+	TodayOrders struct {
+		Count            int     `json:"count"`
+		PreviousDayCount int     `json:"previous_day_count"`
+		Delta            int     `json:"delta"`
+		DeltaPercent     float64 `json:"delta_percent"`
+		AmountTotal      float64 `json:"amount_total"`
+		AmountCovered    int     `json:"amount_covered"` // 有金额的单数（PROBE 实测 153）——金额卡副行
+		// Trend 真值（PROBE 2026-12-28 盛包实测）：[{date,count}] 近 7 日逐日新单——
+		// 指标带迷你趋势的数据源（此前误以为无 history 不画，实数据在场）。
+		Trend []struct {
+			Date  string `json:"date"`
+			Count int    `json:"count"`
+		} `json:"trend"`
+	} `json:"today_orders"`
+	Execution struct {
+		ActiveOrders int     `json:"active_orders"`
+		InProgress   int     `json:"in_progress"`
+		Signed       int     `json:"signed"`
+		SignedRate   float64 `json:"signed_rate"`
+	} `json:"execution"`
+	Workflow struct {
+		Total         int            `json:"total"`
+		InProgress    int            `json:"in_progress"`
+		ManualPending int            `json:"manual_pending"`
+		ByRule        []cosBriefRule `json:"by_rule"`
+	} `json:"workflow"`
+	Priorities []cosBriefPriority `json:"priorities"`
+	Sync       struct {
+		DataFresh bool   `json:"data_fresh"`
+		LastSync  string `json:"last_sync_at"`
+	} `json:"sync"`
+}
+
+// inbox 拉收件箱（待办）：L2 处置类在前，L1 留痕类在后。
+func (c *cosClient) inbox() (*cosInbox, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	resp, err := c.do("GET", "/v1/tenants/"+tenant+"/inbox?limit=50", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, cosErrf(resp.StatusCode, "待办拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosInbox
+	if err := decodeJSONBody(resp.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// brief 拉今日运营总览（盛包数据源；别的租户会 404，调用方如实显示空态）。
+func (c *cosClient) brief() (*cosBrief, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	resp, err := c.do("GET", "/v1/tenants/"+tenant+"/app-plugins/shengbao-waylink/operations-brief", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		if resp.StatusCode == 404 {
+			return nil, cosErrf(404, "当前租户没有「今日运营」数据源（盛包插件专属）")
+		}
+		return nil, cosErrf(resp.StatusCode, "今日运营拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosBrief
+	if err := decodeJSONBody(resp.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ---- 主栏功能区视图 ----
+
+const (
+	cosSecApprovals = "approvals"
+	cosSecTodo      = "todo"
+	cosSecBrief     = "brief"
+)
+
+// cosMainShell 登录后的主栏：顶栏 + 左窄导航 + 内容区。
+func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	a.cosAvailEnsure(s) // 每租户首次进入探一次数据源可用性（cos_avail.go；幂等）
+	a.cosPaletteKey(c)  // ⌘K 命令面板（cos_palette.go）
+	ui.Column(c).Fill().Children(func() {
+		// 顶栏对齐 Alma 标题带（度量参考 mainpane.go topBar/topBarH，不搬它的结构）：
+		// 同高、垂直居中，文字走标题带字阶（textSm/500/Foreground）。
+		ui.Row(c).FillWidth().Height(topBarH).Shrink(0).Padding(0, 12, 0, 12).AlignItems(ui.Center).Children(func() {
+			_, tname := s.client.tenantInfo()
+			hdr := s.client.email
+			if tname != "" {
+				hdr = tname + " · " + s.client.email
+			}
+			ui.Text(c, hdr).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).Grow(1).MaxLines(1)
+			// 操作反馈挪右下 toast（取经 P2）：顶栏不再显示 s.note。
+			ui.Button(c, "刷新").Key(s.key("refresh")).OnClick(func() { a.cosRefreshMain(s) })
+			if len(s.tenants) > 1 {
+				// 租户下拉直选（切片 2'4 任务 A，替掉旧循环按钮）：mygo 主题弹层菜单
+				// （PopoverMenuButton 真值：点按钮开菜单、Item().Checked 当前项打勾、Chosen 直选）；
+				// 列表全量如实显示（含测试租户）——名字过滤不是客户端的事（服务端数据问题创始人已另行拍板）。
+				_, curID := s.client.tenantInfo()
+				ui.PopoverMenuButton(c, "换租户", func(m *ui.Menu) {
+					for _, t := range s.tenants {
+						it := m.Item(t.Name).Checked(t.ID == curID)
+						if it.Chosen() {
+							picked := t
+							a.cosSetTenant(s, picked)
+						}
+					}
+				}).Margin(6, 0, 0, 0)
+			}
+			ui.Button(c, "控制台").Key(s.key("console")).Margin(6, 0, 0, 0).
+				OnClick(func() { a.OpenCosConsoleWindow() })
+			ui.Button(c, "退出").Key(s.key("logout")).Margin(6, 0, 0, 0).OnClick(func() { a.cosLogout(s) })
+		})
+		a.cosPaletteOverlay(c, s, p) // ⌘K 面板浮层（open 才画）
+		// 主体：导航 | 内容（MinWidth(0)：Grow Row 缺它会保 min-content 宽顶出窗口右缘，创始人 2026-12-27 真机报）
+		ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Children(func() {
+			// 默认模式分区菜单在左工作区（cosSidebarNav）；herdr 侧栏模式左栏没位置才留视图内导航。
+			if a.hdsSidebarOn() {
+				a.cosNavRail(c, s, p)
+			}
+			ui.Column(c.Key("cos-content")).Grow(1).MinWidth(0).FillHeight().Clip().Children(func() {
+				// 按租户数据源自动裁剪（cos_avail.go）：当前分区对本租户不可用 → 一行小字提示
+				// （不再铺满屏「换到盛包」大空态）。
+				curT, _ := s.client.tenantInfo()
+				if cosAvailHiddenFor(curT, s.section) {
+					cosEmptyLine(c, p, cosAvailHiddenHint(s.section))
+				} else {
+					switch s.section {
+					case cosSecTodo:
+						a.cosTodoContent(c, s, p)
+					case cosSecMentions:
+						a.cosmentionsContent(c, s, p)
+					case cosSecBrief:
+						a.cosBriefContent(c, s, p)
+					case cosSecKPI:
+						a.coskpiContent(c, s, p)
+					case cosSecOrders:
+						a.cosordersContent(c, s, p)
+					case cosSecAlerts:
+						a.cosalertsContent(c, s, p)
+					case cosSecLearning:
+						a.coslearningContent(c, s, p)
+					case cosSecLedger:
+						a.cosledgerContent(c, s, p)
+					case cosSecBoard:
+						a.cosboardContent(c, s, p)
+					case cosSecWorkbench:
+						a.cosWorkbenchContent(c, s, p)
+					default:
+						// 默认=工作台（运营视角 IA：运营 80% 时间在这）；审批双栏从
+						// 工作台「详情」进入（2'6 闭环照旧可达）。
+						a.cosWorkbenchContent(c, s, p)
+					}
+				}
+				// 操作反馈 toast（右下角，4 秒自动消失）：在常驻对话条上方。
+				a.cosToastView(c, s, p)
+				// 底部常驻对话框（单 X）：展开=消息流抽屉，收起=单行输入；
+				// 每个分区内容区底部固定，始终可见。
+				if cosAskGet().open {
+					a.cosAskDrawerView(c, s, p)
+				} else {
+					a.cosAskBarView(c, s, p)
+				}
+			})
+		})
+	})
+}
+
+// cosNavRail 左窄导航：八分区 + 角标。
+// 角标口径（钉死，2026-12-27 阶段一；2026-12-28 下沿补提及我；2'7 改待办）：
+// 角标=需要你处理的条数——审批=待批数、
+// 待办=L2 处置数+通知三桶（待回复/接力闸/待复核）之和（去重：三桶项已是 L2
+// 不重复计；计数来自已加载 items，limit 50 超出部分不计）、
+// 报警=失败巡检数、提及我=未读提及数（本地已读记忆，打开分区即清零）；
+// 其余分区无角标。
+func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	nav := ui.Column(c.Key("cos-nav")).Shrink(0).Width(132).FillHeight().Padding(8, 6, 8, 8).
+		BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
+	nav.Children(func() {
+		a.cosNavListRows(c, s, p)
+	})
+}
+
+// cosNavEntry 导航一行；group 非空=属于该折叠组（目前只有「分析」）。
+type cosNavEntry struct {
+	sec   string
+	label string
+	badge int
+	group string
+}
+
+// cosNavAnalyticsOpen 分析组展开态（默认折叠——周/月复盘才看，不占日常位）。
+var cosNavAnalyticsOpen bool
+
+// cosNavList 导航五组（运营视角 IA 重组，2026-12-28）：工作台（默认，审批+待办+
+// 提及三源合并）/ 今日运营 / 异常 / 订单 / 分析（折叠：KPI/学习/决策账）。
+// 审批/待办/提及我不再是导航项（并入工作台），分区本体保留：工作台审批项「详情」
+// 进审批双栏、2'6 去审批闭环照旧。角标口径：工作台=需要你办总数（待批+待办去重
+// 角标+未读提及）；异常=失败巡检；其余无。
+func cosNavList(s *cosPanel) []cosNavEntry {
+	todoBadge := 0
+	if s.inbox != nil {
+		todoBadge = cosTodoBadgeCount(s.inbox.Levels, s.inbox.Items)
+	}
+	mt, _ := s.client.tenantInfo()
+	unread := 0
+	if mst := cosmentionsGetState(); mst.data != nil && mst.tenant == mt {
+		ids := make([]string, 0, len(mst.data.Items))
+		for _, it := range mst.data.Items {
+			ids = append(ids, it.ID)
+		}
+		unread = cosUnreadCount(cosReadsGet().readsFor(mt), ids)
+	}
+	ab := 0
+	if st := cosalertsSt; st != nil && st.data != nil {
+		for _, n := range st.data.Wf.Notifications {
+			if n.Status != "ok" {
+				ab++
+			}
+		}
+	}
+	entries := []cosNavEntry{
+		{sec: cosSecWorkbench, label: "工作台", badge: len(s.approvals) + todoBadge + unread},
+		{sec: cosSecBrief, label: "今日运营"},
+		{sec: cosSecAlerts, label: "异常", badge: ab},
+		{sec: cosSecOrders, label: "订单"},
+		{sec: cosSecKPI, label: "运营 KPI", group: "分析"},
+		{sec: cosSecLearning, label: "学习闭环", group: "分析"},
+		{sec: cosSecLedger, label: "决策账", group: "分析"},
+		// 流程看板（2026-12-28 派单）：流程实例按状态分列的只读看板——盛包专属
+		// （与报警通知同数据源，无人车 404 被可用性裁掉）。
+		{sec: cosSecBoard, label: "流程看板", group: "分析"},
+	}
+	// 按租户数据源可用性裁剪（cos_avail.go）：盛包专属 4 项在无人车租户不出现；
+	// 提及我 403 隐藏（导航已不列提及我——工作台并入）。未探完前全显示。
+	hidden := map[string]bool{}
+	for _, e := range entries {
+		if cosAvailHiddenFor(mt, e.sec) {
+			hidden[e.sec] = true
+		}
+	}
+	return cosNavFilter(entries, hidden)
+}
+
+// cosNavListRows 两消费者（左工作区菜单与 herdr 视图内导航）共用的渲染：
+// 折叠组头「分析 ▸/▾」点按开合，子项缩进；其余平铺。
+func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	groupHeader := false
+	for _, e := range cosNavList(s) {
+		if e.group == "分析" {
+			if !groupHeader {
+				groupHeader = true
+				hdr := ui.ButtonBase(c.Key("cos-nav-group-analytics")).FillWidth().Shrink(0).
+					Height(26).Radius(6).Padding(0, 8).AlignItems(ui.Center).
+					Label("分析").Margin(0, 0, 2, 0)
+				hdr.Children(func() {
+					ui.Text(c, map[bool]string{true: "分析 ▾", false: "分析 ▸"}[cosNavAnalyticsOpen]).
+						Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textXs).
+						TextColor(p.MutedForeground).MaxLines(1)
+				})
+				if hdr.Clicked() {
+					cosNavAnalyticsOpen = !cosNavAnalyticsOpen
+				}
+			}
+			if !cosNavAnalyticsOpen {
+				continue
+			}
+			row := ui.Column(c).FillWidth().Margin(0, 0, 0, 10)
+			row.Children(func() { a.cosNavRow(c, s, p, e.sec, e.label, e.badge) })
+			continue
+		}
+		a.cosNavRow(c, s, p, e.sec, e.label, e.badge)
+	}
+}
+
+// cosSidebarNav 左工作区分区菜单（创始人 2026-12-27「这个功能菜单是不是放在左面工作区？
+// 这个说过了」）：COS 视图活跃时左栏显示分区列表（替代对话列表），视图内二级导航
+// 在默认模式撤掉（herdr 侧栏模式左栏是代理列表没位置，保留视图内导航）。
+func (a *App) cosSidebarNav(c *ui.Context, p *theme.Palette) {
+	s := cosMainSt
+	if s == nil {
+		return
+	}
+	ui.Row(c).FillWidth().Shrink(0).Padding(10, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "承诺 OS").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1)
+		ui.Button(c, "返回对话").Key("cos-sb-back").Shrink(0).
+			OnClick(func() { a.navigate("") })
+	})
+	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+		ui.Column(c).FillWidth().Padding(4, 8, 10, 8).Children(func() {
+			a.cosNavListRows(c, s, p)
+		})
+	})
+}
+
+func (a *App) cosNavRow(c *ui.Context, s *cosPanel, p *theme.Palette, sec, label string, badge int) {
+	active := s.section == sec
+	b := ui.ButtonBase(c.Key("cos-nav-"+sec)).FillWidth().Shrink(0).Height(30).Radius(6).Padding(0, 8).
+		AlignItems(ui.Center).Label(label).Margin(0, 0, 2, 0)
+	fg := p.Foreground.Alpha(0.78)
+	if active {
+		fg = p.Foreground
+	} else if b.Hovered() {
+		b.Background(rowHover(p))
+	}
+	b.Children(func() {
+		// Slack 式未读加粗（取经 P1）：有角标（需要你处理）的分区名加粗。
+		w := ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).TextColor(fg).MaxLines(1)
+		if badge > 0 {
+			w.FontWeight(600)
+		}
+		if badge > 0 {
+			ui.Text(c, itoa(badge)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		}
+	})
+	if b.Clicked() {
+		a.cosEnterSection(s, sec)
+	}
+}
+
+// cosEnterSection 切分区；进了没拉过的分区就拉一次。
+func (a *App) cosEnterSection(s *cosPanel, sec string) {
+	// 2'6 回跳记忆：「去审批」进审批保留；手进其他分区=作废（用户不回了）。
+	if pr := cosapprUI(); pr.pendingReturn != "" && sec != pr.pendingReturn {
+		pr.pendingReturn = ""
+	}
+	a.cosMutateState(s, func() { s.section = sec })
+	// 常驻对话随分区走：换分区收起展开态并停旧分区轮询（创始人 2026-12-27
+	// 「换到别的栏目，这个对话不消失 还是在这儿」——对话是一区一份，换区即收起；
+	// 再进该分区时线程与历史都在，展开即恢复）。
+	if st := cosAskGet(); st.open {
+		st.gen++
+		st.open = false
+		st.pending, st.generating = "", false
+	}
+	switch sec {
+	case cosSecWorkbench:
+		// 工作台三源：审批靠轮询/刷新保鲜；待办与提及缺则拉（同各自分区的 ensure 路数）。
+		if s.inbox == nil && s.inboxErr == "" {
+			go func() {
+				in, err := s.client.inbox()
+				a.cosMutateState(s, func() {
+					if err != nil {
+						s.inboxErr = err.Error()
+						return
+					}
+					s.inbox, s.inboxErr = in, ""
+				})
+			}()
+		}
+		if mst := cosmentionsGetState(); mst.data == nil {
+			go a.cosmentionsFetch(s)
+		}
+	case cosSecTodo:
+		if s.inbox == nil && s.inboxErr == "" {
+			go func() {
+				want, _ := s.client.tenantInfo()
+				in, err := s.client.inbox()
+				a.cosMutateState(s, func() {
+					if cur, _ := s.client.tenantInfo(); cur != want {
+						return // 租户守卫
+					}
+					if err != nil {
+						s.inboxErr = err.Error()
+						return
+					}
+					s.inbox, s.inboxErr = in, ""
+				})
+			}()
+		}
+	case cosSecBrief:
+		if s.brief == nil && s.briefErr == "" {
+			go func() {
+				bf, err := s.client.brief()
+				a.cosMutateState(s, func() {
+					if err != nil {
+						s.briefErr = err.Error()
+						return
+					}
+					s.brief, s.briefErr = bf, ""
+				})
+			}()
+		}
+	case cosSecKPI:
+		// 租户变了 coskpiEnsure 里会作废重拉；这里只管进入。
+		a.coskpiEnsure(s)
+	case cosSecOrders:
+		a.cosordersEnsure(s)
+	case cosSecAlerts:
+		a.cosalertsEnsure(s)
+	case cosSecMentions:
+		a.cosmentionsEnsure(s)
+	case cosSecLearning:
+		a.coslearningEnsure(s)
+	case cosSecLedger:
+		a.cosledgerEnsure(s)
+	case cosSecBoard:
+		a.cosboardEnsure(s)
+	}
+}
+
+// cosRefreshMain 刷新当前分区 + 角标数据（审批数、待办数）。
+// 顶栏「刷新」是唯一刷新入口（分区内重复刷新按钮已删）：先按当前分区
+// 触发对应 fetch（渲染线程同步调，同各分区旧刷新按钮），再进原有 goroutine。
+func (a *App) cosRefreshMain(s *cosPanel) {
+	a.cosMutateState(s, func() { s.loading, s.err, s.note = true, "", "" })
+	a.cosRefreshSectionData(s)
+	go func() {
+		want, _ := s.client.tenantInfo() // 租户守卫：切走后旧结果不回写
+		list, err1 := s.client.pending()
+		in, err2 := s.client.inbox()
+		var bf *cosBrief
+		var err3 error
+		if s.section == cosSecBrief || s.brief != nil {
+			bf, err3 = s.client.brief()
+		}
+		if err1 != nil && a.cosAuthGone(s, err1) {
+			return // 阶段三：会话过期自愈回登录页
+		}
+		a.cosMutateState(s, func() {
+			if cur, _ := s.client.tenantInfo(); cur != want {
+				return
+			}
+			s.loading = false
+			if err1 != nil {
+				s.err = err1.Error()
+				return
+			}
+			s.approvals, s.err = list, ""
+			if err2 == nil {
+				s.inbox = in
+			}
+			if err3 == nil {
+				s.brief, s.briefErr = bf, ""
+			}
+		})
+	}()
+}
+
+// cosRefreshSectionData 按当前分区刷对应数据（五个数据分区各自复用所在分区
+// 文件的 fetch 入口，保持各自 goroutine + cosMutateState 回写的现有风格）；
+// 只碰当前分区状态，不清别的分区。approvals/todo/brief 由 cosRefreshMain
+// 的 goroutine 直接拉，不走这里。
+func (a *App) cosRefreshSectionData(s *cosPanel) {
+	switch s.section {
+	case cosSecKPI:
+		st := coskpiGet()
+		st.data, st.dataErr = nil, "" // 作废当前值让 Ensure 重拉；历史趋势保留，失败时 coskpiLoad 如实报错
+		a.coskpiEnsure(s)
+	case cosSecOrders:
+		cosordersSt = nil // 同旧刷新按钮：作废重拉（含同租户出错标记）
+		a.cosordersEnsure(s)
+	case cosSecAlerts:
+		a.cosalertsFetch(s)
+	case cosSecMentions:
+		a.cosmentionsFetch(s)
+	case cosSecApprovals:
+		// 手动刷新联动「已处理」tab：置空下次进 tab 重拉一次（待批由 cosRefreshMain 直拉）。
+		if st := cosapprUI(); st.tab == "done" {
+			st.processed = nil
+		}
+	case cosSecLearning:
+		a.coslearningFetch(s)
+	case cosSecLedger:
+		a.cosledgerFetch(s)
+	case cosSecBoard:
+		a.cosboardFetch(s)
+	}
+}
+
+// cosSetTenant 顶栏下拉直选（切片 2'4 任务 A，替掉旧 cosCycleTenant 循环）：
+// 切到选中租户、重拉当前视图，并把选中租户持久化进会话文件（任务 A.2：
+// saveSession 带 tenant，600 权限、不新增密钥；重启后 whoami 恢复）。
+// cosSwitchToShengbaoBtn 空态里的真动作按钮（创始人 2026-12-27「界面太丑」：
+// 空态不能只有一行「换到盛包租户可看」的说明，要给能点的按钮）。
+// 租户列表没加载到就如实提示走顶栏，不假装能切。
+func (a *App) cosSwitchToShengbaoBtn(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	found := -1
+	for i, t := range s.tenants {
+		if strings.Contains(t.Name, "盛包") {
+			found = i
+			break
+		}
+	}
+	if found < 0 {
+		ui.Text(c, "租户列表未加载，请用顶栏「换租户」").FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
+		return
+	}
+	b := ui.ButtonBase(c.Key("cos-switch-shengbao")).Shrink(0).Height(28).Radius(6).Padding(0, 12).
+		AlignItems(ui.Center).Label("换到盛包").Margin(8, 0, 0, 0)
+	fg := p.Foreground.Alpha(0.85)
+	if b.Hovered() {
+		b.Background(rowHover(p))
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
+	b.Children(func() {
+		ui.Text(c, "换到盛包").FontSize(textSm).TextColor(fg).MaxLines(1)
+	})
+	if b.Clicked() {
+		a.cosSetTenant(s, s.tenants[found])
+	}
+}
+
+func (a *App) cosSetTenant(s *cosPanel, next cosTenant) {
+	a.cosMutateState(s, func() {
+		for i, t := range s.tenants {
+			if t.ID == next.ID {
+				s.tenantIdx = i
+				break
+			}
+		}
+		s.client.mu.Lock()
+		s.client.tenant, s.client.tenantName = next.ID, next.Name
+		s.client.mu.Unlock()
+		// 换租户清空分区数据，避免拿旧租户的账当新的看。
+		s.approvals, s.inbox, s.inboxErr, s.brief, s.briefErr, s.note = nil, nil, "", nil, "", "已切到 "+next.Name
+		s.client.saveSession() // 任务 A.2：选中租户持久化
+		a.cosAvailEnsure(s)    // 新租户首次进入探一次数据源可用性（cos_avail.go，幂等）
+	})
+	go func() {
+		want := next.ID // 租户守卫：切走后旧请求结果不得回写（创始人「2个企业数据又混了」）
+		list, err := s.client.pending()
+		in, _ := s.client.inbox()
+		a.cosMutateState(s, func() {
+			if cur, _ := s.client.tenantInfo(); cur != want {
+				return
+			}
+			if err == nil {
+				s.approvals = list
+			}
+			if in != nil {
+				s.inbox = in
+			}
+		})
+	}()
+}
+
+// ---- 三个分区内容 ----
+
+// cosApprovalsContent 审批分区：待批/已处理两个 tab + 关键词过滤 + 详情下钻卡片。
+func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if s.err != "" {
+		ui.Text(c, s.err).FontSize(textSm).TextColor(p.Foreground).Padding(12)
+	}
+	if s.loading {
+		ui.Text(c, "加载中…").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
+		return
+	}
+	st := cosapprUI()
+	// 头：两个 tab + 过滤框（仅待批 tab）+ 问 Agent
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+		a.cosapprTabBtn(c, p, st, "pending", fmt.Sprintf("待批 %d", len(s.approvals)))
+		a.cosapprTabBtn(c, p, st, "done", "已处理")
+		if st.tab == "pending" {
+			// 过滤框（纯前端子串）；TextInput 有状态：Key 构造前设。
+			ui.TextInput(c.Key(s.key("appr-filter")), &st.filter).Grow(1).MinWidth(0).
+				Margin(8, 0, 0, 0).Placeholder("过滤：action / 车牌 / 理由")
+		}
+		// 「问 Agent」头部按钮已删（单 E 跟单 X）：入口唯一=底部常驻对话框。
+	})
+	if st.tab == "done" {
+		a.cosapprProcessedContent(c, s, p)
+		return
+	}
+	if len(s.approvals) == 0 {
+		ui.Text(c, "没有待批审批 ✓").FontSize(textBody).TextColor(p.MutedForeground).Padding(12).Wrap()
+		// 空态教会界面（基准 §3）：本来有什么/为什么空/下一步。
+		ui.Text(c, "Agent 提案的新审批会出现在这里；批准/驳回历史看「已处理」标签。").
+			FontSize(textXs).TextColor(p.MutedForeground).Padding(0, 12, 12, 12)
+		return
+	}
+	// 过滤后的列表（纯前端，零请求）。
+	var list []cosApproval
+	for _, ap := range s.approvals {
+		if cosApprMatch(ap, st.filter) {
+			list = append(list, ap)
+		}
+	}
+	if len(list) == 0 {
+		cosEmptyLine(c, p, "没有匹配的审批（关键词："+strings.TrimSpace(st.filter)+"）——清空过滤可看全部 "+fmt.Sprintf("%d", len(s.approvals))+" 张待批")
+		return
+	}
+	// 双栏（单 Y，Quorum Runs 列表→detail 移植）：宽窗左列表右详情；窄窗列表收起为下拉。
+	// 选中项不在列表（过滤/新拉）就回落第一张。
+	selID := st.selected
+	found := false
+	for _, ap := range list {
+		if ap.ID == selID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		selID = list[0].ID
+	}
+	var sel *cosApproval
+	for i := range list {
+		if list[i].ID == selID {
+			sel = &list[i]
+			break
+		}
+	}
+	w, _ := c.Size()
+	narrow := w < 760 // 窄窗保底：列表收起为下拉直选（同租户下拉的 PopoverMenuButton 机制）
+	if narrow {
+		label := "选择审批"
+		if sel != nil {
+			label = sel.Action
+		}
+		ui.PopoverMenuButton(c, label, func(m *ui.Menu) {
+			for i := range list {
+				ap := &list[i]
+				t := ap.Action
+				if d := ap.describe(); d != "" {
+					if r := []rune(d); len(r) > 28 {
+						d = string(r[:28]) + "…"
+					}
+					t += " · " + d
+				}
+				it := m.Item(t).Checked(ap.ID == selID)
+				if it.Chosen() {
+					cosapprUI().selected = ap.ID
+				}
+			}
+		}).Margin(12, 12, 4, 12)
+	}
+	ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Children(func() {
+		if !narrow {
+			// 左列：待批列表（标题行=可读摘要+风险徽标，选中高亮）。
+			left := ui.Column(c.Key("appr-list")).Shrink(0).Width(280).FillHeight().
+				BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
+			left.Children(func() {
+				ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+					ui.Column(c).Padding(8).Children(func() {
+						for i := range list {
+							a.cosApprListRow(c, s, p, &list[i], selID)
+						}
+					})
+				})
+			})
+		}
+		// 右列：选中项详情（下钻+会签+理由+操作；常驻条在内容区底部，双栏不压它）。
+		right := ui.Column(c.Key("appr-detail")).Grow(1).MinWidth(0).FillHeight()
+		right.Children(func() {
+			if sel == nil {
+				// 空态教会界面（基准 §3）。
+				cosEmptyLine(c, p, "没有待批审批 ✓ —— Agent 提案的新审批会出现在这里，批准/驳回历史看「已处理」标签。")
+				return
+			}
+			a.cosApprDetailPane(c, s, p, sel)
+		})
+	})
+}
+
+// cosApprListRow 双栏左列一行：action+风险徽标（语义色）+可读摘要；选中 Muted 底高亮。
+func (a *App) cosApprListRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *cosApproval, selID string) {
+	b := ui.ButtonBase(c.Key(s.key("appr-row-"+ap.ID))).FillWidth().Shrink(0).Radius(radiusMd).
+		Padding(8).AlignItems(ui.Start).Margin(0, 0, 4, 0)
+	if ap.ID == selID {
+		b.Background(p.Primary.Alpha(0.1)) // 选中=Primary 淡底（基准 §2 语义色词汇表）
+	} else if b.Hovered() {
+		b.Background(p.Muted.Alpha(0.5)) // 悬停态（基准 §3 全状态）
+	}
+	b.Children(func() {
+		// 运营 IA 紧凑（值班 ⑧）：标题 1 行 600 + 风险徽标 + 车牌小字。
+		title := firstLine(ap.describe())
+		if title == "" {
+			title = ap.Action
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if r := ap.risk(); r != "" {
+				g2Badge(c, riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
+			}
+		})
+		// 小字：车牌（有就显示）· action（中文域不明时保留原值，基准 raw 仅作辅助行）。
+		sub := ap.Action
+		if f := cosApprovalFacts(*ap); f != "" {
+			sub = f + " · " + sub
+		}
+		ui.Text(c, sub).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+	})
+	if b.Clicked() {
+		cosapprUI().selected = ap.ID
+	}
+}
+
+// cosApprDetailPane 双栏右列：选中项详情（摘要/过期/下钻/会签/理由/操作）——
+// 原卡片里的详情下钻/理由编辑/批准驳回都移到这里（Quorum detail 移植）。
+func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap *cosApproval) {
+	expired := cosApprExpired(*ap, time.Now())
+	ui.Column(c).Grow(1).FillWidth().Padding(12).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Text(c, ap.Action).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			if r := ap.risk(); r != "" {
+				g2Badge(c, "风险 "+riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
+			}
+			if expired {
+				ui.Badge(c, "已过期")
+			}
+			a.cosApprMoreMenu(c, s, p, *ap, cosSecApprovals) // 低频操作收「…」
+		})
+		if cents := ap.amountCents(); cents > 0 {
+			ui.Text(c, fmt.Sprintf("金额 ¥%.2f", float64(cents)/100)).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0)
+		}
+		ui.Text(c, ap.describe()).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		// 内容摘要（对账补漏等非换车审批：条数/金额/业务日/首条候选——真值来自 payload）。
+		if facts := cosApprovalFacts(*ap); facts != "" && cosApprPlateLine(*ap) == "" {
+			ui.Text(c, facts).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
+		}
+		if ts := strings.TrimSpace(ap.ExpiresAt); ts != "" {
+			suffix := ""
+			if expired {
+				suffix = "（已过期，只读）"
+			}
+			ui.Text(c, "过期 "+cosApprTime(ts)+suffix).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		}
+		// 详情：默认折叠，「详情」小文字就地开合（payload 已带详情，零二次请求）。
+		detKey := "appr-det-full-" + ap.ID
+		detFull := cosapprUI().expanded[detKey]
+		detBtn := ui.ButtonBase(c.Key(s.key(detKey))).Shrink(0).Margin(4, 0, 0, 0)
+		detBtn.Children(func() {
+			ui.Text(c, map[bool]string{true: "收起详情 ▾", false: "详情 ▸"}[detFull]).
+				FontSize(textXs).TextColor(p.MutedForeground)
+		})
+		if detBtn.Clicked() {
+			ast := cosapprUI()
+			if ast.expanded[detKey] {
+				delete(ast.expanded, detKey)
+			} else {
+				ast.expanded[detKey] = true
+			}
+		}
+		if detFull {
+			a.cosApprDetail(c, s, p, *ap) // 下钻（payload 已带详情，零二次请求）
+		}
+		// 会签展示位（Quorum 式多模型合议，诚实版）：后端未就绪，如实空态+预留结构。
+		// 预留数据形：[]struct{ Model, Stance string; Reason string }（stance: agree/disagree/silent）。
+		ui.Text(c, "会签").FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 0, 0)
+		ui.Text(c, "暂无会签（后端就绪后显示多模型建议与异议）").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		// 上下文折叠块（取经 P1·Zendesk 右列上下文）：时间线 + 来源证据，默认折叠。
+		ctxKey := "appr-ctx-" + ap.ID
+		ctxOpen := cosapprUI().expanded[ctxKey]
+		ctxBtn := ui.ButtonBase(c.Key(s.key(ctxKey))).Shrink(0).Margin(10, 0, 0, 0)
+		ctxBtn.Children(func() {
+			ui.Text(c, map[bool]string{true: "上下文 ▾", false: "上下文 ▸"}[ctxOpen]).
+				FontSize(textXs).TextColor(p.MutedForeground)
+		})
+		if ctxBtn.Clicked() {
+			ast := cosapprUI()
+			if ast.expanded[ctxKey] {
+				delete(ast.expanded, ctxKey)
+			} else {
+				ast.expanded[ctxKey] = true
+			}
+		}
+		if ctxOpen {
+			if strings.TrimSpace(ap.RequestedAt) != "" {
+				cosApprLine(c, p, "提出", cosApprTime(ap.RequestedAt))
+			}
+			if strings.TrimSpace(ap.ExpiresAt) != "" {
+				cosApprLine(c, p, "过期", cosApprTime(ap.ExpiresAt))
+			}
+			cosApprLine(c, p, "审批号", ap.ID)
+			if params, ok := ap.Payload["params"].(map[string]any); ok {
+				if src, ok := params["source"].(string); ok && src != "" {
+					cosApprLine(c, p, "来源", src)
+				}
+			}
+			if ar, ok := ap.Payload["autopilot_reason"].(string); ok && ar != "" {
+				cosApprLine(c, p, "提案原因", ar)
+			}
+			if rb, ok := ap.Payload["requested_by"].(string); ok && strings.TrimSpace(rb) != "" {
+				cosApprLine(c, p, "提出人", rb)
+			}
+		}
+		// AI 诊断（①）：带对象的一次诊断——结论落审批右列（AI 辅助位）；未诊断给「诊断」钮。
+		diagKey := "ap-" + ap.ID
+		prompt := cosDiagPromptApproval(*ap)
+		var dAccept func()
+		dLabel := ""
+		if lbl, ok := cosApprDiagAccept(s, *ap, cosDiagGet().verdict[diagKey]); ok {
+			dLabel = lbl
+			if lbl == "驳回" {
+				dAccept = func() { a.cosDecide(s, ap.ID, false) }
+			} else {
+				dAccept = func() { a.cosDecide(s, ap.ID, true) }
+			}
+		}
+		if !a.cosDiagLine(c, s, p, cosSecApprovals, diagKey, prompt, dLabel, dAccept) {
+			ui.Row(c).FillWidth().Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "AI 诊断").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
+				a.cosDiagBtn(c, s, p, cosSecApprovals, diagKey, prompt)
+			})
+		}
+		// 理由可编辑（默认回落 s.origin+批准/驳回；空=默认）；Key 构造前设。
+		if !expired {
+			ui.TextInput(c.Key(s.key("appr-reason-"+ap.ID)), cosApprReason(s, *ap)).FillWidth().
+				Margin(8, 0, 0, 0).Placeholder("理由（默认：" + s.origin + "批准/驳回）")
+			// 理由快捷 chip（取经 P2·Zendesk 宏）：默认文案 / 上一次用过的——点即填入。
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+				def := ui.ButtonBase(c.Key(s.key("appr-reason-def-" + ap.ID))).Shrink(0).Label("默认文案")
+				def.Children(func() { ui.Text(c, "默认文案").FontSize(textXs).TextColor(p.MutedForeground) })
+				if def.Clicked() {
+					*cosApprReason(s, *ap) = ""
+				}
+				if lr := cosapprUI().lastReason; lr != "" {
+					chip := ui.ButtonBase(c.Key(s.key("appr-reason-last-" + ap.ID))).Shrink(0).
+						Label("上次：" + cosDiagClip(lr, 18))
+					chip.Children(func() {
+						ui.Text(c, "上次："+cosDiagClip(lr, 18)).FontSize(textXs).TextColor(p.MutedForeground)
+					})
+					if chip.Clicked() {
+						*cosApprReason(s, *ap) = lr
+					}
+				}
+			})
+		}
+		ui.Row(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
+			if expired {
+				expNote := "该审批已过期（" + cosApprTime(ap.ExpiresAt) + "），请求未发出"
+				ui.Button(c.Key(s.key("ap-ok-"+ap.ID)), "批准").Shrink(0).OnClick(func() { s.note = expNote })
+				ui.Button(c.Key(s.key("ap-no-"+ap.ID)), "驳回").Margin(8, 0, 0, 0).Shrink(0).OnClick(func() { s.note = expNote })
+				return
+			}
+			ui.PrimaryButton(c, "批准").Key("ap-ok-" + ap.ID).OnClick(func() { a.cosDecide(s, ap.ID, true) })
+			ui.Button(c, "驳回").Key("ap-no-"+ap.ID).Margin(8, 0, 0, 0).OnClick(func() { a.cosDecide(s, ap.ID, false) })
+		})
+	})
+}
+
+// cosapprTabBtn 审批分区的 tab 按钮（选中态 Muted 底）；Key 构造前设。
+func (a *App) cosapprTabBtn(c *ui.Context, p *theme.Palette, st *cosapprUIState, tab, label string) {
+	b := ui.ButtonBase(c.Key("cos-appr-tab-"+tab)).Shrink(0).Radius(radiusMd).
+		Padding(3.25, 9.75).AlignItems(ui.Center).Label(label).Margin(0, 6, 0, 0)
+	if st.tab == tab {
+		b.Background(p.Muted)
+	}
+	if b.Clicked() && st.tab != tab {
+		st.tab = tab
+	}
+}
+
+// cosTodoContent 待办分区：L2 处置类在前（角标同源），卡片只读。
+func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if s.inboxErr != "" {
+		ui.Text(c, s.inboxErr).FontSize(textSm).TextColor(p.Foreground).Padding(12)
+		return
+	}
+	if s.inbox == nil {
+		ui.Text(c, "加载中…").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
+		return
+	}
+	in := s.inbox
+	if len(in.Items) == 0 {
+		ui.Text(c, "没有待办 ✓").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
+		return
+	}
+	// 运营 IA：分区头先一句人话。
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "待办与通知：有人等你回/接力/复核的事（就地两步确认办完）").
+			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+	})
+	// L2 在前，L1 在后（priority 高者优先；收件箱已按此排，这里稳定展示）。
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 4, 12).AlignItems(ui.Center).Children(func() {
+		hdr := fmt.Sprintf("待办 %d 条（L2 处置 %d）", in.Total, in.Levels["L2"])
+		// 三桶段（2'7 控制台「通知」并入；非零才显示不凑数）：计数来自已加载的
+		// items（limit 50）——total 超出时分段只盖已加载部分，如实不编。
+		var segs []string
+		for _, b := range []string{"reply", "relay_gate", "review"} {
+			n := 0
+			for _, it := range in.Items {
+				if it.Bucket == b {
+					n++
+				}
+			}
+			if n > 0 {
+				segs = append(segs, fmt.Sprintf("%s %d", cosTodoNotifyBuckets[b], n))
+			}
+		}
+		if len(segs) > 0 {
+			hdr += " · " + strings.Join(segs, " · ")
+		}
+		ui.Text(c, hdr).
+			FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框。
+	})
+	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+		// 结构对齐 KPI 形态（创始人 2026-12-27 报待办卡右缘贴边）：Padding(12) 包裹+卡片侧距归零。
+		ui.Column(c).FillWidth().Padding(12).Children(func() {
+			for _, it := range in.Items {
+				a.cosTodoCard(c, s, it, p)
+			}
+		})
+	})
+}
+
+// cosInboxDoAction 两步确认后执行一条服务端提供的动作：POST endpoint+body，
+// 成功重拉 inbox 并如实报结果；失败显示错误不假装成功。
+func (a *App) cosInboxDoAction(s *cosPanel, act cosInboxAction) {
+	a.cosMutateState(s, func() { s.note = act.Label + " 执行中…" })
+	go func() {
+		err := s.client.doAction(act.Method, act.Endpoint, act.Body)
+		a.cosMutateState(s, func() {
+			if err != nil {
+				s.note = ""
+				s.inboxErr = act.Label + " 失败：" + err.Error()
+				return
+			}
+			s.note = act.Label + " 已完成"
+			s.inboxErr = ""
+		})
+		if err == nil {
+			go func() {
+				in, e := s.client.inbox()
+				a.cosMutateState(s, func() {
+					if e == nil {
+						s.inbox = in
+					}
+				})
+			}()
+		}
+	}()
+}
+
+func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.Palette) {
+	l2 := it.Bucket == "stuck" || it.Priority >= 3
+	notify := cosTodoNotifyBuckets[it.Bucket] // 三桶标签（空=非通知桶）
+	card := ui.Column(c.Key("todo-"+it.RefID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
+		Radius(radiusSm).Border(1, p.Border)
+	card.Children(func() {
+		// 行1（Linear 式干净行）：标题 + 徽标 + 计时（SLA 变色：>24h 琥珀 >72h 红）。
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+			ui.Text(c, it.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if l2 {
+				// L2=需要你处置=警告语义（橙）。
+				g2Badge(c, "L2 处置", cvIndAmber(p), ui.Color{}, p.Border)
+			}
+			if notify != "" {
+				if it.Bucket == "review" {
+					g2Badge(c, notify, p.MutedForeground, ui.Color{}, p.Border)
+				} else {
+					g2Badge(c, notify, cvIndAmber(p), ui.Color{}, p.Border)
+				}
+			}
+			ui.Text(c, cosAgeLabel(it.AgeMinutes)+"前").FontSize(textXs).
+				TextColor(cosSLAInk(p, it.AgeMinutes)).Shrink(0).MaxLines(1)
+		})
+		hasSummary := strings.TrimSpace(it.Summary) != ""
+		key := "todo-full-" + it.RefID
+		full := cosapprUI().expanded[key]
+		if hasSummary {
+			// 摘要默认 1 行（干净）；展开全文后在卡内 Wrap（点击 hover 区的「展开全文」）。
+			if full {
+				ui.Text(c, it.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			} else {
+				ui.Text(c, fmt.Sprintf("%s · %s", cosTodoBucketLabel(it.Bucket), firstLine(it.Summary))).
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1).Ellipsis("…")
+			}
+		} else {
+			ui.Text(c, cosTodoBucketLabel(it.Bucket)).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		}
+		// 动作行常显（创始人 2026-12-27「这些功能在哪儿」：hover 隐藏=找不到；通用验收项：
+		// 功能入口不许藏 hover/手势）。card.Hovered() 只做高亮。
+		if true {
+			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+				if hasSummary {
+					tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(0, 0, 6, 0).
+						Label(map[bool]string{true: "收起", false: "展开全文"}[full])
+					tb.Children(func() {
+						ui.Text(c, map[bool]string{true: "收起", false: "展开全文"}[full]).
+							FontSize(textXs).TextColor(p.MutedForeground)
+					})
+					if tb.Clicked() {
+						st := cosapprUI()
+						if st.expanded[key] {
+							delete(st.expanded, key)
+						} else {
+							st.expanded[key] = true
+						}
+					}
+				}
+				// AI 诊断（①）：带对象的一次诊断（复用底部对话框线程）。
+				a.cosDiagBtn(c, s, p, cosSecTodo, "todo-"+it.RefID, cosDiagPromptTodo(it))
+				// 服务端提供的处置动作（两步确认）——待办分区与工作台共用单源。
+				a.cosInboxActionButtons(c, s, p, it)
+				if it.DraftApprovalID != "" {
+					ui.Button(c, "去审批").Key("todo-go-" + it.RefID).OnClick(func() {
+						// 2'6 处理闭环：直达该审批（双栏选中+右列详情即展开），并记回跳。
+						ast := cosapprUI()
+						ast.selected = it.DraftApprovalID
+						ast.pendingReturn = cosSecApprovals
+						found := false
+						for _, ap := range s.approvals {
+							if ap.ID == it.DraftApprovalID {
+								found = true
+								break
+							}
+						}
+						if !found {
+							s.note = "该待办的审批 " + it.DraftApprovalID + " 不在待批列表（可能已处理或已过期），已展示第一张待批"
+						}
+						a.cosEnterSection(s, cosSecApprovals)
+					})
+				}
+			})
+		}
+		// 诊断行（①AI 诊断）：已诊断/诊断中/失败 → 常显（结论 + [采纳][看依据]）。
+		diagKey := "todo-" + it.RefID
+		prompt := cosDiagPromptTodo(it)
+		var accept func()
+		acceptLabel := ""
+		if act, ok := cosTodoDiagAccept(it, cosDiagGet().verdict[diagKey]); ok {
+			act := act
+			accept = func() { a.cosInboxDoAction(s, act) }
+			acceptLabel = act.Label
+		}
+		a.cosDiagLine(c, s, p, cosSecTodo, diagKey, prompt, acceptLabel, accept)
+		// 主动巡检（bucket=proactive）：看详情 ▾ → 就地展开计数/草稿列表/告警明细。
+		if it.Bucket == "proactive" {
+			a.cosProactiveSection(c, s, p, it)
+		}
+	})
+}
+
+// cosTodoConfirming 该待办是否处于某种确认/展开态（hover 动作行需保持可见，
+// 否则鼠标移向确认钮时行消失）。纯读 UI 状态。
+func cosTodoConfirming(it cosInboxItem) bool {
+	st := cosapprUI()
+	for k := range st.expanded {
+		if strings.HasPrefix(k, "todo-act-"+it.RefID) || strings.HasPrefix(k, "diag-ok-todo-"+it.RefID) ||
+			k == "todo-full-"+it.RefID {
+			return true
+		}
+	}
+	return false
+}
+
+// cosSLAInk SLA 计时变色（大厂取经 P1）：>72h 红（超期），>24h 琥珀（该管了），
+// 其余 Muted。age 单位分钟。
+func cosSLAInk(p *theme.Palette, ageMinutes int) ui.Color {
+	switch {
+	case ageMinutes >= 72*60:
+		return p.Destructive
+	case ageMinutes >= 24*60:
+		return cvIndAmber(p)
+	}
+	return p.MutedForeground
+}
+
+// cosInboxActionButtons 一条待办的服务端处置动作（两步确认）——待办分区与
+// 工作台共用单源。Key 构造前 Context.Key 设。
+func (a *App) cosInboxActionButtons(c *ui.Context, s *cosPanel, p *theme.Palette, it cosInboxItem) {
+	// 运营 IA：第一条动作（验收类）=主操作 Primary；其余（返工类）=次操作 outline；
+	// 都走两步确认（危险动作两步确认），就地完成不跳页。
+	first := true
+	for i, act := range it.Actions {
+		if cosInboxActionKind(act) == "" {
+			continue
+		}
+		if cosInboxActionKind(act) == "jump" {
+			// 只读跳转（如「去学习中心」）：直接开控制台页面（base+url），不写任何东西。
+			jb := ui.ButtonBase(c.Key(s.key("todo-act-" + it.RefID + "-" + strconv.Itoa(i)))).Shrink(0).Label(act.Label)
+			jb.Children(func() { ui.Text(c, act.Label).FontSize(textXs).TextColor(p.Primary) })
+			if jb.Clicked() {
+				openExternalWeb(cosBaseURL() + act.URL)
+			}
+			continue
+		}
+		confKey := "todo-act-" + it.RefID + "-" + strconv.Itoa(i)
+		conf := cosapprUI().expanded[confKey]
+		label := act.Label
+		if conf {
+			label = "确认：" + act.Label + "？"
+		}
+		do := func() {
+			ast := cosapprUI()
+			if !conf {
+				ast.expanded[confKey] = true // 第一步：进入确认态
+				return
+			}
+			delete(ast.expanded, confKey) // 第二步：执行
+			a.cosInboxDoAction(s, act)
+		}
+		if first {
+			first = false
+			ui.PrimaryButton(c, label).Key(s.key(confKey)).Shrink(0).OnClick(do)
+			continue
+		}
+		ui.Button(c.Key(s.key(confKey)), label).Shrink(0).OnClick(do) // 间距交给所在 Row 的 Gap(6)
+	}
+}
+
+// cosTodoNotifyBuckets 通知三桶（2'7 控制台「通知」频道并入待办）：它们本质是待办
+// ——有人等你回/等你接力/等你复核。PROBE（2026-12-28 curl 实测）：review 桶在场
+// （盛包 3 条，字段同 stuck 形状：bucket/ref_type/ref_id/title/summary/priority/
+// age_minutes/expires_in_minutes/actions[]）；reply 与 relay_gate 本期无实际样本，
+// 按同一端点契约渲染，出现即如实显示。actions[] 里的端点是 POST（写操作）——
+// 客户端一律不调，「去处理」开控制台，写操作在控制台（只读线）。
+var cosTodoNotifyBuckets = map[string]string{
+	"reply":      "待回复",
+	"relay_gate": "接力闸",
+	"review":     "待复核",
+}
+
+// cosTodoBucketLabel 桶名→中文（设计基准：raw 字段名不上屏）；未知桶如实原样。
+func cosTodoBucketLabel(bucket string) string {
+	if l, ok := cosTodoNotifyBuckets[bucket]; ok {
+		return l
+	}
+	switch bucket {
+	case "stuck":
+		return "卡住"
+	case "approval":
+		return "待审批"
+	case "proactive":
+		return "主动巡检"
+	case "learning":
+		return "学习"
+	}
+	return bucket
+}
+
+// cosTodoBadgeCount 待办角标=L2 数+通知三桶之和（去重：三桶项自身已是 L2 就不
+// 重复计——L2 判定与卡片同源 stuck/priority>=3）。纯函数，测试靶。
+func cosTodoBadgeCount(levels map[string]int, items []cosInboxItem) int {
+	n := levels["L2"]
+	for _, it := range items {
+		if _, ok := cosTodoNotifyBuckets[it.Bucket]; ok && it.Bucket != "stuck" && it.Priority < 3 {
+			n++
+		}
+	}
+	return n
+}
+
+func cosAgeLabel(min int) string {
+	switch {
+	case min < 60:
+		return fmt.Sprintf("%d 分钟", min)
+	case min < 60*24:
+		return fmt.Sprintf("%d 小时", min/60)
+	default:
+		return fmt.Sprintf("%d 天", min/1440)
+	}
+}
+
+// cosBriefContent 今日运营分区：结论 hero + 今日新单 + 存量 + 规则卡点 + 首要风险。
+func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if s.briefErr != "" {
+		// 今日运营两态（2026-12-28 创始人「经营指标/任务指标/整体订单和任务进行情况，
+		// 不论是无人车还是盛包」）：盛包 operations-brief 不可用（404 盛包专属）时 →
+		// 看是不是无人车租户（platform/tasks 可用）→ 渲染无人车版今日运营；都不是才示错。
+		if a.cosUnmannedBriefTry(c, s, p) {
+			return
+		}
+		ui.Column(c).Padding(12).Children(func() {
+			ui.Text(c, s.briefErr).FontSize(textBody).TextColor(p.MutedForeground)
+		})
+		return
+	}
+	if s.brief == nil {
+		cosLoadingLine(c, p)
+		return
+	}
+	bf := s.brief
+	// 分区头压短（创始人截图 6）：一句够。
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Children(func() {
+		ui.Text(c, "今日运营 · 数字与要盯的事").
+			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+	})
+	// 顶部指标带（三段等高，创始人截图 5）：今日新单+环比 / 金额 / 存量签收率 / 人工待办占比。
+	// 迷你趋势：today_orders.trend 真值在场（近 7 日逐日新单，PROBE 2026-12-28）——有就画。
+	{
+		ro, ex, wf := bf.TodayOrders, bf.Execution, bf.Workflow
+		var trend []float64
+		for _, t := range ro.Trend {
+			trend = append(trend, float64(t.Count))
+		}
+		amtDelta := ""
+		if ro.AmountCovered > 0 {
+			amtDelta = fmt.Sprintf("%d 单有金额", ro.AmountCovered)
+		}
+		a.cosMetricStrip(c, p, []cosMetric{
+			{Label: "今日新单", Value: fmt.Sprintf("%d", ro.Count),
+				Delta:       cosMetricDelta(ro.Count, ro.PreviousDayCount, ro.DeltaPercent),
+				Directional: true, Up: ro.Delta >= 0, GoodUp: true, Trend: trend,
+				// 死数据→活入口（创始人 2026-12-28）：数字都能点去处理。
+				Hint: "订单监控 ›", OnClick: func() { a.cosEnterSection(s, cosSecOrders) }},
+			{Label: "金额", Value: fmt.Sprintf("¥%.2f", ro.AmountTotal), Delta: amtDelta,
+				Hint: "订单监控 ›", OnClick: func() { a.cosEnterSection(s, cosSecOrders) }},
+			// SignedRate 后端已是百分数（52.7 而非 0.527，2026-12-27 盛包真机实测：
+			// 指标带曾再乘 100 显成 5270.0%）——直接用，不再乘。
+			{Label: "存量签收率", Value: fmt.Sprintf("%.1f%%", ex.SignedRate),
+				Delta: fmt.Sprintf("已签收 %d / 存量 %d", ex.Signed, ex.ActiveOrders),
+				Hint:  "订单监控 ›", OnClick: func() { a.cosEnterSection(s, cosSecOrders) }},
+			{Label: "人工待办占比", Value: fmt.Sprintf("%.0f%%", float64(wf.ManualPending)/float64(maxF(wf.Total, 1))*100),
+				Delta: fmt.Sprintf("人工待办 %d / 流程 %d", wf.ManualPending, wf.Total),
+				Hint:  "流程看板 ›", OnClick: func() { a.cosEnterSection(s, cosSecBoard) }},
+		})
+	}
+	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+		ui.Column(c).Padding(12).Children(func() {
+			// 1. 总体卡：结论 1 行 + 摘要 1 行（textXs）+ 「展开 ▾」右对齐小文字钮
+			//    + 事实行（只留指标带没有的：履约中 / 流程进行中——截图 1 删重复 summary 卡）。
+			a.cosBriefCard(c, p, func() {
+				key := "brief-summary-full"
+				full := cosapprUI().expanded[key]
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "总体："+bf.Overall.VerdictLabel).FontSize(textSm).FontWeight(600).
+						TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+					lbl := "展开 ▾"
+					if full {
+						lbl = "收起 ▴"
+					}
+					tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
+					tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
+					if tb.Clicked() {
+						ast := cosapprUI()
+						if ast.expanded[key] {
+							delete(ast.expanded, key)
+						} else {
+							ast.expanded[key] = true
+						}
+					}
+				})
+				if full {
+					ui.Text(c, bf.Overall.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+				} else {
+					ui.Text(c, bf.Overall.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1).Ellipsis("…")
+				}
+				ex, wf := bf.Execution, bf.Workflow
+				ui.Text(c, fmt.Sprintf("存量 %d 单 · 履约中 %d · 流程 %d 条 · 进行中 %d",
+					ex.ActiveOrders, ex.InProgress, wf.Total, wf.InProgress)).
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1)
+			})
+			// 1.5 任务指标（创始人 2026-12-28「运营主要还是经营指标 任务指标 整体订单和
+			//     任务进行情况」）：今日四任务（备货/发货/验收/关单）条数 + 超期/今日到期，
+			//     数据来自 order-lifecycle 的 tasks（同订单监控同源；没拉到不画不编）。
+			a.cosordersEnsure(s)
+			if ost := cosordersSt; ost != nil && ost.board != nil && len(ost.board.Tasks) > 0 {
+				a.cosBriefCard(c, p, func() {
+					ui.Text(c, "今日任务指标（点任务行去订单监控）").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+					for _, t := range ost.board.Tasks {
+						t := t
+						row := ui.ButtonBase(c.Key(s.key("brief-task-" + t.Key))).FillWidth().Shrink(0).
+							Radius(radiusXs).Padding(3).AlignItems(ui.Center)
+						if row.Hovered() {
+							row.Background(rowHover(p))
+						}
+						row.Children(func() {
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+								ui.Text(c, t.Label).FontSize(textXs).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+								ui.Text(c, fmt.Sprintf("%d 单", t.Count)).FontSize(textXs).FontWeight(600).
+									TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+								due := fmt.Sprintf("今日到期 %d", t.DueToday)
+								if t.Overdue > 0 {
+									ui.Text(c, fmt.Sprintf("超期 %d", t.Overdue)).FontSize(textXs).TextColor(p.Destructive).Shrink(0).MaxLines(1)
+								}
+								ui.Text(c, due).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+							})
+						})
+						if row.Clicked() {
+							a.cosEnterSection(s, cosSecOrders)
+						}
+					}
+					ui.Text(c, "点「订单监控」看阶段分布与任务明细 →").FontSize(textXs).TextColor(p.MutedForeground).
+						Margin(4, 0, 0, 0)
+				})
+			}
+			// 2. 规则卡点（截图 3）：前 3 条 + 细进度条（占最大条比例，语义色）+ 条数右对齐；
+			//    R4/R5 可点跳订单监控（cosAskRuleJump 现成映射，其余不猜）；
+			//    「展开全部 N 条 ▾」右对齐小文字钮（放卡右上）。
+			var ruleRows []cosBriefRule
+			for _, r := range bf.Workflow.ByRule {
+				if r.InProgress > 0 {
+					ruleRows = append(ruleRows, r)
+				}
+			}
+			if len(ruleRows) > 0 {
+				a.cosBriefCard(c, p, func() {
+					key := "brief-rules-full"
+					full := cosapprUI().expanded[key]
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+						ui.Text(c, "规则卡点（进行中）").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+							Grow(1).MinWidth(0)
+						if len(ruleRows) > 3 {
+							lbl := "展开全部 ▾"
+							if full {
+								lbl = "收起 ▴"
+							}
+							tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
+							tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
+							if tb.Clicked() {
+								ast := cosapprUI()
+								if ast.expanded[key] {
+									delete(ast.expanded, key)
+								} else {
+									ast.expanded[key] = true
+								}
+							}
+						}
+					})
+					show := ruleRows
+					if !full && len(show) > 3 {
+						show = show[:3]
+					}
+					max := 1
+					for _, r := range show {
+						if r.InProgress > max {
+							max = r.InProgress
+						}
+					}
+					for _, r := range show {
+						a.cosBriefRuleRow(c, s, p, r, max)
+					}
+				})
+			}
+			// 3. 首要风险（截图 4）：每条补一行「怎么办」（1 行截断，点击展开完整+证据）；
+			//    「展开全部 N 条 ▾」右对齐小文字钮（卡右上）。
+			if len(bf.Priorities) > 0 {
+				a.cosBriefCard(c, p, func() {
+					key := "brief-risks-full"
+					full := cosapprUI().expanded[key]
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+						ui.Text(c, "首要风险").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+							Grow(1).MinWidth(0)
+						if len(bf.Priorities) > 3 {
+							lbl := "展开全部 ▾"
+							if full {
+								lbl = "收起 ▴"
+							}
+							tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
+							tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
+							if tb.Clicked() {
+								ast := cosapprUI()
+								if ast.expanded[key] {
+									delete(ast.expanded, key)
+								} else {
+									ast.expanded[key] = true
+								}
+							}
+						}
+					})
+					show := bf.Priorities
+					if !full && len(show) > 3 {
+						show = show[:3]
+					}
+					for i, pr := range show {
+						a.cosBriefRiskRow(c, s, p, i, pr)
+					}
+				})
+			}
+			// 数据新鲜度（时间本地化；小字尾行）
+			ui.Text(c, fmt.Sprintf("数据更新于 %s · 新鲜度 %s", cosalertsTime(bf.GeneratedAt), freshLabel(bf.Sync.DataFresh))).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
+		})
+	})
+}
+
+// cosBriefRuleRow 一条规则卡点：R号 标题 …… 条数（右对齐）+ 细进度条（占最大条比例，
+// 语义色=对应报警严重度[已加载才知]；未加载用 Primary 中性，不编）。可跳的整行可点。
+func (a *App) cosBriefRuleRow(c *ui.Context, s *cosPanel, p *theme.Palette, r cosBriefRule, max int) {
+	ink := cosBriefRuleInk(p, r.Rule)
+	ratio := float32(r.InProgress) * 100 / float32(maxF(max, 1))
+	body := func() {
+		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, r.Rule+" "+r.Title).FontSize(textXs).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				ui.Text(c, fmt.Sprintf("%d 条", r.InProgress)).FontSize(textXs).TextColor(p.MutedForeground).
+					Shrink(0).Width(52).TextAlign(ui.End).MaxLines(1)
+			})
+			cosBar(c, p, ratio, ink)
+		})
+	}
+	// 行：左 = 可点跳转主体（R4/R5 跳订单监控）或纯内容；右 = 「建议调整」小文字钮（规则提案）。
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+		if jump := cosAskRuleJump(r.Rule); jump != "" {
+			b := ui.ButtonBase(c.Key(s.key("brief-rule-" + r.Rule))).Grow(1).MinWidth(0).Shrink(0).
+				Radius(radiusXs).Padding(4).AlignItems(ui.Start).Label(r.Rule + " " + r.Title)
+			if b.Hovered() {
+				b.Background(p.Muted.Alpha(0.4))
+			}
+			b.Children(body)
+			if b.Clicked() {
+				a.cosEnterSection(s, jump)
+			}
+		} else {
+			col := ui.Column(c).Grow(1).MinWidth(0).Children(body)
+			_ = col
+		}
+		a.cosSuggestBtn(c, s, p, "brief-"+r.Rule, r.Rule, r.Rule+" "+r.Title)
+	})
+	a.cosSuggestForm(c, s, p, "brief-"+r.Rule, r.Rule)
+}
+
+// cosBriefRuleInk 规则严重度语义色：报警数据已加载就按同一规则查（error 红/warn 琥珀/
+// info 灰）；没加载用 Primary 中性——不编严重度。
+func cosBriefRuleInk(p *theme.Palette, rule string) ui.Color {
+	if st := cosalertsSt; st != nil && st.data != nil && st.data.Alerts != nil {
+		for _, r := range st.data.Alerts.Alerts {
+			if r.Rule == rule {
+				switch r.Severity {
+				case "error":
+					return p.Destructive
+				case "warn":
+					return cvIndAmber(p)
+				}
+				return p.MutedForeground
+			}
+		}
+	}
+	return p.Primary
+}
+
+// cosBriefRiskRow 一条首要风险：色点 + 类别:标题 / 「怎么办」1 行截断 / 点击展开完整+证据；
+// 展开后右下一颗「问 COS 助手 ›」（预填该卡内容发首条，2026-12-28「死数据」：
+// 风险要能直接问出处治）。
+func (a *App) cosBriefRiskRow(c *ui.Context, s *cosPanel, p *theme.Palette, idx int, pr cosBriefPriority) {
+	key := fmt.Sprintf("brief-risk-%d", idx)
+	open := cosapprUI().expanded[key]
+	ink := cvIndAmber(p)
+	if pr.Severity == "error" {
+		ink = p.Destructive
+	}
+	wrap := func(txt string) {
+		ui.Text(c, txt).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+	}
+	ui.Column(c).FillWidth().Margin(2, 0, 0, 0).Children(func() {
+		b := ui.ButtonBase(c.Key(s.key(key))).FillWidth().Shrink(0).Radius(radiusXs).Padding(4).
+			AlignItems(ui.Start).Label(pr.Category + "：" + pr.Title)
+		if b.Hovered() {
+			b.Background(p.Muted.Alpha(0.4))
+		}
+		b.Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Box(c).Width(6).Height(6).Radius(3).Background(ink)
+				ui.Text(c, pr.Category+"："+pr.Title).FontSize(textSm).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			})
+			if act := strings.TrimSpace(pr.Action); act != "" {
+				if open {
+					wrap("怎么办：" + act)
+				} else {
+					ui.Text(c, "怎么办："+act).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+				}
+			}
+			if open {
+				for _, ev := range pr.Evidence {
+					wrap("证据：" + ev)
+				}
+			}
+		})
+		if b.Clicked() {
+			ast := cosapprUI()
+			if ast.expanded[key] {
+				delete(ast.expanded, key)
+			} else {
+				ast.expanded[key] = true
+			}
+		}
+		if open {
+			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
+				qb := ui.ButtonBase(c.Key(s.key(key + "-ask"))).Shrink(0).Label("问 COS 助手 ›")
+				qb.Children(func() {
+					ui.Text(c, "问 COS 助手 ›").FontSize(textXs).TextColor(p.Primary)
+				})
+				if qb.Clicked() {
+					lines := []string{"【承诺 OS · 首要风险】" + pr.Category + "：" + pr.Title}
+					if act := strings.TrimSpace(pr.Action); act != "" {
+						lines = append(lines, "系统建议："+act)
+					}
+					for i, ev := range pr.Evidence {
+						if i >= 2 {
+							break
+						}
+						lines = append(lines, "证据："+ev)
+					}
+					lines = append(lines, "这条风险我现在能做什么？需要先看哪些数据？")
+					a.cosAskOpenFor(s, cosSecBrief, cosAskJoin(lines...))
+				}
+			})
+		}
+	})
+}
+
+func (a *App) cosBriefCard(c *ui.Context, p *theme.Palette, children func()) ui.Element {
+	card := cvCard(c, p)
+	card.Margin(0, 0, 8, 0)
+	card.Children(children)
+	return card
+}
+
+func freshLabel(fresh bool) string {
+	if fresh {
+		return "正常"
+	}
+	return "可能滞后（以页面标注时间为准）"
+}
+
+func maxF(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// cosClearSections 退出/换账号时清分区数据，避免拿旧租户的账当新的看。
+func cosClearSections(s *cosPanel) {
+	s.section, s.inbox, s.inboxErr = cosSecWorkbench, nil, ""
+	s.brief, s.briefErr = nil, ""
+	s.tenants, s.tenantIdx = nil, 0
+}

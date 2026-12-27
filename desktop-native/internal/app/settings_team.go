@@ -1151,7 +1151,7 @@ func (a *App) teamPolicy(c *ui.Context, p *theme.Palette, st *teamState, last bo
 		{"on_mention", "team.settings.modes.onMention.label", "team.settings.modes.onMention.help"},
 		{"topics", "team.settings.modes.topics.label", "team.settings.modes.topics.help"},
 	}
-	teamSection(c.Key("s-policy"), p, last, T("team.settings.teamAlma", ""), T("team.settings.teamAlmaHint", ""), nil, func() {
+	teamSection(c.Key("s-policy"), p, last, T("team.settings.teamOrvia", ""), T("team.settings.teamOrviaHint", ""), nil, func() {
 		sStack(c, sgFieldY, func() {
 			for _, m := range modes {
 				m := m

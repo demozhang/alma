@@ -30,10 +30,10 @@ func TestBdDockFollowsItsChat(t *testing.T) {
 		t.Errorf("no board there: %q, want \"\" (none)", got)
 	}
 	if bdDockScope(false, app) == bdDockScope(true, app) {
-		t.Error("an Alma chat and a herdr chat of the same project share the dock's board")
+		t.Error("an Orvia chat and a herdr chat of the same project share the dock's board")
 	}
 	if bdDockScope(false, app) == bdDockScope(false, site) {
-		t.Error("two Alma projects share the dock's board")
+		t.Error("two Orvia projects share the dock's board")
 	}
 	if got, want := bdDockScope(false, bdHereAt{cwd: "/code/site/"}), bdDockScope(false, bdHereAt{cwd: "/code/site"}); got != want {
 		t.Errorf("trailing slash: %q != %q", got, want)
@@ -86,5 +86,5 @@ func TestBdDockFollowWorkspaces(t *testing.T) {
 	follow("B, its board deleted", b, "", true)
 
 	// An Alma chat without a project shows none too.
-	follow("Alma chat, no project", bdHereAt{}, "", true)
+	follow("Orvia chat, no project", bdHereAt{}, "", true)
 }

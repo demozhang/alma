@@ -1,0 +1,132 @@
+package app
+
+// COS 内 ⌘K 命令面板（大厂取经 P1·Linear）：跳分区 / 刷新 / 换租户 / 逐条处理 /
+// 深挖今天 / 收起对话 —— 全是 COS 内本地动作，不依赖后端；不抢 Alma 的 ⌘F 面板。
+// mygo：TextInput 有状态 → Key 构造前 Context.Key 设；overlay 照 g2Dialog 的写法。
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+type cosPalState struct {
+	open  bool
+	query string
+}
+
+var cosPalSt *cosPalState
+
+func cosPalGet() *cosPalState {
+	if cosPalSt == nil {
+		cosPalSt = &cosPalState{}
+	}
+	return cosPalSt
+}
+
+type cosPalItem struct {
+	key, label string
+	run        func()
+}
+
+// cosPaletteItems 命令集（本地动作；搜索词大小写不敏感子串）。
+func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
+	return []cosPalItem{
+		{"wb", "工作台", func() { a.cosEnterSection(s, cosSecWorkbench) }},
+		{"brief", "今日运营", func() { a.cosEnterSection(s, cosSecBrief) }},
+		{"alerts", "异常（报警通知）", func() { a.cosEnterSection(s, cosSecAlerts) }},
+		{"orders", "订单（订单监控）", func() { a.cosEnterSection(s, cosSecOrders) }},
+		{"kpi", "分析 · 运营 KPI", func() { a.cosEnterSection(s, cosSecKPI) }},
+		{"learning", "分析 · 学习闭环", func() { a.cosEnterSection(s, cosSecLearning) }},
+		{"ledger", "分析 · 决策账", func() { a.cosEnterSection(s, cosSecLedger) }},
+		{"approvals", "审批双栏", func() { a.cosEnterSection(s, cosSecApprovals) }},
+		{"todo", "待办分区", func() { a.cosEnterSection(s, cosSecTodo) }},
+		{"mentions", "提及我", func() { a.cosEnterSection(s, cosSecMentions) }},
+		{"refresh", "刷新当前数据", func() { a.cosRefreshMain(s) }},
+		{"focus", "逐条处理（工作台一次一张）", func() {
+			st := cosapprUI()
+			st.wbFocus, st.wbFocusKey = true, ""
+			a.cosEnterSection(s, cosSecWorkbench)
+		}},
+		{"digest", "深挖今天（开协作房间）", func() { a.cosDigestStart(s) }},
+		{"ask", "展开/收起对话抽屉", func() {
+			ask := cosAskGet()
+			if ask.open {
+				a.cosAskClose()
+			} else {
+				a.cosAskOpenFor(s, s.section, "")
+			}
+		}},
+		{"logout", "退出登录", func() { a.cosLogout(s) }},
+	}
+}
+
+// cosPalFilter 过滤（纯函数，测试靶）。
+func cosPalFilter(items []cosPalItem, query string) []cosPalItem {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return items
+	}
+	var out []cosPalItem
+	for _, it := range items {
+		if strings.Contains(strings.ToLower(it.label), q) || strings.Contains(strings.ToLower(it.key), q) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// cosPaletteKey 在 cosMainShell 里每帧调：⌘K 开合约命令面板。
+func (a *App) cosPaletteKey(c *ui.Context) {
+	if c.Shortcut(ui.Cmd, ui.KeyK) {
+		st := cosPalGet()
+		st.open = !st.open
+		if st.open {
+			st.query = ""
+		}
+	}
+}
+
+// cosPaletteOverlay 命令面板浮层（open 时才画）。
+func (a *App) cosPaletteOverlay(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	st := cosPalGet()
+	if !st.open {
+		return
+	}
+	ui.Overlay(c, func() {
+		back := ui.ButtonBase(c.Key("cos-pal-back")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Label("Close").Modal()
+		back.Center()
+		if back.Clicked() || back.OverlayShortcut(0, ui.KeyEscape) || back.OverlayShortcut(ui.Cmd, ui.KeyK) {
+			st.open = false
+		}
+		back.Children(func() {
+			panel := ui.Column(c.Key("cos-pal")).Width(440).Padding(10).Radius(radiusMd).
+				Border(1, p.Border).Background(p.Popover)
+			panel.Children(func() {
+				ui.TextInput(c.Key("cos-pal-q"), &st.query).FillWidth().Placeholder("跳到分区 / 动作…（Esc 关）")
+				items := cosPalFilter(a.cosPaletteItems(s), st.query)
+				if len(items) == 0 {
+					ui.Text(c, "没有匹配的命令").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 2, 0, 0)
+					return
+				}
+				for _, it := range items {
+					it := it
+					b := ui.ButtonBase(c.Key("cos-pal-"+it.key)).FillWidth().Shrink(0).Radius(radiusXs).
+						Padding(5, 8).AlignItems(ui.Center).Margin(2, 0, 0, 0).Label(it.label)
+					if b.Hovered() {
+						b.Background(p.Muted)
+					}
+					b.Children(func() {
+						ui.Text(c, it.label).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+					})
+					if b.Clicked() {
+						st.open = false
+						it.run()
+					}
+				}
+			})
+		})
+	})
+}

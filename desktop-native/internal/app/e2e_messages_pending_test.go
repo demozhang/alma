@@ -64,7 +64,7 @@ func msgScriptedLLM(t *testing.T) string {
 			}
 			return string(raw)
 		}
-		reply, tool := "Hello from **native** Alma.", ""
+		reply, tool := "Hello from **native** Orvia.", ""
 		var args any
 		ms := req.Messages
 		lastUser := -1
