@@ -314,12 +314,13 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 func (a *App) cosAlertsSectionHead(c *ui.Context, p *theme.Palette, label string, n int) {
-	ui.Text(c, fmt.Sprintf("%s · %d", label, n)).FontSize(textSm).TextColor(p.Foreground).
-		Margin(10, 12, 6, 12)
+	// 分组头紧凑（运营 IA）：卡内列已 Padding(12)，侧距归零、上空间>下（基准 §4）。
+	ui.Text(c, fmt.Sprintf("%s · %d", label, n)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+		Margin(8, 0, 4, 0)
 }
 
 func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r cosAlertRule) {
-	// 严重度语义色徽标（仓库现成常量：红=Destructive、琥珀=cvIndAmber 深浅色、其余 Muted）。
+	// 严重度语义色徽标（词汇表：error=红 / warn=琥珀 / 其余灰）。
 	label, ink := "提示", p.MutedForeground
 	switch r.Severity {
 	case "error":
@@ -329,23 +330,52 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 	}
 	ui.Column(c.Key("alerts-rule-"+r.Rule)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, r.Rule+" "+r.Title).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+		// 行1：规则号+标题一行（粗体）+ 严重度徽标。
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, r.Rule+" "+r.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			g2Badge(c, label, ink, ui.Color{}, p.Border)
 		})
-		if strings.TrimSpace(r.Summary) != "" {
-			ui.Text(c, r.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
-		}
+		// 行2：计数 + 责任人（小字）。
 		ui.Text(c, fmt.Sprintf("%d 条命中 · 负责人 %s", r.Count, orDash(r.Owner))).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
-		// 逐卡操作（创始人单 X）：问助手（预填该卡关键数字）；R4/R5 能对上分区的加「去处理」
-		// 跳订单监控（映射表 cosAskRuleJump，其余规则不猜不给跳转）。
-		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
-			if jump := cosAskRuleJump(r.Rule); jump != "" {
-				ui.Button(c.Key(s.key("alerts-jump-"+r.Rule)), "去处理").Shrink(0).Margin(0, 6, 0, 0).
-					OnClick(func() { a.cosEnterSection(s, jump) })
+		// 行3：摘要（默认 2 行折叠，展开就地）。
+		if sum := strings.TrimSpace(r.Summary); sum != "" {
+			key := "alert-rule-full-" + r.Rule
+			full := cosapprUI().expanded[key]
+			if full {
+				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			} else {
+				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
 			}
-		})
+			if len([]rune(sum)) > 60 { // 长才需要展开钮（短没有意义）
+				tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(2, 0, 0, 0)
+				tb.Children(func() {
+					ui.Text(c, map[bool]string{true: "收起", false: "展开"}[full]).
+						FontSize(textXs).TextColor(p.MutedForeground)
+				})
+				if tb.Clicked() {
+					ast := cosapprUI()
+					if ast.expanded[key] {
+						delete(ast.expanded, key)
+					} else {
+						ast.expanded[key] = true
+					}
+				}
+			}
+		}
+		// 行4：「去处理」右下小钮（R4/R5 跳订单监控；映射表 cosAskRuleJump 不猜）。
+		if jump := cosAskRuleJump(r.Rule); jump != "" {
+			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Justify(ui.End).Children(func() {
+				jb := ui.ButtonBase(c.Key(s.key("alerts-jump-" + r.Rule))).Shrink(0).Label("去处理")
+				jb.Children(func() {
+					ui.Text(c, "去处理").FontSize(textXs).TextColor(p.Primary)
+				})
+				if jb.Clicked() {
+					a.cosEnterSection(s, jump)
+				}
+			})
+		}
 	})
 }
 
@@ -353,21 +383,41 @@ func (a *App) cosAlertsNoteCard(c *ui.Context, s *cosPanel, p *theme.Palette, n 
 	failed := n.Status != "ok"
 	ui.Column(c.Key("alerts-note-"+n.ID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, orDash(n.Title)).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, orDash(n.Title)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if failed {
-				ui.Badge(c, "失败")
+				g2Badge(c, "失败", p.Destructive, ui.Color{}, p.Border)
 			} else {
-				ui.Badge(c, "成功")
+				g2Badge(c, "成功", cosIndGreen(p), ui.Color{}, p.Border)
 			}
 		})
-		if strings.TrimSpace(n.Summary) != "" {
-			ui.Text(c, n.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
+		if sum := strings.TrimSpace(n.Summary); sum != "" {
+			key := "alert-note-full-" + n.ID
+			full := cosapprUI().expanded[key]
+			if full {
+				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			} else {
+				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
+			}
+			if len([]rune(sum)) > 60 {
+				tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(2, 0, 0, 0)
+				tb.Children(func() {
+					ui.Text(c, map[bool]string{true: "收起", false: "展开"}[full]).
+						FontSize(textXs).TextColor(p.MutedForeground)
+				})
+				if tb.Clicked() {
+					ast := cosapprUI()
+					if ast.expanded[key] {
+						delete(ast.expanded, key)
+					} else {
+						ast.expanded[key] = true
+					}
+				}
+			}
 		}
 		ui.Text(c, cosalertsTime(n.At)+" · "+orDash(n.Trigger)).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
-		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
-		})
 	})
 }
 
