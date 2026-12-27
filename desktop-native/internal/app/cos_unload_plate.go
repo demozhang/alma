@@ -56,6 +56,9 @@ type cosUnloadIntentResult struct {
 // cosIntentErr 把 agent-intents 的 4xx/5xx RFC7807 体（detail/code/title）拼进错误：
 // 403 FEATURE_NOT_AVAILABLE / 409 INTENT_NOT_ELIGIBLE / 422 的 detail 原样展示。
 func cosIntentErr(status int, body []byte) error {
+	if status >= 500 {
+		return cosErrf(status, "%s", cosHTTPErrText(status, ""))
+	}
 	var e struct {
 		Code   string `json:"code"`
 		Title  string `json:"title"`
