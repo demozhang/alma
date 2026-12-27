@@ -1,0 +1,125 @@
+package app
+
+// COS 后台低频轮询（切片 2'5，2026-12-28）：COS 主界面首次出现后，每 5 分钟
+// 低频拉一轮当前租户的关键数据（只拉 审批+收件箱——角标与 L2 口径的同源数据），
+// 更新左窄导航角标，并对「新增待批」做 L2 门控。
+//
+// 口径与真值（钉死）：
+//   - 起点/间隔：cosMainSt 首次创建（cosMainEnsure，cos_page.go）时 sync.Once 起
+//     一条 goroutine；启动延迟 cosPollStartDelay 避开首屏，之后每 cosPollInterval
+//     一轮；随 App 进程结束（无停机钩子，如实注明）。
+//   - 跳过：未登录/无租户当轮不拉（无租户不拉）；COS 从未出现（cosMainSt==nil）
+//     不启动。Alma 主窗没有可靠的窗口最小化/隐藏信号（mygo 只有应用级
+//     mygo.Application.IsActive，而「用户不在看 COS」恰是 L2 要通知的场景），
+//     所以不做窗口可见性判定——方案与理由随回报说明。
+//   - 只读：仅 GET /v1/tenants/{t}/approvals?status=pending 与 /inbox?limit=50
+//     （现有数据层方法 cosClient.pending/inbox），零新写操作。
+//   - 角标：与手动刷新走同一状态字段（s.approvals / s.inbox → cosNavRail 读），
+//     不搞两套计数；口径钉死见 cosNavRail 注释（审批=待批数、待办=L2 处置数、
+//     报警=失败巡检数；其余分区无角标）。
+//   - L2 门控：以上一轮成功轮询的待批 id 集合为基线；首轮只建基线不通知
+//     （避免启动即轰炸）；之后出现基线里没有的新 id 才 macOS 本地通知，无新增
+//     静默（L0 不通知不弹窗）。通知机制：osascript display notification——
+//     Alma 仓内无现成系统通知件（读码核实：唯一 osascript 先例是 app_icon_sync
+//     改图标），沿用 commitment-os runtime 巡检 notify_macos 的同款路数
+//     （本机已验证可用），方案已在回报说明。
+//   - 失败：轮询拉取失败当轮静默跳过（不打扰；手动刷新的错误路径照常如实显示）。
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+const (
+	cosPollInterval   = 5 * time.Minute  // 低频轮询间隔（派单口径：5 分钟）
+	cosPollStartDelay = 30 * time.Second // 启动延迟：首屏/会话复核稳下来再进节奏
+)
+
+var cosPollStarted bool // sync.Once 语义（cosMainEnsure 主线程路径调用）
+
+// cosPollBaseline 上一轮成功轮询的待批 id 集合；nil=还没建过基线（首轮不通知）。
+var cosPollBaseline []string
+
+// cosPollStart COS 主界面首次出现后启动低频轮询（幂等）。
+func (a *App) cosPollStart(s *cosPanel) {
+	if cosPollStarted {
+		return
+	}
+	cosPollStarted = true
+	go func() {
+		time.Sleep(cosPollStartDelay)
+		for {
+			a.cosPollTick(s)
+			time.Sleep(cosPollInterval)
+		}
+	}()
+}
+
+// cosPollTick 一轮低频拉取：角标数据 + L2 基线对比。未登录/无租户当轮不拉。
+func (a *App) cosPollTick(s *cosPanel) {
+	id, _ := s.client.tenantInfo()
+	if id == "" || !s.authed {
+		return
+	}
+	list, err := s.client.pending()
+	if err != nil {
+		return // 失败当轮静默跳过：后台轮询不打扰，用户可见的错误走手动刷新路径
+	}
+	in, _ := s.client.inbox() // 待办计数尽力而为：失败只是待办角标不动，不拖累审批侧
+	a.cosMutateState(s, func() {
+		s.approvals = list
+		if in != nil {
+			s.inbox = in
+		}
+	})
+	cosPollL2Gate(list)
+}
+
+// cosPollL2Gate 新增待批 L2 门控：相对上一轮基线有新 id 才通知；首轮只建基线。
+// 只在轮询 goroutine 里跑（单写者），无并发访问 cosPollBaseline。
+func cosPollL2Gate(list []cosApproval) {
+	cur := make([]string, 0, len(list))
+	for _, ap := range list {
+		cur = append(cur, ap.ID)
+	}
+	prev := cosPollBaseline
+	cosPollBaseline = cur
+	if prev == nil {
+		return // 首轮只建基线，不通知
+	}
+	newIDs := cosNewApprovalIDs(prev, cur)
+	if len(newIDs) == 0 {
+		return // L0 静默：无新增不通知
+	}
+	n := len(newIDs)
+	go cosNotifyL2(fmt.Sprintf("COS：%d 张新待批", n), "去承诺 OS 客户端审批（批准/驳回由你亲手操作）")
+}
+
+// cosNewApprovalIDs 在 cur 不在 prev 的 id（保序；纯函数，测试靶）。
+func cosNewApprovalIDs(prev, cur []string) []string {
+	in := make(map[string]bool, len(prev))
+	for _, id := range prev {
+		in[id] = true
+	}
+	var out []string
+	for _, id := range cur {
+		if !in[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// cosNotifyL2 macOS 本地通知（老路数：osascript display notification，
+// commitment-os runtime 巡检 notify_macos 同款；Alma 仓内无现成通知件）。
+// 通知失败不影响任何状态——L2 只是打扰一次，丢了不补。
+func cosNotifyL2(title, body string) {
+	esc := func(s string) string { return strings.ReplaceAll(s, "\"", "'") }
+	script := fmt.Sprintf("display notification \"%s\" with title \"%s\" sound name \"Basso\"", esc(body), esc(title))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = exec.CommandContext(ctx, "/usr/bin/osascript", "-e", script).Run()
+}
