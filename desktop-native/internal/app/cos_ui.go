@@ -12,16 +12,16 @@ import (
 
 // cosLoadingLine 加载行：分区数据未到位时的占位。
 func cosLoadingLine(c *ui.Context, p *theme.Palette) {
-	ui.Text(c, "加载中…").FontSize(13).TextColor(p.MutedForeground).Padding(12)
+	ui.Text(c, "加载中…").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
 }
 
 // cosEmptyLine 空态行：文案由各分区原样传入（本函数不改字）；
 // Wrap 保底——长文案（学习/决策账空态）不截断。
 func cosEmptyLine(c *ui.Context, p *theme.Palette, text string) {
-	ui.Text(c, text).FontSize(13).TextColor(p.MutedForeground).Padding(12).Wrap()
+	ui.Text(c, text).FontSize(textBody).TextColor(p.MutedForeground).Padding(12).Wrap()
 }
 
 // cosErrLine 错误行：错误原文前台色展示（如实示错，不吞原因）。
 func cosErrLine(c *ui.Context, p *theme.Palette, text string) {
-	ui.Text(c, text).FontSize(13).TextColor(p.Foreground).Padding(12)
+	ui.Text(c, text).FontSize(textBody).TextColor(p.Foreground).Padding(12)
 }

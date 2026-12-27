@@ -24,7 +24,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -267,7 +266,7 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if st.dataErr != "" {
 		ui.Column(c).Children(func() {
 			cosErrLine(c, p, st.dataErr)
-			ui.Text(c, "换到盛包租户可看运营 KPI（顶栏「换租户」）").FontSize(11).TextColor(p.MutedForeground).Margin(0, 12, 12, 12)
+			ui.Text(c, "换到盛包租户可看运营 KPI（顶栏「换租户」）").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 12, 12, 12)
 		})
 		return
 	}
@@ -280,11 +279,11 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Column(c).Padding(12).Children(func() {
 			// hero：总体结论 + 指标计量口径
 			a.cosBriefCard(c, p, func() {
-				ui.Text(c, "总体："+coskpiStateLabel(k.Overall.State)).FontSize(13).TextColor(p.Foreground)
-				ui.Text(c, k.Overall.Headline).FontSize(12).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+				ui.Text(c, "总体："+coskpiStateLabel(k.Overall.State)).FontSize(textBody).TextColor(p.Foreground)
+				ui.Text(c, k.Overall.Headline).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 				ui.Text(c, fmt.Sprintf("指标 %d 项：可算 %d · 代理 %d · 缺 %d（目标为建议值，非考核线）",
 					k.Summary.MetricTotal, k.Summary.Measured, k.Summary.Proxy, k.Summary.Unavailable)).
-					FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 			})
 			// 维度指标
 			for _, dim := range k.Dimensions {
@@ -297,7 +296,7 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			// 数据新鲜度
 			ui.Text(c, fmt.Sprintf("业务日 %s · 数据更新于 %s · 新鲜度 %s",
 				k.BusinessDay, k.GeneratedAt, freshLabel(k.Sync.DataFresh))).
-				FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
 		})
 	})
 }
@@ -318,7 +317,7 @@ func coskpiStateLabel(state string) string {
 // coskpiDimCard 一个维度的指标列表：标签 + 当前值（缺的标「缺」不补 0）+ 建议目标。
 func (a *App) coskpiDimCard(c *ui.Context, dim cosKPIDimension, p *theme.Palette) {
 	a.cosBriefCard(c, p, func() {
-		ui.Text(c, dim.Name).FontSize(12).TextColor(p.Foreground)
+		ui.Text(c, dim.Name).FontSize(textSm).TextColor(p.Foreground)
 		for _, m := range dim.Metrics {
 			a.coskpiMetricRow(c, m, p)
 		}
@@ -340,10 +339,10 @@ func (a *App) coskpiMetricRow(c *ui.Context, m cosKPIMetric, p *theme.Palette) {
 		tag = "目标 " + m.Target
 	}
 	ui.Row(c).FillWidth().Margin(5, 0, 0, 0).Children(func() {
-		ui.Text(c, m.Label).FontSize(11).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-		ui.Text(c, val).FontSize(11).TextColor(fg).Shrink(0).MaxLines(1)
+		ui.Text(c, m.Label).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+		ui.Text(c, val).FontSize(textXs).TextColor(fg).Shrink(0).MaxLines(1)
 		if tag != "" {
-			ui.Text(c, tag).FontSize(10).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Shrink(0).MaxLines(1)
+			ui.Text(c, tag).FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Shrink(0).MaxLines(1)
 		}
 	})
 }
@@ -363,7 +362,7 @@ func (a *App) coskpiRuleCard(c *ui.Context, hits []cosKPIRuleHit, p *theme.Palet
 		}
 	}
 	a.cosBriefCard(c, p, func() {
-		ui.Text(c, "规则命中排行").FontSize(12).TextColor(p.Foreground)
+		ui.Text(c, "规则命中排行").FontSize(textSm).TextColor(p.Foreground)
 		for _, h := range sorted {
 			sev := h.Severity
 			switch sev {
@@ -375,17 +374,20 @@ func (a *App) coskpiRuleCard(c *ui.Context, hits []cosKPIRuleHit, p *theme.Palet
 				sev = "提示"
 			}
 			ui.Row(c).FillWidth().Margin(5, 0, 0, 0).Children(func() {
-				ui.Text(c, fmt.Sprintf("%s %s", h.Rule, h.Title)).FontSize(11).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-				ui.Text(c, fmt.Sprintf("%s 单 · %d", sev, h.Count)).FontSize(11).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				ui.Text(c, fmt.Sprintf("%s %s", h.Rule, h.Title)).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+				ui.Text(c, fmt.Sprintf("%s 单 · %d", sev, h.Count)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			})
-			// 文本条形：█ 按占比缩放，至少 1 格
-			bars := h.Count * 20 / max
-			if bars < 1 {
-				bars = 1
+			// 原生进度条：宽按占最大命中的比例（至少 4% 可见），主题主色跟深浅色。
+			pct := float32(4)
+			if max > 0 {
+				pct = float32(h.Count) * 100 / float32(max)
+				if pct < 4 {
+					pct = 4
+				}
 			}
-			ui.Text(c, strings.Repeat("█", bars)).FontSize(9).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1)
+			ui.Box(c).WidthPercent(pct).Height(6).Radius(3).Background(p.Primary).Margin(3, 0, 0, 0)
 			if h.Owner != "" {
-				ui.Text(c, "责任："+h.Owner).FontSize(10).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1)
+				ui.Text(c, "责任："+h.Owner).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1)
 			}
 		}
 	})
@@ -395,8 +397,8 @@ func (a *App) coskpiRuleCard(c *ui.Context, hits []cosKPIRuleHit, p *theme.Palet
 func (a *App) coskpiTrendCard(c *ui.Context, s *cosPanel, st *coskpiState, p *theme.Palette) {
 	if st.histErr != "" {
 		a.cosBriefCard(c, p, func() {
-			ui.Text(c, "趋势").FontSize(12).TextColor(p.Foreground)
-			ui.Text(c, st.histErr).FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+			ui.Text(c, "趋势").FontSize(textSm).TextColor(p.Foreground)
+			ui.Text(c, st.histErr).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 		})
 		return
 	}
@@ -414,22 +416,22 @@ func (a *App) coskpiTrendCard(c *ui.Context, s *cosPanel, st *coskpiState, p *th
 	a.cosBriefCard(c, p, func() {
 		// 粒度切换 + 期数
 		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, granLabel+"趋势（"+itoa(h.SnapshotCount)+" 期）").FontSize(12).TextColor(p.Foreground).Grow(1)
+			ui.Text(c, granLabel+"趋势（"+itoa(h.SnapshotCount)+" 期）").FontSize(textSm).TextColor(p.Foreground).Grow(1)
 			a.coskpiGranBtn(c, s, st, coskpiGranDaily, "日", p)
 			a.coskpiGranBtn(c, s, st, coskpiGranWeekly, "周", p)
 		})
 		// 每期一行：period_key + state
 		for _, sn := range h.Snapshots {
 			ui.Text(c, fmt.Sprintf("%s · %s", sn.PeriodKey, coskpiStateLabel(sn.State))).
-				FontSize(11).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1)
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1)
 		}
 		if !h.HasBaseline || len(h.Changes) == 0 {
 			ui.Text(c, "至少两期才连线：当前不足两期快照，不给趋势。").
-				FontSize(11).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 			return
 		}
 		// 两期变化：只列有变化的（delta≠0），最多 10 条
-		ui.Text(c, "较上期变化：").FontSize(11).TextColor(p.Foreground).Margin(6, 0, 0, 0)
+		ui.Text(c, "较上期变化：").FontSize(textXs).TextColor(p.Foreground).Margin(6, 0, 0, 0)
 		n := 0
 		for _, ch := range h.Changes {
 			if ch.Delta == nil || *ch.Delta == 0 || n >= 10 {
@@ -452,10 +454,10 @@ func (a *App) coskpiTrendCard(c *ui.Context, s *cosPanel, st *coskpiState, p *th
 			}
 			ui.Text(c, fmt.Sprintf("%s：%s %s %s%s",
 				ch.Label, ch.PreviousDisplay, arrow, ch.CurrentDisplay, improved)).
-				FontSize(11).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).MaxLines(1)
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).MaxLines(1)
 		}
 		if n == 0 {
-			ui.Text(c, "两期之间没有指标变化。").FontSize(11).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
+			ui.Text(c, "两期之间没有指标变化。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
 		}
 	})
 }
@@ -475,7 +477,7 @@ func (a *App) coskpiGranBtn(c *ui.Context, s *cosPanel, st *coskpiState, gran, l
 		if active {
 			fg = p.Foreground
 		}
-		ui.Text(c, label).FontSize(10).TextColor(fg).MaxLines(1)
+		ui.Text(c, label).FontSize(textXs).TextColor(fg).MaxLines(1)
 	})
 	if b.Clicked() && !active {
 		a.coskpiSwitchGran(s, gran)
