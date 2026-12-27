@@ -333,6 +333,10 @@ func (a *App) cosNavRow(c *ui.Context, s *cosPanel, p *theme.Palette, sec, label
 
 // cosEnterSection 切分区；进了没拉过的分区就拉一次。
 func (a *App) cosEnterSection(s *cosPanel, sec string) {
+	// 2'6 回跳记忆：「去审批」进审批保留；手进其他分区=作废（用户不回了）。
+	if pr := cosapprUI(); pr.pendingReturn != "" && sec != pr.pendingReturn {
+		pr.pendingReturn = ""
+	}
 	a.cosMutateState(s, func() { s.section = sec })
 	switch sec {
 	case cosSecTodo:
@@ -740,6 +744,22 @@ func (a *App) cosTodoCard(c *ui.Context, s *cosPanel, it cosInboxItem, p *theme.
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
 			if it.DraftApprovalID != "" {
 				ui.Button(c, "去审批").Key("todo-go-" + it.RefID).OnClick(func() {
+					// 2'6 处理闭环：直达该审批（双栏选中+右列详情即展开），并记回跳。
+					ast := cosapprUI()
+					ast.selected = it.DraftApprovalID
+					ast.pendingReturn = cosSecApprovals
+					// 如实回落：引用的审批不在待批列表（实测 50 条待办里 1 条已不在）
+					// 就说不在，别让用户对着第一张卡猜。双栏的回落选第一张仍生效。
+					found := false
+					for _, ap := range s.approvals {
+						if ap.ID == it.DraftApprovalID {
+							found = true
+							break
+						}
+					}
+					if !found {
+						s.note = "该待办的审批 " + it.DraftApprovalID + " 不在待批列表（可能已处理或已过期），已展示第一张待批"
+					}
 					a.cosEnterSection(s, cosSecApprovals)
 				})
 			}
