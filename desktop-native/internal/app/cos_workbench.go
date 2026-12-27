@@ -372,20 +372,23 @@ func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap 
 		}
 		// hover 才出动作（Linear）：批准 / 驳回（两步确认+可填理由）/ 诊断 / 详情。
 		if true { // 2026-12-27 创始人「这些功能在哪儿」：动作行常显（不再 hover 才出），hover 只做高亮
-			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+			// 动作行统一 Row Gap(6) 排（创始人 2026-12-28「驳回被诊断/详情压住」：
+			// Button/PrimaryButton/ButtonBase 混排时各自 Margin 不一致、cosDiagBtn 无
+			// Margin 直接贴上前一颗 → 视觉重叠；统一由 Gap 提供间距，钮不带 Margin）。
+			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 				if expired {
 					ui.Text(c, "已过期只读").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 				} else {
 					rejectKey := "wb-reject-" + ap.ID
 					if cosapprUI().expanded[rejectKey] {
 						ui.TextInput(c.Key(s.key("wb-ap-reason-"+ap.ID)), cosApprReason(s, *ap)).
-							Grow(1).MinWidth(0).Margin(0, 6, 0, 0).Placeholder("驳回理由（可留空）")
-						ui.PrimaryButton(c, "确认驳回").Key(s.key("wb-ap-rgo-"+ap.ID)).Shrink(0).Margin(6, 0, 0, 0).
+							Grow(1).MinWidth(0).Placeholder("驳回理由（可留空）")
+						ui.PrimaryButton(c, "确认驳回").Key(s.key("wb-ap-rgo-" + ap.ID)).Shrink(0).
 							OnClick(func() {
 								delete(cosapprUI().expanded, rejectKey)
 								a.cosDecide(s, ap.ID, false)
 							})
-						cancel := ui.ButtonBase(c.Key(s.key("wb-ap-rcancel-"+ap.ID))).Shrink(0).Margin(6, 0, 0, 0)
+						cancel := ui.ButtonBase(c.Key(s.key("wb-ap-rcancel-"+ap.ID))).Shrink(0).Padding(0, 6)
 						cancel.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
 						if cancel.Clicked() {
 							delete(cosapprUI().expanded, rejectKey)
@@ -393,12 +396,12 @@ func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap 
 					} else {
 						ui.PrimaryButton(c, "批准").Key(s.key("wb-ap-ok-" + ap.ID)).Shrink(0).
 							OnClick(func() { a.cosDecide(s, ap.ID, true) })
-						ui.Button(c.Key(s.key(rejectKey)), "驳回").Shrink(0).Margin(6, 0, 0, 0).
+						ui.Button(c.Key(s.key(rejectKey)), "驳回").Shrink(0).
 							OnClick(func() { cosapprUI().expanded[rejectKey] = true })
 					}
 				}
 				a.cosDiagBtn(c, s, p, cosSecWorkbench, "ap-"+ap.ID, cosDiagPromptApproval(*ap))
-				detail := ui.ButtonBase(c.Key(s.key("wb-ap-detail-"+ap.ID))).Shrink(0).Margin(6, 0, 0, 0)
+				detail := ui.ButtonBase(c.Key(s.key("wb-ap-detail-"+ap.ID))).Shrink(0).Padding(0, 6)
 				detail.Children(func() { ui.Text(c, "详情").FontSize(textXs).TextColor(p.MutedForeground) })
 				if detail.Clicked() {
 					cosapprUI().selected = ap.ID
@@ -443,8 +446,8 @@ func (a *App) cosWbTodoRow(c *ui.Context, s *cosPanel, p *theme.Palette, it cosI
 			ui.Text(c, cosTodoBucketLabel(it.Bucket)+" · "+firstLine(sum)).FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 		}
-		if true { // 动作行常显（同上）
-			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+		if true { // 动作行常显（同上）；统一 Gap(6) 排（同审批行动作行）
+			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 				a.cosInboxActionButtons(c, s, p, it)
 				a.cosDiagBtn(c, s, p, cosSecWorkbench, "todo-"+it.RefID, cosDiagPromptTodo(it))
 			})
@@ -494,8 +497,8 @@ func (a *App) cosWbMentionRow(c *ui.Context, s *cosPanel, p *theme.Palette, m co
 		}
 		ui.Text(c, txt).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 			Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
-		if true { // 动作行常显（同上）
-			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+		if true { // 动作行常显（同上）；Gap(6) 排
+			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 				openKey := "wb-mention-open-" + m.ID
 				lbl := "展开全文"
 				if cosapprUI().expanded[openKey] {
@@ -511,7 +514,7 @@ func (a *App) cosWbMentionRow(c *ui.Context, s *cosPanel, p *theme.Palette, m co
 						ast.expanded[openKey] = true
 					}
 				}
-				console := ui.ButtonBase(c.Key(s.key("wb-mention-console-"+m.ID))).Shrink(0).Margin(6, 0, 0, 0)
+				console := ui.ButtonBase(c.Key(s.key("wb-mention-console-" + m.ID))).Shrink(0)
 				console.Children(func() { ui.Text(c, "去控制台看上下文").FontSize(textXs).TextColor(p.MutedForeground) })
 				if console.Clicked() {
 					a.OpenCosConsoleWindow()
@@ -676,11 +679,11 @@ func (a *App) cosWbFocusApproval(c *ui.Context, s *cosPanel, p *theme.Palette, a
 			why += " · 过期 " + cosApprTime(ts)
 		}
 		ui.Text(c, why).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-		ui.Row(c).FillWidth().Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Margin(10, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 			if !expired {
 				ui.PrimaryButton(c, "批准").Key(s.key("wb-fc-ap-ok-" + ap.ID)).Shrink(0).
 					OnClick(func() { a.cosDecide(s, ap.ID, true) })
-				ui.Button(c.Key(s.key("wb-fc-ap-no-"+ap.ID)), "驳回").Shrink(0).Margin(8, 0, 0, 0).
+				ui.Button(c.Key(s.key("wb-fc-ap-no-"+ap.ID)), "驳回").Shrink(0).
 					OnClick(func() { a.cosDecide(s, ap.ID, false) })
 			}
 			a.cosDiagBtn(c, s, p, cosSecWorkbench, "ap-"+ap.ID, cosDiagPromptApproval(*ap))
@@ -718,7 +721,7 @@ func (a *App) cosWbFocusTodo(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 		if d := strings.TrimSpace(it.Summary); d != "" {
 			ui.Text(c, d).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
-		ui.Row(c).FillWidth().Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Margin(10, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 			a.cosInboxActionButtons(c, s, p, it)
 			a.cosDiagBtn(c, s, p, cosSecWorkbench, "todo-"+it.RefID, cosDiagPromptTodo(it))
 		})
