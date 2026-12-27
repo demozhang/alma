@@ -276,6 +276,9 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	k := st.data
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Justify(ui.End).Children(func() {
+		a.cosAskAgentBtn(c, "cos-ask-kpi", a.cosAskPromptKPI(s))
+	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
 			// hero：总体结论 + 指标计量口径

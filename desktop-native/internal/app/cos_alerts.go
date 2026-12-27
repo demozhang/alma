@@ -267,6 +267,7 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, fmt.Sprintf("报警 %d 类 · 通知 %d 条 · %s",
 				len(al.Alerts), len(wf.Notifications), cosalertsAgentLabel(wf))).
 				FontSize(12).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			a.cosAskAgentBtn(c, "cos-ask-alerts", a.cosAskPromptAlerts(s))
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			// 当前报警（error 在前）；头部带重算时间（generated_at，空则不编）
