@@ -253,9 +253,13 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 0, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "业务日 "+bd.BusinessDay+" · 更新于 "+cosalertsTime(bd.GeneratedAt)).
 			FontSize(11).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
+		// 全新下单入口（创始人 2026-12-28「弹出下单框，确认直接下单，不要再去 web 端」）。
+		a.cosQuickOrderBtn(c, s, p)
 		// 卸货确认（照片→审批）入口：订单分区头部小按钮（创始人「这个最好能操作」）。
 		a.cosUnloadEntryBtn(c, s, p, "unload-entry-orders")
 	})
+	// 全新下单弹框面板（open 才画）——确认后直接发 #上线·下单。
+	a.cosQuickOrderPanel(c, s, p)
 	// 卸货确认面板（与工作台同一块，open 才画）。
 	a.cosUnloadPanel(c, s, p)
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
@@ -463,4 +467,116 @@ func (a *App) cosOrdersTaskBlock(c *ui.Context, s *cosPanel, p *theme.Palette, t
 				TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 		})
 	}
+}
+
+// ---- 客户端「全新下单」弹框（创始人 2026-12-28）----
+//
+// 「在客户端弹出下单框，确认直接下单，不要再去 web 端」。
+// 填 客户/商品/数量/交货日期/收货人/电话/地址 → 拼成与 Web「生成下单语句」同格式的句子
+// （cosReorderSentence）→ 人点「确认发送」→ POST /slack/channels/fulfillment/messages
+// （与 Web「盛包下单→发送」同接口，身份=当前登录租户账号）→「已发到 #上线·下单」。
+// 备注：发出=频道下单草稿；把单真正录进 waylink 仍要人做（平台无建单接口）。
+
+type cosQuickOrderState struct {
+	open   bool
+	fields [7]string // customer/goods/qty/date/recv/phone/addr
+	err    string
+	busy   bool
+}
+
+var cosQuickOrderSt *cosQuickOrderState
+
+func cosQuickOrder() *cosQuickOrderState {
+	if cosQuickOrderSt == nil {
+		cosQuickOrderSt = &cosQuickOrderState{}
+		cosQuickOrderSt.fields[2] = "1"
+	}
+	return cosQuickOrderSt
+}
+
+func (a *App) cosQuickOrderBtn(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	q := cosQuickOrder()
+	lbl := "＋ 下单"
+	if q.open {
+		lbl = "收起下单"
+	}
+	b := ui.ButtonBase(c.Key(s.key("qo-toggle"))).Shrink(0).Label(lbl)
+	b.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
+	if b.Clicked() {
+		q.open = !q.open
+		q.err = ""
+	}
+}
+
+func (a *App) cosQuickOrderPanel(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	q := cosQuickOrder()
+	if !q.open {
+		return
+	}
+	labels := [7]string{"客户", "商品", "数量", "交货日期", "收货人", "电话", "地址"}
+	phs := [7]string{"客户名（如：武圣羊汤）", "商品名（如：【武圣羊汤】专属链接【WL】餐具包…）", "1", "YYYY-MM-DD（可空）", "收货人（门店）", "收货电话", "收货地址"}
+	ui.Column(c).FillWidth().Shrink(0).Padding(12, 12, 8, 12).Margin(0, 0, 8, 8).
+		Radius(radiusSm).Border(1, p.Border).Background(p.Muted.Alpha(0.25)).Children(func() {
+		ui.Text(c, "下单（发到 #上线·下单；发送后仍要人在 waylink 录单）").
+			FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+		grid := ui.Column(c).FillWidth().Margin(4, 0, 0, 0)
+		grid.Children(func() {
+			for i := 0; i < 7; i++ {
+				i := i
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+					ui.Text(c, labels[i]).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(56)
+					ui.TextInput(c.Key(s.key("qo-f"+itoa(i))), &q.fields[i]).Grow(1).MinWidth(0).Placeholder(phs[i])
+				})
+			}
+		})
+		sent := cosReorderSentence(q.fields[0], q.fields[1], q.fields[2], q.fields[3], q.fields[4], q.fields[5], q.fields[6])
+		ui.Text(c, "将发送："+sent).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			if q.busy {
+				ui.Text(c, "发送中…").FontSize(textXs).TextColor(p.MutedForeground)
+			} else {
+				gb := ui.PrimaryButton(c, "确认发送").Key(s.key("qo-send"))
+				gb.Shrink(0)
+				if gb.Clicked() {
+					a.cosQuickOrderSend(s, sent)
+				}
+			}
+			cb := ui.ButtonBase(c.Key(s.key("qo-cancel"))).Shrink(0).Label("取消")
+			cb.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
+			if cb.Clicked() {
+				q.open = false
+				q.err = ""
+			}
+		})
+		if q.err != "" {
+			ui.Text(c, q.err).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		}
+	})
+}
+
+// cosQuickOrderSend 确认发送（人点）：拼句 → POST /slack/channels/fulfillment/messages。
+func (a *App) cosQuickOrderSend(s *cosPanel, sent string) {
+	q := cosQuickOrder()
+	if q.busy || strings.TrimSpace(q.fields[0]) == "" || strings.TrimSpace(q.fields[1]) == "" {
+		q.err = "客户和商品必填"
+		return
+	}
+	q.busy, q.err = true, ""
+	client := s.client
+	go func() {
+		err := client.cosBoardPostMessage("fulfillment", sent)
+		a.cosMutateState(s, func() {
+			q.busy = false
+			if err != nil {
+				q.err = err.Error()
+				return
+			}
+			q.open = false
+			for i := 0; i < 7; i++ {
+				q.fields[i] = ""
+			}
+			q.fields[2] = "1"
+			s.note = "已发到 #上线·下单（下单语句）——下一步：人去 waylink 录单"
+		})
+	}()
 }
