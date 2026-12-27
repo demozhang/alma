@@ -277,9 +277,9 @@ func (p *packer) x4PrintSignPlan() {
 			id = "<ALMA_MAC_SIGN_IDENTITY: unset>"
 		}
 		ent := filepath.Join(p.wt, "packaging", "entitlements.mac.plist")
-		app = filepath.Join(app, "Alma.app")
+		app = filepath.Join(app, "Orvia.app")
 		add("security find-identity -v -p codesigning   # must list %q", id)
-		add("codesign --force --sign %q --options runtime --timestamp --entitlements %s <each Mach-O file and code bundle in Alma.app/Contents/Resources, innermost first>", id, ent)
+		add("codesign --force --sign %q --options runtime --timestamp --entitlements %s <each Mach-O file and code bundle in Orvia.app/Contents/Resources, innermost first>", id, ent)
 		add("codesign --force --deep --sign %q --options runtime --timestamp --entitlements %s %s", id, ent, app)
 		add("codesign --verify --deep --strict --verbose=2 %s", app)
 		creds := "<notary credentials: unset>"
