@@ -132,6 +132,12 @@ type cosBrief struct {
 		Delta            int     `json:"delta"`
 		DeltaPercent     float64 `json:"delta_percent"`
 		AmountTotal      float64 `json:"amount_total"`
+		// Trend 真值（PROBE 2026-12-28 盛包实测）：[{date,count}] 近 7 日逐日新单——
+		// 指标带迷你趋势的数据源（此前误以为无 history 不画，实数据在场）。
+		Trend []struct {
+			Date  string `json:"date"`
+			Count int    `json:"count"`
+		} `json:"trend"`
 	} `json:"today_orders"`
 	Execution struct {
 		ActiveOrders int     `json:"active_orders"`
@@ -1000,18 +1006,22 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	if s.brief == nil {
-		ui.Text(c, "加载中…").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
+		cosLoadingLine(c, p)
 		return
 	}
 	bf := s.brief
 	// 顶部指标带（单 Y，Quorum 移植）：今日新单+环比 / 金额 / 存量签收率 / 人工待办占比。
-	// 迷你趋势不画：brief 无 history 数据，无则不画不编。
+	// 迷你趋势：today_orders.trend 真值在场（近 7 日逐日新单，PROBE 2026-12-28）——有就画。
 	{
 		ro, ex, wf := bf.TodayOrders, bf.Execution, bf.Workflow
+		var trend []float64
+		for _, t := range ro.Trend {
+			trend = append(trend, float64(t.Count))
+		}
 		a.cosMetricStrip(c, p, []cosMetric{
 			{Label: "今日新单", Value: fmt.Sprintf("%d", ro.Count),
 				Delta:       cosMetricDelta(ro.Count, ro.PreviousDayCount, ro.DeltaPercent),
-				Directional: true, Up: ro.Delta >= 0, GoodUp: true},
+				Directional: true, Up: ro.Delta >= 0, GoodUp: true, Trend: trend},
 			{Label: "金额", Value: fmt.Sprintf("¥%.2f", ro.AmountTotal)},
 			// SignedRate 后端已是百分数（52.7 而非 0.527，2026-12-27 盛包真机实测：
 			// 指标带曾再乘 100 显成 5270.0%）——直接用，不再乘。
@@ -1079,8 +1089,9 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					}
 				})
 			}
-			// 数据新鲜度
-			ui.Text(c, fmt.Sprintf("数据更新于 %s · 新鲜度 %s", bf.GeneratedAt, freshLabel(bf.Sync.DataFresh))).
+			// 数据新鲜度（时间本地化：UTC 入库、展示本地时区——cosalertsTime 同口径；
+			// 此前原样上屏 2026-12-27T12:04:24+00:00，整治片数据账修）
+			ui.Text(c, fmt.Sprintf("数据更新于 %s · 新鲜度 %s", cosalertsTime(bf.GeneratedAt), freshLabel(bf.Sync.DataFresh))).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
 		})
 	})

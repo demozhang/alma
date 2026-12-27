@@ -209,7 +209,7 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	bd := st.board
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "业务日 "+bd.BusinessDay+" · 更新于 "+bd.GeneratedAt).
+		ui.Text(c, "业务日 "+bd.BusinessDay+" · 更新于 "+cosalertsTime(bd.GeneratedAt)).
 			FontSize(11).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
 		// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；hero 卡有「问助手」。
 	})
@@ -310,7 +310,7 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				})
 			}
 			ui.Text(c, fmt.Sprintf("流程实例 %d 条开放 · 人工待办 %d · 数据更新于 %s",
-				bd.Workflow.TotalOpen, bd.Workflow.ManualPending, bd.GeneratedAt)).
+				bd.Workflow.TotalOpen, bd.Workflow.ManualPending, cosalertsTime(bd.GeneratedAt))).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
 		})
 	})

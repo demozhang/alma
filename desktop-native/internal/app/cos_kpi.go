@@ -322,8 +322,9 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			// 趋势（日/周）
 			a.coskpiTrendCard(c, s, st, p)
 			// 数据新鲜度
+			// 数据新鲜度（时间本地化：此前 generated_at 原样上屏 UTC 串，整治片数据账修）
 			ui.Text(c, fmt.Sprintf("业务日 %s · 数据更新于 %s · 新鲜度 %s",
-				k.BusinessDay, k.GeneratedAt, freshLabel(k.Sync.DataFresh))).
+				k.BusinessDay, cosalertsTime(k.GeneratedAt), freshLabel(k.Sync.DataFresh))).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
 		})
 	})
