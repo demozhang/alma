@@ -103,18 +103,29 @@ func (a *App) cosMetricStrip(c *ui.Context, p *theme.Palette, metrics []cosMetri
 					TextColor(p.MutedForeground).MaxLines(1)
 				ui.Text(c, m.Value).FontSize(20).LineHeight(1.2).FontWeight(600).
 					TextColor(p.Foreground).Margin(2, 0, 0, 0).MaxLines(1)
-				if m.Delta != "" {
-					arrow := "↓"
-					col := cosIndGreen(p)
-					if m.Up {
-						arrow = "↑"
-						if !m.GoodUp {
-							col = p.Destructive
+				// 三段等高（创始人截图 5）：每卡必有副行——没有写「—」（不编）；
+				// 只有真环比（Directional）才用 ↑↓ 语义色，中性说明（已签收 x/y 等）
+				// 灰字直显（修：Directional 字段此前未在渲染里用，非环比也带 ↓ 绿箭头）。
+				{
+					line, col := "—", p.MutedForeground
+					if m.Delta != "" {
+						if !m.Directional {
+							line = m.Delta
+						} else {
+							arrow := "↓"
+							col = cosIndGreen(p)
+							if m.Up {
+								arrow = "↑"
+								if !m.GoodUp {
+									col = p.Destructive
+								}
+							} else if m.GoodUp {
+								col = p.Destructive
+							}
+							line = arrow + " " + m.Delta
 						}
-					} else if m.GoodUp {
-						col = p.Destructive
 					}
-					ui.Text(c, arrow+" "+m.Delta).FontSize(textXs).LineHeight(lhXs).
+					ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).
 						TextColor(col).Margin(2, 0, 0, 0).MaxLines(1)
 				}
 				if len(m.Trend) > 1 {
