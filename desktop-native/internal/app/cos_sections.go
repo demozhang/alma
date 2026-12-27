@@ -1255,11 +1255,6 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s.briefErr != "" {
 		ui.Column(c).Padding(12).Children(func() {
 			ui.Text(c, s.briefErr).FontSize(textBody).TextColor(p.MutedForeground)
-			// 按钮与说明同行（创始人截图：Column 里裸按钮被拉成整行居中横条）。
-			ui.Row(c).AlignItems(ui.Center).Margin(6, 0, 0, 0).Children(func() {
-				ui.Text(c, "换到盛包租户可看今日运营").FontSize(textXs).TextColor(p.MutedForeground)
-				a.cosSwitchToShengbaoBtn(c, s, p)
-			})
 		})
 		return
 	}
