@@ -336,6 +336,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosrulesContent(c, s, p)
 					case cosSecSources:
 						a.cossourcesContent(c, s, p)
+					case cosSecMembers:
+						a.cosmembersContent(c, s, p)
 					case cosSecLearning:
 						a.coslearningContent(c, s, p)
 					case cosSecLedger:
@@ -421,6 +423,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecRules, label: "业务规则"},
 		// 数据源与同步状态（2026-12-29）：只读展示插件/对象同步/批次/调度健康；写操作回旧控制台。
 		{sec: cosSecSources, label: "数据源"},
+		// 成员与角色（2026-12-29）：只读清单+权限矩阵；改角色/停用/邀请回旧控制台。
+		{sec: cosSecMembers, label: "成员与角色"},
 		{sec: cosSecOrders, label: "订单"},
 		{sec: cosSecKPI, label: "运营 KPI", group: "分析"},
 		// 学习闭环 / 决策账 已挪 Web（创始人 2026-12-28「学习闭环、决策账可以放到 web 里面」）：
@@ -620,6 +624,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cosrulesEnsure(s)
 	case cosSecSources:
 		a.cossourcesEnsure(s)
+	case cosSecMembers:
+		a.cosmembersEnsure(s)
 	case cosSecMentions:
 		a.cosmentionsEnsure(s)
 	case cosSecLearning:
@@ -689,6 +695,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cosrulesFetch(s)
 	case cosSecSources:
 		a.cossourcesFetch(s)
+	case cosSecMembers:
+		a.cosmembersFetch(s)
 	case cosSecMentions:
 		a.cosmentionsFetch(s)
 	case cosSecApprovals:
@@ -1846,4 +1854,5 @@ func cosClearSections(s *cosPanel) {
 	s.tenants, s.tenantIdx = nil, 0
 	cosrulesSt = nil
 	cossourceSt = nil
+	cosmembersSt = nil
 }
