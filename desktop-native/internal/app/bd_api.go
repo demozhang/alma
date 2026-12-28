@@ -407,6 +407,13 @@ func (a *App) bdPickBoardOf(st *bdState) {
 		}
 	}
 	if st.board() != nil {
+		// 上次记下的看板还在列表里：也要把它的卡片读出来。
+		// （2026-12-28 创始人截图根因：pref 恢复 boardID 后这里直接 return，
+		// 从 COS「看板」进页时一直没发 /api/boards/<id>，界面画成空列；
+		// 卡片明明有 7+3+1 张。）
+		if st.cardsFor != st.boardID {
+			a.bdFetchBoardOf(st)
+		}
 		return
 	}
 	id := ""

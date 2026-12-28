@@ -51,3 +51,19 @@ func TestBdFetchFailureIsVisibleAndNotAnEmptyBoard(t *testing.T) {
 		t.Fatalf("successful fetch did not clear error/load cards: err=%q cards=%#v", st.cardsErr, st.cards)
 	}
 }
+
+func TestBdPickBoardWithSavedPrefLoadsItsCards(t *testing.T) {
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"board":{"id":"b1","name":"承诺 OS 跟进"},"cards":[{"id":"c1","boardId":"b1","title":"card","column":"todo","order":0}]}`))
+	}))
+	defer good.Close()
+	a := &App{ctx: context.Background()}
+	st := &bdState{host: herdr.LocalHostID, boards: []bdBoard{{ID: "b1", Name: "承诺 OS 跟进"}},
+		boardID: "b1", prefRead: true, be: &herdr.Backend{HostID: herdr.LocalHostID, Base: good.URL, HTTP: good.Client()}}
+	a.bd.cur = st
+	a.bdPickBoardOf(st)
+	bdWaitFor(t, func() bool { return st.cardsFor == "b1" })
+	if len(st.cards) != 1 {
+		t.Fatalf("saved board pref must load cards, got %#v", st.cards)
+	}
+}
