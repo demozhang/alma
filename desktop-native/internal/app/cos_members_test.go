@@ -24,9 +24,15 @@ func TestCosMembersDataForOwnerDecodesAndDropsSecrets(t *testing.T) {
 				"base_roles":[{"value":"owner","label":"所有者"},{"value":"viewer","label":"只读"}]}`)
 		case "/auth/users":
 			fmt.Fprint(w, `{"users":[{"id":"USR-1","email":"owner@cos.local","display_name":"老板","role":"owner","role_id":null,
-				"status":"active","last_login_at":"2026-12-28T17:17:47Z","created_at":"2026-12-24T09:02:58Z","password_hash":"SECRET-HASH"},
+				"tenant_id":"TEN-X","status":"active","last_login_at":"2026-12-28T17:17:47Z","created_at":"2026-12-24T09:02:58Z","password_hash":"SECRET-HASH"},
 				{"id":"USR-2","email":"sales@cos.local","display_name":"销售","role":"viewer","role_id":"ROLE-SALES",
-				"status":"disabled","last_login_at":null,"created_at":"2026-12-25T01:02:03Z","totp_secret":"SECRET-2FA"}]}`)
+				"tenant_id":"TEN-X","status":"disabled","last_login_at":null,"created_at":"2026-12-25T01:02:03Z","totp_secret":"SECRET-2FA"},
+				{"id":"USR-OTHER","email":"other@cos.local","display_name":"别家","role":"owner",
+				"tenant_id":"TEN-OTHER","status":"active","last_login_at":null,"created_at":"2026-12-25T01:02:03Z"}]}`)
+		case "/v1/tenants/TEN-X/slack/workspace/invitations":
+			fmt.Fprint(w, `{"items":[],"count":0}`)
+		case "/v1/tenants/TEN-X/slack/workspace/settings":
+			fmt.Fprint(w, `{"tenant_id":"TEN-X","settings":{"name":"盛包","icon":"📦","default_channels":["general"],"channel_prefix":"sb","ai_enabled":true,"allow_public_files":false,"display_name_rule":"display_name","welcome_message":"欢迎","template_authorization":"everyone","allowed_email_domains":[],"role_overrides":{},"guest_write":"off"},"updated_at":"2026-12-28T00:00:00Z"}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -38,8 +44,14 @@ func TestCosMembersDataForOwnerDecodesAndDropsSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cosMembersDataFor: %v", err)
 	}
-	if len(seen) != 3 {
+	if len(seen) != 5 {
 		t.Fatalf("seen paths = %v", seen)
+	}
+	if d.Settings == nil || d.Settings.Settings.Name != "盛包" || d.Settings.Settings.GuestWrite != "off" {
+		t.Fatalf("settings decode = %+v", d.Settings)
+	}
+	if d.Invitations == nil || d.Invitations.Count != 0 {
+		t.Fatalf("invitations decode = %+v", d.Invitations)
 	}
 	if d.Matrix == nil || len(d.Matrix.Roles) != 2 || d.Matrix.Note != "登录门角色优先" {
 		t.Fatalf("matrix = %+v", d.Matrix)

@@ -7,7 +7,8 @@ package app
 //   GET /v1/tenants/{t}/console-roles          → 内置/自定义角色 + member_count（owner/ops/平台管理员）
 //   GET /auth/users                             → 成员清单（owner/ops；viewer 403）
 //
-// 红线：只读；不显示密码/2FA 等敏感字段；改角色/停用/邀请/重置密码走旧控制台。
+// 红线：只显示必要成员字段（不显示密码哈希/2FA secret）；写操作按角色门槛在原生页
+// 完成（成员/系统角色/权限矩阵=owner，邀请/2FA 宽限/工作区设置=owner/ops）并写审计。
 
 import (
 	"encoding/json"
@@ -71,12 +72,16 @@ type cosMembersResp struct {
 }
 
 type cosMembersData struct {
-	Matrix       *cosWorkspaceRolesResp
-	Console      *cosConsoleRolesResp
-	Users        *cosMembersResp
-	ConsoleErr   string
-	UsersErr     string
-	AdminSkipped bool // 当前角色非 owner/ops/平台管理员：不请求成员与自定义角色清单
+	Matrix         *cosWorkspaceRolesResp
+	Console        *cosConsoleRolesResp
+	Users          *cosMembersResp
+	Invitations    *cosInvitationsResp
+	Settings       *cosWorkspaceSettingsResp
+	ConsoleErr     string
+	UsersErr       string
+	InvitationsErr string
+	SettingsErr    string
+	AdminSkipped   bool // 当前角色非 owner/ops/平台管理员：不请求成员与自定义角色清单
 }
 
 // ---- 拉取（只读；失败分段降级，不拖垮整页）----
@@ -104,12 +109,36 @@ func (c *cosClient) cosMembersDataFor(tenant string, includeAdmin bool) (*cosMem
 		out.Console = &v
 	}
 	// 成员清单（/auth/users 不在 /v1/tenants 下，按当前登录账号的租户返回；viewer/无权限 403）。
+	// 平台管理员会拿到全租户清单 → 这里只保留当前租户成员，避免原生页跨租户展示。
 	if b, err := c.cosGlobalGetBytes("/auth/users"); err != nil {
 		out.UsersErr = err.Error()
 	} else if v, uerr := cosDecodeSource[cosMembersResp](b); uerr != nil {
 		out.UsersErr = uerr.Error()
 	} else {
+		kept := make([]cosMember, 0, len(v.Users))
+		for _, u := range v.Users {
+			if strings.TrimSpace(u.TenantID) == strings.TrimSpace(tenant) {
+				kept = append(kept, u)
+			}
+		}
+		v.Users = kept
 		out.Users = &v
+	}
+	// 邀请记录（owner/ops 可读）。
+	if b, err := c.cosTenantGetBytesFor(tenant, "/slack/workspace/invitations"); err != nil {
+		out.InvitationsErr = err.Error()
+	} else if v, ierr := cosDecodeSource[cosInvitationsResp](b); ierr != nil {
+		out.InvitationsErr = ierr.Error()
+	} else {
+		out.Invitations = &v
+	}
+	// 工作区设置（GET 无闸；写 PATCH owner/ops）。
+	if b, err := c.cosTenantGetBytesFor(tenant, "/slack/workspace/settings"); err != nil {
+		out.SettingsErr = err.Error()
+	} else if v, serr := cosDecodeSource[cosWorkspaceSettingsResp](b); serr != nil {
+		out.SettingsErr = serr.Error()
+	} else {
+		out.Settings = &v
 	}
 	return out, nil
 }
@@ -278,6 +307,7 @@ type cosmembersState struct {
 	loading  bool
 	err      string
 	data     *cosMembersData
+	ws       *cosmembersWriteState
 }
 
 var cosmembersSt *cosmembersState
@@ -329,7 +359,30 @@ func (a *App) cosmembersFetch(s *cosPanel) {
 				st.tenant, st.err, st.data = cur, err.Error(), nil
 				return
 			}
+			changedTenant := st.tenant != cur
 			st.tenant, st.data, st.err = cur, data, ""
+			ws := cosmembersWriteGet()
+			if changedTenant {
+				ws.tab, ws.openUserID, ws.addOpen, ws.invLink, ws.note, ws.invErr, ws.invNote = "members", "", false, "", "", "", ""
+			}
+			if st.data != nil && st.data.Console != nil {
+				assignable := cosMemberRolesForAssign(st.data.Console.Roles)
+				if _, ok := cosFindConsoleRole(assignable, ws.addRoleID); !ok && len(assignable) > 0 {
+					ws.addRoleID = assignable[0].ID
+				}
+				if _, ok := cosFindConsoleRole(st.data.Console.Roles, ws.invRoleID); !ok {
+					ws.invRoleID = "ops"
+					if _, ok := cosFindConsoleRole(st.data.Console.Roles, ws.invRoleID); !ok && len(st.data.Console.Roles) > 0 {
+						ws.invRoleID = st.data.Console.Roles[0].ID
+					}
+				}
+			}
+			if st.data != nil && st.data.Matrix != nil && (changedTenant || ws.roleOverrides == nil) {
+				ws.roleOverrides = cosWorkspaceRoleOverridesFrom(st.data.Matrix.Roles)
+			}
+			if st.data != nil && st.data.Settings != nil && (changedTenant || ws.settingsEdit == nil) {
+				ws.settingsEdit = cosWorkspaceSettingsEditFrom(st.data.Settings.Settings)
+			}
 		})
 	}()
 }
@@ -356,6 +409,9 @@ func (a *App) cosmembersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	d := st.data
+	admin := cosRoleCanManageConsole(s)
+	owner := cosIsOwner(s)
+	ws := cosmembersWriteGet()
 	memberCount := 0
 	if d.Users != nil {
 		memberCount = len(d.Users.Users)
@@ -373,63 +429,89 @@ func (a *App) cosmembersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				head += fmt.Sprintf(" · 成员 %d 人", memberCount)
 			}
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			if cosRoleCanManageConsole(s) {
-				ui.Button(c, "控制台管理").Key(s.key("members-console")).Shrink(0).
-					OnClick(func() { a.OpenCosConsoleWindow() })
-			}
 		})
-		ui.Text(c, "只读：改角色、停用/启用、邀请成员、重置密码请在旧控制台「团队成员/系统角色」操作；本页只展示清单与权限矩阵。").
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
+		ui.Text(c, "原生管理：成员/邀请/角色权限在本页办理；写操作按角色门槛（成员/系统角色/权限矩阵=owner，邀请/2FA/工作区设置=owner/ops）并写审计。").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 6).Wrap()
+		if !admin {
+			cosEmptyLine(c, p, "当前角色只读：成员与自定义角色清单仅 owner/ops 可见；下方显示基础权限矩阵。")
+		} else {
+			a.cosMembersTabs(c, s, p, true)
+			if ws.note != "" && !ws.addOpen {
+				ui.Text(c, ws.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 4, 4).Wrap()
+			}
+			if ws.userErr != "" {
+				ui.Text(c, ws.userErr).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 4, 4).Wrap()
+			}
+			if ws.userNote != "" {
+				ui.Text(c, ws.userNote).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 4, 4).Wrap()
+			}
+		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
-				// 一、成员清单（owner/ops/平台管理员可见）。
-				if d.AdminSkipped || (d.Users == nil && d.UsersErr == "" && d.Console == nil && d.ConsoleErr == "") {
-					cosEmptyLine(c, p, "当前角色只读：成员与自定义角色清单仅 owner/ops 可见；下方显示基础权限矩阵。")
-				} else if d.UsersErr != "" {
-					ui.Text(c, "成员清单读取受限："+d.UsersErr).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
-				} else if d.Users != nil {
-					roles := cosMembersRoleMap(d.Console)
-					ui.Text(c, fmt.Sprintf("成员清单 · %d 人", len(d.Users.Users))).FontSize(textXs).
-						TextColor(p.MutedForeground).Margin(0, 0, 4, 0)
-					if len(d.Users.Users) == 0 {
-						ui.Text(c, "当前租户没有成员记录。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
-					}
-					for _, u := range d.Users.Users {
-						a.cosMemberRow(c, p, u, roles)
-					}
-				}
-				// 二、角色清单（自定义/内置）+ 权限矩阵。
-				ui.Text(c, "角色与权限").FontSize(textXs).TextColor(p.MutedForeground).Margin(12, 0, 4, 0)
-				if d.ConsoleErr != "" {
-					ui.Text(c, "自定义角色清单读取受限："+d.ConsoleErr).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 0).Wrap()
-				}
-				if d.Console != nil && len(d.Console.Roles) > 0 {
-					// 基础权限矩阵按 base_role 映射（继承关系如实标注）。
-					matrix := map[string]cosWorkspaceRole{}
+				if !admin {
 					if d.Matrix != nil {
 						for _, m := range d.Matrix.Roles {
-							matrix[strings.TrimSpace(m.Role)] = m
-						}
-					}
-					for _, r := range d.Console.Roles {
-						a.cosRoleRow(c, p, r, matrix)
-					}
-				}
-				if d.Matrix != nil {
-					ui.Text(c, "基础权限矩阵（Workspace 角色）").FontSize(textXs).TextColor(p.MutedForeground).Margin(10, 0, 2, 0)
-					for _, m := range d.Matrix.Roles {
-						ui.Column(c.Key("cos-member-matrix-"+m.Role)).FillWidth().Padding(8).Margin(0, 0, 6, 0).
-							Radius(radiusSm).Border(1, p.Border).Children(func() {
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.Column(c.Key("cos-member-matrix-"+m.Role)).FillWidth().Padding(8).Margin(0, 0, 6, 0).
+								Radius(radiusSm).Border(1, p.Border).Children(func() {
 								ui.Text(c, strings.TrimSpace(m.Label+" · "+m.Role)).FontSize(textXs).FontWeight(600).
 									TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+								ui.Text(c, "权限："+cosRoleActionsText(m.Actions)).FontSize(textXs).
+									TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 							})
-							ui.Text(c, "权限："+cosRoleActionsText(m.Actions)).FontSize(textXs).
-								TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
-						})
+						}
+						if n := strings.TrimSpace(d.Matrix.Note); n != "" {
+							ui.Text(c, n).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 2, 0).Wrap()
+						}
 					}
-					if n := strings.TrimSpace(d.Matrix.Note); n != "" {
-						ui.Text(c, n).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 2, 0).Wrap()
+					return
+				}
+				roles := []cosConsoleRole{}
+				if d.Console != nil {
+					roles = d.Console.Roles
+				}
+				switch ws.tab {
+				case "invites":
+					invRoles := roles
+					if len(invRoles) == 0 {
+						invRoles = []cosConsoleRole{
+							{ID: "owner", Label: "所有者", BaseRole: "owner", BaseLabel: "所有者", Builtin: true},
+							{ID: "ops", Label: "运营", BaseRole: "ops", BaseLabel: "运营", Builtin: true},
+							{ID: "viewer", Label: "只读", BaseRole: "viewer", BaseLabel: "只读", Builtin: true},
+							{ID: "guest", Label: "外部访客", BaseRole: "guest", BaseLabel: "外部访客", Builtin: true},
+						}
+					}
+					a.cosInvitationTab(c, s, p, d, invRoles)
+				case "roles":
+					a.cosRolesPermissionTab(c, s, p, d, owner)
+				case "workspace":
+					a.cosWorkspaceSettingsTab(c, s, p, d, owner)
+				default: // members
+					assignable := cosMemberRolesForAssign(roles)
+					if owner {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).Children(func() {
+							ui.Button(c, map[bool]string{true: "收起新增", false: "＋ 新增成员"}[ws.addOpen]).
+								Key(s.key("member-add-toggle")).Shrink(0).OnClick(func() {
+								ws.addOpen = !ws.addOpen
+								ws.note = ""
+							})
+							ui.Text(c, "只有所有者可新增/改成员；ops 只读成员清单。").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+						})
+						a.cosMemberAddForm(c, s, p, assignable)
+					} else {
+						ui.Text(c, "当前角色为 ops：成员清单只读；邀请成员可用（切到「邀请」页）；改角色/停用/重置密码需所有者。").
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 0).Wrap()
+					}
+					if d.UsersErr != "" {
+						ui.Text(c, "成员清单读取受限："+d.UsersErr).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
+					} else if d.Users != nil {
+						ui.Text(c, fmt.Sprintf("成员清单 · %d 人", len(d.Users.Users))).FontSize(textXs).
+							TextColor(p.MutedForeground).Margin(6, 0, 4, 0)
+						if len(d.Users.Users) == 0 {
+							ui.Text(c, "当前租户没有成员记录。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+						}
+						for _, u := range d.Users.Users {
+							a.cosMemberRowWrite(c, s, p, u, assignable, owner, admin)
+						}
 					}
 				}
 			})
