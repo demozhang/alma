@@ -166,6 +166,9 @@ func (a *App) cvTeamSelToolbar(c *ui.Context, p *theme.Palette, st *cvTeamState)
 // filled in; alma://team opens the page. It reports whether the URL was
 // one of these. Any goroutine.
 func (a *App) CVTeamOpenURL(raw string) bool {
+	if a.cosDeepLinkOpen(raw) {
+		return true
+	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "alma" {
 		return false

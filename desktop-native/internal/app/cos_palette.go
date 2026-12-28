@@ -51,6 +51,9 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 			a.cosEnterSection(s, cosSecWorkbench)
 		}},
 		{"digest", "深挖今天（开协作房间）", func() { a.cosDigestStart(s) }},
+		{"ask-alma", "COS 助手（在 Alma 打开对话）", func() { a.cosOpenCurrentAskInAlma(s) }},
+		{"duty", "COS 值班（在 Alma 打开）", func() { a.cosOpenDutyInAlma(s) }},
+		{"alma", "返回 Alma 对话", func() { a.navigate("") }},
 		{"ask", "展开/收起对话抽屉", func() {
 			ask := cosAskGet()
 			if ask.open {
