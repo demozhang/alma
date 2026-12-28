@@ -303,6 +303,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					switch s.section {
 					case cosSecWork:
 						a.cosMyWorkContent(c, s, p)
+					case cosSecFollow:
+						a.cosFollowContent(c, s, p)
 					case cosSecTodo:
 						a.cosTodoContent(c, s, p)
 					case cosSecMentions:
@@ -390,6 +392,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecWorkbench, label: "工作台", badge: cosWorkbenchBadgeTotal(s)},
 		// 今日工作（2026-12-28 创始人）：角色看今日进展/明日计划/重点订单客户/待办；owner 看全局；无人车看每日运营。
 		{sec: cosSecWork, label: "今日工作"},
+		// 跟单工作台（2026-12-28）：每单下一步/负责人/下次跟进/上次联系/证据 + 客户/父单聚合（盛包专属，随订单数据源裁剪）。
+		{sec: cosSecFollow, label: "跟单"},
 		{sec: cosSecBrief, label: "今日运营"},
 		{sec: cosSecAlerts, label: "异常", badge: ab},
 		{sec: cosSecOrders, label: "订单"},
@@ -409,6 +413,9 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		if cosAvailHiddenFor(mt, e.sec) {
 			hidden[e.sec] = true
 		}
+	}
+	if cosAvailHiddenFor(mt, cosSecOrders) {
+		hidden[cosSecFollow] = true
 	}
 	return cosNavFilter(entries, hidden)
 }

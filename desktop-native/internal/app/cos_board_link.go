@@ -138,6 +138,12 @@ func (a *App) cosFocusOrderRow(c *ui.Context, s *cosPanel, p *theme.Palette, o c
 	line := strings.Join(parts, " · ")
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(1, 0, 0, 0).Children(func() {
 		ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+		fb := ui.ButtonBase(c.Key(s.key("mywork-follow-" + o.OrderNo + "-" + o.Rule))).Shrink(0).Label("跟单")
+		fb.Children(func() { ui.Text(c, "跟单").FontSize(textXs).TextColor(p.Primary) })
+		if fb.Clicked() {
+			step := strings.TrimSpace("跟进 " + o.Rule + " " + o.Reason)
+			a.cosFollowStart(s, o.OrderNo, o.Customer, o.Goods, step)
+		}
 		b := ui.ButtonBase(c.Key(s.key("mywork-board-" + o.OrderNo + "-" + o.Rule))).Shrink(0).Label("交看板")
 		b.Children(func() { ui.Text(c, "交看板").FontSize(textXs).TextColor(p.Primary) })
 		if b.Clicked() {
