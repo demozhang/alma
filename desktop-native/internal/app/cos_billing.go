@@ -70,11 +70,12 @@ type cosBillingRuleError struct {
 }
 
 type cosBillingSource struct {
-	ID    string `json:"id"`
-	Kind  string `json:"kind"`
-	Label string `json:"label"`
-	Count int    `json:"count"`
-	Error string `json:"error"`
+	ID    string           `json:"id"`
+	Kind  string           `json:"kind"`
+	Label string           `json:"label"`
+	Count int              `json:"count"`
+	Error string           `json:"error"`
+	Items []map[string]any `json:"items"`
 }
 
 type cosBillingSourcesResp struct {
@@ -279,12 +280,8 @@ func (a *App) cosbillingContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				head += fmt.Sprintf(" · 规则源 %d 条", bs.Total)
 			}
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			if cosRoleCanManageConsole(s) {
-				ui.Button(c, "控制台管理").Key(s.key("billing-console")).Shrink(0).
-					OnClick(func() { a.OpenCosConsoleWindow() })
-			}
 		})
-		ui.Text(c, "只读：编辑计费规则（含 EDIP 定价）/客户计费/发起索赔请到旧控制台「计费管理」办理；本页只展示无价责任与规则源。").
+		ui.Text(c, "原生：车辆计费规则/客户计费规则可编辑与启停（owner/ops，服务端现签令牌 + 写审计）；EDIP 规则按其来源只读展示；无价责任只读。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
@@ -334,8 +331,7 @@ func (a *App) cosbillingContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 								TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
 						}
 					}
-					ui.Text(c, "规则明细/编辑在旧控制台「计费管理」；本页不展示/修改规则原文。").
-						FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+					a.cosBillingRulesSection(c, s, p, st, bs.Sources)
 				})
 			})
 		})

@@ -1,0 +1,107 @@
+package app
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestCosBillingRuleBodies(t *testing.T) {
+	body, err := cosBillingRuleBody(map[string]string{
+		"name": " 车规A ", "rule_type": "per_km", "uv_model_code": "M1",
+		"flat_monthly_yuan": "100", "per_km_yuan": "1.5", "per_km_base_yuan": "10", "per_km_base_km": "5",
+		"per_piece_yuan": "0.5", "per_day_yuan": "20", "effective_from": "2026-01-01T00:00:00Z", "effective_to": "",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body["name"] != "车规A" || body["rule_type"] != "per_km" || body["per_km_yuan"] != float64(1.5) || body["effective_from"] != "2026-01-01" || body["effective_to"] != nil {
+		t.Fatalf("rule body = %v", body)
+	}
+	if _, err := cosBillingRuleBody(map[string]string{"name": ""}); err == nil {
+		t.Error("empty name should fail")
+	}
+	if _, err := cosBillingRuleBody(map[string]string{"name": "x", "per_km_yuan": "abc"}); err == nil {
+		t.Error("bad number should fail")
+	}
+
+	item := map[string]any{"customer_id": float64(23), "order_type": "planned", "route_pattern": "*", "employee_incentive_pct": float64(5)}
+	fields := map[string]string{
+		"name": "客户价", "mode": "start_plus_overage", "base_fare_yuan": "8", "base_km": "3", "per_km_yuan": "2",
+		"per_piece_yuan": "0", "per_day_yuan": "0", "per_month_yuan": "0", "safety_fee_per_car_day": "1", "uv_model_code": "M2",
+		"region": "固安", "priority": "10", "employee_incentive_pct": "5", "effective_from": "2026-02-02", "effective_to": "", "remark": " 备注 ",
+	}
+	cpr, err := cosBillingCprBody(item, fields, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cpr["customer_id"] != 23 || cpr["name"] != "客户价" || cpr["mode"] != "start_plus_overage" || cpr["enabled"] != true || cpr["remark"] != "备注" || cpr["priority"] != 10 || cpr["employee_incentive_pct"] != float64(5) {
+		t.Fatalf("cpr body = %v", cpr)
+	}
+	if cpr["effective_to"] != nil || cpr["effective_from"] != "2026-02-02" {
+		t.Fatalf("cpr dates = %v", cpr)
+	}
+	if _, err := cosBillingCprBody(map[string]any{}, map[string]string{"name": "x"}, true); err == nil {
+		t.Error("missing customer_id should fail")
+	}
+	if _, err := cosBillingCprBody(item, map[string]string{"name": "x", "priority": "x"}, true); err == nil {
+		t.Error("bad priority should fail")
+	}
+
+	fieldsFrom := cosBillingEditFieldsFromItem(map[string]any{
+		"id": float64(9), "name": "n", "enabled": true, "effective_from": "2026-01-01T12:00:00Z",
+		"effective_to": "2026-12-31", "customer_id": float64(7), "mode": "per_km", "priority": float64(50),
+	}, "customer-pricing-rules")
+	if fieldsFrom["effective_from"] != "2026-01-01" || fieldsFrom["effective_to"] != "2026-12-31" || fieldsFrom["enabled"] != "true" || fieldsFrom["customer_id"] != "7" || fieldsFrom["priority"] != "50" {
+		t.Fatalf("fields = %v", fieldsFrom)
+	}
+	if cosBillingRuleTitle(map[string]any{"id": float64(9)}) != "#9" || cosBillingRuleTitle(map[string]any{"code": "C1"}) != "C1" {
+		t.Error("title mismatch")
+	}
+	if sum := cosBillingRuleSummary(map[string]any{"mode": "per_km", "enabled": true}, "customer-pricing-rules"); !strings.Contains(sum, "mode=per_km") || !strings.Contains(sum, "enabled=true") {
+		t.Errorf("summary = %q", sum)
+	}
+}
+
+func TestCosBillingPutClient(t *testing.T) {
+	var method, path string
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path = r.Method, r.URL.Path
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &body)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"ok":true,"platform_status":200,"result":{}}`)
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client()}
+	if err := c.cosBillingPutFor("TEN-X", "/platform/billing-rules/R1", map[string]any{"name": "n"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.cosBillingPutFor("TEN-X", "/platform/customer-pricing-rules/C1", map[string]any{"name": "c"}); err != nil {
+		t.Fatal(err)
+	}
+	if method != "PUT" || path != "/v1/tenants/TEN-X/platform/customer-pricing-rules/C1" {
+		t.Fatalf("request = %s %s", method, path)
+	}
+	if body["name"] != "c" {
+		t.Fatalf("body=%v", body)
+	}
+}
+
+func TestCosBillingPageHasNoConsoleJump(t *testing.T) {
+	for _, fn := range []string{"cos_billing.go", "cos_billing_write.go"} {
+		b, err := os.ReadFile(fn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := string(b); strings.Contains(s, "OpenCosConsole") || strings.Contains(s, "控制台管理") {
+			t.Errorf("%s still contains console jump", fn)
+		}
+	}
+}
