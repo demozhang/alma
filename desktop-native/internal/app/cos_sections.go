@@ -340,6 +340,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cossourcesContent(c, s, p)
 					case cosSecConnectors:
 						a.cosconnectorsContent(c, s, p)
+					case cosSecCapabilities:
+						a.coscapabilitiesContent(c, s, p)
 					case cosSecVehicles:
 						a.cosvehiclesContent(c, s, p)
 					case cosSecReconcile:
@@ -439,6 +441,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecSources, label: "数据源"},
 		// 连接器与渠道（2026-12-29）：连接器状态 + 渠道原生配置/测试（owner/ops）。
 		{sec: cosSecConnectors, label: "连接器"},
+		// 能力版本（2026-12-29）：Capability 版本生命周期（验收/推进/回滚）。
+		{sec: cosSecCapabilities, label: "能力版本"},
 		// 车辆管理（2026-12-29）：无人车租户专属只读；盛包按可用性裁剪（platform 403）。
 		{sec: cosSecVehicles, label: "车辆"},
 		// 对账（2026-12-29）：无人车租户专属只读（平台账 vs 系统账 + 运营对账逐日）。
@@ -652,6 +656,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cossourcesEnsure(s)
 	case cosSecConnectors:
 		a.cosconnectorsEnsure(s)
+	case cosSecCapabilities:
+		a.coscapabilitiesEnsure(s)
 	case cosSecVehicles:
 		a.cosvehiclesEnsure(s)
 	case cosSecReconcile:
@@ -735,6 +741,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cossourcesFetch(s)
 	case cosSecConnectors:
 		a.cosconnectorsFetch(s)
+	case cosSecCapabilities:
+		a.coscapabilitiesFetch(s)
 	case cosSecVehicles:
 		a.cosvehiclesFetch(s)
 	case cosSecReconcile:
@@ -1909,4 +1917,5 @@ func cosClearSections(s *cosPanel) {
 	cosplanSt = nil
 	cosbillingSt = nil
 	cosconnectorsSt = nil
+	coscapabilitiesSt = nil
 }
