@@ -45,6 +45,7 @@ type cosApproval struct {
 	ExpiresAt   string         `json:"expires_at"`
 	DecidedAt   string         `json:"decided_at"` // 已处理才有（实测 rejected/approved 行都有）
 	DecidedBy   string         `json:"decided_by"` // 决定人（实测如「盛包」）
+	AgentID     string         `json:"agent_id"`   // 申请人/Agent id（payload 缺 requested_by 时兜底）
 	Payload     map[string]any `json:"payload"`
 }
 
@@ -91,6 +92,10 @@ func (a cosApproval) describe() string {
 		return s
 	}
 	switch {
+	case a.Action == "shengbao.purge_objects":
+		// 2026-12-28 创始人「显示待审批的详细内容」：原标题掉进「待批审批」兜底，
+		// 这里给出「清理待删除快照 · N 条 · 批次 x/y」；完整原因/清单见 facts/detail。
+		return cosPurgeTitles(a)
 	case strings.Contains(a.Action, "swap"):
 		return "换车接替，待确认"
 	case strings.Contains(a.Action, "backfill") || strings.Contains(a.Action, "reconcile"):

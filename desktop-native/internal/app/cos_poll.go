@@ -41,7 +41,17 @@ const (
 var cosPollStarted bool // sync.Once 语义（cosMainEnsure 主线程路径调用）
 
 // cosPollBaseline 上一轮成功轮询的待批 id 集合；nil=还没建过基线（首轮不通知）。
-var cosPollBaseline []string
+// cosPollBaselineTenant 基线属于哪个租户：换租户必须重置，否则拿旧租户 id 比新租户。
+var (
+	cosPollBaseline       []string
+	cosPollBaselineTenant string
+)
+
+// cosPollApplyAllowed 租户守卫（2026-12-28 事故：切到「无人车运营」后工作台仍显示盛包清理审批）：
+// 轮询结果只在「当前租户仍等于发起轮询时的租户」时写回；切走/切租户后旧结果丢弃。
+func cosPollApplyAllowed(current, want string) bool {
+	return want != "" && current == want
+}
 
 // cosPollStart COS 主界面首次出现后启动低频轮询（幂等）。
 func (a *App) cosPollStart(s *cosPanel) {
@@ -70,19 +80,25 @@ func (a *App) cosPollTick(s *cosPanel) {
 		return
 	}
 	in, _ := s.client.inbox() // 待办计数尽力而为：失败只是待办角标不动，不拖累审批侧
+	// 提及我也拉（未读角标保鲜，5 分钟一轮）：失败静默（角标不动）；已读只
+	// 发生在打开分区时（cosmentionsContent），轮询不碰已读。
+	m, mErr := s.client.mentions(100)
 	a.cosMutateState(s, func() {
+		if cur, _ := s.client.tenantInfo(); !cosPollApplyAllowed(cur, id) {
+			return // 租户守卫：拉取期间切了租户 → 旧结果不回写（不串租户）
+		}
 		s.approvals = list
 		if in != nil {
 			s.inbox = in
 		}
-	})
-	// 提及我也拉（未读角标保鲜，5 分钟一轮）：失败静默（角标不动）；已读只
-	// 发生在打开分区时（cosmentionsContent），轮询不碰已读。
-	if m, err := s.client.mentions(100); err == nil {
-		a.cosMutateState(s, func() {
+		if mErr == nil {
 			mst := cosmentionsGetState()
 			mst.data, mst.err, mst.tenant = m, "", id
-		})
+		}
+	})
+	if cosPollBaselineTenant != id {
+		cosPollBaselineTenant = id
+		cosPollBaseline = nil // 换租户重置 L2 基线（旧租户待批 id 不能拿来比新租户）
 	}
 	cosPollL2Gate(list)
 }
