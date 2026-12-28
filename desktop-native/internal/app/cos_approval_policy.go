@@ -53,11 +53,17 @@ func cosApprovalActionKey(ap cosApproval) string {
 	return action
 }
 
-// fetchApprovalSettings 拉本租户审批设置并缓存（在审批列表 fetch 的同一 goroutine 里调）。
+// fetchApprovalSettings 拉当前租户审批设置并缓存（在审批列表 fetch 的同一 goroutine 里调）。
 func (c *cosClient) fetchApprovalSettings() {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
+	c.fetchApprovalSettingsFor(tenant)
+}
+
+// fetchApprovalSettingsFor 按显式租户拉审批设置并缓存（换租户时用，不依赖异步切的 c.tenant）。
+func (c *cosClient) fetchApprovalSettingsFor(tenant string) {
+	tenant = strings.TrimSpace(tenant)
 	if tenant == "" {
 		return
 	}

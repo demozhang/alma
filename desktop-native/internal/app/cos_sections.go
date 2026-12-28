@@ -188,6 +188,12 @@ func (c *cosClient) inbox() (*cosInbox, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
+	return c.inboxFor(tenant)
+}
+
+// inboxFor 按显式租户拉待办（换租户时用；不依赖异步更新后的 c.tenant）。
+func (c *cosClient) inboxFor(tenant string) (*cosInbox, error) {
+	tenant = strings.TrimSpace(tenant)
 	if tenant == "" {
 		return nil, fmt.Errorf("未登录")
 	}
@@ -689,25 +695,31 @@ func (a *App) cosSetTenant(s *cosPanel, next cosTenant) {
 		s.client.mu.Unlock()
 		// 换租户清空分区数据，避免拿旧租户的账当新的看。
 		s.approvals, s.inbox, s.inboxErr, s.brief, s.briefErr, s.note = nil, nil, "", nil, "", "已切到 "+next.Name
+		// 审批分工缓存按租户隔离（approvalSettings() 只在 apprCfgTenant==tenant 时生效）。
 		s.client.saveSession() // 任务 A.2：选中租户持久化
 		a.cosAvailEnsure(s)    // 新租户首次进入探一次数据源可用性（cos_avail.go，幂等）
+		// 拉新租户数据必须等租户切换落定后再起 goroutine：cosMutateState 是异步更新队列，
+		// 此前在队列外立刻起 goroutine 会读到旧 c.tenant，把旧租户待批写进新租户视图
+		// （2026-12-28 真机：管理员切到盛包后工作台仍挂无人车「对账补漏」审批）。
+		go func() {
+			want := next.ID // 租户守卫：切走后旧请求结果不得回写（创始人「2个企业数据又混了」）
+			// 显式按 want 拉：即使期间又换租户也不会拉错租户；设置先行，审批列表渲染时分工已就位。
+			s.client.fetchApprovalSettingsFor(want)
+			list, err := s.client.pendingFor(want)
+			in, _ := s.client.inboxFor(want)
+			a.cosMutateState(s, func() {
+				if cur, _ := s.client.tenantInfo(); cur != want {
+					return
+				}
+				if err == nil {
+					s.approvals = list
+				}
+				if in != nil {
+					s.inbox = in
+				}
+			})
+		}()
 	})
-	go func() {
-		want := next.ID // 租户守卫：切走后旧请求结果不得回写（创始人「2个企业数据又混了」）
-		list, err := s.client.pending()
-		in, _ := s.client.inbox()
-		a.cosMutateState(s, func() {
-			if cur, _ := s.client.tenantInfo(); cur != want {
-				return
-			}
-			if err == nil {
-				s.approvals = list
-			}
-			if in != nil {
-				s.inbox = in
-			}
-		})
-	}()
 }
 
 // ---- 三个分区内容 ----
