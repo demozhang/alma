@@ -296,10 +296,6 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					}
 				}).Margin(6, 0, 0, 0)
 			}
-			if cosRoleCanManageConsole(s) {
-				ui.Button(c, "控制台").Key(s.key("console")).Margin(6, 0, 0, 0).
-					OnClick(func() { a.OpenCosConsoleWindow() })
-			}
 			ui.Button(c, "退出").Key(s.key("logout")).Margin(6, 0, 0, 0).OnClick(func() { a.cosLogout(s) })
 		})
 		a.cosPaletteOverlay(c, s, p) // ⌘K 面板浮层（open 才画）

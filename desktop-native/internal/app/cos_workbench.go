@@ -260,7 +260,7 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			case strings.HasPrefix(sel, "todo-"):
 				a.cosEnterSection(s, cosSecTodo)
 			case strings.HasPrefix(sel, "mention-"):
-				a.OpenCosConsoleWindow()
+				a.cosEnterSection(s, cosSecMentions)
 			}
 		}
 		if c.Shortcut(0, ui.KeyEscape) {
@@ -620,11 +620,6 @@ func (a *App) cosWbMentionRow(c *ui.Context, s *cosPanel, p *theme.Palette, m co
 						ast.expanded[openKey] = true
 					}
 				}
-				console := ui.ButtonBase(c.Key(s.key("wb-mention-console-" + m.ID))).Shrink(0)
-				console.Children(func() { ui.Text(c, "去控制台看上下文").FontSize(textXs).TextColor(p.MutedForeground) })
-				if console.Clicked() {
-					a.OpenCosConsoleWindow()
-				}
 			})
 		}
 		if cosapprUI().expanded["wb-mention-open-"+m.ID] {
@@ -860,7 +855,7 @@ func (a *App) cosWbFocusTodo(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 	})
 }
 
-// cosWbFocusMention 逐条处理的提及大卡：全文 + 去控制台。
+// cosWbFocusMention 逐条处理的提及大卡：全文 + 原生查看。
 func (a *App) cosWbFocusMention(c *ui.Context, s *cosPanel, p *theme.Palette, m cosMention) {
 	ui.Column(c).FillWidth().Padding(16).Radius(radiusMd).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
@@ -870,13 +865,6 @@ func (a *App) cosWbFocusMention(c *ui.Context, s *cosPanel, p *theme.Palette, m 
 			ui.Text(c, cosalertsTime(m.CreatedAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 		})
 		ui.Text(c, m.Text).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap()
-		ui.Row(c).FillWidth().Margin(10, 0, 0, 0).Children(func() {
-			console := ui.ButtonBase(c.Key(s.key("wb-fc-mention-console-" + m.ID))).Shrink(0)
-			console.Children(func() { ui.Text(c, "去控制台看上下文").FontSize(textXs).TextColor(p.MutedForeground) })
-			if console.Clicked() {
-				a.OpenCosConsoleWindow()
-			}
-		})
 	})
 }
 

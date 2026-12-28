@@ -456,15 +456,11 @@ func cosApprPlateLine(ap cosApproval) string {
 }
 
 // cosApprMoreMenu 审批的「…」低频操作菜单（取经 P2·GitHub/Notion 式收纳）：复制审批号 /
-// 去控制台 / 重新诊断——不把低频钮铺在卡上。
+// 复制审批号 / 重新诊断——不把低频钮铺在卡上。
 func (a *App) cosApprMoreMenu(c *ui.Context, s *cosPanel, p *theme.Palette, ap cosApproval, section string) ui.Element {
 	return ui.PopoverMenuButton(c, "…", func(m *ui.Menu) {
 		if m.Item("复制审批号").Chosen() {
 			c.WriteClipboard(ap.ID)
-		}
-		if m.Item("去控制台看审批").Chosen() {
-			tid, _ := s.client.tenantInfo()
-			a.OpenCosConsoleAt("approval="+ap.ID, tid)
 		}
 		if m.Item("重新诊断").Chosen() {
 			a.cosDiagStart(s, section, "ap-"+ap.ID, cosDiagPromptApproval(ap))
