@@ -67,7 +67,7 @@ func (a *App) cosDiagWatch(s *cosPanel, section, key, prompt string) {
 	if c == nil {
 		a.cosMutateState(s, func() {
 			d := cosDiagGet()
-			d.status[key], d.err[key] = "error", "Alma 服务未就绪"
+			d.status[key], d.err[key] = "error", "小诺服务未就绪"
 		})
 		return
 	}

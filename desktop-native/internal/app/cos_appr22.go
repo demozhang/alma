@@ -462,8 +462,9 @@ func (a *App) cosApprMoreMenu(c *ui.Context, s *cosPanel, p *theme.Palette, ap c
 		if m.Item("复制审批号").Chosen() {
 			c.WriteClipboard(ap.ID)
 		}
-		if m.Item("去控制台").Chosen() {
-			a.OpenCosConsoleWindow()
+		if m.Item("去控制台看审批").Chosen() {
+			tid, _ := s.client.tenantInfo()
+			a.OpenCosConsoleAt("approval="+ap.ID, tid)
 		}
 		if m.Item("重新诊断").Chosen() {
 			a.cosDiagStart(s, section, "ap-"+ap.ID, cosDiagPromptApproval(ap))

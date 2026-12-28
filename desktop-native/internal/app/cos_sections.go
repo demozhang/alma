@@ -451,7 +451,7 @@ func (a *App) cosSidebarNav(c *ui.Context, p *theme.Palette) {
 	// 上面那行 cosEntry 已经是「承诺 OS」入口（高亮），这里不再重复标题，只放分区导航头。
 	ui.Row(c).FillWidth().Shrink(0).Padding(8, 12, 2, 12).AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Text(c, "分区导航").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		ui.Button(c, "Alma 对话").Key("cos-sb-back").Shrink(0).
+		ui.Button(c, "小诺对话").Key("cos-sb-back").Shrink(0).
 			OnClick(func() { a.navigate("") })
 	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
@@ -459,14 +459,14 @@ func (a *App) cosSidebarNav(c *ui.Context, p *theme.Palette) {
 			a.cosNavListRows(c, s, p)
 			// 融合 Alma 原生能力：机器人线程 + 协作房间，直接在 COS 侧栏可达。
 			ui.Box(c).FillWidth().Height(1).Shrink(0).Background(p.Border).Margin(8, 4, 8, 4)
-			ui.Text(c, "Alma 助理").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 4, 4, 4)
-			a.cosAlmaLinkRow(c, s, p, "ask", "COS 助手", "打开本分区 COS 助手对话（Alma 线程）", cosIAsk, func() {
+			ui.Text(c, "小诺助理").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 4, 4, 4)
+			a.cosAlmaLinkRow(c, s, p, "ask", "COS 助手", "打开本分区 COS 助手对话（小诺线程）", cosIAsk, func() {
 				a.cosOpenCurrentAskInAlma(s)
 			})
-			a.cosAlmaLinkRow(c, s, p, "duty", "COS 值班", "打开 COS 值班机器人（Alma 会话）", cosIDuty, func() {
+			a.cosAlmaLinkRow(c, s, p, "duty", "COS 值班", "打开 COS 值班机器人（小诺会话）", cosIDuty, func() {
 				a.cosOpenDutyInAlma(s)
 			})
-			a.cosAlmaLinkRow(c, s, p, "digest", "深挖今天", "开 Alma 协作房间深挖今日摘要与 Top 报警", cosIDigest, func() {
+			a.cosAlmaLinkRow(c, s, p, "digest", "深挖今天", "开小诺协作房间深挖今日摘要与 Top 报警", cosIDigest, func() {
 				a.cosEnterSection(s, cosSecWorkbench)
 				a.cosDigestStart(s)
 			})
@@ -682,6 +682,47 @@ func (a *App) cosSwitchToShengbaoBtn(c *ui.Context, s *cosPanel, p *theme.Palett
 	if b.Clicked() {
 		a.cosSetTenant(s, s.tenants[found])
 	}
+}
+
+// cosSwitchToUnmannedLedgerBtn 当前租户是空演示租户（如旧「无人车运营」TEN-AV…）时，
+// 空态给真动作按钮切到真实无人车台账（「无人车运营台账」/ TEN-2304A003CD164EDC）。
+func (a *App) cosSwitchToUnmannedLedgerBtn(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	found := -1
+	for i, t := range s.tenants {
+		if t.ID == "TEN-2304A003CD164EDC" || strings.Contains(t.Name, "无人车运营台账") {
+			found = i
+			break
+		}
+	}
+	if found < 0 {
+		ui.Text(c, "租户列表未加载，请用顶栏「换租户」").FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
+		return
+	}
+	b := ui.ButtonBase(c.Key("cos-switch-unmanned-ledger")).Shrink(0).Height(28).Radius(6).Padding(0, 12).
+		AlignItems(ui.Center).Label("切到无人车运营台账").Margin(8, 0, 0, 0)
+	fg := p.Foreground.Alpha(0.85)
+	if b.Hovered() {
+		b.Background(rowHover(p))
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
+	b.Children(func() {
+		ui.Text(c, "切到无人车运营台账").FontSize(textSm).TextColor(fg).MaxLines(1)
+	})
+	if b.Clicked() {
+		a.cosSetTenant(s, s.tenants[found])
+	}
+}
+
+// cosIsEmptyUnmannedDemo 当前租户名是无人车但无平台数据（真实台账名含「台账」；旧演示租户没有数据源）。
+func cosIsEmptyUnmannedDemo(id, name string) bool {
+	if strings.Contains(name, "台账") {
+		return false
+	}
+	if strings.Contains(name, "无人车") {
+		return cosAvailHiddenFor(id, cosSecBrief)
+	}
+	return false
 }
 
 func (a *App) cosSetTenant(s *cosPanel, next cosTenant) {

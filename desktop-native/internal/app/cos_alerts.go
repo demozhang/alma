@@ -516,6 +516,20 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 				}
 			}
 		}
+		// Alma Skill（SOP 可见化）：规则对应的驻场 SOP，可一键按 SOP 问 COS 助手。
+		if sk, ok := cosAlmaSkillForRule(r.Rule); ok {
+			ui.Row(c).FillWidth().Margin(3, 0, 0, 0).AlignItems(ui.Center).Gap(4).Children(func() {
+				ui.Icon(c, cosIDigest).Size(11, 11).Shrink(0).TextColor(p.MutedForeground)
+				ui.Text(c, "小诺 Skill · "+sk.Name+"（"+sk.ID+"）").FontSize(textXs).TextColor(p.MutedForeground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				sb := ui.ButtonBase(c.Key(s.key("alerts-skill-" + r.Rule))).Shrink(0).Label("按 SOP 问助手")
+				sb.Children(func() { ui.Text(c, "按 SOP 问助手").FontSize(textXs).TextColor(p.Primary) })
+				if sb.Clicked() {
+					a.cosAskOpenFor(s, cosSecAlerts, "请按小诺 skill "+sk.ID+"（"+sk.Name+"）诊断 "+r.Rule+" "+r.Title+
+						"（命中 "+itoa(r.Count)+" 条，负责人 "+orDash(r.Owner)+"）：只给 3 条最该先做的动作与负责人，不要执行任何写操作。")
+				}
+			})
+		}
 		// 非订单级规则（R6/R12/R14/R15）：直接列前 4 条只读样例，不画「看订单」（订单命中为空）。
 		if !cosRuleHasOrderRows(r.Rule) {
 			shown := 0
@@ -539,6 +553,13 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 			a.cosAlertMentionBtn(c, s, p, r)
 			if cosRuleHasOrderRows(r.Rule) {
 				a.cosRuleOrdersBtn(c, s, p, r.Rule)
+			}
+			// 控制台规则详情（带上下文深链）：直接落控制台对应规则卡。
+			rd := ui.ButtonBase(c.Key(s.key("alerts-console-rule-" + r.Rule))).Shrink(0).Label("规则详情")
+			rd.Children(func() { ui.Text(c, "规则详情").FontSize(textXs).TextColor(p.MutedForeground) })
+			if rd.Clicked() {
+				tid, _ := s.client.tenantInfo()
+				a.OpenCosConsoleAt("rule="+r.Rule, tid)
 			}
 			a.cosSuggestBtn(c, s, p, "alert-"+r.Rule, r.Rule, r.Rule+" "+r.Title)
 			if jump := cosAskRuleJump(r.Rule); jump != "" {

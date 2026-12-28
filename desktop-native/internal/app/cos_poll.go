@@ -26,10 +26,7 @@ package app
 //   - 失败：轮询拉取失败当轮静默跳过（不打扰；手动刷新的错误路径照常如实显示）。
 
 import (
-	"context"
 	"fmt"
-	"os/exec"
-	"strings"
 	"time"
 )
 
@@ -45,6 +42,9 @@ var cosPollStarted bool // sync.Once 语义（cosMainEnsure 主线程路径调�
 var (
 	cosPollBaseline       []string
 	cosPollBaselineTenant string
+	// 报警升级基线：上一轮 error 级规则 id（新 error 规则出现才 L2 提醒；首轮只建基线）。
+	cosPollAlertBaseline       []string
+	cosPollAlertBaselineTenant string
 )
 
 // cosPollApplyAllowed 租户守卫（2026-12-28 事故：切到「无人车运营」后工作台仍显示盛包清理审批）：
@@ -100,12 +100,17 @@ func (a *App) cosPollTick(s *cosPanel) {
 		cosPollBaselineTenant = id
 		cosPollBaseline = nil // 换租户重置 L2 基线（旧租户待批 id 不能拿来比新租户）
 	}
-	cosPollL2Gate(list)
+	a.cosPollL2Gate(list)
+	// 报警升级：有盛包插件才拉（无人车/别的租户 404 静默跳过）；首轮只建基线。
+	if al, aerr := s.client.cosAlerts(); aerr == nil && al != nil {
+		a.cosPollAlertGate(id, al.Alerts)
+	}
 }
 
 // cosPollL2Gate 新增待批 L2 门控：相对上一轮基线有新 id 才通知；首轮只建基线。
 // 只在轮询 goroutine 里跑（单写者），无并发访问 cosPollBaseline。
-func cosPollL2Gate(list []cosApproval) {
+// 通知走 Alma 原生通知中心（qwNtNotify → 系统通知/卡片，点击回承诺 OS 工作台）。
+func (a *App) cosPollL2Gate(list []cosApproval) {
 	cur := make([]string, 0, len(list))
 	for _, ap := range list {
 		cur = append(cur, ap.ID)
@@ -120,7 +125,84 @@ func cosPollL2Gate(list []cosApproval) {
 		return // L0 静默：无新增不通知
 	}
 	n := len(newIDs)
-	go cosNotifyL2(fmt.Sprintf("COS：%d 张新待批", n), "去承诺 OS 客户端审批（批准/驳回由你亲手操作）")
+	a.update(func() {
+		a.qwNtNotify(qwNtNotification{
+			Title:   fmt.Sprintf("承诺 OS：%d 张新待批", n),
+			Message: "去承诺 OS 工作台审批（批准/驳回由你亲手操作）",
+			CTA:     "打开承诺 OS",
+			Route:   cosRoute,
+			OnClick: func() {
+				a.navigate(cosRoute)
+				if s := cosMainSt; s != nil {
+					a.cosEnterSection(s, cosSecWorkbench)
+				}
+			},
+		})
+	})
+}
+
+// cosPollAlertGate 报警升级 L2 门控：相对上一轮 error 级规则集合出现新规则才提醒。
+// 首轮/换租户只建基线；静默轮不打扰。纯判定见 cosNewErrorAlertRules。
+func (a *App) cosPollAlertGate(tenant string, alerts []cosAlertRule) {
+	if cosPollAlertBaselineTenant != tenant {
+		cosPollAlertBaselineTenant = tenant
+		cosPollAlertBaseline = nil
+	}
+	cur := make([]string, 0, len(alerts))
+	byID := map[string]cosAlertRule{}
+	for _, al := range alerts {
+		if al.Severity == "error" && al.Count > 0 {
+			cur = append(cur, al.Rule)
+			byID[al.Rule] = al
+		}
+	}
+	prev := cosPollAlertBaseline
+	cosPollAlertBaseline = cur
+	if prev == nil {
+		return
+	}
+	newIDs := cosNewErrorAlertRules(prev, cur)
+	if len(newIDs) == 0 {
+		return
+	}
+	first := byID[newIDs[0]]
+	title := "承诺 OS 报警升级：" + first.Rule + " " + first.Title
+	if len(newIDs) > 1 {
+		title += fmt.Sprintf(" 等 %d 条", len(newIDs))
+	}
+	msg := first.Summary
+	if msg == "" {
+		msg = fmt.Sprintf("%d 条命中 · 负责人 %s", first.Count, orDash(first.Owner))
+	}
+	a.update(func() {
+		a.qwNtNotify(qwNtNotification{
+			Title:   title,
+			Message: msg,
+			CTA:     "打开异常",
+			Route:   cosRoute,
+			OnClick: func() {
+				a.navigate(cosRoute)
+				if s := cosMainSt; s != nil {
+					a.cosEnterSection(s, cosSecAlerts)
+				}
+			},
+		})
+	})
+}
+
+// cosNewErrorAlertRules 在 cur 不在 prev 的 error 规则 id（保序；纯函数，测试靶）。
+func cosNewErrorAlertRules(prev, cur []string) []string {
+	in := make(map[string]bool, len(prev))
+	for _, id := range prev {
+		in[id] = true
+	}
+	var out []string
+	for _, id := range cur {
+		if !in[id] {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // cosNewApprovalIDs 在 cur 不在 prev 的 id（保序；纯函数，测试靶）。
@@ -136,15 +218,4 @@ func cosNewApprovalIDs(prev, cur []string) []string {
 		}
 	}
 	return out
-}
-
-// cosNotifyL2 macOS 本地通知（老路数：osascript display notification，
-// commitment-os runtime 巡检 notify_macos 同款；Alma 仓内无现成通知件）。
-// 通知失败不影响任何状态——L2 只是打扰一次，丢了不补。
-func cosNotifyL2(title, body string) {
-	esc := func(s string) string { return strings.ReplaceAll(s, "\"", "'") }
-	script := fmt.Sprintf("display notification \"%s\" with title \"%s\" sound name \"Basso\"", esc(body), esc(title))
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_ = exec.CommandContext(ctx, "/usr/bin/osascript", "-e", script).Run()
 }

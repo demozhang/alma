@@ -193,6 +193,7 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	}
 	now := time.Now()
 	counts := cosWbCounts(s, len(mentions), now)
+	focusRefs := cosWbFocusRefs(s, mentions)
 
 	// 同类聚合预计算（学创始人截图：要办 50 件被 37 条同题卡埋了）：分档 + 组数 + 折叠条数。
 	tierL2, tierNotify, tierLow := cosWbTiers(s.inboxItems())
@@ -214,9 +215,12 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	// 头部一句人话（有要办给计数+折叠数+键盘提示，没有给引导）。
 	head := "这里办找你做的事：审批、待办和 @ 你的消息"
 	if counts[""] > 0 {
-		if nGroups > 0 {
+		switch {
+		case nGroups > 0 && direct == 0:
+			head = fmt.Sprintf("当前没有直接要你办的事 · 另有 %d 条低优/同题已折叠为 %d 组 —— 点组展开查看", nFolded, nGroups)
+		case nGroups > 0:
 			head = fmt.Sprintf("要你办 %d 件 · 另有 %d 条已折叠为 %d 组 —— AI 分诊后按结论筛（J/K 选 · Enter 进详情）", direct, nFolded, nGroups)
-		} else {
+		default:
 			head = fmt.Sprintf("要你办 %d 件 —— AI 分诊后按结论筛：可直接批的采纳，其余你来拍板（J/K 选 · Enter 进详情）", direct)
 		}
 	}
@@ -275,8 +279,9 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	}
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, head).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		if counts[""] > 0 && !cosapprUI().wbFocus {
+		if len(focusRefs) > 0 && !cosapprUI().wbFocus {
 			// 逐条处理（取经 P1·Superhuman）：一屏一条大卡+大按钮，处理完自动下一张。
+			// 只收可办项（审批/待办/通知/提及）；学习低优不参与（不把「要你办 0 件」的人拖进 50 张学习卡）。
 			fb := ui.ButtonBase(c.Key("wb-focus-start")).Shrink(0).Radius(999).
 				Padding(3.25, 9.75).AlignItems(ui.Center).Label("逐条处理")
 			fb.Children(func() { ui.Text(c, "逐条处理").FontSize(textXs).TextColor(p.MutedForeground) })
@@ -289,9 +294,17 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		a.cosUnloadEntryBtn(c, s, p, "unload-entry-wb")
 		// 被裁掉盛包专属分区（今日运营/订单/KPI/报警）的租户：工作台头一行提示 + inline
 		// 小钮「换到盛包」（cosSwitchToShengbaoBtn 全客户端仅此一处保留）。
-		if curT, _ := s.client.tenantInfo(); cosAvailHasShengbaoHidden(curT) {
-			ui.Text(c, "盛包专属数据已隐藏").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 4)
-			a.cosSwitchToShengbaoBtn(c, s, p)
+		// 例外：旧空演示租户「无人车运营」没有平台数据 —— 指向真实「无人车运营台账」，
+		// 别把无人车用户往盛包引（2026-12-28 创始人截图「无人车数据出不来」）。
+		if curT, curName := s.client.tenantInfo(); cosAvailHasShengbaoHidden(curT) {
+			if cosIsEmptyUnmannedDemo(curT, curName) {
+				ui.Text(c, "当前租户是旧演示租户（无平台数据）；无人车数据在「无人车运营台账」").
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 4)
+				a.cosSwitchToUnmannedLedgerBtn(c, s, p)
+			} else {
+				ui.Text(c, "盛包专属数据已隐藏").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 4)
+				a.cosSwitchToShengbaoBtn(c, s, p)
+			}
 		}
 	})
 
@@ -641,7 +654,7 @@ func cosWbFocusRefs(s *cosPanel, mentions []cosMention) []string {
 		refs = append(refs, "ap-"+s.approvals[i].ID)
 	}
 	for _, it := range s.inboxItems() {
-		if _, ok := cosTodoNotifyBuckets[it.Bucket]; ok {
+		if it.Bucket == "learning" || cosTodoNotifyBuckets[it.Bucket] != "" {
 			continue
 		}
 		if it.Bucket == "stuck" || it.Priority >= 3 {
@@ -649,6 +662,9 @@ func cosWbFocusRefs(s *cosPanel, mentions []cosMention) []string {
 		}
 	}
 	for _, it := range s.inboxItems() {
+		if it.Bucket == "learning" {
+			continue // 学习/低优不参与逐条处理（去学习中心/诊断）
+		}
 		if _, ok := cosTodoNotifyBuckets[it.Bucket]; ok {
 			refs = append(refs, "todo-"+it.RefID)
 		}
