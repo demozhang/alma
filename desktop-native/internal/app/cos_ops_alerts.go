@@ -366,9 +366,11 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					g2Badge(c, fmt.Sprintf("在线执行 %d", len(executing)), p.Destructive, ui.Color{}, p.Border)
 				}
 				g2Badge(c, fmt.Sprintf("低电量 %d", d.Counts.LowBattery), p.MutedForeground, ui.Color{}, p.Border)
+				delayInk := p.MutedForeground
 				if d.Counts.TaskDelay > 0 {
-					g2Badge(c, fmt.Sprintf("任务延误 %d", d.Counts.TaskDelay), cvIndAmber(p), ui.Color{}, p.Border)
+					delayInk = cvIndAmber(p)
 				}
+				g2Badge(c, fmt.Sprintf("任务延误 %d", d.Counts.TaskDelay), delayInk, ui.Color{}, p.Border)
 			}
 			rb := ui.ButtonBase(c.Key(s.key("ops-alerts-refresh"))).Shrink(0).Label("刷新")
 			rb.Children(func() { ui.Text(c, "刷新").FontSize(textXs).TextColor(p.MutedForeground) })
