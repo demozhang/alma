@@ -38,6 +38,9 @@ func TestCosVehicleOpsHelpers(t *testing.T) {
 	if got := cosVehicleOpsRouteTitle(map[string]any{}); got != "未命名线路" {
 		t.Errorf("title empty=%q", got)
 	}
+	if got := cosVehicleOpsRouteTitle(map[string]any{"od": "A-B"}); got != "A-B" {
+		t.Errorf("title od=%q", got)
+	}
 	ms := cosVehicleOpsRouteMetrics(rt, 0)
 	joined := strings.Join(ms, "|")
 	if !strings.Contains(joined, "trips=12") || !strings.Contains(joined, "km=345.5") || !strings.Contains(joined, "active=true") || !strings.Contains(joined, "zero=0") {

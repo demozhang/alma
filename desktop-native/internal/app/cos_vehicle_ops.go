@@ -66,6 +66,9 @@ func cosVehicleOpsRouteTitle(rt map[string]any) string {
 	from := pick("route_from", "from_code", "from", "origin", "origin_site_name", "origin")
 	to := pick("route_to", "to_code", "to", "dest", "dest_site_name", "destination")
 	if from == "" && to == "" {
+		if s := pick("route_name", "od", "name"); s != "" {
+			return s
+		}
 		return "未命名线路"
 	}
 	return from + "→" + to
