@@ -12,8 +12,9 @@ package app
 //	      workflow_id,default_workflow_id,data_quality_only,rule_version,workflow_name,
 //	      hit_count,hit_severity,hit_summary}
 //
-// 红线：本页只读；不新增写接口、不在客户端改规则。写操作（启用/停用、提醒对象、
-// 阈值、关联流程、负责人账号）与完整管理仍深链旧控制台（规则管理页提交审批）。
+// 红线：规则定义只读；写操作（启用/停用、负责人/账号、阈值、关联流程）在本页原生
+// 填表提交「规则修改审批」（POST .../alerts/rules/proposals），批准前规则不变，批准后
+// 自动应用并回读；不直接改规则、不自动批准。
 
 import (
 	"encoding/json"
@@ -36,32 +37,33 @@ type cosRuleSettingsMeta struct {
 }
 
 type cosBusinessRule struct {
-	ID                   string   `json:"id"`
-	Module               string   `json:"module"`
-	Title                string   `json:"title"`
-	StatusCondition      string   `json:"status_condition"`
-	TimeCondition        string   `json:"time_condition"`
-	SplitCondition       string   `json:"split_condition"`
-	Owner                string   `json:"owner"`
-	DefaultOwner         string   `json:"default_owner"`
-	OwnerUserID          string   `json:"owner_user_id"`
-	Action               string   `json:"action"`
-	Exception            string   `json:"exception"`
-	Basis                string   `json:"basis"`
-	ThresholdState       string   `json:"threshold_state"`
-	ThresholdLabel       string   `json:"threshold_label"`
-	ThresholdDays        *int     `json:"threshold_days"`
-	DefaultThresholdDays *int     `json:"default_threshold_days"`
-	Fields               []string `json:"fields"`
-	Enabled              *bool    `json:"enabled"`
-	WorkflowID           string   `json:"workflow_id"`
-	DefaultWorkflowID    string   `json:"default_workflow_id"`
-	WorkflowName         string   `json:"workflow_name"`
-	DataQualityOnly      bool     `json:"data_quality_only"`
-	RuleVersion          string   `json:"rule_version"`
-	HitCount             int      `json:"hit_count"`
-	HitSeverity          string   `json:"hit_severity"`
-	HitSummary           string   `json:"hit_summary"`
+	ID                   string            `json:"id"`
+	Module               string            `json:"module"`
+	Title                string            `json:"title"`
+	StatusCondition      string            `json:"status_condition"`
+	TimeCondition        string            `json:"time_condition"`
+	SplitCondition       string            `json:"split_condition"`
+	Owner                string            `json:"owner"`
+	DefaultOwner         string            `json:"default_owner"`
+	OwnerUserID          string            `json:"owner_user_id"`
+	Action               string            `json:"action"`
+	Exception            string            `json:"exception"`
+	Basis                string            `json:"basis"`
+	ThresholdState       string            `json:"threshold_state"`
+	ThresholdLabel       string            `json:"threshold_label"`
+	ThresholdDays        *int              `json:"threshold_days"`
+	DefaultThresholdDays *int              `json:"default_threshold_days"`
+	Fields               []string          `json:"fields"`
+	Enabled              *bool             `json:"enabled"`
+	WorkflowID           string            `json:"workflow_id"`
+	DefaultWorkflowID    string            `json:"default_workflow_id"`
+	WorkflowName         string            `json:"workflow_name"`
+	DataQualityOnly      bool              `json:"data_quality_only"`
+	RuleVersion          string            `json:"rule_version"`
+	HitCount             int               `json:"hit_count"`
+	HitSeverity          string            `json:"hit_severity"`
+	HitSummary           string            `json:"hit_summary"`
+	AvailableWorkflows   []cosRuleWorkflow `json:"available_workflows"`
 }
 
 type cosBusinessRules struct {
@@ -201,6 +203,17 @@ type cosrulesState struct {
 	ownerFilter string
 	focus       string // 从异常卡「规则详情」跳来时展开的规则号
 	expanded    map[string]bool
+
+	// 写操作状态（规则管理原生表单；提交只生成 pending 审批）。
+	accounts       []cosMember
+	accountsLoaded bool
+	accountsErr    string
+	edits          map[string]*cosRuleEdit
+	reason         string
+	submittingID   string
+	submitErr      string
+	submitErrRule  string
+	note           string
 }
 
 var cosrulesSt *cosrulesState
@@ -241,15 +254,30 @@ func (a *App) cosrulesFetch(s *cosPanel) {
 			a.cosMutateState(s, func() { st.fetching, st.loading = false, false })
 			return
 		}
+		var accounts []cosMember
+		accountsLoaded, accountsErr := false, ""
+		if err == nil && br != nil && br.CanManage {
+			if accs, aerr := s.client.cosRuleAccountsFor(cur); aerr != nil {
+				accountsErr = aerr.Error()
+			} else {
+				accounts, accountsLoaded = accs, true
+			}
+		}
 		a.cosMutateState(s, func() {
 			st.fetching, st.loading = false, false
 			if err != nil {
 				st.tenant, st.err, st.data = cur, err.Error(), nil
 				return
 			}
-			if st.tenant != cur {
+			changedTenant := st.tenant != cur
+			if changedTenant {
 				st.ownerFilter = "" // 换租户不带旧角色的筛选
+				st.reason, st.submitErr, st.submitErrRule, st.note = "", "", "", ""
 			}
+			if changedTenant || st.edits == nil {
+				st.edits = cosrulesInitEdits(br)
+			}
+			st.accounts, st.accountsLoaded, st.accountsErr = accounts, accountsLoaded, accountsErr
 			st.tenant, st.data, st.err = cur, br, ""
 		})
 	}()
@@ -292,7 +320,7 @@ func (a *App) cosrulesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	br := st.data
 	ui.Column(c.Key("cos-rules")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		// 分区头：计数 + 业务日/版本 + 旧控制台管理深链（写操作/完整管理）。
+		// 分区头：计数 + 业务日/版本（不再提供旧控制台跳转；写操作在本页提交审批）。
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 			head := fmt.Sprintf("业务规则 %d 条", len(br.Rules))
 			if bd := strings.TrimSpace(br.BusinessDay); bd != "" {
@@ -302,21 +330,12 @@ func (a *App) cosrulesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				head += " · v" + v
 			}
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			if br.CanManage {
-				ui.Button(c, "控制台管理").Key(s.key("rules-console")).Shrink(0).OnClick(func() {
-					rid := "R1"
-					if _, ok := cosrulesFindRule(br.Rules, st.focus); ok {
-						rid = st.focus
-					} else if len(br.Rules) > 0 {
-						rid = br.Rules[0].ID
-					}
-					tid, _ := s.client.tenantInfo()
-					a.OpenCosConsoleAt("rule="+rid, tid)
-				})
-			}
 		})
-		// 只读口径 + 上次规则参数修改信息（空则不编）。
-		note := "只读：规则定义与启用/阈值/负责人/流程修改不在此页写入；写操作走旧控制台「规则管理」提交审批。"
+		// 口径 + 上次规则参数修改信息（空则不编）。
+		note := "规则定义只读；启停/负责人/账号/阈值/关联流程可在本页提交「规则修改审批」——批准前规则不变，批准后自动应用并回读。"
+		if !br.CanManage {
+			note = "当前角色只读：只有 owner/ops 可以提交规则修改审批；规则定义与参数不可在此直接修改。"
+		}
 		if br.RuleSettings != nil {
 			if ts := strings.TrimSpace(br.RuleSettings.UpdatedAt); ts != "" {
 				meta := "规则参数上次修改 " + ts
@@ -330,6 +349,19 @@ func (a *App) cosrulesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 		}
 		ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
+		if br.CanManage {
+			ui.Row(c).FillWidth().Shrink(0).Padding(0, 12, 4, 12).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, "修改原因").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+				ui.TextInput(c.Key(s.key("rules-reason")), &st.reason).Grow(1).MinWidth(0).
+					Placeholder("写审计，可留空（例：与供应经理确认，工厂直配超期改为 10 天）")
+			})
+		}
+		if st.note != "" {
+			ui.Text(c, st.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 4, 4).Wrap()
+		}
+		if st.submitErr != "" && st.submitErrRule == "" {
+			ui.Text(c, st.submitErr).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 4, 4).Wrap()
+		}
 		// 从异常卡跳来：提示当前聚焦的规则 + 一键看全部。
 		if st.focus != "" {
 			msg := "来自异常：已展开 " + st.focus + " 规则详情"
@@ -492,15 +524,11 @@ func (a *App) cosRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, br *cosB
 		}
 		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 			if open {
-				ui.Text(c, "只读详情").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+				detailLabel := "只读详情"
 				if br.CanManage {
-					cb := ui.ButtonBase(c.Key(s.key("rule-console-" + r.ID))).Shrink(0).Label("旧控制台看此规则")
-					cb.Children(func() { ui.Text(c, "旧控制台看此规则").FontSize(textXs).TextColor(p.MutedForeground) })
-					if cb.Clicked() {
-						tid, _ := s.client.tenantInfo()
-						a.OpenCosConsoleAt("rule="+r.ID, tid)
-					}
+					detailLabel = "规则详情（下方可提交修改审批）"
 				}
+				ui.Text(c, detailLabel).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 			} else {
 				ui.Box(c).Grow(1)
 			}
@@ -520,6 +548,9 @@ func (a *App) cosRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, br *cosB
 					ui.Text(c, kv.Label).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(64)
 					ui.Text(c, kv.Value).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 				})
+			}
+			if br.CanManage {
+				a.cosRuleEditForm(c, s, p, r)
 			}
 		}
 	})
