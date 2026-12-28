@@ -118,8 +118,25 @@ type cosBoardInstance struct {
 }
 
 type cosBoardOwnerAcct struct {
+	ID          string `json:"id"`
 	DisplayName string `json:"display_name"`
 	Email       string `json:"email"`
+}
+
+// cosBoardMineMatch 「我的任务」：流程实例的 owner_account（id 或 email）== 当前登录人。
+// 没绑 owner_account 的实例不算我的（不猜文字 owner）。纯函数，测试靶。
+func cosBoardMineMatch(in cosBoardInstance, userID, email string) bool {
+	oa := in.OwnerAccount
+	if oa == nil {
+		return false
+	}
+	if userID != "" && oa.ID == userID {
+		return true
+	}
+	if email != "" && strings.EqualFold(strings.TrimSpace(oa.Email), strings.TrimSpace(email)) {
+		return true
+	}
+	return false
 }
 
 type cosBoardResp struct {
@@ -357,6 +374,8 @@ type cosboardState struct {
 	colBusy map[string]bool
 	colErr  map[string]string
 
+	// mine = 只看「我的」：owner_account == 当前登录人（创始人 2026-12-28「傻瓜式：只看自己该办的」）。
+	mine bool
 	// rule 非空 = 只看某规则的实例（「去处理」从规则卡跳进来时设；清除回全量）。
 	rule    string
 	mention map[string]*cosboardMention // 实例 id → @催办表单
@@ -540,10 +559,22 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	data := st.data
 	cols := cosBoardColumns(data.Counts, data.Instances)
 	// 每列已加载的实例（按列分组，列内保持服务端顺序=updated_at 倒序）。
+	// 「我的」开启时只留 owner_account == 当前登录人 的（客户端在已加载的里筛）。
 	byCol := map[string][]cosBoardInstance{}
+	shownN := 0
+	myUID, myEmail := "", ""
+	if s.client != nil {
+		s.client.mu.Lock()
+		myUID, myEmail = s.client.userID, s.client.email
+		s.client.mu.Unlock()
+	}
 	for _, in := range data.Instances {
+		if st.mine && !cosBoardMineMatch(in, myUID, myEmail) {
+			continue
+		}
 		k := cosBoardColKey(in.Status)
 		byCol[k] = append(byCol[k], in)
+		shownN++
 	}
 	ui.Column(c.Key("cos-board")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		// 头部一行放完：「流程看板 · 只读」+ 已加载/总数 + 加载更多 + 刷新。
@@ -560,13 +591,34 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					a.cosboardClearRule(s)
 				}
 			}
-			ui.Text(c, fmt.Sprintf("已加载 %d / 共 %d 条", st.loaded, data.Total)).
+			// 「我的」切换（按 owner_account 对账号；平台管理员=上帝视角默认关）。
+			mineLbl := "我的"
+			if st.mine {
+				mineLbl = "我的 ✓"
+			}
+			mb := ui.ButtonBase(c.Key(s.key("board-mine"))).Shrink(0).Label(mineLbl)
+			mb.Children(func() {
+				ink := p.MutedForeground
+				if st.mine {
+					ink = p.Primary
+				}
+				ui.Text(c, mineLbl).FontSize(textXs).TextColor(ink)
+			})
+			if mb.Clicked() {
+				st.mine = !st.mine
+			}
+			ui.Text(c, map[bool]string{true: fmt.Sprintf("我的 %d 条（已载 %d / 共 %d）", shownN, st.loaded, data.Total),
+				false: fmt.Sprintf("已加载 %d / 共 %d 条", st.loaded, data.Total)}[st.mine]).
 				FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			ui.Button(c, "刷新").Key(s.key("board-refresh")).Shrink(0).
 				OnClick(func() { a.cosboardFetch(s) })
 		})
 		if len(cols) == 0 || len(data.Instances) == 0 {
 			cosEmptyLine(c, p, "暂无流程实例")
+			return
+		}
+		if st.mine && shownN == 0 {
+			cosEmptyLine(c, p, "已加载的这批里没有分给你的实例（按 owner_account 对账号；可以关掉「我的」看全部，或点刷新/加载本列更多）")
 			return
 		}
 		// 列带（横向排开；窄窗挤就挤——卡是文字列，不断行）。
