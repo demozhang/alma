@@ -799,7 +799,8 @@ func (a *App) cosMutateState(s *cosPanel, fn func()) {
 }
 
 func (a *App) cosDoLogin(s *cosPanel) {
-	email, pass := s.emailIn, s.passIn
+	// 去掉复制/输入法带入的首尾空白（2026-12-28 Web 登录 401 排查：尾随空格/换行会造成密码不匹配）。
+	email, pass := strings.TrimSpace(s.emailIn), strings.TrimSpace(s.passIn)
 	a.cosMutateState(s, func() { s.loading, s.err = true, "" })
 	go func() {
 		err := s.client.login(email, pass)
