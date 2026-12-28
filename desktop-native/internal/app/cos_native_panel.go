@@ -97,8 +97,14 @@ func (a cosApproval) describe() string {
 		// 这里给出「清理待删除快照 · N 条 · 批次 x/y」；完整原因/清单见 facts/detail。
 		return cosPurgeTitles(a)
 	case strings.Contains(a.Action, "swap"):
+		if t := a.title(); t != "" && t != a.Action && t != "待批审批" {
+			return t
+		}
 		return "换车接替，待确认"
 	case strings.Contains(a.Action, "backfill") || strings.Contains(a.Action, "reconcile"):
+		if t := a.title(); t != "" && t != a.Action && t != "待批审批" {
+			return t
+		}
 		return "对账补漏，待确认"
 	case strings.Contains(a.Action, "schedule") || strings.Contains(a.Action, "dispatch"):
 		return "派车安排，待确认"
