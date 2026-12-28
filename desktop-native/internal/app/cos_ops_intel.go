@@ -394,6 +394,51 @@ func (a *App) cosOpsIntelContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	})
 }
 
+// cosObsCaseItem 解析 review-queue 条目：真实响应为 {case:{case_id,title,...}, materials:[...]}；
+// 兼容旧平铺结构（无 case 子对象时直接用条目本身）。
+func cosObsCaseItem(raw map[string]any) (map[string]any, []any) {
+	cs := raw
+	if inner, ok := raw["case"].(map[string]any); ok && inner != nil {
+		cs = inner
+	}
+	var mats []any
+	if m, ok := raw["materials"].([]any); ok {
+		mats = m
+	}
+	return cs, mats
+}
+
+// cosMapLines 把 map 渲染为 k=v 行（最多 max 行；嵌套值压成紧凑 JSON 截断）。
+func cosMapLines(m map[string]any, max int) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	for i := 0; i < len(keys); i++ {
+		for j := i + 1; j < len(keys); j++ {
+			if keys[j] < keys[i] {
+				keys[i], keys[j] = keys[j], keys[i]
+			}
+		}
+	}
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if max > 0 && len(out) >= max {
+			break
+		}
+		v := m[k]
+		switch x := v.(type) {
+		case nil:
+			out = append(out, k+"=—")
+		case string, bool, float64:
+			out = append(out, k+"="+cosSysStr(m, k))
+		default:
+			out = append(out, k+"="+cosWLCompact(x))
+		}
+	}
+	return out
+}
+
 func (a *App) cosOpsIntelObsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOpsIntelState, canWrite bool) {
 	if st.obsErr != "" {
 		ui.Text(c, st.obsErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
@@ -402,7 +447,10 @@ func (a *App) cosOpsIntelObsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 		ui.Text(c, st.obsNote).FontSize(textXs).TextColor(cosIndGreen(p)).Wrap()
 	}
 	if st.obsOverview != nil {
-		ui.Text(c, "总览："+cosWLCompact(st.obsOverview)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).MaxLines(4).Wrap()
+		ui.Text(c, "总览：").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
+		for _, line := range cosMapLines(st.obsOverview, 10) {
+			ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+		}
 	}
 	if canWrite {
 		if !st.cOpen {
@@ -462,10 +510,11 @@ func (a *App) cosOpsIntelObsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 		ui.Text(c, fmt.Sprintf("待判别/复核错例（%d 条）", len(st.obsQueue))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1)
 		ui.Button(c, "刷新").Key(s.key("obs-refresh")).Shrink(0).OnClick(func() { st.obsLoaded = false; a.cosOpsIntelLoadTab(s, "observability") })
 	})
-	for i, cs := range st.obsQueue {
+	for i, raw := range st.obsQueue {
 		if i >= 30 {
 			break
 		}
+		cs, mats := cosObsCaseItem(raw)
 		id := cosSysStr(cs, "case_id")
 		if id == "" {
 			id = cosSysStr(cs, "id")
@@ -473,6 +522,9 @@ func (a *App) cosOpsIntelObsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 		title := cosSysStr(cs, "title")
 		if title == "" {
 			title = id
+		}
+		if title == "" {
+			title = fmt.Sprintf("错例 #%d", i+1)
 		}
 		ui.Column(c.Key("obs-case-"+id)).FillWidth().Padding(8).Margin(0, 0, 5, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
 			ui.Text(c, title).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
@@ -485,6 +537,9 @@ func (a *App) cosOpsIntelObsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 			ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			if sym := cosSysStr(cs, "symptom"); sym != "" {
 				ui.Text(c, "症状："+sym).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
+			}
+			if len(mats) > 0 {
+				ui.Text(c, fmt.Sprintf("证据材料 %d 项", len(mats))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 			}
 			if !canWrite || id == "" {
 				return
@@ -624,7 +679,10 @@ func (a *App) cosOpsIntelHealthTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 		ui.Text(c, "模型用量读取失败："+st.usageErr).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
 	}
 	if st.usage != nil {
-		ui.Text(c, "模型用量（近 7 天）："+cosWLCompact(st.usage)).FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).MaxLines(6).Wrap()
+		ui.Text(c, "模型用量（近 7 天）：").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 0, 0)
+		for _, line := range cosMapLines(st.usage, 12) {
+			ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+		}
 	}
 	ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
 		ui.Button(c, "刷新").Key(s.key("oi-health-refresh")).Shrink(0).OnClick(func() { st.hLoaded = false; a.cosOpsIntelLoadTab(s, "health") })

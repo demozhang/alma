@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestCosOpsIntelClients(t *testing.T) {
@@ -80,5 +83,40 @@ func TestCosOpsIntelClients(t *testing.T) {
 	}
 	if len(paths) != 9 {
 		t.Fatalf("paths=%v", paths)
+	}
+}
+
+func TestCosObsReviewQueueNested(t *testing.T) {
+	raw := map[string]any{"case": map[string]any{"case_id": "OBS-1", "title": "字段值错误", "status": "new", "symptom": "金额不对"}, "materials": []any{map[string]any{"id": "M1"}, map[string]any{"id": "M2"}}}
+	cs, mats := cosObsCaseItem(raw)
+	if cosSysStr(cs, "case_id") != "OBS-1" || cosSysStr(cs, "title") != "字段值错误" || len(mats) != 2 {
+		t.Fatalf("nested cs=%v mats=%v", cs, mats)
+	}
+	flat := map[string]any{"case_id": "OBS-2", "title": "平铺"}
+	cs2, mats2 := cosObsCaseItem(flat)
+	if cosSysStr(cs2, "case_id") != "OBS-2" || len(mats2) != 0 {
+		t.Fatalf("flat cs=%v", cs2)
+	}
+	lines := cosMapLines(map[string]any{"status": "ok", "count": float64(3), "nested": map[string]any{"a": 1}}, 10)
+	joined := strings.Join(lines, "|")
+	if !strings.Contains(joined, "status=ok") || !strings.Contains(joined, "count=3") || !strings.Contains(joined, "nested=") {
+		t.Fatalf("lines=%v", lines)
+	}
+}
+
+func TestCosObsReviewQueueRenderNested(t *testing.T) {
+	st := &cosOpsIntelState{obsLoaded: true, obsQueue: []map[string]any{
+		{"case": map[string]any{"case_id": "OBS-1", "title": "字段值错误", "status": "new", "severity": "high", "symptom": "金额不对"}, "materials": []any{map[string]any{"id": "M1"}, map[string]any{"id": "M2"}}},
+	}}
+	panel := &cosPanel{client: &cosClient{role: "owner"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(900).Children(func() { (&App{}).cosOpsIntelObsTab(c, panel, themeLightForTest(), st, true) })
+	}, 920, 700)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"OBS-1", "字段值错误", "症状：金额不对", "证据材料 2 项", "人工判别", "独立复核"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("nested queue render missing %q; texts=%q", want, texts)
+		}
 	}
 }
