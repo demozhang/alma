@@ -69,3 +69,16 @@ func TestCosAlertMention(t *testing.T) {
 		t.Fatalf("no owner must not @ anyone: %q", d)
 	}
 }
+
+func TestCosWbVerdictApprove(t *testing.T) {
+	for _, v := range []string{"建议：批准", "建议：通过", "验收", "同意"} {
+		if !cosWbVerdictApprove(v) {
+			t.Fatalf("%q should be approve-direction", v)
+		}
+	}
+	for _, v := range []string{"建议：驳回", "驳回", "需核对", "", "催"} {
+		if cosWbVerdictApprove(v) {
+			t.Fatalf("%q must not be auto-approve", v)
+		}
+	}
+}
