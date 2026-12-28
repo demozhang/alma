@@ -305,6 +305,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosMyWorkContent(c, s, p)
 					case cosSecFollow:
 						a.cosFollowContent(c, s, p)
+					case cosSecAI:
+						a.cosAIContent(c, s, p)
 					case cosSecTodo:
 						a.cosTodoContent(c, s, p)
 					case cosSecMentions:
@@ -394,6 +396,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecWork, label: "今日工作"},
 		// 跟单工作台（2026-12-28）：每单下一步/负责人/下次跟进/上次联系/证据 + 客户/父单聚合（盛包专属，随订单数据源裁剪）。
 		{sec: cosSecFollow, label: "跟单"},
+		// 小诺 AI 助手中心（2026-12-28）：平台业务助手目录 + 岗位白名单只读对话 + 我的助手安装。
+		{sec: cosSecAI, label: "AI 助手"},
 		{sec: cosSecBrief, label: "今日运营"},
 		{sec: cosSecAlerts, label: "异常", badge: ab},
 		{sec: cosSecOrders, label: "订单"},

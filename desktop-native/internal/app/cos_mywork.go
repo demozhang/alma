@@ -1131,6 +1131,9 @@ func (a *App) cosMyWorkPlanSection(c *ui.Context, s *cosPanel, p *theme.Palette,
 	}
 	a.cosMyWorkSection(c, p, "7 日交付计划", plan.FromDay+" → "+plan.ToDay+" · 未终态 "+itoa(plan.OpenOrders)+" 单")
 	a.cosMyWorkCard(c, p, func() {
+		if cosPlanRsGet().ext != "" {
+			a.cosPlanRsCard(c, s, p)
+		}
 		ui.Text(c, fmt.Sprintf("7 天计划：拣货 %d · 发货 %d 单（按计划日；不含终态）", plan.Totals.Pick, plan.Totals.Ship)).
 			FontSize(textXs).TextColor(p.Foreground).Wrap()
 		if plan.Overdue.PickCount > 0 || plan.Overdue.ShipCount > 0 {
@@ -1179,6 +1182,14 @@ func (a *App) cosMyWorkPlanSection(c *ui.Context, s *cosPanel, p *theme.Palette,
 					line += " · 计划发货"
 				}
 				ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 0).MaxLines(1).Ellipsis("…")
+				role := strings.ToLower(strings.TrimSpace(s.client.role))
+				if smp.Via == "ship" && smp.ExternalID != "" && (role == "owner" || role == "ops") {
+					rb := ui.ButtonBase(c.Key(s.key("plan-rs-open-" + smp.ExternalID + "-" + day.Day))).Shrink(0).Label("改期")
+					rb.Children(func() { ui.Text(c, "改期（计划发货日）").FontSize(textXs).TextColor(p.Primary) })
+					if rb.Clicked() {
+						a.cosPlanRsOpen(s, smp, day.Day)
+					}
+				}
 			}
 		}
 		if plan.NoPickDate > 0 || plan.NoShipDate > 0 {

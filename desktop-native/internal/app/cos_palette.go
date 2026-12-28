@@ -37,6 +37,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		{"wb", "工作台", func() { a.cosEnterSection(s, cosSecWorkbench) }},
 		{"mywork", "今日工作（角色进展/明日计划/重点订单）", func() { a.cosEnterSection(s, cosSecWork) }},
 		{"follow", "跟单工作台（跟单记录/客户聚合）", func() { a.cosEnterSection(s, cosSecFollow) }},
+		{"ai", "小诺 AI 助手（业务助手目录与只读对话）", func() { a.cosEnterSection(s, cosSecAI) }},
 		{"brief", "今日运营", func() { a.cosEnterSection(s, cosSecBrief) }},
 		{"alerts", "异常（报警通知）", func() { a.cosEnterSection(s, cosSecAlerts) }},
 		{"orders", "订单（订单监控）", func() { a.cosEnterSection(s, cosSecOrders) }},
