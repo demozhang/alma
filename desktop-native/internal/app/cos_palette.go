@@ -41,6 +41,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		{"brief", "今日运营", func() { a.cosEnterSection(s, cosSecBrief) }},
 		{"alerts", "异常（报警通知）", func() { a.cosEnterSection(s, cosSecAlerts) }},
 		{"rules", "业务规则（只读清单/详情）", func() { a.cosEnterRules(s, "") }},
+		{"sources", "数据源与同步状态（只读）", func() { a.cosEnterSection(s, cosSecSources) }},
 		{"orders", "订单（订单监控）", func() { a.cosEnterSection(s, cosSecOrders) }},
 		{"kpi", "分析 · 运营 KPI", func() { a.cosEnterSection(s, cosSecKPI) }},
 		{"learning", "分析 · 学习闭环", func() { a.cosEnterSection(s, cosSecLearning) }},

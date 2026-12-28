@@ -1,0 +1,610 @@
+package app
+
+// 数据源与同步状态（只读原生页，2026-12-29 统一 Web 页面切片 #2）。
+//
+// 数据源与旧控制台「应用插件」同源（只读 GET，不新增写口、不触发同步）：
+//   GET /v1/tenants/{t}/app-plugins                         → 插件清单
+//   GET /v1/tenants/{t}/app-plugins/{id}/status             → 发布/新鲜/对账/认证/自动同步
+//   GET /v1/tenants/{t}/app-plugins/{id}/sync-state         → 各对象最近同步/完整扫描/不完整原因
+//   GET /v1/tenants/{t}/app-plugins/{id}/batches?limit=5    → 最近同步批次 + 对齐报告
+//   GET /v1/tenants/{t}/ops/health                          → 最近 24h 调度运行健康
+//
+// 红线：只读；配置/凭据不落客户端（Plugin 结构不解析 config），同步/改配置/重跑走旧控制台。
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const cosSecSources = "sources"
+
+// ---- 接口模型（按本地 8010 实测响应字段）----
+
+type cosDataPlugin struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Icon        string `json:"icon"`
+	Description string `json:"description"`
+	PluginType  string `json:"plugin_type"`
+	AccessMode  string `json:"access_mode"`
+	Status      string `json:"status"`
+	DataURL     string `json:"data_url"`
+	ActionsURL  string `json:"actions_url"`
+	UpdatedAt   string `json:"updated_at"`
+	// 注意：不解析 config（可能含 engine_token/secret）；本页不展示凭据。
+}
+
+type cosDataSourceAuth struct {
+	Known    bool   `json:"known"`
+	OK       *bool  `json:"ok"`
+	Detail   string `json:"detail"`
+	ProbedAt string `json:"probed_at"`
+}
+
+type cosDataAutoSync struct {
+	Enabled         bool `json:"enabled"`
+	IntervalSeconds int  `json:"interval_seconds"`
+}
+
+type cosDataPluginStatus struct {
+	PluginID                string            `json:"plugin_id"`
+	Published               bool              `json:"published"`
+	DataFresh               bool              `json:"data_fresh"`
+	Reconciled              bool              `json:"reconciled"`
+	Auth                    cosDataSourceAuth `json:"auth"`
+	LastSyncAt              string            `json:"last_sync_at"`
+	LastCompleteScanAt      string            `json:"last_complete_scan_at"`
+	CompleteWatermarkFrozen bool              `json:"complete_watermark_frozen"`
+	DataFreshWindowHours    int               `json:"data_fresh_window_hours"`
+	AutoSync                *cosDataAutoSync  `json:"auto_sync"`
+}
+
+type cosDataSyncObject struct {
+	ObjectType         string `json:"object_type"`
+	LastSyncAt         string `json:"last_sync_at"`
+	LastCompleteScanAt string `json:"last_complete_scan_at"`
+	IncompleteReason   string `json:"incomplete_reason"`
+}
+
+type cosDataSyncState struct {
+	LastSyncAt              string              `json:"last_sync_at"`
+	LastCompleteScanAt      string              `json:"last_complete_scan_at"`
+	CompleteWatermarkFrozen bool                `json:"complete_watermark_frozen"`
+	LastIncompleteReason    string              `json:"last_incomplete_reason"`
+	Objects                 []cosDataSyncObject `json:"objects"`
+}
+
+type cosDataBatchReport struct {
+	TotalRows       int     `json:"total_rows"`
+	AlignedRows     int     `json:"aligned_rows"`
+	MissingIDRows   int     `json:"missing_id_rows"`
+	DuplicateIDRows int     `json:"duplicate_id_rows"`
+	UnmappedCount   int     `json:"unmapped_count"`
+	CoveragePct     float64 `json:"coverage_pct"`
+}
+
+type cosDataBatch struct {
+	ID               string              `json:"id"`
+	ObjectType       string              `json:"object_type"`
+	Status           string              `json:"status"`
+	IncompleteReason string              `json:"incomplete_reason"`
+	TotalRows        int                 `json:"total_rows"`
+	AlignedRows      int                 `json:"aligned_rows"`
+	Report           *cosDataBatchReport `json:"report"`
+	CreatedAt        string              `json:"created_at"`
+}
+
+type cosDataBatchesResp struct {
+	Count   int            `json:"count"`
+	Batches []cosDataBatch `json:"batches"`
+}
+
+type cosDataJobHour struct {
+	OK     int `json:"ok"`
+	Failed int `json:"failed"`
+}
+
+type cosDataJob struct {
+	Job        string           `json:"job"`
+	Label      string           `json:"label"`
+	LastStatus string           `json:"last_status"`
+	LastError  string           `json:"last_error"`
+	LastRunAt  string           `json:"last_run_at"`
+	Runs24h    int              `json:"runs_24h"`
+	OK24h      int              `json:"ok_24h"`
+	Failed24h  int              `json:"failed_24h"`
+	Hourly     []cosDataJobHour `json:"hourly"`
+}
+
+type cosDataHealth struct {
+	WindowHours int          `json:"window_hours"`
+	Since       string       `json:"since"`
+	GeneratedAt string       `json:"generated_at"`
+	Jobs        []cosDataJob `json:"jobs"`
+	Notes       []string     `json:"notes"`
+}
+
+type cosDataPluginState struct {
+	Status  *cosDataPluginStatus
+	Sync    *cosDataSyncState
+	Batches *cosDataBatchesResp
+	Err     string
+}
+
+type cosSourceData struct {
+	Plugins   []cosDataPlugin
+	Per       map[string]*cosDataPluginState
+	Health    *cosDataHealth
+	HealthErr string
+}
+
+// ---- 拉取（按显式租户，换租户不串数据）----
+
+func (c *cosClient) cosTenantGetBytesFor(tenant, path string) ([]byte, error) {
+	tenant = strings.TrimSpace(tenant)
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	resp, err := c.do("GET", "/v1/tenants/"+url.PathEscape(tenant)+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		msg := ""
+		var pe struct {
+			Detail any    `json:"detail"`
+			Title  string `json:"title"`
+		}
+		if json.Unmarshal(body, &pe) == nil {
+			if s, ok := pe.Detail.(string); ok && strings.TrimSpace(s) != "" {
+				msg = s
+			} else if strings.TrimSpace(pe.Title) != "" {
+				msg = pe.Title
+			}
+		}
+		if msg == "" {
+			msg = fmt.Sprintf("拉取失败（HTTP %d）", resp.StatusCode)
+		}
+		return nil, cosErrf(resp.StatusCode, "%s", msg)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+}
+
+func cosDecodeSource[T any](b []byte) (T, error) {
+	var v T
+	err := json.Unmarshal(b, &v)
+	return v, err
+}
+
+// cosSourceDataFor 按租户拉一轮数据源状态（一页所需全部只读 GET）。
+func (c *cosClient) cosSourceDataFor(tenant string) (*cosSourceData, error) {
+	b, err := c.cosTenantGetBytesFor(tenant, "/app-plugins")
+	if err != nil {
+		return nil, err
+	}
+	pr, err := cosDecodeSource[struct {
+		Plugins []cosDataPlugin `json:"plugins"`
+	}](b)
+	if err != nil {
+		return nil, err
+	}
+	out := &cosSourceData{Plugins: pr.Plugins, Per: map[string]*cosDataPluginState{}}
+	for _, pl := range pr.Plugins {
+		st := &cosDataPluginState{}
+		base := "/app-plugins/" + url.PathEscape(pl.ID)
+		if b, err := c.cosTenantGetBytesFor(tenant, base+"/status"); err != nil {
+			st.Err = err.Error()
+		} else if v, derr := cosDecodeSource[cosDataPluginStatus](b); derr != nil {
+			st.Err = derr.Error()
+		} else {
+			st.Status = &v
+		}
+		if b, err := c.cosTenantGetBytesFor(tenant, base+"/sync-state"); err != nil {
+			if st.Err == "" {
+				st.Err = err.Error()
+			}
+		} else if v, derr := cosDecodeSource[cosDataSyncState](b); derr != nil {
+			if st.Err == "" {
+				st.Err = derr.Error()
+			}
+		} else {
+			st.Sync = &v
+		}
+		if b, err := c.cosTenantGetBytesFor(tenant, base+"/batches?limit=5"); err != nil {
+			if st.Err == "" {
+				st.Err = err.Error()
+			}
+		} else if v, derr := cosDecodeSource[cosDataBatchesResp](b); derr != nil {
+			if st.Err == "" {
+				st.Err = derr.Error()
+			}
+		} else {
+			st.Batches = &v
+		}
+		out.Per[pl.ID] = st
+	}
+	if b, err := c.cosTenantGetBytesFor(tenant, "/ops/health"); err != nil {
+		out.HealthErr = err.Error()
+	} else if h, derr := cosDecodeSource[cosDataHealth](b); derr != nil {
+		out.HealthErr = derr.Error()
+	} else {
+		out.Health = &h
+	}
+	return out, nil
+}
+
+// ---- 纯函数文案（测试靶）----
+
+func cosSourceObjectLabel(objectType string) string {
+	t := strings.TrimSpace(objectType)
+	if t == "" {
+		return "未分类（历史）"
+	}
+	return t
+}
+
+func cosSourceAutoSyncText(a *cosDataAutoSync) string {
+	if a == nil {
+		return "自动同步：未配置"
+	}
+	if !a.Enabled {
+		return "自动同步：未开启"
+	}
+	if a.IntervalSeconds > 0 {
+		return fmt.Sprintf("自动同步：开 · 每 %d 秒", a.IntervalSeconds)
+	}
+	return "自动同步：开"
+}
+
+func cosSourceAuthText(a cosDataSourceAuth) string {
+	if !a.Known {
+		return "认证：未探测"
+	}
+	if a.OK != nil && *a.OK {
+		out := "认证：正常"
+		if ts := strings.TrimSpace(a.ProbedAt); ts != "" {
+			out += " · 探测于 " + cosalertsTime(ts)
+		}
+		return out
+	}
+	out := "认证：失败"
+	if d := strings.TrimSpace(a.Detail); d != "" {
+		out += "（" + d + "）"
+	}
+	if ts := strings.TrimSpace(a.ProbedAt); ts != "" {
+		out += " · 探测于 " + cosalertsTime(ts)
+	}
+	return out
+}
+
+func cosSourceAccessLabel(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "read_only":
+		return "只读接入"
+	case "read_write":
+		return "读写接入"
+	case "":
+		return ""
+	default:
+		return mode
+	}
+}
+
+func cosSourceBatchStatusLabel(status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "success":
+		return "成功"
+	case "failed", "error":
+		return "失败"
+	case "running", "pending":
+		return "进行中"
+	case "":
+		return "未知"
+	default:
+		return status
+	}
+}
+
+func cosSourceBatchSummary(b cosDataBatch) string {
+	label := cosSourceBatchStatusLabel(b.Status)
+	if b.Report != nil && b.Report.TotalRows > 0 {
+		return fmt.Sprintf("%s · %d/%d 行 · %.1f%%", label, b.Report.AlignedRows, b.Report.TotalRows, b.Report.CoveragePct)
+	}
+	if b.TotalRows > 0 {
+		return fmt.Sprintf("%s · %d/%d 行", label, b.AlignedRows, b.TotalRows)
+	}
+	return label
+}
+
+func cosSourceJobStatusLabel(j cosDataJob) string {
+	st := strings.TrimSpace(j.LastStatus)
+	switch {
+	case strings.EqualFold(st, "ok"):
+		return "最近成功"
+	case st == "" && j.Failed24h == 0 && j.OK24h > 0:
+		return "最近成功"
+	case st == "":
+		return "暂无记录"
+	default:
+		return "最近失败"
+	}
+}
+
+// ---- 状态与拉取 ----
+
+type cossourcesState struct {
+	tenant   string
+	fetching bool
+	loading  bool
+	err      string
+	data     *cosSourceData
+}
+
+var cossourceSt *cossourcesState
+
+func cossourceGetState() *cossourcesState {
+	if cossourceSt == nil {
+		cossourceSt = &cossourcesState{}
+	}
+	return cossourceSt
+}
+
+func (a *App) cossourcesEnsure(s *cosPanel) {
+	st := cossourceGetState()
+	cur, _ := s.client.tenantInfo()
+	if st.fetching || st.loading {
+		return
+	}
+	if st.data != nil && st.err == "" && st.tenant == cur {
+		return
+	}
+	a.cossourcesFetch(s)
+}
+
+func (a *App) cossourcesFetch(s *cosPanel) {
+	st := cossourceGetState()
+	if st.fetching {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if strings.TrimSpace(cur) == "" {
+		st.err = "未登录或没有可用租户"
+		return
+	}
+	st.fetching, st.loading, st.err = true, true, ""
+	go func() {
+		data, err := cosFetchRetry2(func() (*cosSourceData, error) { return s.client.cosSourceDataFor(cur) })
+		if err != nil && a.cosAuthGone(s, err) {
+			a.cosMutateState(s, func() { st.fetching, st.loading = false, false })
+			return
+		}
+		a.cosMutateState(s, func() {
+			st.fetching, st.loading = false, false
+			if err != nil {
+				st.tenant, st.err, st.data = cur, err.Error(), nil
+				return
+			}
+			st.tenant, st.data, st.err = cur, data, ""
+		})
+	}()
+}
+
+// ---- 视图 ----
+
+func (a *App) cossourcesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	st := cossourceGetState()
+	cur, _ := s.client.tenantInfo()
+	if !st.fetching && (st.tenant != cur || (st.data == nil && st.err == "")) {
+		a.cossourcesFetch(s)
+	}
+	if st.tenant == cur && st.err != "" {
+		ui.Column(c).Children(func() {
+			cosErrLine(c, p, st.err)
+			ui.Row(c).FillWidth().Padding(0, 12, 0, 0).Children(func() {
+				ui.Button(c, "重试").Key(s.key("sources-retry")).Shrink(0).OnClick(func() { a.cossourcesFetch(s) })
+			})
+		})
+		return
+	}
+	if st.data == nil || st.tenant != cur {
+		cosLoadingLine(c, p)
+		return
+	}
+	d := st.data
+	ui.Column(c.Key("cos-sources")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+			head := fmt.Sprintf("数据源与同步 · 插件 %d 个", len(d.Plugins))
+			if d.Health != nil && d.Health.WindowHours > 0 {
+				head += fmt.Sprintf(" · 调度窗口 %d 小时", d.Health.WindowHours)
+			}
+			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			if cosRoleCanManageConsole(s) {
+				ui.Button(c, "控制台管理").Key(s.key("sources-console")).Shrink(0).
+					OnClick(func() { a.OpenCosConsoleWindow() })
+			}
+		})
+		ui.Text(c, "只读：同步触发、插件配置、凭据与重跑请在旧控制台「应用插件」操作；本页只展示当前状态与最近记录。").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
+		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Padding(12).Children(func() {
+				if len(d.Plugins) == 0 {
+					cosEmptyLine(c, p, "本租户未安装应用插件（app-plugins 为空）。")
+				}
+				for _, pl := range d.Plugins {
+					a.cosSourcePluginCard(c, s, p, d, pl)
+				}
+				a.cosSourceHealthSection(c, p, d)
+			})
+		})
+	})
+}
+
+func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosSourceData, pl cosDataPlugin) {
+	ps := d.Per[pl.ID]
+	ui.Column(c.Key("cos-source-"+pl.ID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
+		Radius(radiusSm).Border(1, p.Border).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			icon := strings.TrimSpace(pl.Icon)
+			if icon == "" {
+				icon = "🧩"
+			}
+			ui.Text(c, icon+" "+strings.TrimSpace(pl.Name+" · "+pl.ID)).FontSize(textSm).FontWeight(600).
+				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if strings.EqualFold(pl.Status, "active") {
+				g2Badge(c, "启用", cosIndGreen(p), ui.Color{}, p.Border)
+			} else {
+				g2Badge(c, "停用", p.MutedForeground, ui.Color{}, p.Border)
+			}
+			if mode := cosSourceAccessLabel(pl.AccessMode); mode != "" {
+				g2Badge(c, mode, p.MutedForeground, ui.Color{}, p.Border)
+			}
+			if ps != nil && ps.Status != nil {
+				if ps.Status.DataFresh {
+					g2Badge(c, "数据新鲜", cosIndGreen(p), ui.Color{}, p.Border)
+				} else {
+					g2Badge(c, "数据不新鲜", cvIndAmber(p), ui.Color{}, p.Border)
+				}
+				if ps.Status.Reconciled {
+					g2Badge(c, "已对账", p.MutedForeground, ui.Color{}, p.Border)
+				}
+				if ps.Status.CompleteWatermarkFrozen {
+					g2Badge(c, "完整水位冻结", p.Destructive, ui.Color{}, p.Border)
+				}
+			}
+		})
+		if desc := strings.TrimSpace(pl.Description); desc != "" {
+			ui.Text(c, desc).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+		}
+		// 摘要行：类型 / 更新时间 / 自动同步 / 新鲜窗口。
+		meta := make([]string, 0, 4)
+		if v := strings.TrimSpace(pl.PluginType); v != "" {
+			meta = append(meta, "类型 "+v)
+		}
+		if v := strings.TrimSpace(pl.UpdatedAt); v != "" {
+			meta = append(meta, "更新 "+cosalertsTime(v))
+		}
+		if ps != nil && ps.Status != nil {
+			meta = append(meta, cosSourceAutoSyncText(ps.Status.AutoSync))
+			if ps.Status.DataFreshWindowHours > 0 {
+				meta = append(meta, fmt.Sprintf("新鲜窗口 %d 小时", ps.Status.DataFreshWindowHours))
+			}
+		}
+		if len(meta) > 0 {
+			ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
+		if ps != nil && ps.Status != nil {
+			lastSync := orDash(cosalertsTime(strings.TrimSpace(ps.Status.LastSyncAt)))
+			lastComplete := orDash(cosalertsTime(strings.TrimSpace(ps.Status.LastCompleteScanAt)))
+			ui.Text(c, "最近同步 "+lastSync+" · 最近完整扫描 "+lastComplete).FontSize(textXs).
+				TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			auth := cosSourceAuthText(ps.Status.Auth)
+			authInk := p.MutedForeground
+			if ps.Status.Auth.Known && (ps.Status.Auth.OK == nil || !*ps.Status.Auth.OK) {
+				authInk = p.Destructive
+			}
+			ui.Text(c, auth).FontSize(textXs).TextColor(authInk).Margin(3, 0, 0, 0).Wrap()
+		}
+		if ps != nil && ps.Err != "" {
+			ui.Text(c, "部分状态读取失败："+ps.Err).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
+		}
+		// 对象同步状态（sync-state.objects）。
+		if ps != nil && ps.Sync != nil {
+			ui.Text(c, fmt.Sprintf("对象同步状态 · %d 项", len(ps.Sync.Objects))).FontSize(textXs).
+				TextColor(p.MutedForeground).Margin(8, 0, 2, 0)
+			if reason := strings.TrimSpace(ps.Sync.LastIncompleteReason); reason != "" {
+				ui.Text(c, "最近一次不完整原因："+reason).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
+			}
+			if len(ps.Sync.Objects) == 0 {
+				ui.Text(c, "暂无对象同步记录（该插件可能不走对象同步）。").FontSize(textXs).
+					TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			}
+			for _, ob := range ps.Sync.Objects {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+					ui.Text(c, cosSourceObjectLabel(ob.ObjectType)).FontSize(textXs).TextColor(p.Foreground).
+						Shrink(0).Width(122).MaxLines(1).Ellipsis("…")
+					line := "同步 " + orDash(cosalertsTime(strings.TrimSpace(ob.LastSyncAt))) +
+						" · 完整 " + orDash(cosalertsTime(strings.TrimSpace(ob.LastCompleteScanAt)))
+					ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+					if strings.TrimSpace(ob.IncompleteReason) != "" {
+						g2Badge(c, "不完整", cvIndAmber(p), ui.Color{}, p.Border)
+					}
+				})
+				if r := strings.TrimSpace(ob.IncompleteReason); r != "" {
+					ui.Text(c, "　原因："+r).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(1, 0, 0, 0).Wrap()
+				}
+			}
+		}
+		// 最近同步批次（batches?limit=5）。
+		if ps != nil && ps.Batches != nil {
+			ui.Text(c, fmt.Sprintf("最近同步批次（共 %d 批，显示最近 %d 批）", ps.Batches.Count, len(ps.Batches.Batches))).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 2, 0)
+			if len(ps.Batches.Batches) == 0 {
+				ui.Text(c, "暂无同步批次记录。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+			}
+			for _, b := range ps.Batches.Batches {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+					ui.Text(c, strings.TrimSpace(b.ID)+" · "+cosSourceObjectLabel(b.ObjectType)).FontSize(textXs).
+						TextColor(p.Foreground).Shrink(0).MaxLines(1)
+					ui.Text(c, cosSourceBatchSummary(b)).FontSize(textXs).TextColor(p.MutedForeground).
+						Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+					ui.Text(c, orDash(cosalertsTime(strings.TrimSpace(b.CreatedAt)))).FontSize(textXs).
+						TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				})
+				if r := strings.TrimSpace(b.IncompleteReason); r != "" {
+					ui.Text(c, "　不完整原因："+r).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(1, 0, 0, 0).Wrap()
+				}
+			}
+		}
+	})
+}
+
+func (a *App) cosSourceHealthSection(c *ui.Context, p *theme.Palette, d *cosSourceData) {
+	if strings.TrimSpace(d.HealthErr) != "" {
+		ui.Text(c, "调度健康读取失败："+d.HealthErr).FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 2, 0).Wrap()
+		return
+	}
+	h := d.Health
+	if h == nil {
+		return
+	}
+	ui.Text(c, fmt.Sprintf("调度健康 · 最近 %d 小时 · %d 个任务", h.WindowHours, len(h.Jobs))).
+		FontSize(textXs).TextColor(p.MutedForeground).Margin(10, 0, 2, 0)
+	if len(h.Jobs) == 0 {
+		ui.Text(c, "最近窗口内没有调度运行记录。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+	}
+	for _, j := range h.Jobs {
+		ui.Column(c.Key("cos-source-job-"+j.Job)).FillWidth().Padding(8).Margin(0, 0, 6, 0).
+			Radius(radiusSm).Border(1, p.Border).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				label := strings.TrimSpace(j.Label)
+				if label == "" {
+					label = strings.TrimSpace(j.Job)
+				}
+				ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+				if j.Failed24h > 0 || (j.LastStatus != "" && !strings.EqualFold(j.LastStatus, "ok")) {
+					g2Badge(c, cosSourceJobStatusLabel(j), p.Destructive, ui.Color{}, p.Border)
+				} else {
+					g2Badge(c, cosSourceJobStatusLabel(j), cosIndGreen(p), ui.Color{}, p.Border)
+				}
+			})
+			ui.Text(c, fmt.Sprintf("24h 运行 %d · 成功 %d · 失败 %d · 最近运行 %s",
+				j.Runs24h, j.OK24h, j.Failed24h, orDash(cosalertsTime(strings.TrimSpace(j.LastRunAt))))).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			if e := strings.TrimSpace(j.LastError); e != "" {
+				ui.Text(c, "最近错误："+e).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
+			}
+		})
+	}
+	if len(h.Notes) > 0 {
+		ui.Text(c, strings.Join(h.Notes, "；")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 2, 0).Wrap()
+	}
+}
