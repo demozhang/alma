@@ -392,6 +392,8 @@ func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap 
 			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 				if s.client != nil && !s.client.cosCanDecide() {
 					ui.Text(c, "只读账号 · 仅查看").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+				} else if s.client != nil && !s.client.cosCanDecideApproval(*ap) {
+					ui.Text(c, "不在你的审批分工 · 仅查看").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 				} else if expired {
 					ui.Text(c, "已过期只读").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 				} else {
@@ -701,6 +703,8 @@ func (a *App) cosWbFocusApproval(c *ui.Context, s *cosPanel, p *theme.Palette, a
 		ui.Row(c).FillWidth().Margin(10, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 			if s.client != nil && !s.client.cosCanDecide() {
 				ui.Text(c, "只读账号 · 仅查看").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			} else if s.client != nil && !s.client.cosCanDecideApproval(*ap) {
+				ui.Text(c, "不在你的审批分工 · 仅查看").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if !expired {
 				ui.PrimaryButton(c, "批准").Key(s.key("wb-fc-ap-ok-" + ap.ID)).Shrink(0).
 					OnClick(func() { a.cosDecide(s, ap.ID, true) })
