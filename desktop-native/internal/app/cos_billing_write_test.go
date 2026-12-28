@@ -9,7 +9,13 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
+
+func themeLightForTest() *theme.Palette { return theme.Light() }
 
 func TestCosBillingRuleBodies(t *testing.T) {
 	body, err := cosBillingRuleBody(map[string]string{
@@ -134,5 +140,61 @@ func TestCosEdipBody(t *testing.T) {
 	}
 	if _, err := cosEdipBody(item, map[string]string{"effective_from": "2026-12-01", "scope": "global", "per_km_yuan": "x"}, true); err == nil {
 		t.Error("bad number should fail")
+	}
+}
+
+func TestCosEdipPutPathAndBillingRulesRender(t *testing.T) {
+	var gotPath string
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.Method + " " + r.URL.Path
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"ok":true,"rule":{"id":5}}`)
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client()}
+	item := map[string]any{"tiers_json": []any{"t1"}, "components_json": map[string]any{"c": 1}}
+	fields := map[string]string{"scope": "global", "rule_type": "per_km", "effective_from": "2026-12-01", "per_km_yuan": "2"}
+	body, err := cosEdipBody(item, fields, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.cosBillingPutFor("TEN-X", "/reconcile/billing-rules/edip/5", body); err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "PUT /v1/tenants/TEN-X/reconcile/billing-rules/edip/5" {
+		t.Fatalf("path=%s", gotPath)
+	}
+	if gotBody["tiers_json"] == nil || gotBody["components_json"] == nil || gotBody["effective_from"] != "2026-12-01" || gotBody["enabled"] != true {
+		t.Fatalf("body=%v", gotBody)
+	}
+
+	// 渲染级防回退：billing-rules/customer-pricing-rules/EDIP v2 显示编辑按钮，ETL 只读。
+	p := themeLightForTest()
+	sources := []cosBillingSource{
+		{ID: "billing-rules", Kind: "billing-rules", Label: "车辆计费规则", Count: 1, Items: []map[string]any{{"id": float64(1), "name": "车规A", "rule_type": "per_km"}}},
+		{ID: "customer-pricing-rules", Kind: "customer-pricing-rules", Label: "客户计费规则", Count: 1, Items: []map[string]any{{"id": float64(2), "name": "客规B", "mode": "per_km", "enabled": true}}},
+		{ID: "edip-pricing-rules", Kind: "edip-pricing-rules", Label: "EDIP · 定价规则", Count: 2, Items: []map[string]any{
+			{"id": float64(5), "source_table": "v2", "rule_type": "per_km", "scope": "global"},
+			{"id": float64(6), "source_table": "etl", "rule_type": "per_km", "scope": "global"},
+		}},
+	}
+	panel := &cosPanel{client: &cosClient{role: "owner"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(900).Children(func() {
+			(&App{}).cosBillingRulesSection(c, panel, p, &cosbillingState{}, sources)
+		})
+	}, 920, 900)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"车规A", "客规B", "EDIP · 定价规则", "编辑", "ETL 同步规则（etl）只读"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("render missing %q; texts=%q", want, texts)
+		}
+	}
+	if strings.Count(texts, "编辑") < 3 {
+		t.Errorf("expected edit buttons for billing/cpr/EDIP v2, texts=%q", texts)
 	}
 }
