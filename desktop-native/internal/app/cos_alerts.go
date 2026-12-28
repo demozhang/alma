@@ -454,6 +454,7 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 		// 行4：右下小钮（常显）：看订单 ▾（命中该规则的订单下钻，前端筛）+ 建议调整
 		// （规则提案，走既有审批线）+ 去处理（R4/R5 跳订单）。
 		ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Justify(ui.End).Children(func() {
+			a.cosAlertMentionBtn(c, s, p, r)
 			a.cosRuleOrdersBtn(c, s, p, r.Rule)
 			a.cosSuggestBtn(c, s, p, "alert-"+r.Rule, r.Rule, r.Rule+" "+r.Title)
 			if jump := cosAskRuleJump(r.Rule); jump != "" {
@@ -472,6 +473,8 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 		})
 		// 建议调整小表单（open 才画）：① 为什么 ② 改成什么 → 提交建议。
 		a.cosSuggestForm(c, s, p, "alert-"+r.Rule, r.Rule)
+		// 一键催办（open 才画）：@负责人 → 发 #订单·履约。
+		a.cosAlertMentionPanel(c, s, p, r)
 	})
 	// 「看订单 ▾」展开区（open 才画）：命中该规则的订单（前端按 rule_hits 筛）+ 单笔生命周期。
 	a.cosRuleOrdersSection(c, s, p, r.Rule)
@@ -595,4 +598,129 @@ func orDash(s string) string {
 		return "—"
 	}
 	return s
+}
+
+// ---- 异常卡「一键催办」（创始人 2026-12-28：客户端方便运营一键操作 ①）----
+//
+// 抽到该规则卡上一个「一键催办」→ 草稿（@负责人 + 规则 + 命中数）→ 确认发送 →
+// POST /slack/channels/orders/messages（#订单·履约；与看板 @催办同一接口，人点才发）。
+
+// cosAlertMentionRole 规则 owner 文字 → 频道 @ 的账号显示名（成员目录实测：
+// 盛包运营履约 / 盛包仓管 / 盛包供应经理 / 盛包财务 / 盛包数据运维；运营+司机 → 盛包运营履约）。
+func cosAlertMentionRole(owner string) []string {
+	m := map[string]string{
+		"运营履约": "盛包运营履约", "仓管": "盛包仓管", "供应经理": "盛包供应经理",
+		"财务": "盛包财务", "数据运维": "盛包数据运维", "运营+司机": "盛包运营履约",
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range strings.Split(owner, "/") {
+		if a := m[strings.TrimSpace(p)]; a != "" && !seen[a] {
+			seen[a] = true
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// cosAlertMentionDraft 一键催办草稿（纯函数，测试靶）。
+func cosAlertMentionDraft(r cosAlertRule) string {
+	var at []string
+	for _, t := range cosAlertMentionRole(r.Owner) {
+		at = append(at, "@"+t)
+	}
+	prefix := strings.Join(at, " ")
+	if prefix != "" {
+		prefix += " "
+	}
+	return prefix + "请跟进：" + r.Rule + " " + r.Title + " · 命中 " + itoa(r.Count) + " 条（负责人 " + orDash(r.Owner) + "）—— 承诺 OS 异常"
+}
+
+type cosAlertMention struct {
+	open   bool
+	inited bool
+	text   string
+	busy   bool
+	err    string
+}
+
+var cosAlertMentionSt = map[string]*cosAlertMention{}
+
+func cosAlertMentionOf(rule string) *cosAlertMention {
+	m := cosAlertMentionSt[rule]
+	if m == nil {
+		m = &cosAlertMention{}
+		cosAlertMentionSt[rule] = m
+	}
+	return m
+}
+
+func (a *App) cosAlertMentionBtn(c *ui.Context, s *cosPanel, p *theme.Palette, r cosAlertRule) {
+	if s.client == nil || !s.client.cosCanOperate() {
+		return
+	}
+	m := cosAlertMentionOf(r.Rule)
+	lbl := "一键催办"
+	if m.open {
+		lbl = "收起催办"
+	}
+	b := ui.ButtonBase(c.Key(s.key("alerts-mention-" + r.Rule))).Shrink(0).Label(lbl)
+	b.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
+	if b.Clicked() {
+		m.open = !m.open
+		m.err = ""
+		if m.open && !m.inited {
+			m.text, m.inited = cosAlertMentionDraft(r), true
+		}
+	}
+}
+
+func (a *App) cosAlertMentionPanel(c *ui.Context, s *cosPanel, p *theme.Palette, r cosAlertRule) {
+	m := cosAlertMentionOf(r.Rule)
+	if !m.open {
+		return
+	}
+	ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.TextInput(c.Key(s.key("alerts-mention-text-"+r.Rule)), &m.text).Grow(1).MinWidth(0).
+				Placeholder("要发到 #订单·履约 的催办消息")
+			if m.busy {
+				ui.Text(c, "发送中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			} else {
+				gb := ui.PrimaryButton(c, "确认发送").Key(s.key("alerts-mention-send-" + r.Rule))
+				gb.Shrink(0)
+				if gb.Clicked() {
+					text := strings.TrimSpace(m.text)
+					if text == "" {
+						m.err = "消息不能为空"
+					} else {
+						m.busy, m.err = true, ""
+						client := s.client
+						go func() {
+							err := client.cosBoardPostMessage("orders", text)
+							a.cosMutateState(s, func() {
+								m.busy = false
+								if err != nil {
+									m.err = err.Error()
+									return
+								}
+								m.open, m.inited, m.text = false, false, ""
+								s.note = "已发到 #订单·履约（" + r.Rule + " 一键催办）"
+							})
+						}()
+					}
+				}
+			}
+			cb := ui.ButtonBase(c.Key(s.key("alerts-mention-cancel-" + r.Rule))).Shrink(0).Label("取消")
+			cb.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
+			if cb.Clicked() {
+				m.open = false
+			}
+		})
+		ui.Text(c, "发到 #订单·履约 · 发布人=你（人点才发）").FontSize(textXs).
+			TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1)
+		if m.err != "" {
+			ui.Text(c, m.err).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		}
+	})
 }

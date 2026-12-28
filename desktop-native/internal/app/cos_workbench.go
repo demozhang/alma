@@ -271,6 +271,8 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	}
 
 	a.cosWbChips(c, s, p, counts)
+	// ③ 一键批准：诊断=可直接批 且 建议方向=批准类 的审批（人点 + 确认）。
+	a.cosWbBulkApproveBar(c, s, p)
 
 	st := cosapprUI()
 	shown := 0
@@ -806,4 +808,119 @@ func (a *App) cosWbGroupCard(c *ui.Context, s *cosPanel, p *theme.Palette, g cos
 			a.cosWbTodoRow(c, s, p, it, badge, col)
 		}
 	}
+}
+
+// ---- ③ 工作台「可直接批 N 张 → 一键批准」（创始人 2026-12-28 一键操作 ③）----
+//
+// 只挑「诊断=可直接批（cosWbMatch auto）」且 verdict 是批准方向（含 批准/通过/同意/验收，
+// 不含 驳回）的审批；人点 → 确认 → 逐张 client.decide(id, true, "一键批准（诊断=可直接批）")
+// → 汇总 toast + 重拉。owner 才显示（ops/viewer 无审批权限）。
+
+var (
+	cosWbBulkConfirm   bool
+	cosWbBulkApproving bool
+)
+
+// cosWbVerdictApprove 诊断 verdict 是否「批准方向」（不含 驳回）。纯函数，测试靶。
+func cosWbVerdictApprove(v string) bool {
+	if strings.Contains(v, "驳回") {
+		return false
+	}
+	for _, w := range []string{"批准", "通过", "同意", "验收"} {
+		if strings.Contains(v, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// cosWbAutoApproveList 工作台里可一键批准的审批（诊断=可直接批 且 批准方向）。
+func cosWbAutoApproveList(s *cosPanel) []cosApproval {
+	d := cosDiagGet()
+	var out []cosApproval
+	for _, ap := range s.approvals {
+		key := "ap-" + ap.ID
+		if !cosWbMatch("auto", key, false) {
+			continue
+		}
+		if !cosWbVerdictApprove(d.verdict[key]) {
+			continue
+		}
+		out = append(out, ap)
+	}
+	return out
+}
+
+func (a *App) cosWbBulkApproveBar(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if s.client == nil || !s.client.cosCanApprove() {
+		return
+	}
+	list := cosWbAutoApproveList(s)
+	if len(list) == 0 {
+		return
+	}
+	if cosWbBulkApproving {
+		ui.Text(c, "一键批准中…").FontSize(textXs).TextColor(p.MutedForeground).
+			Padding(0, 12, 4, 12).MaxLines(1)
+		return
+	}
+	if !cosWbBulkConfirm {
+		ui.Row(c).FillWidth().Shrink(0).Padding(0, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+			lbl := "一键批准「可直接批」" + itoa(len(list)) + " 张"
+			b := ui.ButtonBase(c.Key(s.key("wb-bulk-approve"))).Shrink(0).Label(lbl)
+			b.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
+			if b.Clicked() {
+				cosWbBulkConfirm = true
+			}
+		})
+		return
+	}
+	ui.Row(c).FillWidth().Shrink(0).Padding(0, 12, 4, 12).AlignItems(ui.Center).Gap(6).Children(func() {
+		ui.Text(c, "确认批准 "+itoa(len(list))+" 张？（诊断=可直接批且建议批准；理由「一键批准（诊断=可直接批）」）").
+			FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+		okb := ui.PrimaryButton(c, "确认批准").Key(s.key("wb-bulk-approve-ok"))
+		okb.Shrink(0)
+		if okb.Clicked() {
+			a.cosWbBulkApprove(s, list)
+		}
+		cb := ui.ButtonBase(c.Key(s.key("wb-bulk-approve-cancel"))).Shrink(0).Label("取消")
+		cb.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
+		if cb.Clicked() {
+			cosWbBulkConfirm = false
+		}
+	})
+}
+
+// cosWbBulkApprove 逐张批准（顺序；失败逐条报数；完成后重拉）。
+func (a *App) cosWbBulkApprove(s *cosPanel, list []cosApproval) {
+	if cosWbBulkApproving {
+		return
+	}
+	cosWbBulkApproving, cosWbBulkConfirm = true, false
+	client := s.client
+	todo := append([]cosApproval(nil), list...)
+	go func() {
+		okN, failN := 0, 0
+		firstErr := ""
+		for _, ap := range todo {
+			err := client.decide(ap.ID, true, "一键批准（诊断=可直接批）")
+			if err != nil {
+				failN++
+				if firstErr == "" {
+					firstErr = ap.ID + "：" + err.Error()
+				}
+				continue
+			}
+			okN++
+		}
+		a.cosMutateState(s, func() {
+			cosWbBulkApproving = false
+			if failN > 0 {
+				s.note = "一键批准：成功 " + itoa(okN) + " / 失败 " + itoa(failN) + "（" + firstErr + "）"
+			} else {
+				s.note = "一键批准完成：" + itoa(okN) + " 张"
+			}
+			a.cosRefreshMain(s)
+		})
+	}()
 }
