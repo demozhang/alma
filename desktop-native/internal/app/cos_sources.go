@@ -137,6 +137,8 @@ type cosDataPluginState struct {
 	Batches       *cosDataBatchesResp
 	Credential    *cosDataSourceCredential
 	CredentialErr string
+	WorkLedger    *cosWorkLedgerModeResp
+	WorkLedgerErr string
 	Err           string
 }
 
@@ -236,6 +238,11 @@ func (c *cosClient) cosSourceDataFor(tenant string) (*cosSourceData, error) {
 			st.CredentialErr = cerr.Error()
 		} else {
 			st.Credential = cs
+		}
+		if wl, werr := c.cosPluginWorkLedgerModeFor(tenant, pl.ID); werr != nil {
+			st.WorkLedgerErr = werr.Error()
+		} else {
+			st.WorkLedger = wl
 		}
 		out.Per[pl.ID] = st
 	}
@@ -358,6 +365,11 @@ type cossourcesState struct {
 	confirmSync string
 	pluginErr   map[string]string
 	pluginNote  map[string]string
+	wlMode      map[string]string
+	wlReason    map[string]*string
+	wlErr       map[string]string
+	wlNote      map[string]string
+	confirmMode map[string]bool
 }
 
 var cossourceSt *cossourcesState
@@ -409,6 +421,8 @@ func (a *App) cossourcesFetch(s *cosPanel) {
 			if changedTenant {
 				st.busyPlugin, st.confirmSync = "", ""
 				st.pluginErr, st.pluginNote = map[string]string{}, map[string]string{}
+				st.wlMode, st.wlReason, st.wlErr, st.wlNote = map[string]string{}, map[string]*string{}, map[string]string{}, map[string]string{}
+				st.confirmMode = map[string]bool{}
 			}
 			if st.pluginErr == nil {
 				st.pluginErr = map[string]string{}
@@ -537,6 +551,7 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		}
 		// 原生数据源动作（认证探测/手动同步 + 凭据状态）；写门槛 owner/ops 由服务端兜底。
 		a.cosSourceActions(c, s, p, pl, ps)
+		a.cosSourceWorkLedgerCard(c, s, p, pl, ps)
 		if ps != nil && ps.Err != "" {
 			ui.Text(c, "部分状态读取失败："+ps.Err).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
 		}

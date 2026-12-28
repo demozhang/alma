@@ -42,6 +42,51 @@ type cosSourceSyncResp struct {
 	IncompleteReason string `json:"incomplete_reason"`
 }
 
+func (c *cosClient) cosPluginWorkLedgerModeFor(tenant, pluginID string) (*cosWorkLedgerModeResp, error) {
+	var out cosWorkLedgerModeResp
+	path := "/app-plugins/" + url.PathEscape(pluginID) + "/work-ledger-mode"
+	if err := c.cosPluginGetJSONFor(tenant, path, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *cosClient) cosSetPluginWorkLedgerModeFor(tenant, pluginID, mode, reason string) (*cosWorkLedgerModeResp, error) {
+	var out cosWorkLedgerModeResp
+	tenant = strings.TrimSpace(tenant)
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	raw, err := json.Marshal(map[string]any{"mode": strings.TrimSpace(mode), "reason": strings.TrimSpace(reason)})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest("PUT", strings.TrimRight(c.base, "/")+"/v1/tenants/"+url.PathEscape(tenant)+"/app-plugins/"+url.PathEscape(pluginID)+"/work-ledger-mode", bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	ck := c.cookie
+	c.mu.Unlock()
+	if ck != "" {
+		req.Header.Set("Cookie", ck)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 400 {
+		return nil, cosRuleProposalError(resp.StatusCode, data)
+	}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *cosClient) cosPluginGetJSONFor(tenant, path string, out any) error {
 	b, err := c.cosTenantGetBytesFor(tenant, path)
 	if err != nil {
