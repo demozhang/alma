@@ -141,6 +141,12 @@ func (c *cosClient) cosShengbaoGet(path string) ([]byte, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
+	return c.cosShengbaoGetFor(tenant, path)
+}
+
+// cosShengbaoGetFor 按显式租户拉盛包插件 GET（换租户时旧请求不会串到新租户）。
+func (c *cosClient) cosShengbaoGetFor(tenant, path string) ([]byte, error) {
+	tenant = strings.TrimSpace(tenant)
 	if tenant == "" {
 		return nil, fmt.Errorf("未登录")
 	}
@@ -339,6 +345,13 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, fmt.Sprintf("报警 %d 类 · 通知 %d 条 · %s",
 				len(al.Alerts), len(wf.Notifications), cosalertsAgentLabel(wf))).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			// 业务规则只读清单/详情入口（原生页，写操作仍在旧控制台）。
+			rb := ui.ButtonBase(c.Key(s.key("alerts-rules-entry"))).Shrink(0).Radius(999).
+				Padding(3.25, 9.75).AlignItems(ui.Center).Label("业务规则")
+			rb.Children(func() { ui.Text(c, "业务规则").FontSize(textXs).TextColor(p.Primary) })
+			if rb.Clicked() {
+				a.cosEnterRules(s, "")
+			}
 			// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；逐卡有「问助手」。
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
@@ -573,12 +586,11 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 				}
 				a.cosSendToBoard(s, "跟进 "+r.Rule+" "+r.Title, detail, "alma://cos/alerts")
 			}
-			// 控制台规则详情（带上下文深链）：直接落控制台对应规则卡。
-			rd := ui.ButtonBase(c.Key(s.key("alerts-console-rule-" + r.Rule))).Shrink(0).Label("规则详情")
+			// 规则详情：原生规则页展开该条（写操作/完整管理仍可从规则页深链旧控制台）。
+			rd := ui.ButtonBase(c.Key(s.key("alerts-rule-detail-" + r.Rule))).Shrink(0).Label("规则详情")
 			rd.Children(func() { ui.Text(c, "规则详情").FontSize(textXs).TextColor(p.MutedForeground) })
 			if rd.Clicked() {
-				tid, _ := s.client.tenantInfo()
-				a.OpenCosConsoleAt("rule="+r.Rule, tid)
+				a.cosEnterRules(s, r.Rule)
 			}
 			a.cosSuggestBtn(c, s, p, "alert-"+r.Rule, r.Rule, r.Rule+" "+r.Title)
 			if jump := cosAskRuleJump(r.Rule); jump != "" {

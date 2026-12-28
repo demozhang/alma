@@ -124,6 +124,7 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 		// alerts 被裁则看板同裁，不再重复探一次。
 		if hidden[cosSecAlerts] {
 			hidden[cosSecBoard] = true
+			hidden[cosSecRules] = true // 业务规则与报警同数据源（盛包插件专属）
 		}
 		if _, err := s.client.mentions(100); cosAvailHiddenByErr(err) {
 			hidden[cosSecMentions] = true

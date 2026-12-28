@@ -40,6 +40,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		{"ai", "小诺 AI 助手（业务助手目录与只读对话）", func() { a.cosEnterSection(s, cosSecAI) }},
 		{"brief", "今日运营", func() { a.cosEnterSection(s, cosSecBrief) }},
 		{"alerts", "异常（报警通知）", func() { a.cosEnterSection(s, cosSecAlerts) }},
+		{"rules", "业务规则（只读清单/详情）", func() { a.cosEnterRules(s, "") }},
 		{"orders", "订单（订单监控）", func() { a.cosEnterSection(s, cosSecOrders) }},
 		{"kpi", "分析 · 运营 KPI", func() { a.cosEnterSection(s, cosSecKPI) }},
 		{"learning", "分析 · 学习闭环", func() { a.cosEnterSection(s, cosSecLearning) }},

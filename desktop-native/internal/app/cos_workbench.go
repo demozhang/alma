@@ -290,6 +290,15 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 				st.wbFocus, st.wbFocusKey = true, ""
 			}
 		}
+		// 业务规则只读入口（2026-12-29）：工作台头部直达规则清单/详情；写操作仍在旧控制台。
+		if curT, _ := s.client.tenantInfo(); !cosAvailHiddenFor(curT, cosSecRules) {
+			rb := ui.ButtonBase(c.Key("wb-rules-entry")).Shrink(0).Radius(999).Padding(3.25, 9.75).
+				AlignItems(ui.Center).Label("业务规则")
+			rb.Children(func() { ui.Text(c, "业务规则").FontSize(textXs).TextColor(p.MutedForeground) })
+			if rb.Clicked() {
+				a.cosEnterRules(s, "")
+			}
+		}
 		// 卸货确认（照片→审批）入口：工作台头部小按钮（创始人「这个最好能操作，要不来回跳转」）。
 		a.cosUnloadEntryBtn(c, s, p, "unload-entry-wb")
 		// 被裁掉盛包专属分区（今日运营/订单/KPI/报警）的租户：工作台头一行提示 + inline
