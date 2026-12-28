@@ -356,6 +356,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosNoticesContent(c, s, p)
 					case cosSecWorkspaceFiles:
 						a.cosWorkspaceFilesContent(c, s, p)
+					case cosSecProprietary:
+						a.cosProprietaryContent(c, s, p)
 					case cosSecVehicles:
 						a.cosvehiclesContent(c, s, p)
 					case cosSecReconcile:
@@ -473,6 +475,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecNotices, label: "自定义通知"},
 		// 工作区文件/画布（2026-12-29 P1）：AgentTask slack.file/slack.canvas。
 		{sec: cosSecWorkspaceFiles, label: "工作区文件"},
+		// 专有智能账（2026-12-29 P1，批10）：决策列表/详情/结果回写 + 对象字典。
+		{sec: cosSecProprietary, label: "专有智能账"},
 		// 车辆管理（2026-12-29）：无人车租户专属只读；盛包按可用性裁剪（platform 403）。
 		{sec: cosSecVehicles, label: "车辆"},
 		// 对账（2026-12-29）：无人车租户专属只读（平台账 vs 系统账 + 运营对账逐日）。
@@ -704,6 +708,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cosNoticesEnsure(s)
 	case cosSecWorkspaceFiles:
 		a.cosWorkspaceFilesEnsure(s)
+	case cosSecProprietary:
+		a.cosPropEnsure(s)
 	case cosSecVehicles:
 		a.cosvehiclesEnsure(s)
 	case cosSecReconcile:
@@ -805,6 +811,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cosNoticesFetchPlugins(s)
 	case cosSecWorkspaceFiles:
 		a.cosWorkspaceFilesFetch(s)
+	case cosSecProprietary:
+		a.cosPropFetch(s)
 	case cosSecVehicles:
 		a.cosvehiclesFetch(s)
 	case cosSecReconcile:
@@ -1990,4 +1998,5 @@ func cosClearSections(s *cosPanel) {
 	cosNoticesSt = nil
 	cosWorkspaceFilesSt = nil
 	cosVehicleOpsSt = nil
+	cosPropSt = nil
 }
