@@ -346,6 +346,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cospluginToolsContent(c, s, p)
 					case cosSecWorkLedger:
 						a.cosWLContent(c, s, p)
+					case cosSecAutomations:
+						a.cosAutomationsContent(c, s, p)
 					case cosSecVehicles:
 						a.cosvehiclesContent(c, s, p)
 					case cosSecReconcile:
@@ -451,6 +453,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecPluginTools, label: "插件工具"},
 		// 工作账本（2026-12-29 P1 全局入口）：列表/汇总/详情/原生写操作。
 		{sec: cosSecWorkLedger, label: "工作账本"},
+		// 自动化规则（2026-12-29 P1）：频道/来源触发规则 CRUD。
+		{sec: cosSecAutomations, label: "自动化规则"},
 		// 车辆管理（2026-12-29）：无人车租户专属只读；盛包按可用性裁剪（platform 403）。
 		{sec: cosSecVehicles, label: "车辆"},
 		// 对账（2026-12-29）：无人车租户专属只读（平台账 vs 系统账 + 运营对账逐日）。
@@ -670,6 +674,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cospluginToolsEnsure(s)
 	case cosSecWorkLedger:
 		a.cosWLEnsure(s)
+	case cosSecAutomations:
+		a.cosAutomationsEnsure(s)
 	case cosSecVehicles:
 		a.cosvehiclesEnsure(s)
 	case cosSecReconcile:
@@ -759,6 +765,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cospluginToolsFetch(s)
 	case cosSecWorkLedger:
 		a.cosWLFetch(s)
+	case cosSecAutomations:
+		a.cosAutomationsFetch(s)
 	case cosSecVehicles:
 		a.cosvehiclesFetch(s)
 	case cosSecReconcile:
@@ -1936,4 +1944,5 @@ func cosClearSections(s *cosPanel) {
 	coscapabilitiesSt = nil
 	cospluginToolsSt = nil
 	cosWLSt = nil
+	cosAutomationsSt = nil
 }
