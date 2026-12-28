@@ -221,6 +221,12 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			}
 		}
 	}
+	if strings.TrimSpace(s.err) != "" && counts[""] > 0 {
+		// 审批动作失败/平台管理员只读：常驻错误行（不再被列表刷新吞掉 → 不再是「点击没反应」）。
+		ui.Row(c).FillWidth().Shrink(0).Padding(8, 12, 0, 12).Children(func() {
+			ui.Text(c, "审批："+s.err).FontSize(textXs).TextColor(p.Destructive).Grow(1).MinWidth(0).Wrap()
+		})
+	}
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, head).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		if counts[""] > 0 && !cosapprUI().wbFocus {
