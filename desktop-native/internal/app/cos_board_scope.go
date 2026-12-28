@@ -70,13 +70,52 @@ func (a *App) cosBoardEnsureTenantBoard(bd *bdState, tenant, tname string) (*bdB
 		return nil, err
 	}
 	var legacy *bdBoard
+	runCwd, runAgent := "", ""
+	for i := range list.Boards {
+		b := &list.Boards[i]
+		if strings.TrimSpace(b.Name) == cosBoardBase {
+			legacy = b
+		}
+		if runCwd == "" && strings.TrimSpace(b.Cwd) != "" {
+			runCwd, runAgent = b.Cwd, b.Agent
+		}
+	}
+	// 看板必须有运行位置（workspace 或 cwd），否则卡片点开始会报
+	// 「Say where it runs: set the board's workspace or folder (or the card's)」。
+	// 新建/已存在但缺 cwd 的租户板自动继承历史板的 cwd/agent。
+	ensureRunCtx := func(b bdBoard) (bdBoard, error) {
+		if strings.TrimSpace(b.Cwd) != "" || strings.TrimSpace(b.Workspace) != "" {
+			return b, nil
+		}
+		if runCwd == "" {
+			return b, nil
+		}
+		patch := map[string]any{"cwd": runCwd}
+		if strings.TrimSpace(b.Agent) == "" && runAgent != "" {
+			patch["agent"] = runAgent
+		}
+		var out struct {
+			Board bdBoard `json:"board"`
+		}
+		if err := a.bdCall(bd, http.MethodPatch, bdPath(b.ID), patch, &out); err != nil {
+			return b, err
+		}
+		if out.Board.ID != "" {
+			return out.Board, nil
+		}
+		b.Cwd = runCwd
+		if b.Agent == "" {
+			b.Agent = runAgent
+		}
+		return b, nil
+	}
 	for i := range list.Boards {
 		if strings.TrimSpace(list.Boards[i].Name) == target {
-			b := list.Boards[i]
+			b, err := ensureRunCtx(list.Boards[i])
+			if err != nil {
+				return nil, err
+			}
 			return &b, nil
-		}
-		if strings.TrimSpace(list.Boards[i].Name) == cosBoardBase {
-			legacy = &list.Boards[i]
 		}
 	}
 	// 盛包：把历史共享板原地改名为「承诺 OS 跟进 · 盛包」，保留既有卡片与对话。
@@ -89,18 +128,31 @@ func (a *App) cosBoardEnsureTenantBoard(bd *bdState, tenant, tname string) (*bdB
 		}
 		if renamed.Board.ID != "" {
 			renamed.Board.Name = target
-			return &renamed.Board, nil
+			b, err := ensureRunCtx(renamed.Board)
+			if err != nil {
+				return nil, err
+			}
+			return &b, nil
 		}
 		legacy.Name = target
-		return legacy, nil
+		b, err := ensureRunCtx(*legacy)
+		if err != nil {
+			return nil, err
+		}
+		return &b, nil
 	}
-	// 其他租户（含无人车）：新建自己的板，不共享 legacy。
+	// 其他租户（含无人车）：新建自己的板，不共享 legacy；继承 cwd/agent 让卡片能开始。
+	req := map[string]any{"name": target, "parallel": 0}
+	if runCwd != "" {
+		req["cwd"] = runCwd
+	}
+	if runAgent != "" {
+		req["agent"] = runAgent
+	}
 	var created struct {
 		Board bdBoard `json:"board"`
 	}
-	if err := a.bdCall(bd, http.MethodPost, bdPath(), map[string]any{
-		"name": target, "parallel": 0,
-	}, &created); err != nil {
+	if err := a.bdCall(bd, http.MethodPost, bdPath(), req, &created); err != nil {
 		return nil, err
 	}
 	board := created.Board
@@ -134,9 +186,13 @@ func (a *App) cosBoardEnsureTenantBoard(bd *bdState, tenant, tname string) (*bdB
 				req := map[string]any{"title": cd.Title, "body": body, "column": col}
 				if cd.Agent != "" {
 					req["agent"] = cd.Agent
+				} else if runAgent != "" {
+					req["agent"] = runAgent
 				}
 				if cd.Cwd != "" {
 					req["cwd"] = cd.Cwd
+				} else if runCwd != "" {
+					req["cwd"] = runCwd
 				}
 				if cd.Workspace != "" {
 					req["workspace"] = cd.Workspace
@@ -198,7 +254,10 @@ func (a *App) cosBoardAutoSelectForTenant(st *bdState) {
 	target := cosBoardNameForTenant(tenant, tname)
 	cur := st.board()
 	if cur != nil {
-		if strings.TrimSpace(cur.Name) == target || !cosBoardIsManagedName(cur.Name) {
+		if strings.TrimSpace(cur.Name) == target && (strings.TrimSpace(cur.Cwd) != "" || strings.TrimSpace(cur.Workspace) != "") {
+			return
+		}
+		if !cosBoardIsManagedName(cur.Name) {
 			return
 		}
 	}

@@ -51,7 +51,8 @@ func (f *fakeBoardsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			var b map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&b)
 			f.nextID++
-			board := bdBoard{ID: "b_new_" + strings.Repeat("x", 0) + string(rune('0'+f.nextID)), Name: stringVal(b, "name")}
+			board := bdBoard{ID: "b_new_" + string(rune('0'+f.nextID)), Name: stringVal(b, "name"),
+				Cwd: stringVal(b, "cwd"), Agent: stringVal(b, "agent"), Workspace: stringVal(b, "workspace")}
 			f.boards = append(f.boards, board)
 			_ = json.NewEncoder(w).Encode(map[string]any{"board": board})
 		}
@@ -77,8 +78,19 @@ func (f *fakeBoardsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		name := stringVal(req, "name")
 		for i := range f.boards {
 			if f.boards[i].ID == id {
-				f.boards[i].Name = name
-				f.patchLog = append(f.patchLog, id+"->"+name)
+				if name != "" {
+					f.boards[i].Name = name
+					f.patchLog = append(f.patchLog, id+"->"+name)
+				}
+				if v := stringVal(req, "cwd"); v != "" {
+					f.boards[i].Cwd = v
+				}
+				if v := stringVal(req, "workspace"); v != "" {
+					f.boards[i].Workspace = v
+				}
+				if v := stringVal(req, "agent"); v != "" {
+					f.boards[i].Agent = v
+				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"board": f.boards[i]})
 				return
 			}
@@ -165,5 +177,32 @@ func TestCosBoardEnsureTenantBoardCreatesUnmannedBoardAndCopiesOnlyUnmanned(t *t
 	}
 	if !foundReply {
 		t.Fatal("copied unmanned card lost last reply context")
+	}
+}
+
+func TestCosBoardEnsureTenantBoardInheritsAndRepairsRunContext(t *testing.T) {
+	f := &fakeBoardsServer{cards: map[string][]bdCard{}}
+	f.boards = []bdBoard{
+		{ID: "b_legacy", Name: "承诺 OS 跟进", Cwd: "/Users/zhanglei/commitment-os", Agent: "pi"},
+		{ID: "b_uvd", Name: "承诺 OS 跟进 · 无人车", Cwd: "", Agent: "", Workspace: ""},
+	}
+	a, st := newFakeBoardState(t, f)
+	b, err := a.cosBoardEnsureTenantBoard(st, "TEN-2304A003CD164EDC", "无人车运营台账")
+	if err != nil {
+		t.Fatalf("ensure err: %v", err)
+	}
+	if b.ID != "b_uvd" || b.Cwd != "/Users/zhanglei/commitment-os" || b.Agent != "pi" {
+		t.Fatalf("existing tenant board not repaired with run context: %+v", b)
+	}
+	// 新建板也要继承 cwd/agent（否则卡片开始报 Say where it runs）
+	f2 := &fakeBoardsServer{cards: map[string][]bdCard{}}
+	f2.boards = []bdBoard{{ID: "b_legacy", Name: "承诺 OS 跟进", Cwd: "/Users/zhanglei/commitment-os", Agent: "pi"}}
+	a2, st2 := newFakeBoardState(t, f2)
+	nb, err := a2.cosBoardEnsureTenantBoard(st2, "TEN-2304A003CD164EDC", "无人车运营台账")
+	if err != nil {
+		t.Fatalf("create err: %v", err)
+	}
+	if nb.Cwd != "/Users/zhanglei/commitment-os" || nb.Agent != "pi" {
+		t.Fatalf("new tenant board missing inherited run context: %+v", nb)
 	}
 }
