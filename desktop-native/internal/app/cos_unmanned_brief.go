@@ -30,16 +30,21 @@ import (
 // ---- 数据模型 ----
 
 type cosPlatformTask struct {
-	TaskNo          string `json:"task_no"`
-	TaskDate        string `json:"task_date"`
-	Status          string `json:"status"`
-	EffectiveStatus string `json:"effective_status"`
-	PlannedDepartAt string `json:"planned_depart_at"`
-	CompletedAt     string `json:"completed_at"`
-	PlateNo         string `json:"plate_no"`
-	VehicleCode     string `json:"vehicle_code"`
-	Origin          string `json:"origin"`
-	Dest            string `json:"dest"`
+	TaskNo             string `json:"task_no"`
+	TaskDate           string `json:"task_date"`
+	Status             string `json:"status"`
+	EffectiveStatus    string `json:"effective_status"`
+	PlannedDepartAt    string `json:"planned_depart_at"`
+	CompletedAt        string `json:"completed_at"`
+	PlateNo            string `json:"plate_no"`
+	VehicleCode        string `json:"vehicle_code"`
+	Origin             string `json:"origin"`
+	Dest               string `json:"dest"`
+	TaskID             int    `json:"task_id"`
+	ArrivedAt          string `json:"arrived_at"`
+	UnloadedAt         string `json:"unloaded_at"`
+	CanProxyUnload     *bool  `json:"can_proxy_unload"`
+	UnloadTargetTaskID int    `json:"unload_target_task_id"`
 }
 
 type cosPlatformTasks struct {
@@ -172,6 +177,15 @@ func (a *App) cosUnmannedEnsure(s *cosPanel) {
 			st.tasks, st.veh, st.screen, st.err = tasks, veh, screen, ""
 		})
 	}()
+}
+
+// cosUnmannedReload 强制重拉无人车今日运营三件套（写动作成功后刷新状态用）。
+func (a *App) cosUnmannedReload(s *cosPanel) {
+	st := cosUnmannedGet()
+	a.cosMutateState(s, func() {
+		st.tasks, st.veh, st.screen, st.err, st.loading, st.tenant = nil, nil, nil, "", false, ""
+	})
+	a.cosUnmannedEnsure(s)
 }
 
 // cosUnmannedAvailable 该租户是否走无人车版今日运营（无 brief 数据源但有 platform/tasks）。
@@ -346,6 +360,9 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 					})
 				}
 			})
+			// 排车 / 派车 / 换车 / 装卸确认（2026-12-28 创始人「在客户端实现排车、派车、换车和装卸确认」）
+			a.cosOpsCard(c, s, p, t)
+
 			// 数据新鲜度小字尾行
 			ui.Text(c, fmt.Sprintf("数据日 %s · 来源 %s（只读）", orDash(t.Day), orDash(t.Source))).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
