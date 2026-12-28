@@ -301,6 +301,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					cosEmptyLine(c, p, cosAvailHiddenHint(s.section))
 				} else {
 					switch s.section {
+					case cosSecWork:
+						a.cosMyWorkContent(c, s, p)
 					case cosSecTodo:
 						a.cosTodoContent(c, s, p)
 					case cosSecMentions:
@@ -386,6 +388,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		// 工作台角标 = 当前账号真能批的待批 + 待办 + 未读提及（与工作台「要你办」口径一致；
 		// 不在审批分工的其他人待批不进角标，去「审批」分区看）。
 		{sec: cosSecWorkbench, label: "工作台", badge: cosWorkbenchBadgeTotal(s)},
+		// 今日工作（2026-12-28 创始人）：角色看今日进展/明日计划/重点订单客户/待办；owner 看全局；无人车看每日运营。
+		{sec: cosSecWork, label: "今日工作"},
 		{sec: cosSecBrief, label: "今日运营"},
 		{sec: cosSecAlerts, label: "异常", badge: ab},
 		{sec: cosSecOrders, label: "订单"},
