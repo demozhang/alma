@@ -18,3 +18,20 @@ func TestCosHTTPErrTextMentionsTenantAccount(t *testing.T) {
 		t.Fatalf("非 5xx 应原样：%q", got)
 	}
 }
+
+func TestCosCanDecideOwnerOrOps(t *testing.T) {
+	cases := []struct {
+		role string
+		want bool
+	}{{"owner", true}, {"ops", true}, {"viewer", false}, {"", true}, {"guest", false}}
+	for _, tc := range cases {
+		c := &cosClient{role: tc.role}
+		if got := c.cosCanDecide(); got != tc.want {
+			t.Fatalf("role %q cosCanDecide=%v want %v", tc.role, got, tc.want)
+		}
+	}
+	// 规则提案仍只给 owner（ops 不能改规则参数）。
+	if (&cosClient{role: "ops"}).cosCanApprove() {
+		t.Fatalf("ops 不应拥有 cosCanApprove（规则提案/改规则仅 owner）")
+	}
+}
