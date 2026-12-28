@@ -142,6 +142,10 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 		if err := s.client.cosReconcileAvailableProbe(); cosAvailHiddenByErr(err) {
 			hidden[cosSecReconcile] = true
 		}
+		// 排布表（platform/plan-tasks）：只无人车租户有；盛包 403 隐藏导航。
+		if err := s.client.platformPlanTasksAvailableProbe(); cosAvailHiddenByErr(err) {
+			hidden[cosSecPlan] = true
+		}
 		a.cosMutateState(s, func() {
 			cosAvailMu.Lock()
 			cosAvailByTenant[id] = &cosAvailEntry{hidden: hidden}
