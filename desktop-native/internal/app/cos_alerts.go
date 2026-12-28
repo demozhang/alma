@@ -610,11 +610,12 @@ func orDash(s string) string {
 func cosAlertMentionRole(owner string) []string {
 	m := map[string]string{
 		"运营履约": "盛包运营履约", "仓管": "盛包仓管", "供应经理": "盛包供应经理",
-		"财务": "盛包财务", "数据运维": "盛包数据运维", "运营+司机": "盛包运营履约",
+		"财务": "盛包财务", "财务经理": "盛包财务", "数据运维": "盛包数据运维",
+		"运营": "盛包运营履约", "运营经理": "盛包运营履约", "运营+司机": "盛包运营履约",
 	}
 	var out []string
 	seen := map[string]bool{}
-	for _, p := range strings.Split(owner, "/") {
+	for _, p := range strings.FieldsFunc(owner, func(r rune) bool { return r == '/' || r == '+' }) {
 		if a := m[strings.TrimSpace(p)]; a != "" && !seen[a] {
 			seen[a] = true
 			out = append(out, a)

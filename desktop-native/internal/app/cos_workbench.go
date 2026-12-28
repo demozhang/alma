@@ -390,7 +390,9 @@ func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap 
 			// Button/PrimaryButton/ButtonBase 混排时各自 Margin 不一致、cosDiagBtn 无
 			// Margin 直接贴上前一颗 → 视觉重叠；统一由 Gap 提供间距，钮不带 Margin）。
 			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				if expired {
+				if s.client != nil && !s.client.cosCanDecide() {
+					ui.Text(c, "只读账号 · 仅查看").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+				} else if expired {
 					ui.Text(c, "已过期只读").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 				} else {
 					rejectKey := "wb-reject-" + ap.ID
@@ -697,7 +699,9 @@ func (a *App) cosWbFocusApproval(c *ui.Context, s *cosPanel, p *theme.Palette, a
 		}
 		ui.Text(c, why).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		ui.Row(c).FillWidth().Margin(10, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-			if !expired {
+			if s.client != nil && !s.client.cosCanDecide() {
+				ui.Text(c, "只读账号 · 仅查看").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			} else if !expired {
 				ui.PrimaryButton(c, "批准").Key(s.key("wb-fc-ap-ok-" + ap.ID)).Shrink(0).
 					OnClick(func() { a.cosDecide(s, ap.ID, true) })
 				ui.Button(c.Key(s.key("wb-fc-ap-no-"+ap.ID)), "驳回").Shrink(0).

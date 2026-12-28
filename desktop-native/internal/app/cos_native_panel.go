@@ -129,6 +129,7 @@ type cosClient struct {
 	userID       string // /auth/me user.id（「我的任务」按 owner_account 对账号）
 	userName     string // display_name
 	role         string // owner / ops / viewer
+	roleLabel    string // 角色中文名（自定义系统角色优先：财务经理/运营经理…；后端 /auth/me role_label）
 	platform     bool   // tenant_id 为空 = 平台管理员（上帝视角）
 }
 
@@ -225,7 +226,8 @@ type cosMe struct {
 		TenantID    string `json:"tenant_id"`
 		Email       string `json:"email"`
 		DisplayName string `json:"display_name"`
-		Role        string `json:"role"` // owner / ops / viewer
+		Role        string `json:"role"`       // owner / ops / viewer
+		RoleLabel   string `json:"role_label"` // 自定义角色中文名（后端 /auth/me 返回）
 	} `json:"user"`
 }
 
@@ -279,6 +281,7 @@ func (c *cosClient) whoami() error {
 	c.mu.Lock()
 	c.tenant, c.tenantName, c.email = tenantID, tenantName, me.User.Email
 	c.userID, c.userName, c.role, c.platform = me.User.ID, me.User.DisplayName, me.User.Role, me.User.TenantID == ""
+	c.roleLabel = me.User.RoleLabel
 	c.mu.Unlock()
 	return nil
 }
@@ -321,6 +324,21 @@ func (c *cosClient) cosWhoAmI() (who, role string, platform bool) {
 		who = c.email
 	}
 	return who, c.role, c.platform
+}
+
+// cosRoleDisplay 顶栏显示用角色名：自定义角色中文名优先（如「财务经理」），
+// 没拿到（旧服务端/平台管理员）回落基础角色标签。
+func (c *cosClient) cosRoleDisplay() string {
+	c.mu.Lock()
+	label, role, platform := c.roleLabel, c.role, c.platform
+	c.mu.Unlock()
+	if platform {
+		return cosRoleLabel(role, true)
+	}
+	if label != "" {
+		return label
+	}
+	return cosRoleLabel(role, false)
 }
 
 // cosRoleLabel 角色中文：owner 负责人 / ops 运营 / viewer 只读。
@@ -709,6 +727,10 @@ func (a *App) cosApprovalCard(c *ui.Context, s *cosPanel, ap cosApproval, p *the
 		})
 		if open {
 			a.cosApprDetail(c, s, p, ap)
+		}
+		if s.client != nil && !s.client.cosCanDecide() {
+			ui.Text(c, "只读账号 · 仅查看").FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
+			return
 		}
 		// 理由可编辑：默认回落 s.origin+批准/驳回，空=默认；Key 构造前设。
 		if !expired {
