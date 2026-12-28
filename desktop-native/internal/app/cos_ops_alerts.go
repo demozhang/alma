@@ -24,6 +24,8 @@ type cosOpsLowBattery struct {
 	BatteryPercent   float64  `json:"battery_percent"`
 	Status           string   `json:"status"`
 	InMaintenance    bool     `json:"in_maintenance"`
+	Online           bool     `json:"online"`
+	Executing        bool     `json:"executing"`
 	PendingTaskCount int      `json:"pending_task_count"`
 	TaskNos          []string `json:"task_nos"`
 	Severity         string   `json:"severity"`
@@ -54,9 +56,11 @@ type cosOpsAlerts struct {
 		TaskDelayMinutes int     `json:"task_delay_minutes"`
 	} `json:"thresholds"`
 	Counts struct {
-		LowBattery int `json:"low_battery"`
-		TaskDelay  int `json:"task_delay"`
-		Total      int `json:"total"`
+		LowBattery          int `json:"low_battery"`
+		LowBatteryOnline    int `json:"low_battery_online"`
+		LowBatteryExecuting int `json:"low_battery_executing"`
+		TaskDelay           int `json:"task_delay"`
+		Total               int `json:"total"`
 	} `json:"counts"`
 	LowBattery    []cosOpsLowBattery `json:"low_battery"`
 	TaskDelay     []cosOpsTaskDelay  `json:"task_delay"`
@@ -116,7 +120,23 @@ func cosOpsAlertsBadgeCount(s *cosPanel) int {
 	if cosOpsAlertsSt.tenant != id || cosOpsAlertsSt.data == nil {
 		return 0
 	}
-	return cosOpsAlertsSt.data.Counts.Total
+	// 角标只数要处理的：在线低电量 + 任务延误；离线停放/充电 0% 不刷角标（横幅里仍列出可展开）。
+	return cosOpsAlertsActionableCount(cosOpsAlertsSt.data)
+}
+
+func cosOpsAlertsActionableCount(d *cosOpsAlerts) int {
+	if d == nil {
+		return 0
+	}
+	online := d.Counts.LowBatteryOnline
+	if online == 0 && len(d.LowBattery) > 0 {
+		for _, x := range d.LowBattery {
+			if x.Online {
+				online++
+			}
+		}
+	}
+	return online + d.Counts.TaskDelay
 }
 
 func (c *cosClient) platformOpsAlerts() (*cosOpsAlerts, error) {
@@ -170,7 +190,8 @@ func cosOpsAlertKeys(d *cosOpsAlerts) []string {
 	}
 	out := make([]string, 0, len(d.LowBattery)+len(d.TaskDelay))
 	for _, x := range d.LowBattery {
-		if x.VehicleCode != "" {
+		// 只对在线低电量发 L2 通知；离线/停放 0% 车保留在报警横幅「其他」里，不打断。
+		if x.VehicleCode != "" && x.Online {
 			out = append(out, "low_battery:"+x.VehicleCode)
 		}
 	}
@@ -240,7 +261,14 @@ func (a *App) cosOpsAlertGate(tenant string, d *cosOpsAlerts) {
 	}
 	detail := strings.Join(parts, " · ")
 	if len(d.LowBattery) > 0 {
-		detail += "；" + d.LowBattery[0].Text
+		focus := d.LowBattery[0]
+		for _, x := range d.LowBattery {
+			if x.Executing {
+				focus = x
+				break
+			}
+		}
+		detail += "；" + focus.Text
 	} else if len(d.TaskDelay) > 0 {
 		detail += "；" + d.TaskDelay[0].Text
 	}
@@ -285,6 +313,7 @@ func (a *App) cosPollOpsAlerts(s *cosPanel) {
 }
 
 // cosOpsAlertsBanner 今日运营/今日工作顶部报警卡（低电量 + 任务延误）。
+// 低电量重点显示「在线且执行任务」的车；在线无任务次之；离线/充电/0% 停放车折叠到其他。
 func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil {
 		return
@@ -301,11 +330,29 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	total := d.Counts.Total
+	actionable := cosOpsAlertsActionableCount(d)
 	border := p.Border
 	bg := p.Muted.Alpha(0.25)
+	titleInk := p.Foreground
 	if total > 0 {
-		border = p.Destructive.Alpha(0.45)
-		bg = p.Destructive.Alpha(0.08)
+		if actionable > 0 {
+			border = p.Destructive.Alpha(0.45)
+			bg = p.Destructive.Alpha(0.08)
+		} else {
+			border = cvIndAmber(p).Alpha(0.5)
+			bg = cvIndAmber(p).Alpha(0.08)
+		}
+	}
+	var executing, onlineIdle, others []cosOpsLowBattery
+	for _, x := range d.LowBattery {
+		switch {
+		case x.Executing:
+			executing = append(executing, x)
+		case x.Online:
+			onlineIdle = append(onlineIdle, x)
+		default:
+			others = append(others, x)
+		}
 	}
 	ui.Column(c).FillWidth().Padding(10).Radius(radiusSm).Border(1, border).Background(bg).Margin(0, 0, 10, 0).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
@@ -313,10 +360,15 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			if total == 0 {
 				title = "✅ 无人车报警"
 			}
-			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(titleInk).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if total > 0 {
-				g2Badge(c, fmt.Sprintf("低电量 %d", d.Counts.LowBattery), p.Destructive, ui.Color{}, p.Border)
-				g2Badge(c, fmt.Sprintf("任务延误 %d", d.Counts.TaskDelay), cvIndAmber(p), ui.Color{}, p.Border)
+				if len(executing) > 0 {
+					g2Badge(c, fmt.Sprintf("在线执行 %d", len(executing)), p.Destructive, ui.Color{}, p.Border)
+				}
+				g2Badge(c, fmt.Sprintf("低电量 %d", d.Counts.LowBattery), p.MutedForeground, ui.Color{}, p.Border)
+				if d.Counts.TaskDelay > 0 {
+					g2Badge(c, fmt.Sprintf("任务延误 %d", d.Counts.TaskDelay), cvIndAmber(p), ui.Color{}, p.Border)
+				}
 			}
 			rb := ui.ButtonBase(c.Key(s.key("ops-alerts-refresh"))).Shrink(0).Label("刷新")
 			rb.Children(func() { ui.Text(c, "刷新").FontSize(textXs).TextColor(p.MutedForeground) })
@@ -334,24 +386,31 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, "当前没有低电量车辆，也没有任务延误。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			return
 		}
-		// 低电量车辆（按剩余电量从低到高；最多展示 6 台）
-		if len(d.LowBattery) > 0 {
-			ui.Text(c, fmt.Sprintf("低电量车辆（%d 台）", d.Counts.LowBattery)).FontSize(textXs).FontWeight(600).TextColor(p.Destructive).Margin(6, 0, 2, 0)
-			for i, x := range d.LowBattery {
-				if i >= 6 {
-					break
-				}
-				ref := cosBoardRef{Kind: "unmanned", RefID: "low_battery:" + x.VehicleCode}
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Margin(1, 0, 0, 0).Children(func() {
-					ui.Text(c, "· "+x.Text).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
-					a.cosOpsAlertBoardAction(c, s, p, ref, "无人车低电量 · "+x.PlateNo,
-						fmt.Sprintf("%s · %s\n%s\n电量 %.0f%% · 状态 %s%s", d.Day, x.PlateNo, x.Text, x.BatteryPercent, x.Status,
-							map[bool]string{true: " · 维修中", false: ""}[x.InMaintenance]),
-						"alma://cos/brief")
-				})
+		// 重点：在线且执行任务（低电风险最高）——默认全部列出（最多 8 台）。
+		if len(executing) > 0 {
+			ui.Text(c, fmt.Sprintf("重点：在线且执行任务（%d 台）", len(executing))).FontSize(textXs).FontWeight(600).TextColor(p.Destructive).Margin(6, 0, 2, 0)
+			a.cosOpsLowBatteryRows(c, s, p, d, executing, 8)
+		}
+		// 次重点：在线但当前无任务（最多 3 台）。
+		if len(onlineIdle) > 0 {
+			ui.Text(c, fmt.Sprintf("在线低电 · 当前无任务（%d 台）", len(onlineIdle))).FontSize(textXs).FontWeight(600).TextColor(cvIndAmber(p)).Margin(6, 0, 2, 0)
+			a.cosOpsLowBatteryRows(c, s, p, d, onlineIdle, 3)
+		}
+		// 其他：离线/充电/停放（0% 等）——折叠，避免 0% 停放车淹没在线执行车。
+		if len(others) > 0 {
+			label := fmt.Sprintf("其他离线/充电/无任务低电量 %d 台（含 0%% 停放车）", len(others))
+			if cosOpsLowBattExpanded {
+				label += " · 收起 ▴"
+			} else {
+				label += " · 展开 ▾"
 			}
-			if len(d.LowBattery) > 6 {
-				ui.Text(c, fmt.Sprintf("… 另有 %d 台低电量车辆", len(d.LowBattery)-6)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+			tb := ui.ButtonBase(c.Key(s.key("ops-lowbatt-toggle"))).Shrink(0).Label(label)
+			tb.Children(func() { ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground) })
+			if tb.Clicked() {
+				cosOpsLowBattExpanded = !cosOpsLowBattExpanded
+			}
+			if cosOpsLowBattExpanded {
+				a.cosOpsLowBatteryRows(c, s, p, d, others, 20)
 			}
 		}
 		// 任务延误（按延误分钟从大到小；最多展示 6 条）
@@ -374,6 +433,31 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 		}
 	})
+}
+
+var cosOpsLowBattExpanded bool
+
+func (a *App) cosOpsLowBatteryRows(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosOpsAlerts, items []cosOpsLowBattery, limit int) {
+	for i, x := range items {
+		if i >= limit {
+			break
+		}
+		ref := cosBoardRef{Kind: "unmanned", RefID: "low_battery:" + x.VehicleCode}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Margin(1, 0, 0, 0).Children(func() {
+			text := x.Text
+			if x.Executing && x.PendingTaskCount > 0 && len(x.TaskNos) > 0 {
+				text += "（" + strings.Join(x.TaskNos, "、") + "）"
+			}
+			ui.Text(c, "· "+text).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+			a.cosOpsAlertBoardAction(c, s, p, ref, "无人车低电量 · "+x.PlateNo,
+				fmt.Sprintf("%s · %s\n%s\n电量 %.0f%% · 状态 %s%s", d.Day, x.PlateNo, x.Text, x.BatteryPercent, x.Status,
+					map[bool]string{true: " · 维修中", false: ""}[x.InMaintenance]),
+				"alma://cos/brief")
+		})
+	}
+	if len(items) > limit {
+		ui.Text(c, fmt.Sprintf("… 另有 %d 台", len(items)-limit)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+	}
 }
 
 // cosOpsAlertBoardAction 一条报警的看板动作：已关联显示状态+打开看板；未关联显示「交看板」。

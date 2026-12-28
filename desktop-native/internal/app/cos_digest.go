@@ -128,15 +128,34 @@ func (a *App) cosDigestStart(s *cosPanel) {
 	d.running, d.err, d.reply, d.full, d.roomTID = true, "", "", "", ""
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 20*time.Second)
-		room, err := c.CreateRoom(ctx, map[string]any{
-			"title":        "深挖今天 · " + time.Now().Format("01-02 15:04"),
-			"memberBotIds": []string{cosAskBotID},
-		})
+		// 复用已有「深挖今天」房间（房间列表 newest-first）：重复点只更新同一个房间，
+		// 不再每次新建一串“深挖今天 · 时间”房间（2026-12-28 创始人截图）。
+		var room *api.BotRoom
+		var err error
+		if rooms, listErr := c.ListRooms(ctx); listErr == nil {
+			for i := range rooms {
+				if strings.HasPrefix(strings.TrimSpace(rooms[i].Title), "深挖今天") {
+					r := rooms[i]
+					room = &r
+					break
+				}
+			}
+		}
+		if room == nil {
+			room, err = c.CreateRoom(ctx, map[string]any{
+				"title":        "深挖今天 · " + time.Now().Format("01-02 15:04"),
+				"memberBotIds": []string{cosAskBotID},
+			})
+		}
 		cancel()
-		if err != nil {
+		if err != nil || room == nil {
+			errMsg := "开房间失败"
+			if err != nil {
+				errMsg += "：" + err.Error()
+			}
 			a.cosMutateState(s, func() {
 				if d.gen == gen {
-					d.running, d.err = false, "开房间失败："+err.Error()
+					d.running, d.err = false, errMsg
 				}
 			})
 			return
@@ -183,6 +202,54 @@ func (a *App) cosDigestStart(s *cosPanel) {
 	}()
 }
 
+// cosDigestCleanupDuplicateRooms 清理重复的「深挖今天」房间：保留最新（列表第一个），
+// 其余只移除房间（DeleteRoom deleteThread=false，对话线程保留可查），不删历史内容。
+func (a *App) cosDigestCleanupDuplicateRooms(s *cosPanel) {
+	if s == nil || a.client == nil {
+		return
+	}
+	c := a.client
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 20*time.Second)
+		defer cancel()
+		rooms, err := c.ListRooms(ctx)
+		if err != nil {
+			a.cosMutateState(s, func() { s.note = "清理深挖房间失败：" + err.Error() })
+			return
+		}
+		seenKeep := false
+		removed := 0
+		for i := range rooms {
+			if !strings.HasPrefix(strings.TrimSpace(rooms[i].Title), "深挖今天") {
+				continue
+			}
+			if !seenKeep {
+				seenKeep = true
+				continue
+			}
+			if err := c.DeleteRoom(ctx, rooms[i].ThreadID, false); err == nil {
+				removed++
+			}
+		}
+		a.cosMutateState(s, func() {
+			if removed > 0 {
+				s.note = fmt.Sprintf("已清理 %d 个重复深挖房间（对话线程保留）", removed)
+			} else {
+				s.note = "没有需要清理的重复深挖房间"
+			}
+		})
+	}()
+}
+
+// cosDigestCleanupBtn 小按钮：清理重复深挖房间。
+func (a *App) cosDigestCleanupBtn(c *ui.Context, s *cosPanel, p *theme.Palette, key string) {
+	b := ui.ButtonBase(c.Key(key)).Shrink(0).Label("清理旧房间")
+	b.Children(func() { ui.Text(c, "清理旧房间").FontSize(textXs).TextColor(p.MutedForeground) })
+	if b.Clicked() {
+		a.cosDigestCleanupDuplicateRooms(s)
+	}
+}
+
 // cosDigestCard 工作台顶部「深挖今天」卡：idle=入口钮；running=等结论；done=结论+打开房间；err=红字+重试。
 func (a *App) cosDigestCard(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	d := cosDigestGet()
@@ -213,6 +280,7 @@ func (a *App) cosDigestCard(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			if again.Clicked() {
 				a.cosDigestStart(s)
 			}
+			a.cosDigestCleanupBtn(c, s, p, "wb-digest-clean-done")
 		})
 		return
 	}
@@ -223,6 +291,7 @@ func (a *App) cosDigestCard(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		if b.Clicked() {
 			a.cosDigestStart(s)
 		}
+		a.cosDigestCleanupBtn(c, s, p, "wb-digest-clean-idle")
 		if d.err != "" {
 			ui.Text(c, d.err).FontSize(textXs).TextColor(p.Destructive).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		} else {

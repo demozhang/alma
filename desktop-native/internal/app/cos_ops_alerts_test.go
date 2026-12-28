@@ -4,11 +4,11 @@ import "testing"
 
 func TestCosOpsAlertKeysAndNewGate(t *testing.T) {
 	d := &cosOpsAlerts{
-		LowBattery: []cosOpsLowBattery{{VehicleCode: "V1"}, {VehicleCode: "V2"}},
+		LowBattery: []cosOpsLowBattery{{VehicleCode: "V1", Online: true}, {VehicleCode: "V2", Online: true}, {VehicleCode: "V3", Online: false}},
 		TaskDelay:  []cosOpsTaskDelay{{TaskNo: "T-LATE"}},
 	}
 	keys := cosOpsAlertKeys(d)
-	if len(keys) != 3 {
+	if len(keys) != 3 { // online V1/V2 + T-LATE; offline V3 does not notify
 		t.Fatalf("keys = %v", keys)
 	}
 	if got := cosNewOpsAlertKeys(nil, keys); got != nil {
@@ -35,10 +35,12 @@ func TestCosOpsAlertsBadgeCountOnlyUnmannedTenant(t *testing.T) {
 	prevTenant, prevData := cosOpsAlertsSt.tenant, cosOpsAlertsSt.data
 	cosOpsAlertsSt.tenant = "T-UVD"
 	cosOpsAlertsSt.data = &cosOpsAlerts{Counts: struct {
-		LowBattery int `json:"low_battery"`
-		TaskDelay  int `json:"task_delay"`
-		Total      int `json:"total"`
-	}{LowBattery: 15, TaskDelay: 3, Total: 18}}
+		LowBattery          int `json:"low_battery"`
+		LowBatteryOnline    int `json:"low_battery_online"`
+		LowBatteryExecuting int `json:"low_battery_executing"`
+		TaskDelay           int `json:"task_delay"`
+		Total               int `json:"total"`
+	}{LowBattery: 17, LowBatteryOnline: 2, LowBatteryExecuting: 1, TaskDelay: 3, Total: 20}}
 	cosOpsAlertsSt.mu.Unlock()
 	defer func() {
 		cosOpsAlertsSt.mu.Lock()
@@ -46,8 +48,8 @@ func TestCosOpsAlertsBadgeCountOnlyUnmannedTenant(t *testing.T) {
 		cosOpsAlertsSt.mu.Unlock()
 	}()
 	uvd := &cosPanel{client: &cosClient{tenant: "T-UVD", tenantName: "无人车运营台账"}}
-	if n := cosOpsAlertsBadgeCount(uvd); n != 18 {
-		t.Fatalf("unmanned badge = %d want 18", n)
+	if n := cosOpsAlertsBadgeCount(uvd); n != 5 { // 在线低电量 2 + 任务延误 3
+		t.Fatalf("unmanned badge = %d want 5", n)
 	}
 	sb := &cosPanel{client: &cosClient{tenant: "T-UVD", tenantName: "盛包"}}
 	if n := cosOpsAlertsBadgeCount(sb); n != 0 {
