@@ -45,6 +45,7 @@ type cosMyWorkData struct {
 	Inbox           *cosInbox
 	WorkflowsMine   *cosBoardResp
 	WorkflowsGlobal *cosBoardResp
+	OrderDiff       *cosOrderSnapshotDiff
 	UnmannedTasks   *cosPlatformTasks
 	UnmannedVeh     *cosVehicleSummary
 	UnmannedScreen  *cosScreenBrief
@@ -76,6 +77,81 @@ type cosWorkFocusCustomer struct {
 	Count  int
 	Rules  []string
 	Orders []string
+}
+
+type cosOrderDiffSide struct {
+	FulfillmentStatus string   `json:"fulfillment_status"`
+	RowStatus         string   `json:"row_status"`
+	PlannedQty        *float64 `json:"planned_qty"`
+	PickedQty         *float64 `json:"picked_qty"`
+	ShippedQty        *float64 `json:"shipped_qty"`
+	ReceivableAmount  *float64 `json:"receivable_amount"`
+	WarehouseMode     string   `json:"warehouse_mode"`
+	Customer          string   `json:"customer"`
+	BusinessDate      string   `json:"business_date"`
+}
+
+type cosOrderDiffItem struct {
+	ExternalID    string            `json:"external_id"`
+	Customer      string            `json:"customer"`
+	Goods         string            `json:"goods"`
+	Changes       []string          `json:"changes"`
+	ChangeType    string            `json:"change_type"`
+	From          *cosOrderDiffSide `json:"from"`
+	To            *cosOrderDiffSide `json:"to"`
+	OrderNo       string            `json:"order_no"`
+	BusinessDate  string            `json:"business_date"`
+	WarehouseMode string            `json:"warehouse_mode"`
+	RuleHits      []string          `json:"rule_hits"`
+	PrevRuleHits  []string          `json:"prev_rule_hits"`
+}
+
+type cosOrderSnapshotDiff struct {
+	TenantID      string             `json:"tenant_id"`
+	PluginID      string             `json:"plugin_id"`
+	DayFrom       string             `json:"day_from"`
+	DayTo         string             `json:"day_to"`
+	AvailableDays []string           `json:"available_days"`
+	Baseline      bool               `json:"baseline"`
+	Summary       map[string]int     `json:"summary"`
+	TotalChanged  int                `json:"total_changed"`
+	TotalItems    int                `json:"total_items"`
+	Items         []cosOrderDiffItem `json:"items"`
+	Caveats       []string           `json:"caveats"`
+}
+
+// orderSnapshotDiff 取盛包逐单每日进度变化（只读）。
+func (c *cosClient) orderSnapshotDiff(limit int) (*cosOrderSnapshotDiff, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 20
+	}
+	path := fmt.Sprintf("/v1/tenants/%s/app-plugins/%s/orders/order-snapshots/diff?limit=%d", tenant, cosAlertsPlugin, limit)
+	resp, err := c.do(http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		if resp.StatusCode == 404 {
+			return nil, cosErrf(404, "当前租户没有订单每日快照数据源（盛包插件专属）")
+		}
+		return nil, cosErrf(resp.StatusCode, "订单每日变化拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosOrderSnapshotDiff
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // ---- 客户端只读取数 ----
@@ -236,6 +312,9 @@ func (a *App) cosMyWorkFetch(s *cosPanel, sig string) (*cosMyWorkData, error) {
 		if mine, e := c.cosWorkflowsMine(200); e == nil {
 			d.WorkflowsMine = mine
 		}
+	}
+	if diff, e := c.orderSnapshotDiff(20); e == nil {
+		d.OrderDiff = diff
 	}
 	if lerr != nil && aerr != nil && d.WorkflowsMine == nil && d.WorkflowsGlobal == nil {
 		return nil, fmt.Errorf("当前租户没有盛包运营数据源")
@@ -671,6 +750,121 @@ func (a *App) cosMyWorkCard(c *ui.Context, p *theme.Palette, fn func()) {
 	ui.Column(c).FillWidth().Padding(10).Radius(radiusSm).Border(1, p.Border).Margin(0, 0, 8, 0).Children(fn)
 }
 
+// cosWorkDiffForScope 按角色过滤每日变化（个人只看自己规则相关的订单；owner 看全部）。
+func cosWorkDiffForScope(d *cosMyWorkData) []cosOrderDiffItem {
+	if d == nil || d.OrderDiff == nil {
+		return nil
+	}
+	out := make([]cosOrderDiffItem, 0, len(d.OrderDiff.Items))
+	for _, it := range d.OrderDiff.Items {
+		if d.Scope != "personal" {
+			out = append(out, it)
+			continue
+		}
+		hit := false
+		for _, rid := range append(append([]string{}, it.RuleHits...), it.PrevRuleHits...) {
+			if cosWorkRuleForRole(rid, d.RoleLabel) {
+				hit = true
+				break
+			}
+		}
+		if hit {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func cosDiffQtyText(label string, from, to *float64) string {
+	f := func(v *float64) string {
+		if v == nil {
+			return "—"
+		}
+		return fmt.Sprintf("%g", *v)
+	}
+	if (from == nil && to == nil) || (from != nil && to != nil && *from == *to) {
+		return ""
+	}
+	return fmt.Sprintf("%s %s→%s", label, f(from), f(to))
+}
+
+func (a *App) cosMyWorkDiffSection(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosMyWorkData) {
+	diff := d.OrderDiff
+	if diff == nil {
+		return
+	}
+	items := cosWorkDiffForScope(d)
+	a.cosMyWorkSection(c, p, "逐单每日进度变化", func() string {
+		if diff.Baseline || diff.DayFrom == "" {
+			return "等待第二个日快照（每日自动捕获）"
+		}
+		return diff.DayFrom + " → " + diff.DayTo
+	}())
+	a.cosMyWorkCard(c, p, func() {
+		if diff.Baseline || diff.DayFrom == "" {
+			cur := 0
+			if diff.Summary != nil {
+				cur = diff.Summary["total_cur"]
+			}
+			ui.Text(c, fmt.Sprintf("当前只有 %s 基线快照 %d 单；后台每天自动保存快照，明天起这里显示每单昨日→今日变化（状态/数量/金额/新增/消失）。", orDash(diff.DayTo), cur)).
+				FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			return
+		}
+		sum := diff.Summary
+		ui.Text(c, fmt.Sprintf("变化 %d 单：状态 %d · 新增 %d · 数量 %d · 金额 %d · 消失 %d（前日 %d / 当日 %d 单）",
+			sum["changed"], sum["status"], sum["new"], sum["qty"], sum["money"], sum["removed"], sum["total_prev"], sum["total_cur"])).
+			FontSize(textXs).TextColor(p.Foreground).Wrap()
+		if d.Scope == "personal" && len(items) == 0 && diff.TotalChanged > 0 {
+			ui.Text(c, "（变化订单里没有命中你负责规则的；切 owner 看全部）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		}
+		for i, it := range items {
+			if i >= 8 {
+				break
+			}
+			parts := []string{it.ExternalID}
+			if it.Customer != "" {
+				parts = append(parts, it.Customer)
+			}
+			if it.From != nil && it.To != nil && it.From.FulfillmentStatus != it.To.FulfillmentStatus {
+				parts = append(parts, cosFSStatusLabel(it.From.FulfillmentStatus)+"→"+cosFSStatusLabel(it.To.FulfillmentStatus))
+			} else if it.ChangeType == "new" && it.To != nil {
+				parts = append(parts, "新增 · "+cosFSStatusLabel(it.To.FulfillmentStatus))
+			} else if it.ChangeType == "removed" {
+				parts = append(parts, "消失")
+			}
+			if it.From != nil && it.To != nil {
+				for _, q := range []string{
+					cosDiffQtyText("计划", it.From.PlannedQty, it.To.PlannedQty),
+					cosDiffQtyText("已拣", it.From.PickedQty, it.To.PickedQty),
+					cosDiffQtyText("已发", it.From.ShippedQty, it.To.ShippedQty),
+				} {
+					if q != "" {
+						parts = append(parts, q)
+					}
+				}
+				if it.From.ReceivableAmount != nil || it.To.ReceivableAmount != nil {
+					if (it.From.ReceivableAmount == nil) != (it.To.ReceivableAmount == nil) || (it.From.ReceivableAmount != nil && it.To.ReceivableAmount != nil && *it.From.ReceivableAmount != *it.To.ReceivableAmount) {
+						f := func(v *float64) string {
+							if v == nil {
+								return "—"
+							}
+							return fmt.Sprintf("¥%.2f", *v/100)
+						}
+						parts = append(parts, "应收 "+f(it.From.ReceivableAmount)+"→"+f(it.To.ReceivableAmount))
+					}
+				}
+			}
+			if len(it.RuleHits) > 0 {
+				parts = append(parts, strings.Join(it.RuleHits, "/"))
+			}
+			ui.Text(c, "· "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
+		if diff.TotalChanged > len(items) && d.Scope != "personal" {
+			ui.Text(c, fmt.Sprintf("… 另有 %d 单变化，去订单监控看全量", diff.TotalChanged-len(items))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		}
+	})
+}
+
 func (a *App) cosMyWorkPersonal(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosMyWorkData) {
 	sa := cosWorkAlertsFor(d)
 	// 今日进展指标带。
@@ -699,6 +893,7 @@ func (a *App) cosMyWorkPersonal(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 		{Label: "待办/通知", Value: itoa(inboxN), Delta: "团队待办", Hint: "工作台 ›", OnClick: func() { a.cosEnterSection(s, cosSecWorkbench) }},
 	}
 	a.cosMetricStrip(c, p, metrics)
+	a.cosMyWorkDiffSection(c, s, p, d)
 
 	// 我的今日进展明细（任务/审批列表前几项）。
 	a.cosMyWorkSection(c, p, "我的今日进展", d.TenantName+" · "+d.RoleLabel+" · "+d.Day)
@@ -802,6 +997,7 @@ func (a *App) cosMyWorkOwner(c *ui.Context, s *cosPanel, p *theme.Palette, d *co
 		{Label: "异常规则命中", Value: itoa(sa.Hits), Delta: fmt.Sprintf("%d 类规则", len(sa.Rules)), Hint: "异常 ›", OnClick: func() { a.cosEnterSection(s, cosSecAlerts) }},
 	}
 	a.cosMetricStrip(c, p, metrics)
+	a.cosMyWorkDiffSection(c, s, p, d)
 
 	// 全局环节进度（存量 + 今日）。
 	if lc != nil {

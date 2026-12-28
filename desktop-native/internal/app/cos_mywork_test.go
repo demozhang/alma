@@ -87,3 +87,28 @@ func TestCosBoardCardTextCarriesContextAndReadOnly(t *testing.T) {
 		t.Fatalf("看板正文缺上下文/深链/只读纪律：%q", got)
 	}
 }
+
+func TestCosWorkDiffForScopeAndQtyText(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	d := &cosMyWorkData{Scope: "personal", RoleLabel: "财务经理", OrderDiff: &cosOrderSnapshotDiff{
+		Items: []cosOrderDiffItem{
+			{ExternalID: "O-1", RuleHits: []string{"R2"}},
+			{ExternalID: "O-2", RuleHits: []string{"R4"}},
+			{ExternalID: "O-3", PrevRuleHits: []string{"R15"}},
+		},
+	}}
+	got := cosWorkDiffForScope(d)
+	if len(got) != 2 || got[0].ExternalID != "O-1" || got[1].ExternalID != "O-3" {
+		t.Fatalf("财务经理只看 R2/R12/R15 相关变化：%+v", got)
+	}
+	d.Scope = "owner"
+	if len(cosWorkDiffForScope(d)) != 3 {
+		t.Fatalf("owner 看全部变化")
+	}
+	if q := cosDiffQtyText("已发", f(1), f(2)); q != "已发 1→2" {
+		t.Fatalf("qty text: %q", q)
+	}
+	if q := cosDiffQtyText("已发", f(1), f(1)); q != "" {
+		t.Fatalf("same qty should be empty: %q", q)
+	}
+}
