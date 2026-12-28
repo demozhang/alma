@@ -338,6 +338,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosapprovalcenterContent(c, s, p)
 					case cosSecSources:
 						a.cossourcesContent(c, s, p)
+					case cosSecVehicles:
+						a.cosvehiclesContent(c, s, p)
 					case cosSecMembers:
 						a.cosmembersContent(c, s, p)
 					case cosSecLearning:
@@ -427,6 +429,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecApprovalCenter, label: "审批分工"},
 		// 数据源与同步状态（2026-12-29）：只读展示插件/对象同步/批次/调度健康；写操作回旧控制台。
 		{sec: cosSecSources, label: "数据源"},
+		// 车辆管理（2026-12-29）：无人车租户专属只读；盛包按可用性裁剪（platform 403）。
+		{sec: cosSecVehicles, label: "车辆"},
 		// 成员与角色（2026-12-29）：只读清单+权限矩阵；改角色/停用/邀请回旧控制台。
 		{sec: cosSecMembers, label: "成员与角色"},
 		{sec: cosSecOrders, label: "订单"},
@@ -630,6 +634,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cosapprovalcenterEnsure(s)
 	case cosSecSources:
 		a.cossourcesEnsure(s)
+	case cosSecVehicles:
+		a.cosvehiclesEnsure(s)
 	case cosSecMembers:
 		a.cosmembersEnsure(s)
 	case cosSecMentions:
@@ -703,6 +709,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cosapprovalcenterFetch(s)
 	case cosSecSources:
 		a.cossourcesFetch(s)
+	case cosSecVehicles:
+		a.cosvehiclesFetch(s)
 	case cosSecMembers:
 		a.cosmembersFetch(s)
 	case cosSecMentions:
@@ -1864,4 +1872,5 @@ func cosClearSections(s *cosPanel) {
 	cossourceSt = nil
 	cosmembersSt = nil
 	cosapprovalcenterSt = nil
+	cosvehiclesSt = nil
 }

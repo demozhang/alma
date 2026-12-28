@@ -134,6 +134,10 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 		if _, err := s.client.intentUnloadPreview(cosUnloadProbePlate); cosAvailUnloadHidden(err) {
 			hidden[cosAvailKeyUnload] = true
 		}
+		// 车辆管理（platform/vehicles）：只无人车租户有；盛包 403 隐藏导航。
+		if err := s.client.platformVehiclesAvailableProbe(); cosAvailHiddenByErr(err) {
+			hidden[cosSecVehicles] = true
+		}
 		a.cosMutateState(s, func() {
 			cosAvailMu.Lock()
 			cosAvailByTenant[id] = &cosAvailEntry{hidden: hidden}
