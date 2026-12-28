@@ -287,15 +287,21 @@ func (c *cosClient) whoami() error {
 //
 // 账号同源：/auth/me 的 console_users 用户（id/email/display_name/role/tenant_id）。
 // 权限角色三档：owner / ops / viewer（后端 require_card_writer = owner|ops 才能写；
-// 审批/改规则 = owner）。平台管理员 tenant_id=null、role=owner → 上帝视角。
+// 改规则 = owner；审批 = owner/ops，具体到哪类审批由租户「审批设置 → 审批分工表」按动作点名，
+// 后端 assert_can_decide 再校验）。平台管理员 tenant_id=null、role=owner → 上帝视角。
 // 没读到角色（空）时按「不拦」处理，别把老路径拦死（me 未到前）。
 
-// cosCanApprove 当前登录人能否审批 / 提交规则提案（owner）。
+// cosCanApprove 当前登录人能否改规则 / 提交规则提案（owner）。
 func (c *cosClient) cosCanApprove() bool {
 	c.mu.Lock()
 	r := c.role
 	c.mu.Unlock()
 	return r == "" || r == "owner"
+}
+
+// cosCanDecide 当前登录人能否点审批（owner / ops；细分由后端审批分工表判定）。
+func (c *cosClient) cosCanDecide() bool {
+	return c.cosCanOperate()
 }
 
 // cosCanOperate 当前登录人能否做运营写动作（推进 / 催办 / 待办动作）：owner / ops。
@@ -798,9 +804,9 @@ func (a *App) cosFetchInto(s *cosPanel) {
 }
 
 func (a *App) cosDecide(s *cosPanel, id string, approve bool) {
-	if s.client != nil && !s.client.cosCanApprove() {
+	if s.client != nil && !s.client.cosCanDecide() {
 		a.cosMutateState(s, func() {
-			s.note = "当前账号角色（" + cosRoleLabel(s.client.role, false) + "）不能审批——审批需 owner"
+			s.note = "当前账号角色（" + cosRoleLabel(s.client.role, false) + "）不能审批——审批需 owner 或被审批分工点名的运营账号"
 		})
 		return
 	}
