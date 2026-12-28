@@ -206,13 +206,37 @@ type cosalertsState struct {
 // 是「仓管/运营履约」共管 → 共管规则在两个角色下都出现）。
 var cosAlertOwnerOrder = []string{"运营履约", "仓管", "供应经理", "财务", "数据运维", "运营+司机"}
 
-// cosAlertOwners 一条规则的负责角色（按 / 拆开去空白）。
+// cosAlertOwners 一条规则的负责角色（按 / 或 + 拆开去空白；别名归一）。
+// 「运营+司机」保留为共管角色；其它组合（如 R15「财务+运营」）拆成各自角色；
+// 1129 里的单字「运营」（R14 客户档案）归到现有「运营履约」chip。
 func cosAlertOwners(owner string) []string {
-	parts := strings.Split(owner, "/")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if t := strings.TrimSpace(p); t != "" {
-			out = append(out, t)
+	out := make([]string, 0, 4)
+	add := func(t string) {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			return
+		}
+		if t == "运营" {
+			t = "运营履约"
+		}
+		for _, e := range out {
+			if e == t {
+				return
+			}
+		}
+		out = append(out, t)
+	}
+	for _, seg := range strings.Split(owner, "/") {
+		seg = strings.TrimSpace(seg)
+		if seg == "" {
+			continue
+		}
+		if seg == "运营+司机" {
+			add(seg)
+			continue
+		}
+		for _, part := range strings.Split(seg, "+") {
+			add(part)
 		}
 	}
 	return out

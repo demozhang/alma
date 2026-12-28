@@ -389,7 +389,9 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		}
 	}
 	entries := []cosNavEntry{
-		{sec: cosSecWorkbench, label: "工作台", badge: len(s.approvals) + todoBadge + unread},
+		// 工作台角标 = 当前账号真能批的待批 + 待办 + 未读提及（与工作台「要你办」口径一致；
+		// 不在审批分工的其他人待批不进角标，去「审批」分区看）。
+		{sec: cosSecWorkbench, label: "工作台", badge: cosWbVisibleApprovalCount(s, time.Now()) + todoBadge + unread},
 		{sec: cosSecBrief, label: "今日运营"},
 		{sec: cosSecAlerts, label: "异常", badge: ab},
 		{sec: cosSecOrders, label: "订单"},
@@ -713,10 +715,10 @@ func (a *App) cosSetTenant(s *cosPanel, next cosTenant) {
 // cosApprovalsContent 审批分区：待批/已处理两个 tab + 关键词过滤 + 详情下钻卡片。
 func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s.err != "" {
-		ui.Text(c, s.err).FontSize(textSm).TextColor(p.Foreground).Padding(12)
+		cosErrLine(c, p, s.err)
 	}
 	if s.loading {
-		ui.Text(c, "加载中…").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
+		cosLoadingLine(c, p)
 		return
 	}
 	st := cosapprUI()
@@ -846,6 +848,9 @@ func (a *App) cosApprListRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *c
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if s.client != nil && s.client.cosCanDecideApproval(*ap) {
+				g2Badge(c, "待我批", p.Primary, ui.Color{}, p.Border)
+			}
 			if r := ap.risk(); r != "" {
 				g2Badge(c, riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
 			}
@@ -873,6 +878,9 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 				title = ap.Action
 			}
 			ui.Text(c, title).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			if !expired && s.client != nil && s.client.cosCanDecideApproval(*ap) {
+				g2Badge(c, "待我批", p.Primary, ui.Color{}, p.Border)
+			}
 			if r := ap.risk(); r != "" {
 				g2Badge(c, "风险 "+riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
 			}
@@ -1048,11 +1056,11 @@ func (a *App) cosapprTabBtn(c *ui.Context, p *theme.Palette, st *cosapprUIState,
 // cosTodoContent 待办分区：L2 处置类在前（角标同源），卡片只读。
 func (a *App) cosTodoContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s.inboxErr != "" {
-		ui.Text(c, s.inboxErr).FontSize(textSm).TextColor(p.Foreground).Padding(12)
+		cosErrLine(c, p, s.inboxErr)
 		return
 	}
 	if s.inbox == nil {
-		ui.Text(c, "加载中…").FontSize(textBody).TextColor(p.MutedForeground).Padding(12)
+		cosLoadingLine(c, p)
 		return
 	}
 	in := s.inbox
