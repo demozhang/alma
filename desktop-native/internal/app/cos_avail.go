@@ -123,6 +123,10 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 		if _, err := s.client.kpi(); cosAvailHiddenByErr(err) {
 			hidden[cosSecKPI] = true
 		}
+		// 订单监控与运营 KPI 同属盛包 waylink 插件：KPI 不可用则一并隐藏，不再额外发探针。
+		if hidden[cosSecKPI] {
+			hidden[cosSecOrderMonitor] = true
+		}
 		if _, err := s.client.orderLifecycle(); cosAvailHiddenByErr(err) {
 			hidden[cosSecOrders] = true
 		}
