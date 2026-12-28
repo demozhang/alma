@@ -1,15 +1,16 @@
 package app
 
-// 数据源插件基础配置 / 凭据更新（2026-12-29 P0-④ 收尾）：
-//   POST /v1/tenants/{t}/app-plugins（PluginIn upsert；owner/ops）
-// 现有接口会整体覆盖 config（只保留受保护键），因此这里原样回传 GET 得到的 config；
-// 若 config 中发现脱敏占位 "***"（GET 会把凭证语义键掩码），禁止保存并提示需后端部分更新口——
-// 绝不把 "***" 写回配置。凭据字段 credential {auth_type, secret} 只在填入新密钥时发送，
-// 留空 = 不改已存凭据（secret 只写不读）。
+// 数据源插件基础配置 / 凭据更新（2026-12-29 P0-④ 收尾，PR #115 后切 PATCH）：
+//   PATCH /v1/tenants/{t}/app-plugins/{plugin_id}（owner/ops）
+//   只传要改的字段：name/icon/description/data_url/actions_url 任一 + 可选 credential；
+//   绝不发送 config/plugin_type/access_mode（后端 extra=forbid 且不碰 config）。
+//   因此含脱敏 *** 的插件（如 aichat engine_token）也可安全改基础字段/凭据。
+//   返回 {ok,id,action:"updated",changed:[...],credential_updated:bool}；留空凭据=不改。
 
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -28,15 +29,20 @@ type cosPluginEditState struct {
 	Secret      string
 }
 
+type cosPluginPatchResp struct {
+	OK                bool     `json:"ok"`
+	ID                string   `json:"id"`
+	Action            string   `json:"action"`
+	Changed           []string `json:"changed"`
+	CredentialUpdated bool     `json:"credential_updated"`
+}
+
 type cosSourcesPluginEdit struct {
-	pluginID  string
-	form      cosPluginEditState
-	confirm   bool
-	loading   bool
-	err       string
-	note      string
-	masked    bool
-	configRaw json.RawMessage
+	pluginID string
+	form     cosPluginEditState
+	confirm  bool
+	err      string
+	note     string
 }
 
 var cosSourcesPluginEditSt *cosSourcesPluginEdit
@@ -48,78 +54,16 @@ func cosSourcesPluginEditGet() *cosSourcesPluginEdit {
 	return cosSourcesPluginEditSt
 }
 
-func (c *cosClient) cosSavePluginFor(tenant string, payload map[string]any) error {
-	return c.cosPluginPostJSONFor(tenant, "/app-plugins", payload, nil, 60*time.Second)
-}
-
-// cosPluginRawConfigFor 仅在打开编辑表单时按需取该插件 config 原文（不进入数据源列表结构）。
-func (c *cosClient) cosPluginRawConfigFor(tenant, pluginID string) (json.RawMessage, error) {
-	b, err := c.cosTenantGetBytesFor(tenant, "/app-plugins")
+func (c *cosClient) cosPatchPluginFor(tenant, pluginID string, payload map[string]any) (*cosPluginPatchResp, error) {
+	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
 	}
-	r, err := cosDecodeSource[struct {
-		Plugins []struct {
-			ID     string          `json:"id"`
-			Config json.RawMessage `json:"config"`
-		} `json:"plugins"`
-	}](b)
-	if err != nil {
+	var out cosPluginPatchResp
+	if err := c.cosJSONDoFor(tenant, "PATCH", "/app-plugins/"+url.PathEscape(pluginID), raw, &out, 60*time.Second); err != nil {
 		return nil, err
 	}
-	for _, pl := range r.Plugins {
-		if pl.ID == pluginID {
-			return pl.Config, nil
-		}
-	}
-	return nil, fmt.Errorf("插件不存在：%s", pluginID)
-}
-
-// cosConfigHasMaskedSecret：GET /app-plugins 返回的 config 将凭证语义键值脱敏为 "***"。
-// 任一层出现 "***" 都说明回传会破坏原配置，必须停手。
-func cosConfigHasMaskedSecret(raw json.RawMessage) bool {
-	if len(raw) == 0 {
-		return false
-	}
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return false
-	}
-	return cosAnyHasMaskedString(v)
-}
-
-func cosAnyHasMaskedString(v any) bool {
-	switch x := v.(type) {
-	case string:
-		return strings.TrimSpace(x) == "***"
-	case []any:
-		for _, it := range x {
-			if cosAnyHasMaskedString(it) {
-				return true
-			}
-		}
-	case map[string]any:
-		for _, it := range x {
-			if cosAnyHasMaskedString(it) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func cosPluginEditDecodeConfig(raw json.RawMessage) (map[string]any, error) {
-	if len(raw) == 0 {
-		return map[string]any{}, nil
-	}
-	var cfg map[string]any
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return nil, fmt.Errorf("配置解析失败：%v", err)
-	}
-	if cfg == nil {
-		cfg = map[string]any{}
-	}
-	return cfg, nil
+	return &out, nil
 }
 
 func cosPluginEditValidate(f cosPluginEditState, pl cosDataPlugin) (cosPluginEditState, error) {
@@ -156,36 +100,50 @@ func cosPluginEditValidate(f cosPluginEditState, pl cosDataPlugin) (cosPluginEdi
 	return f, nil
 }
 
-// cosPluginSavePayload 组装 PluginIn：原样带回 config（绝不改写），仅含非空凭据才发 credential。
-func cosPluginSavePayload(pl cosDataPlugin, cfgRaw json.RawMessage, f cosPluginEditState) (map[string]any, error) {
-	cfg, err := cosPluginEditDecodeConfig(cfgRaw)
+// cosPluginPatchPayload 只组装发生变化的字段（PATCH 部分更新）；绝不带 config/plugin_type/access_mode。
+func cosPluginPatchPayload(pl cosDataPlugin, f cosPluginEditState) (map[string]any, []string, error) {
+	f, err := cosPluginEditValidate(f, pl)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if pl.PluginType == "" {
-		pl.PluginType = "custom"
+	out := map[string]any{}
+	changed := []string{}
+	if f.Name != strings.TrimSpace(pl.Name) {
+		out["name"] = f.Name
+		changed = append(changed, "name")
 	}
-	if pl.AccessMode == "" {
-		pl.AccessMode = "read_only"
-	}
-	icon := strings.TrimSpace(f.Icon)
+	icon := f.Icon
 	if icon == "" {
 		icon = "🧩"
 	}
-	out := map[string]any{
-		"id": pl.ID, "name": strings.TrimSpace(f.Name), "icon": icon,
-		"description": strings.TrimSpace(f.Description),
-		"data_url":    strings.TrimSpace(f.DataURL), "actions_url": strings.TrimSpace(f.ActionsURL),
-		"plugin_type": pl.PluginType, "config": cfg, "access_mode": pl.AccessMode,
+	if icon != strings.TrimSpace(pl.Icon) {
+		out["icon"] = icon
+		changed = append(changed, "icon")
 	}
-	if strings.TrimSpace(f.Secret) != "" {
-		auth := strings.TrimSpace(f.AuthType)
+	if f.Description != strings.TrimSpace(pl.Description) {
+		out["description"] = f.Description
+		changed = append(changed, "description")
+	}
+	if f.DataURL != strings.TrimSpace(pl.DataURL) {
+		out["data_url"] = f.DataURL
+		changed = append(changed, "data_url")
+	}
+	if f.ActionsURL != strings.TrimSpace(pl.ActionsURL) {
+		out["actions_url"] = f.ActionsURL
+		changed = append(changed, "actions_url")
+	}
+	if f.Secret != "" {
+		auth := f.AuthType
 		if auth == "" {
 			auth = "bearer_token"
 		}
-		out["credential"] = map[string]any{"auth_type": auth, "secret": strings.TrimSpace(f.Secret)}
+		out["credential"] = map[string]any{"auth_type": auth, "secret": f.Secret}
+		changed = append(changed, "credential")
 	}
-	return out, nil
+	if len(out) == 0 {
+		return nil, nil, fmt.Errorf("没有修改内容（字段与凭据均未变化）")
+	}
+	return out, changed, nil
 }
 
 func (a *App) cosSourcePluginEditOpen(s *cosPanel, pl cosDataPlugin) {
@@ -195,30 +153,11 @@ func (a *App) cosSourcePluginEditOpen(s *cosPanel, pl cosDataPlugin) {
 	}
 	e := cosSourcesPluginEditGet()
 	e.pluginID = pl.ID
-	e.err, e.note, e.confirm, e.masked, e.configRaw = "", "", false, false, nil
+	e.err, e.note, e.confirm = "", "", false
 	e.form = cosPluginEditState{
 		Name: pl.Name, Icon: pl.Icon, Description: pl.Description,
 		DataURL: pl.DataURL, ActionsURL: pl.ActionsURL, AuthType: "bearer_token",
 	}
-	cur, _ := s.client.tenantInfo()
-	pid := pl.ID
-	e.loading = true
-	go func() {
-		raw, err := s.client.cosPluginRawConfigFor(cur, pid)
-		a.cosMutateState(s, func() {
-			if e.pluginID != pid {
-				return
-			}
-			e.loading = false
-			if err != nil {
-				e.err = "读取插件配置失败（未加载完成不可保存）：" + err.Error()
-				e.configRaw = nil
-				return
-			}
-			e.configRaw = raw
-			e.masked = cosConfigHasMaskedSecret(raw)
-		})
-	}()
 }
 
 func (a *App) cosSourcePluginEditSave(s *cosPanel, pl cosDataPlugin) {
@@ -228,31 +167,22 @@ func (a *App) cosSourcePluginEditSave(s *cosPanel, pl cosDataPlugin) {
 		return
 	}
 	e.err, e.note, e.confirm = "", "", false
-	if e.loading || len(e.configRaw) == 0 {
-		e.err = "插件配置尚未加载完成，请稍候再保存"
-		return
-	}
-	if cosConfigHasMaskedSecret(e.configRaw) {
-		e.masked = true
-		e.err = "该插件 config 含已脱敏密钥（***）：现有 POST /app-plugins 会整体覆盖 config，已阻止保存以免破坏原值；需后端提供部分更新口。"
-		return
-	}
 	f, err := cosPluginEditValidate(e.form, pl)
 	if err != nil {
 		e.err = err.Error()
 		return
 	}
-	payload, err := cosPluginSavePayload(pl, e.configRaw, f)
+	e.form = f
+	payload, changed, err := cosPluginPatchPayload(pl, f)
 	if err != nil {
 		e.err = err.Error()
 		return
 	}
 	cur, _ := s.client.tenantInfo()
-	_, hasCred := payload["credential"]
 	pid := pl.ID
 	st.busyPlugin = pid
 	go func() {
-		err := s.client.cosSavePluginFor(cur, payload)
+		resp, err := s.client.cosPatchPluginFor(cur, pid, payload)
 		if err != nil && a.cosAuthGone(s, err) {
 			a.cosMutateState(s, func() { st.busyPlugin = "" })
 			return
@@ -273,13 +203,19 @@ func (a *App) cosSourcePluginEditSave(s *cosPanel, pl cosDataPlugin) {
 				st.pluginErr = map[string]string{}
 			}
 			st.pluginErr[pid] = ""
-			if hasCred {
-				st.pluginNote[pid] = "已保存插件基础配置并更新凭据（写审计；密钥只写不读）"
+			msg := "已保存插件配置（PATCH 部分更新："
+			if resp != nil && len(resp.Changed) > 0 {
+				msg += strings.Join(resp.Changed, "、")
 			} else {
-				st.pluginNote[pid] = "已保存插件基础配置（写审计；已存凭据不变）"
+				msg += strings.Join(changed, "、")
 			}
-			e.pluginID, e.form.Secret, e.err, e.masked, e.configRaw = "", "", "", false, nil
-			e.note = st.pluginNote[pid]
+			msg += "；写审计）"
+			if resp != nil && resp.CredentialUpdated {
+				msg += "；凭据已更新（只写不读）"
+			}
+			st.pluginNote[pid] = msg
+			e.pluginID, e.form.Secret, e.err = "", "", ""
+			e.note = msg
 		})
 		a.update(func() { a.cossourcesFetch(s) })
 	}()
@@ -300,16 +236,10 @@ func (a *App) cosSourcePluginEditCard(c *ui.Context, s *cosPanel, p *theme.Palet
 	}
 	ui.Column(c.Key("cos-source-edit-"+pl.ID)).FillWidth().Padding(9).Margin(7, 0, 0, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Text(c, "编辑插件基础配置与凭据（POST /app-plugins；原样保留现有 config，凭据留空不改）").
+		ui.Text(c, "编辑插件基础配置与凭据（PATCH /app-plugins/{id} 部分更新；只发改动字段，不触碰 config）").
 			FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
-		if e.loading {
-			ui.Text(c, "正在读取插件配置（原文不展示，仅用于原样回传）…").
-				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-		}
-		if e.masked {
-			ui.Text(c, "注意：该插件 config 含已脱敏密钥（***），现有保存接口会整体覆盖 config；已阻止保存，需后端部分更新口。").
-				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
-		}
+		ui.Text(c, "含脱敏密钥（***）的插件也可安全保存基础字段/凭据：本操作不会发送 config。").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 			ui.TextInput(c.Key(s.key("source-edit-icon-"+pl.ID)), &e.form.Icon).Width(54).Placeholder("图标")
 			ui.TextInput(c.Key(s.key("source-edit-name-"+pl.ID)), &e.form.Name).Grow(1).MinWidth(0).Placeholder("名称（必填 ≤60）")
@@ -344,7 +274,7 @@ func (a *App) cosSourcePluginEditCard(c *ui.Context, s *cosPanel, p *theme.Palet
 				credHint = "并覆盖写入新凭据（旧凭据失效）"
 			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				ui.Text(c, "确认保存插件 "+pl.ID+"？"+credHint+"；写审计，config 原样保留。").FontSize(textXs).
+				ui.Text(c, "确认保存插件 "+pl.ID+"？"+credHint+"；仅 PATCH 改动字段，不触碰 config，写审计。").FontSize(textXs).
 					TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("source-edit-cancel-confirm-" + pl.ID)).Shrink(0).OnClick(func() { e.confirm = false })
 				ui.Button(c, "确认保存").Key(s.key("source-edit-confirm-" + pl.ID)).Shrink(0).OnClick(func() {
@@ -355,24 +285,19 @@ func (a *App) cosSourcePluginEditCard(c *ui.Context, s *cosPanel, p *theme.Palet
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 				ui.Box(c).Grow(1)
 				ui.Button(c, "关闭").Key(s.key("source-edit-close-" + pl.ID)).Shrink(0).OnClick(func() {
-					e.pluginID, e.err, e.note, e.confirm, e.masked, e.loading, e.configRaw = "", "", "", false, false, false, nil
+					e.pluginID, e.err, e.note, e.confirm = "", "", "", false
 				})
 				ui.Button(c, "保存插件配置").Key(s.key("source-edit-save-" + pl.ID)).Shrink(0).OnClick(func() {
-					if e.loading || len(e.configRaw) == 0 {
-						e.err = "插件配置尚未加载完成，请稍候再保存"
-						return
-					}
-					if cosConfigHasMaskedSecret(e.configRaw) {
-						e.masked = true
-						e.err = "该插件 config 含已脱敏密钥（***）：已阻止保存；需后端部分更新口。"
-						return
-					}
 					f, err := cosPluginEditValidate(e.form, pl)
 					if err != nil {
 						e.err = err.Error()
 						return
 					}
 					e.form = f
+					if _, _, err := cosPluginPatchPayload(pl, f); err != nil {
+						e.err = err.Error()
+						return
+					}
 					e.err, e.confirm = "", true
 				})
 			})
