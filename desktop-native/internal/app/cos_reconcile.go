@@ -184,18 +184,27 @@ func cosReconIDsPreview(ids []string, max int) string {
 // ---- 状态与拉取 ----
 
 type cosreconcileState struct {
-	tenant   string
-	fetching bool
-	loading  bool
-	err      string
-	data     *cosReconcileData
+	tenant     string
+	fetching   bool
+	loading    bool
+	err        string
+	data       *cosReconcileData
+	fixDay     string
+	fixPreview *cosReconcileFixPreview
+	fixErr     string
+	fixBusy    string
+	fixConfirm bool
+	fixNote    string
+	fixTaskNos string
+	fixIdem    string
+	fixResult  *cosReconcileFixSubmitResp
 }
 
 var cosreconcileSt *cosreconcileState
 
 func cosreconcileGetState() *cosreconcileState {
 	if cosreconcileSt == nil {
-		cosreconcileSt = &cosreconcileState{}
+		cosreconcileSt = &cosreconcileState{fixDay: cosOpsToday()}
 	}
 	return cosreconcileSt
 }
@@ -294,6 +303,8 @@ func (a *App) cosreconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 				for _, d := range oc.Days {
 					a.cosOpsCompareRow(c, p, d)
 				}
+				// 三、漏单补账预览 → 提交待审批（fix-preview / fix-submit）
+				a.cosReconcileFixSection(c, s, p, st)
 			})
 		})
 	})

@@ -89,4 +89,12 @@ func TestCosWorkflowsHelpers(t *testing.T) {
 	if tmpl := cosWorkflowBlankTemplate(); tmpl["id"] != "wf-new" {
 		t.Errorf("template=%v", tmpl)
 	}
+	metas := cosWorkflowMetaLines(map[string]any{"description": "说明", "trigger": "daily", "enabled": true, "validation": map[string]any{"ok": true}, "nodes": []any{1, 2}})
+	joined := strings.Join(metas, "|")
+	if !strings.Contains(joined, "描述=说明") || !strings.Contains(joined, "trigger=daily") || !strings.Contains(joined, "enabled=true") || !strings.Contains(joined, "nodes=2") {
+		t.Errorf("metas=%q", joined)
+	}
+	if len(cosWorkflowMetaLines(map[string]any{"id": "wf"})) != 0 {
+		t.Error("no meta should stay empty")
+	}
 }

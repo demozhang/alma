@@ -133,6 +133,50 @@ func cosWorkflowLabel(m map[string]any, idx int) string {
 	return fmt.Sprintf("工作流 #%d", idx+1)
 }
 
+// cosWorkflowMetaLines 抽取可读的流程元信息（trigger/enabled/validation/节点数等），
+// 避免把整个工作流 JSON 原始串直接铺在列表卡片上；完整 JSON 仍在编辑区查看/编辑。
+func cosWorkflowMetaLines(m map[string]any) []string {
+	out := []string{}
+	add := func(label string, v any, max int) {
+		if v == nil {
+			return
+		}
+		var text string
+		switch x := v.(type) {
+		case string:
+			text = strings.TrimSpace(x)
+		case bool:
+			if x {
+				text = "true"
+			} else {
+				text = "false"
+			}
+		default:
+			text = cosWLCompact(v)
+		}
+		if text == "" || text == "<nil>" {
+			return
+		}
+		if max > 0 && len([]rune(text)) > max {
+			text = string([]rune(text)[:max]) + "…"
+		}
+		out = append(out, label+"="+text)
+	}
+	add("描述", m["description"], 80)
+	add("trigger", m["trigger"], 120)
+	add("trigger_type", m["trigger_type"], 60)
+	add("enabled", m["enabled"], 0)
+	add("status", m["status"], 0)
+	add("validation", m["validation"], 120)
+	if v, ok := m["valid"]; ok {
+		add("valid", v, 0)
+	}
+	if v, ok := m["nodes"].([]any); ok {
+		out = append(out, fmt.Sprintf("nodes=%d", len(v)))
+	}
+	return out
+}
+
 func cosWorkflowSummaryLine(m map[string]any) string {
 	parts := make([]string, 0, 5)
 	if id := strings.TrimSpace(fmt.Sprint(m["id"])); id != "" && id != "<nil>" {
@@ -364,7 +408,9 @@ func (a *App) cosWorkflowsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 						if line := cosWorkflowSummaryLine(wf); line != "" {
 							ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 						}
-						ui.Text(c, cosWLCompact(wf)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
+						if metas := cosWorkflowMetaLines(wf); len(metas) > 0 {
+							ui.Text(c, strings.Join(metas, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
+						}
 					})
 				}
 			})

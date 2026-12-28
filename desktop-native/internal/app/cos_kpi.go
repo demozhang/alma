@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -170,6 +171,28 @@ func (c *cosClient) kpiHistory(granularity string) (*cosKPIHistory, error) {
 	return &out, nil
 }
 
+type cosKpiSnapshotResp struct {
+	OK          bool             `json:"ok"`
+	Captured    []map[string]any `json:"captured"`
+	Skipped     []map[string]any `json:"skipped"`
+	BusinessDay string           `json:"business_day"`
+}
+
+// kpiSnapshot 立即记录本次日/周 KPI 观察快照（owner/ops；后端 require_card_writer 兜底）。
+func (c *cosClient) kpiSnapshot() (*cosKpiSnapshotResp, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	var out cosKpiSnapshotResp
+	if err := c.cosPluginPostJSONFor(tenant, "/app-plugins/shengbao-waylink/operations-kpi/snapshot?days=30&force=true", map[string]any{}, &out, 60*time.Second); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ---- 本区状态（包级单例；不进 cosPanel，避免共享文件冲突） ----
 
 const (
@@ -179,14 +202,18 @@ const (
 )
 
 type coskpiState struct {
-	tenant   string // 拉数据时用的租户；换账号/租户后不一致就作废重拉
-	data     *cosKPI
-	dataErr  string
-	loading  bool
-	gran     string // daily | weekly
-	hist     *cosKPIHistory
-	histErr  string
-	histLoad bool
+	tenant      string // 拉数据时用的租户；换账号/租户后不一致就作废重拉
+	data        *cosKPI
+	dataErr     string
+	loading     bool
+	gran        string // daily | weekly
+	hist        *cosKPIHistory
+	histErr     string
+	histLoad    bool
+	snapBusy    bool
+	snapConfirm bool
+	snapNote    string
+	snapErr     string
 }
 
 var coskpiSt *coskpiState
@@ -240,6 +267,35 @@ func (a *App) coskpiLoad(s *cosPanel, gran string) {
 	}()
 }
 
+// coskpiSnapshot 记录本次 KPI 快照（写操作；owner/ops）。成功后重新拉当前值+历史。
+func (a *App) coskpiSnapshot(s *cosPanel) {
+	st := coskpiGet()
+	if st.snapBusy {
+		return
+	}
+	st.snapBusy, st.snapConfirm, st.snapErr, st.snapNote = true, false, "", ""
+	go func() {
+		resp, err := s.client.kpiSnapshot()
+		if err != nil && a.cosAuthGone(s, err) {
+			a.cosMutateState(s, func() { st.snapBusy = false })
+			return
+		}
+		a.cosMutateState(s, func() {
+			st.snapBusy = false
+			if err != nil {
+				st.snapErr = "记录 KPI 快照失败：" + err.Error()
+				return
+			}
+			if resp != nil {
+				st.snapNote = fmt.Sprintf("已记录 KPI 快照（业务日 %s）：记录 %d 项 · 跳过 %d 项", resp.BusinessDay, len(resp.Captured), len(resp.Skipped))
+			} else {
+				st.snapNote = "已记录 KPI 快照"
+			}
+		})
+		a.coskpiLoad(s, st.gran)
+	}()
+}
+
 // coskpiSwitchGran 日/周切换：粒度变了且没有该粒度数据就重拉历史。
 func (a *App) coskpiSwitchGran(s *cosPanel, gran string) {
 	st := coskpiGet()
@@ -285,10 +341,27 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	k := st.data
 	// 分区头人话一句（运营 IA）。
-	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Children(func() {
+	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Text(c, "运营 KPI 总览：总体状态、指标口径数与规则命中（周/月复盘看）").
 			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		if cosRoleCanManageConsole(s) {
+			if st.snapBusy {
+				ui.Text(c, "记录中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			} else if st.snapConfirm {
+				ui.Text(c, "确认记录本次 KPI 快照？写审计，不改业务数据。").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+				ui.Button(c, "取消").Key(s.key("kpi-snap-cancel")).Shrink(0).OnClick(func() { st.snapConfirm = false })
+				ui.Button(c, "确认记录").Key(s.key("kpi-snap-ok")).Shrink(0).OnClick(func() { a.coskpiSnapshot(s) })
+			} else {
+				ui.Button(c, "记录 KPI 快照").Key(s.key("kpi-snap")).Shrink(0).OnClick(func() { st.snapConfirm = true; st.snapErr, st.snapNote = "", "" })
+			}
+		}
 	})
+	if st.snapErr != "" {
+		ui.Text(c, st.snapErr).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 0, 0).Wrap()
+	}
+	if st.snapNote != "" && st.snapErr == "" {
+		ui.Text(c, st.snapNote).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 0, 0).Wrap()
+	}
 	// 顶部指标带（单 Y，Quorum 移植）：总体 / 可算指标 / 规则命中。趋势不画（无逐期序列在手，不编）。
 	{
 		hitsTotal, topRule, topCount := 0, "", 0
