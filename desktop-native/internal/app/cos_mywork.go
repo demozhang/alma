@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -120,6 +121,65 @@ type cosOrderSnapshotDiff struct {
 	Caveats       []string           `json:"caveats"`
 }
 
+type cosOrderTimelineDay struct {
+	Day               string   `json:"day"`
+	CapturedAt        string   `json:"captured_at"`
+	Customer          string   `json:"customer"`
+	Goods             string   `json:"goods"`
+	RowStatus         string   `json:"row_status"`
+	FulfillmentStatus string   `json:"fulfillment_status"`
+	WarehouseMode     string   `json:"warehouse_mode"`
+	BusinessDate      string   `json:"business_date"`
+	OrderNo           string   `json:"order_no"`
+	ParentOrderNo     string   `json:"parent_order_no"`
+	PlannedQty        *float64 `json:"planned_qty"`
+	PickedQty         *float64 `json:"picked_qty"`
+	ShippedQty        *float64 `json:"shipped_qty"`
+	ReceivableAmount  *float64 `json:"receivable_amount"`
+	RuleHits          []string `json:"rule_hits"`
+	Changes           []string `json:"changes"`
+	IsBaseline        bool     `json:"is_baseline"`
+}
+
+type cosOrderSnapshotTimeline struct {
+	TenantID   string                `json:"tenant_id"`
+	ExternalID string                `json:"external_id"`
+	Customer   string                `json:"customer"`
+	Goods      string                `json:"goods"`
+	Count      int                   `json:"count"`
+	Days       []cosOrderTimelineDay `json:"days"`
+	Caveats    []string              `json:"caveats"`
+}
+
+// orderSnapshotTimeline 取单个订单日级时间线（只读）。
+func (c *cosClient) orderSnapshotTimeline(externalID string) (*cosOrderSnapshotTimeline, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	path := fmt.Sprintf("/v1/tenants/%s/app-plugins/%s/orders/order-snapshots/timeline?external_id=%s",
+		tenant, cosAlertsPlugin, url.QueryEscape(strings.TrimSpace(externalID)))
+	resp, err := c.do(http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, cosErrf(resp.StatusCode, "订单时间线拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosOrderSnapshotTimeline
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // orderSnapshotDiff 取盛包逐单每日进度变化（只读）。
 func (c *cosClient) orderSnapshotDiff(limit int) (*cosOrderSnapshotDiff, error) {
 	c.mu.Lock()
@@ -161,6 +221,12 @@ type cosMyWorkState struct {
 	loading bool
 	err     string
 	data    *cosMyWorkData
+
+	// 单订单日级时间线（点击变化行「时间线」时懒加载；切走/刷新清空）
+	timelineFor     string
+	timelineLoading bool
+	timelineErr     string
+	timeline        *cosOrderSnapshotTimeline
 }
 
 var cosMyWorkSt *cosMyWorkState
@@ -247,7 +313,36 @@ func (a *App) cosMyWorkEnsure(s *cosPanel) {
 func (a *App) cosMyWorkRefresh(s *cosPanel) {
 	st := cosMyWorkGet()
 	st.sig = ""
+	st.timelineFor, st.timeline, st.timelineErr, st.timelineLoading = "", nil, "", false
 	a.cosMyWorkEnsure(s)
+}
+
+// cosMyWorkOpenTimeline 点某条变化订单的「时间线」：懒加载单订单日级快照时间线。
+func (a *App) cosMyWorkOpenTimeline(s *cosPanel, externalID string) {
+	st := cosMyWorkGet()
+	if st.timelineFor == externalID && st.timeline != nil {
+		st.timelineFor, st.timeline, st.timelineErr = "", nil, ""
+		return
+	}
+	tid, _ := s.client.tenantInfo()
+	st.timelineFor, st.timeline, st.timelineErr, st.timelineLoading = externalID, nil, "", true
+	go func() {
+		tl, err := s.client.orderSnapshotTimeline(externalID)
+		a.cosMutateState(s, func() {
+			if cur, _ := s.client.tenantInfo(); cur != tid {
+				return
+			}
+			if st.timelineFor != externalID {
+				return
+			}
+			st.timelineLoading = false
+			if err != nil {
+				st.timelineErr = err.Error()
+				return
+			}
+			st.timeline, st.timelineErr = tl, ""
+		})
+	}()
 }
 
 func (a *App) cosMyWorkFetch(s *cosPanel, sig string) (*cosMyWorkData, error) {
@@ -788,12 +883,48 @@ func cosDiffQtyText(label string, from, to *float64) string {
 	return fmt.Sprintf("%s %s→%s", label, f(from), f(to))
 }
 
+func cosDiffBoardDetail(d *cosMyWorkData, items []cosOrderDiffItem) string {
+	diff := d.OrderDiff
+	if diff == nil {
+		return ""
+	}
+	if diff.Baseline || diff.DayFrom == "" {
+		cur := 0
+		if diff.Summary != nil {
+			cur = diff.Summary["total_cur"]
+		}
+		return fmt.Sprintf("盛包订单每日进度基线 · %s · %d 单（尚无上一日快照可比）", orDash(diff.DayTo), cur)
+	}
+	sum := diff.Summary
+	lines := []string{fmt.Sprintf("盛包订单每日进度变化 · %s → %s", diff.DayFrom, diff.DayTo)}
+	lines = append(lines, fmt.Sprintf("变化 %d 单：状态 %d · 新增 %d · 数量 %d · 金额 %d · 消失 %d（前日 %d / 当日 %d 单）",
+		sum["changed"], sum["status"], sum["new"], sum["qty"], sum["money"], sum["removed"], sum["total_prev"], sum["total_cur"]))
+	for i, it := range items {
+		if i >= 10 {
+			break
+		}
+		line := it.ExternalID
+		if it.Customer != "" {
+			line += " · " + it.Customer
+		}
+		if it.From != nil && it.To != nil && it.From.FulfillmentStatus != it.To.FulfillmentStatus {
+			line += " · " + cosFSStatusLabel(it.From.FulfillmentStatus) + "→" + cosFSStatusLabel(it.To.FulfillmentStatus)
+		}
+		if len(it.RuleHits) > 0 {
+			line += " · " + strings.Join(it.RuleHits, "/")
+		}
+		lines = append(lines, "· "+line)
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (a *App) cosMyWorkDiffSection(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosMyWorkData) {
 	diff := d.OrderDiff
 	if diff == nil {
 		return
 	}
 	items := cosWorkDiffForScope(d)
+	st := cosMyWorkGet()
 	a.cosMyWorkSection(c, p, "逐单每日进度变化", func() string {
 		if diff.Baseline || diff.DayFrom == "" {
 			return "等待第二个日快照（每日自动捕获）"
@@ -801,19 +932,29 @@ func (a *App) cosMyWorkDiffSection(c *ui.Context, s *cosPanel, p *theme.Palette,
 		return diff.DayFrom + " → " + diff.DayTo
 	}())
 	a.cosMyWorkCard(c, p, func() {
+		// 交看板：把这一天的变化汇总成一张每日跟踪卡（只建待办卡，不自动跑）。
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			title := "盛包 · 订单每日进度变化 · " + orDash(diff.DayTo)
+			ui.Text(c, "每日变化可交看板让 Agent 长期跟踪").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			b := ui.ButtonBase(c.Key(s.key("mywork-diff-board"))).Shrink(0).Label("交看板")
+			b.Children(func() { ui.Text(c, "交看板").FontSize(textXs).TextColor(p.Primary) })
+			if b.Clicked() {
+				a.cosSendToBoard(s, title, cosDiffBoardDetail(d, items), "alma://cos/mywork")
+			}
+		})
 		if diff.Baseline || diff.DayFrom == "" {
 			cur := 0
 			if diff.Summary != nil {
 				cur = diff.Summary["total_cur"]
 			}
 			ui.Text(c, fmt.Sprintf("当前只有 %s 基线快照 %d 单；后台每天自动保存快照，明天起这里显示每单昨日→今日变化（状态/数量/金额/新增/消失）。", orDash(diff.DayTo), cur)).
-				FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 			return
 		}
 		sum := diff.Summary
 		ui.Text(c, fmt.Sprintf("变化 %d 单：状态 %d · 新增 %d · 数量 %d · 金额 %d · 消失 %d（前日 %d / 当日 %d 单）",
 			sum["changed"], sum["status"], sum["new"], sum["qty"], sum["money"], sum["removed"], sum["total_prev"], sum["total_cur"])).
-			FontSize(textXs).TextColor(p.Foreground).Wrap()
+			FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
 		if d.Scope == "personal" && len(items) == 0 && diff.TotalChanged > 0 {
 			ui.Text(c, "（变化订单里没有命中你负责规则的；切 owner 看全部）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		}
@@ -857,7 +998,43 @@ func (a *App) cosMyWorkDiffSection(c *ui.Context, s *cosPanel, p *theme.Palette,
 			if len(it.RuleHits) > 0 {
 				parts = append(parts, strings.Join(it.RuleHits, "/"))
 			}
-			ui.Text(c, "· "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+				ui.Text(c, "· "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+				tb := ui.ButtonBase(c.Key(s.key("mywork-tl-" + it.ExternalID))).Shrink(0).Label("时间线")
+				tb.Children(func() {
+					lbl := "时间线"
+					if st.timelineFor == it.ExternalID && st.timeline != nil {
+						lbl = "收起"
+					}
+					ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary)
+				})
+				if tb.Clicked() {
+					a.cosMyWorkOpenTimeline(s, it.ExternalID)
+				}
+			})
+			if st.timelineFor == it.ExternalID {
+				if st.timelineLoading {
+					ui.Text(c, "  时间线读取中…").FontSize(textXs).TextColor(p.MutedForeground)
+				} else if st.timelineErr != "" {
+					ui.Text(c, "  时间线读取失败："+st.timelineErr).FontSize(textXs).TextColor(p.Destructive)
+				} else if st.timeline != nil {
+					if len(st.timeline.Days) == 0 {
+						ui.Text(c, "  暂无历史日快照（只有今天的基线）").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 0)
+					}
+					for _, day := range st.timeline.Days {
+						line := fmt.Sprintf("  %s · %s", day.Day, cosFSStatusLabel(day.FulfillmentStatus))
+						if day.IsBaseline {
+							line += "（基线）"
+						} else if len(day.Changes) > 0 {
+							line += "（" + strings.Join(day.Changes, "/") + "）"
+						}
+						if day.RuleHits != nil && len(day.RuleHits) > 0 {
+							line += " · " + strings.Join(day.RuleHits, "/")
+						}
+						ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 0)
+					}
+				}
+			}
 		}
 		if diff.TotalChanged > len(items) && d.Scope != "personal" {
 			ui.Text(c, fmt.Sprintf("… 另有 %d 单变化，去订单监控看全量", diff.TotalChanged-len(items))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
