@@ -452,15 +452,6 @@ func cosHTTPErrText(status int, fallback string) string {
 	return fallback
 }
 
-// cosWriteBlockedHint 平台管理员（tenant_id null）在 RLS 下只读（migration 0083：
-// cos_platform 只有租户表 SELECT）——审批/写操作要租户账号（owner/ops）。返回空串=可写。
-func cosWriteBlockedHint(platform bool) string {
-	if !platform {
-		return ""
-	}
-	return "当前是平台管理员账号（跨租户只读）——批准/驳回等写操作请用租户账号登录（右上「退出」→ 用 shengbao@cos.local 等租户账号）；本次未发请求。"
-}
-
 func (c *cosClient) doAction(method, endpoint string, body map[string]any) error {
 	b, _ := json.Marshal(body)
 	resp, err := c.do(method, endpoint, b)
@@ -813,19 +804,9 @@ func (a *App) cosDecide(s *cosPanel, id string, approve bool) {
 		})
 		return
 	}
-	// 2026-12-28 事故：平台管理员（tenant_id null）在 RLS 下只读（0083：cos_platform 只有 SELECT），
-	// 点批准 → POST /approve 500 permission denied；旧代码又把错误 s.err 立刻被 cosFetchInto 清掉，
-	// 界面表现为「点击没反应」。这里先拦住并明说，不要再发必 500 的请求。
-	if s.client != nil {
-		if _, _, platform := s.client.cosWhoAmI(); platform {
-			hint := cosWriteBlockedHint(true)
-			a.cosMutateState(s, func() {
-				s.err = hint
-				s.note = hint
-			})
-			return
-		}
-	}
+	// 2026-12-28 方案 C 落地（创始人书面拍板，本地 8010 + staging/prod）：平台管理员对
+	// /v1/tenants/{tid}/... 的写请求后端改用租户角色（cos_app + app.tenant_id=tid，受
+	// tenant_isolation RLS 约束只能写路径租户）——所以这里不再拦截平台管理员，直接发。
 	verb := map[bool]string{true: "批准", false: "驳回"}[approve]
 	// 理由可编辑（切片 2'2）：卡上输入框有值用它的；空回落默认文案。
 	// 用户填的非空理由记下来（取经 P2 理由快捷 chip「上次：…」）。

@@ -1,25 +1,13 @@
 package app
 
 // 审批失败反馈守卫（2026-12-28 「批准点击没反应」事故）：
-// 平台管理员在 RLS 下只读（cos_platform 只有 SELECT）→ 必须明说而不是发必 500 的请求；
-// 非平台管理员可写；错误文案要指路用租户账号登录。
+// 方案 C 后平台管理员在租户子路径可写（后端走 cos_app + tenant ctx）；若仍遇 500，
+// 错误文案要指路（换租户账号/看服务端日志），且不被刷新吞掉（cosDecide 失败不再 cosFetchInto）。
 
 import (
 	"strings"
 	"testing"
 )
-
-func TestCosWriteBlockedHint(t *testing.T) {
-	if got := cosWriteBlockedHint(false); got != "" {
-		t.Fatalf("非平台管理员不该拦：%q", got)
-	}
-	got := cosWriteBlockedHint(true)
-	for _, want := range []string{"平台管理员", "只读", "租户账号", "shengbao@cos.local", "未发请求"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("提示缺 %q：%q", want, got)
-		}
-	}
-}
 
 func TestCosHTTPErrTextMentionsTenantAccount(t *testing.T) {
 	got := cosHTTPErrText(500, "fallback")
