@@ -562,6 +562,9 @@ func (a *App) bdOnEvent(ev api.Event) {
 	if d.BoardID == "" || d.BoardID == st.boardID {
 		a.bdFetchBoardOf(st)
 	}
+	if s := cosMainSt; s != nil {
+		a.cosBoardSyncEnsure(s, true)
+	}
 }
 
 // bdRefreshList refetches the board list (names, counts).

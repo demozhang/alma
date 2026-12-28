@@ -136,6 +136,7 @@ func (a *App) cosFocusOrderRow(c *ui.Context, s *cosPanel, p *theme.Palette, o c
 		}
 	}
 	line := strings.Join(parts, " · ")
+	ref := cosBoardRef{Kind: "order", RefID: o.OrderNo}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(1, 0, 0, 0).Children(func() {
 		ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 		fb := ui.ButtonBase(c.Key(s.key("mywork-follow-" + o.OrderNo + "-" + o.Rule))).Shrink(0).Label("跟单")
@@ -143,6 +144,15 @@ func (a *App) cosFocusOrderRow(c *ui.Context, s *cosPanel, p *theme.Palette, o c
 		if fb.Clicked() {
 			step := strings.TrimSpace("跟进 " + o.Rule + " " + o.Reason)
 			a.cosFollowStart(s, o.OrderNo, o.Customer, o.Goods, step)
+		}
+		if _, linked := cosBoardSyncGet(ref); linked {
+			a.cosBoardStatusBadge(c, p, ref)
+			ob := ui.ButtonBase(c.Key(s.key("mywork-board-open-" + o.OrderNo + "-" + o.Rule))).Shrink(0).Label("打开看板")
+			ob.Children(func() { ui.Text(c, "打开看板").FontSize(textXs).TextColor(p.MutedForeground) })
+			if ob.Clicked() {
+				a.cosOpenBoardPage()
+			}
+			return
 		}
 		b := ui.ButtonBase(c.Key(s.key("mywork-board-" + o.OrderNo + "-" + o.Rule))).Shrink(0).Label("交看板")
 		b.Children(func() { ui.Text(c, "交看板").FontSize(textXs).TextColor(p.Primary) })
@@ -152,7 +162,18 @@ func (a *App) cosFocusOrderRow(c *ui.Context, s *cosPanel, p *theme.Palette, o c
 			if o.Customer != "" {
 				title += " · " + o.Customer
 			}
-			a.cosSendToBoard(s, title, detail, "alma://cos/orders")
+			a.cosSendToBoardRef(s, title, detail, "alma://cos/orders", ref, "重点订单")
 		}
 	})
+}
+
+// cosWorkFocusOrderRefs 重点订单对应的看板关联 refs。
+func cosWorkFocusOrderRefs(orders []cosWorkFocusOrder) []cosBoardRef {
+	out := make([]cosBoardRef, 0, len(orders))
+	for _, o := range orders {
+		if strings.TrimSpace(o.OrderNo) != "" {
+			out = append(out, cosBoardRef{Kind: "order", RefID: o.OrderNo})
+		}
+	}
+	return out
 }

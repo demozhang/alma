@@ -867,6 +867,7 @@ func cosWorkFocusCustomers(orders []cosWorkFocusOrder, limit int) []cosWorkFocus
 
 func (a *App) cosMyWorkContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	a.cosMyWorkEnsure(s)
+	a.cosBoardSyncEnsure(s, false)
 	st := cosMyWorkGet()
 	ui.Column(c.Key("cos-mywork")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
@@ -1290,6 +1291,9 @@ func (a *App) cosMyWorkPersonal(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 			for _, o := range orders {
 				a.cosFocusOrderRow(c, s, p, o)
 			}
+			if sum := cosBoardSyncSummary(cosWorkFocusOrderRefs(orders)); sum != "" {
+				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			}
 			custs := cosWorkFocusCustomers(orders, 5)
 			if len(custs) > 0 {
 				names := make([]string, 0, len(custs))
@@ -1447,6 +1451,9 @@ func (a *App) cosMyWorkOwner(c *ui.Context, s *cosPanel, p *theme.Palette, d *co
 			for _, o := range orders {
 				a.cosFocusOrderRow(c, s, p, o)
 			}
+			if sum := cosBoardSyncSummary(cosWorkFocusOrderRefs(orders)); sum != "" {
+				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			}
 			if custs := cosWorkFocusCustomers(orders, 6); len(custs) > 0 {
 				names := make([]string, 0, len(custs))
 				for _, cu := range custs {
@@ -1518,10 +1525,40 @@ func (a *App) cosMyWorkUnmanned(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 		})
 	})
 
-	a.cosMyWorkSection(c, p, "明日计划与建议", "按今日任务/车辆数据确定性推导")
+	a.cosMyWorkSection(c, p, "今日异常与明日建议", "按今日任务/车辆数据确定性推导；异常可一键交看板跟踪")
 	a.cosMyWorkCard(c, p, func() {
-		for _, sg := range cosWorkSuggestions(d) {
-			ui.Text(c, "· "+sg.Title+" —— "+sg.Detail).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		sugs := cosWorkSuggestions(d)
+		for _, sg := range sugs {
+			line := "· " + sg.Title + " —— " + sg.Detail
+			if strings.TrimSpace(sg.Title) == "今日运营平稳" {
+				ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				continue
+			}
+			ref := cosBoardRef{Kind: "unmanned", RefID: cosBoardUnmannedSlug(sg.Title)}
+			ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+				ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+				if _, ok := cosBoardSyncGet(ref); ok {
+					a.cosBoardStatusBadge(c, p, ref)
+					ob := ui.ButtonBase(c.Key(s.key("mywork-uvd-board-open-" + ref.RefID))).Shrink(0).Label("打开看板")
+					ob.Children(func() { ui.Text(c, "打开看板").FontSize(textXs).TextColor(p.Primary) })
+					if ob.Clicked() {
+						a.cosOpenBoardPage()
+					}
+				} else {
+					bb := ui.ButtonBase(c.Key(s.key("mywork-uvd-board-" + ref.RefID))).Shrink(0).Label("交看板")
+					bb.Children(func() { ui.Text(c, "交看板").FontSize(textXs).TextColor(p.Primary) })
+					if bb.Clicked() {
+						title := "无人车异常 · " + sg.Title
+						detail := fmt.Sprintf("%s · %s\n%s\n今日任务 %d（完成 %d / 取消 %d / 计划中 %d / 在途 %d / 到站待卸 %d）；车辆 %d 台（在线 %d / 离线 %d / 维修 %d / 低电量 %d）",
+							d.TenantName, d.Day, sg.Detail, st.Total, st.Completed, st.Cancelled, st.Planned, st.Enroute, st.PendingUnload,
+							st.Vehicles, st.Online, st.Offline, st.Maintenance, st.LowBattery)
+						a.cosSendToBoardRef(s, title, detail, "alma://cos/mywork", ref, "无人车异常")
+					}
+				}
+			})
+		}
+		if sum := cosBoardSyncSummary(cosUnmannedAnomalyRefs(sugs)); sum != "" {
+			ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
 	})
 

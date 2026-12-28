@@ -295,6 +295,7 @@ func cosFollowUrgencyLabel(u string) (label string, col func(*theme.Palette) ui.
 
 func (a *App) cosFollowContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	a.cosFollowEnsure(s)
+	a.cosBoardSyncEnsure(s, false)
 	st := cosFollowGet()
 	ui.Column(c.Key("cos-follow")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Gap(6).Children(func() {
@@ -473,6 +474,9 @@ func (a *App) cosFollowCard(c *ui.Context, s *cosPanel, p *theme.Palette, it *co
 		}
 		if it.Evidence != "" {
 			lines = append(lines, "证据："+it.Evidence)
+		}
+		if info, ok := cosBoardSyncGet(cosBoardRef{Kind: "order", RefID: it.ExternalID}); ok {
+			lines = append(lines, "看板："+info.Status+"（按看板列自动回写）")
 		}
 		for _, ln := range lines {
 			ui.Text(c, "· "+ln).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
