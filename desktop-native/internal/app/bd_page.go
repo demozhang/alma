@@ -193,7 +193,15 @@ func (a *App) bdPage(c *ui.Context, p *theme.Palette) {
 		default:
 			a.bdHeader(c, p)
 			bdIssuesError(c, p, st.board())
-			a.bdColumns(c, p, root.LayoutBounds().W)
+			if st.cardsFor != st.boardID {
+				// 卡片还没成功读到：显示加载/失败重试，不画成「空看板」（2026-12-28 创始人截图：卡片明明在，界面空列）
+				a.bdCardsStatus(c, p, st)
+			} else {
+				if st.cardsErr != "" {
+					a.bdCardsStaleBanner(c, p, st)
+				}
+				a.bdColumns(c, p, root.LayoutBounds().W)
+			}
 		}
 	})
 	a.bdBoardDialog(c, p)
@@ -201,6 +209,39 @@ func (a *App) bdPage(c *ui.Context, p *theme.Palette) {
 	a.bdCardDialog(c, p)
 	a.bdDeleteCardDialog(c, p)
 	a.bdLightbox(c, p) // bd_files.go: a card's image, over all of it
+}
+
+// bdCardsStatus shows loading / fetch-failed state for the first load of a board's cards.
+func (a *App) bdCardsStatus(c *ui.Context, p *theme.Palette, st *bdState) {
+	msg := i18n.T("board.loading", "Loading cards…")
+	isErr := false
+	if st.cardsErr != "" && !st.loading {
+		msg = i18n.T("board.loadFailed", "Couldn't load cards") + "：" + st.cardsErr
+		isErr = true
+	}
+	ui.Column(c.Key("bd-cards-status")).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(8).Padding(24).Children(func() {
+		if isErr {
+			ui.Icon(c, bdIAlert).Size(18, 18).TextColor(p.Destructive.Alpha(0.85))
+		}
+		ui.Text(c, msg).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxLines(3).Ellipsis("…").TextAlign(ui.Center)
+		if isErr {
+			if g4Btn(c.Key("bd-cards-retry"), p, g4B{v: g4Primary, sm: true, label: i18n.T("board.retry", "Retry")}).Clicked() {
+				a.bdFetchBoardOf(st)
+			}
+		}
+	})
+}
+
+// bdCardsStaleBanner shows above the last good cards when a refresh failed.
+func (a *App) bdCardsStaleBanner(c *ui.Context, p *theme.Palette, st *bdState) {
+	ui.Row(c.Key("bd-cards-stale")).FillWidth().Shrink(0).Padding(4, 16, 4, 16).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Icon(c, bdIAlert).Size(12, 12).Shrink(0).TextColor(p.Destructive.Alpha(0.85))
+		ui.Text(c, i18n.T("board.refreshFailed", "Refresh failed, showing last loaded cards")+"："+st.cardsErr).
+			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		if g4Btn(c.Key("bd-cards-stale-retry"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("board.retry", "Retry")}).Clicked() {
+			a.bdFetchBoardOf(st)
+		}
+	})
 }
 
 func (a *App) bdNoBoards(c *ui.Context, p *theme.Palette) {

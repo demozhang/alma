@@ -135,8 +135,10 @@ type bdState struct {
 	boardID         string // the board shown
 	prefRead        bool
 
-	cards    []bdCard
-	cardsFor string // the board cards are of
+	cards      []bdCard
+	cardsFor   string // the board cards are of (only set after a successful fetch)
+	cardsErr   string // why the last cards fetch of the shown board failed; shown with Retry
+	retryArmed bool   // a failed fetch already scheduled a 2s retry
 
 	// agentsFor is the place whose installed agents were last asked for
 	// (bdInstalled): the agent chips list only those (Discord: jym).
@@ -431,6 +433,8 @@ func (a *App) bdSelectOf(st *bdState, id string) {
 	st.boardID = id
 	st.detail = ""
 	st.adding = false
+	st.cardsErr = ""
+	st.retryArmed = false
 	if id != "" {
 		artPrefSet(st.lastKey(), id)
 	}
@@ -479,6 +483,7 @@ func (a *App) bdFetchBoardOf(st *bdState) {
 	if st.cardsFor != id {
 		st.loading = true
 	}
+	st.retryArmed = false
 	st.seq++
 	seq := st.seq
 	go func() {
@@ -497,12 +502,29 @@ func (a *App) bdFetchBoardOf(st *bdState) {
 			}
 			st.loading = false
 			if err != nil {
+				// 不把失败当「空看板」：保留上次成功结果（如有），首次加载失败标 cardsErr 并显示重试；
+				// 2 秒后自动重试一次（服务刚重启/herdr 刚就绪的短暂窗口），不静默假装没卡片。
+				st.cardsErr = err.Error()
 				if st.cardsFor != id {
-					st.cards, st.cardsFor = nil, id
+					st.cards = nil
+				}
+				if !st.retryArmed && st.boardID == id {
+					st.retryArmed = true
+					time.AfterFunc(2*time.Second, func() {
+						a.update(func() {
+							if st.boardID != id || st.cardsFor == id || a.cvRoute() != bdRoute {
+								return
+							}
+							st.retryArmed = false
+							a.bdFetchBoardOf(st)
+						})
+					})
 				}
 				return
 			}
 			st.cards, st.cardsFor = out.Cards, id
+			st.cardsErr = ""
+			st.retryArmed = false
 			for i := range st.boards {
 				if st.boards[i].ID == id {
 					st.boards[i] = out.Board
