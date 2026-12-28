@@ -49,6 +49,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		{"automations", "自动化规则（频道/应用触发 CRUD）", func() { a.cosEnterSection(s, cosSecAutomations) }},
 		{"workflows", "工作流程（列表/JSON Builder/变更审批）", func() { a.cosEnterSection(s, cosSecWorkflows) }},
 		{"apps", "应用市场（自定义应用/安装/治理申请）", func() { a.cosEnterSection(s, cosSecApps) }},
+		{"notices", "自定义通知（插件 notices CRUD）", func() { a.cosEnterSection(s, cosSecNotices) }},
 		{"vehicles", "车辆管理（只读）", func() { a.cosEnterSection(s, cosSecVehicles) }},
 		{"reconcile", "对账（平台账/运营对账·只读）", func() { a.cosEnterSection(s, cosSecReconcile) }},
 		{"plan", "排布表（无人车·只读）", func() { a.cosEnterSection(s, cosSecPlan) }},
