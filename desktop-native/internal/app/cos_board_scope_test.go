@@ -206,3 +206,19 @@ func TestCosBoardEnsureTenantBoardInheritsAndRepairsRunContext(t *testing.T) {
 		t.Fatalf("new tenant board missing inherited run context: %+v", nb)
 	}
 }
+
+func TestCosRoleMenuConsoleGate(t *testing.T) {
+	viewer := &cosPanel{client: &cosClient{role: "viewer", roleLabel: "销售经理"}}
+	if cosRoleCanManageConsole(viewer) {
+		t.Fatal("viewer must not see console/legion admin menu")
+	}
+	for _, role := range []string{"owner", "ops"} {
+		p := &cosPanel{client: &cosClient{role: role}}
+		if !cosRoleCanManageConsole(p) {
+			t.Fatalf("role %s must see console menu", role)
+		}
+	}
+	if !cosRoleCanManageConsole(&cosPanel{client: &cosClient{role: "viewer", platform: true}}) {
+		t.Fatal("platform admin should see console")
+	}
+}

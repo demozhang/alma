@@ -247,6 +247,17 @@ const (
 )
 
 // cosMainShell 登录后的主栏：顶栏 + 左窄导航 + 内容区。
+// cosRoleCanManageConsole 角色门面（2026-12-28 创始人「2 套合成一个 web，角色不同看到的功能不一样」）：
+// owner/ops/平台管理员 可进完整控制台与管理能力；viewer（销售经理只读等）不显示控制台与军团入口，
+// 只保留工作台/今日工作/跟单/AI/运营/异常/订单/分析等只读或本岗功能。
+func cosRoleCanManageConsole(s *cosPanel) bool {
+	if s == nil || s.client == nil {
+		return false
+	}
+	role := strings.ToLower(strings.TrimSpace(s.client.role))
+	return role == "owner" || role == "ops" || s.client.platform
+}
+
 func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	a.cosAvailEnsure(s) // 每租户首次进入探一次数据源可用性（cos_avail.go；幂等）
 	a.cosPaletteKey(c)  // ⌘K 命令面板（cos_palette.go）
@@ -282,8 +293,10 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					}
 				}).Margin(6, 0, 0, 0)
 			}
-			ui.Button(c, "控制台").Key(s.key("console")).Margin(6, 0, 0, 0).
-				OnClick(func() { a.OpenCosConsoleWindow() })
+			if cosRoleCanManageConsole(s) {
+				ui.Button(c, "控制台").Key(s.key("console")).Margin(6, 0, 0, 0).
+					OnClick(func() { a.OpenCosConsoleWindow() })
+			}
 			ui.Button(c, "退出").Key(s.key("logout")).Margin(6, 0, 0, 0).OnClick(func() { a.cosLogout(s) })
 		})
 		a.cosPaletteOverlay(c, s, p) // ⌘K 面板浮层（open 才画）
@@ -488,9 +501,11 @@ func (a *App) cosSidebarNav(c *ui.Context, p *theme.Palette) {
 			a.cosAlmaLinkRow(c, s, p, "board", "看板", "打开看板（把事项交给 Agent 长期跟踪）", cosIBoard, func() {
 				a.cosOpenBoardPage()
 			})
-			a.cosAlmaLinkRow(c, s, p, "legion", "军团", "打开军团（项目工作区里多 Agent 并行）", cosILegion, func() {
-				a.cosOpenLegionPage()
-			})
+			if cosRoleCanManageConsole(s) || strings.ToLower(strings.TrimSpace(s.client.role)) == "" {
+				a.cosAlmaLinkRow(c, s, p, "legion", "军团", "打开军团（项目工作区里多 Agent 并行）", cosILegion, func() {
+					a.cosOpenLegionPage()
+				})
+			}
 		})
 	})
 }
