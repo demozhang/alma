@@ -447,10 +447,10 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecMembers, label: "成员与角色"},
 		{sec: cosSecOrders, label: "订单"},
 		{sec: cosSecKPI, label: "运营 KPI", group: "分析"},
-		// 学习闭环 / 决策账 已挪 Web（创始人 2026-12-28「学习闭环、决策账可以放到 web 里面」）：
-		// 客户端导航不再列（分区代码保留，深链/旧引用仍可达）；分析组 = 运营 KPI + 流程看板。
-		// {sec: cosSecLearning, label: "学习闭环", group: "分析"},
-		// {sec: cosSecLedger, label: "决策账", group: "分析"},
+		// 学习闭环 / 决策账（2026-12-29 用户「把原来的 OS 所有功能和界面都统一，不要 2 个 web 跳转」）：
+		// 原生分区代码早已具备（cos_learning.go / cos_ledger.go），重新挂回分析组，不再外跳旧 console。
+		{sec: cosSecLearning, label: "学习闭环", group: "分析"},
+		{sec: cosSecLedger, label: "决策账", group: "分析"},
 		// 流程看板（2026-12-28 派单）：流程实例按状态分列的只读看板——盛包专属
 		// （与报警通知同数据源，无人车 404 被可用性裁掉）。
 		{sec: cosSecBoard, label: "流程看板", group: "分析"},
