@@ -58,6 +58,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		{"system-security", "系统与安全（安全策略/审计/设备/留存导出/DLP）", func() { a.cosEnterSection(s, cosSecSystem) }},
 		{"system-extra", "系统扩展（每日应收定时/AI 模型/数据驻留/SCIM）", func() { a.cosEnterSection(s, cosSecSysExtra) }},
 		{"sso-groups", "SSO 与用户组（用户组/OIDC/SAML）", func() { a.cosEnterSection(s, cosSecSsoGroups) }},
+		{"ops-intel", "运维与智能（可观测案例/主动智能体/健康度/用量）", func() { a.cosEnterSection(s, cosSecOpsIntel) }},
 		{"vehicle-ops", "线路车效（平台 30 天报告，只读）", func() { a.cosEnterSection(s, cosSecVehicleOps) }},
 		{"vehicles", "车辆管理（只读）", func() { a.cosEnterSection(s, cosSecVehicles) }},
 		{"reconcile", "对账（平台账/运营对账·只读）", func() { a.cosEnterSection(s, cosSecReconcile) }},
