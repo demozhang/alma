@@ -23,12 +23,34 @@ import (
 
 const cosSecWorkbench = "workbench"
 
+// cosWbApprovalVisible 工作台「要你办」只收当前账号真能批的审批：
+// viewer / 平台管理员（不在租户分工表）/ 非分工岗位的其他人待批不进工作台
+// （仍可在「审批」分区全量查看，那里标「不在你的审批分工 · 仅查看」）。
+// 设置还没拉到（cfg nil）时 cosCanDecideApproval 放行，交后端判定。
+func cosWbApprovalVisible(s *cosPanel, ap *cosApproval, now time.Time) bool {
+	if s == nil || ap == nil {
+		return false
+	}
+	if cosApprExpired(*ap, now) {
+		return false
+	}
+	if s.client == nil {
+		return true
+	}
+	return s.client.cosCanDecideApproval(*ap)
+}
+
 // cosWbCounts 分诊条计数（② AI 分诊条）：全部/超时/可直接批/需核对/要你判断/未诊断。
 func cosWbCounts(s *cosPanel, mentions int, now time.Time) map[string]int {
 	d := cosDiagGet()
-	out := map[string]int{"": len(s.approvals) + len(s.inboxItems()) + mentions}
+	visible := make([]*cosApproval, 0, len(s.approvals))
 	for i := range s.approvals {
-		ap := &s.approvals[i]
+		if cosWbApprovalVisible(s, &s.approvals[i], now) {
+			visible = append(visible, &s.approvals[i])
+		}
+	}
+	out := map[string]int{"": len(visible) + len(s.inboxItems()) + mentions}
+	for _, ap := range visible {
 		if cosApprOverdue(*ap, now) {
 			out["overdue"]++
 		}
@@ -49,6 +71,30 @@ func cosWbCounts(s *cosPanel, mentions int, now time.Time) map[string]int {
 		}
 	}
 	return out
+}
+
+// cosWbVisibleApprovalCount 工作台队列里当前账号可批的待批数（不含过期）。
+func cosWbVisibleApprovalCount(s *cosPanel, now time.Time) int {
+	n := 0
+	for i := range s.approvals {
+		if cosWbApprovalVisible(s, &s.approvals[i], now) {
+			n++
+		}
+	}
+	return n
+}
+
+// cosWbHiddenApprovalCount 没进工作台队列的待批（未过期但不在当前账号分工里）。
+func cosWbHiddenApprovalCount(s *cosPanel, now time.Time) int {
+	n := 0
+	for i := range s.approvals {
+		ap := &s.approvals[i]
+		if cosApprExpired(*ap, now) || cosWbApprovalVisible(s, ap, now) {
+			continue
+		}
+		n++
+	}
+	return n
 }
 
 // inboxItems s.inbox 的条目（nil 安全）。
@@ -249,6 +295,19 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		}
 	})
 
+	// 分工提示：其他人的待批不进工作台队列（避免把别人该批的算成「要你办」）。
+	if hiddenAppr := cosWbHiddenApprovalCount(s, now); hiddenAppr > 0 {
+		ui.Row(c).FillWidth().Shrink(0).Padding(2, 12, 0, 12).AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, fmt.Sprintf("另 %d 张待批不在你的审批分工里（按分工由其他账号处理）", hiddenAppr)).
+				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			b := ui.ButtonBase(c.Key(s.key("wb-hidden-appr"))).Shrink(0).Label("去审批分区看")
+			b.Children(func() { ui.Text(c, "去审批分区看").FontSize(textXs).TextColor(p.Primary) })
+			if b.Clicked() {
+				a.cosEnterSection(s, cosSecApprovals)
+			}
+		})
+	}
+
 	// 卸货确认面板（两段：照片发起 + 客户群最近来料）——open 才画。
 	a.cosUnloadPanel(c, s, p)
 	// ③「深挖今天」协作房间卡（Alma Agent 融合）：入口/进行中/今日结论。
@@ -264,8 +323,12 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			}
 			return
 		}
+		empty := "都办完了 ✓ —— 新审批、待办和 @ 你的消息会出现在这里；底部对话框随时问助手"
+		if hidden := cosWbHiddenApprovalCount(s, now); hidden > 0 {
+			empty = fmt.Sprintf("当前没有分给你的审批 ✓ —— 另有 %d 张待批由其他分工账号处理（可到「审批」分区查看）；新待办和 @ 你的消息会出现在这里", hidden)
+		}
 		ui.Column(c).Padding(12).Children(func() {
-			cosEmptyLine(c, p, "都办完了 ✓ —— 新审批、待办和 @ 你的消息会出现在这里；底部对话框随时问助手")
+			cosEmptyLine(c, p, empty)
 			a.cosWbAlertsSection(c, s, p)
 		})
 		return
@@ -287,6 +350,9 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			// 1) 审批（最急）
 			for i := range s.approvals {
 				ap := &s.approvals[i]
+				if !cosWbApprovalVisible(s, ap, now) {
+					continue
+				}
 				if !cosWbMatch(st.wbFilter, "ap-"+ap.ID, cosApprOverdue(*ap, now)) {
 					continue
 				}
