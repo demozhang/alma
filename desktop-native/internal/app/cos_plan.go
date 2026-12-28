@@ -414,6 +414,7 @@ func (a *App) cosplanContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					ui.Text(c, "当前筛选没有任务（换个筛选试试）。").FontSize(textBody).
 						TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				}
+				a.cosPlanGroupSwapSection(c, s, p)
 			})
 		})
 	})
