@@ -151,6 +151,10 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 		if err := s.client.cosReconcileAvailableProbe(); cosAvailHiddenByErr(err) {
 			hidden[cosSecReconcile] = true
 		}
+		// 线路车效（platform/vehicle-ops-report）：只无人车租户有；盛包 403 隐藏导航。
+		if err := s.client.cosVehicleOpsAvailableProbe(); cosAvailHiddenByErr(err) {
+			hidden[cosSecVehicleOps] = true
+		}
 		// 排布表（platform/plan-tasks）：只无人车租户有；盛包 403 隐藏导航。
 		if err := s.client.platformPlanTasksAvailableProbe(); cosAvailHiddenByErr(err) {
 			hidden[cosSecPlan] = true

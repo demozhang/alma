@@ -51,6 +51,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		{"apps", "应用市场（自定义应用/安装/治理申请）", func() { a.cosEnterSection(s, cosSecApps) }},
 		{"notices", "自定义通知（插件 notices CRUD）", func() { a.cosEnterSection(s, cosSecNotices) }},
 		{"workspace-files", "工作区文件/画布（AgentTask 存储）", func() { a.cosEnterSection(s, cosSecWorkspaceFiles) }},
+		{"vehicle-ops", "线路车效（平台 30 天报告，只读）", func() { a.cosEnterSection(s, cosSecVehicleOps) }},
 		{"vehicles", "车辆管理（只读）", func() { a.cosEnterSection(s, cosSecVehicles) }},
 		{"reconcile", "对账（平台账/运营对账·只读）", func() { a.cosEnterSection(s, cosSecReconcile) }},
 		{"plan", "排布表（无人车·只读）", func() { a.cosEnterSection(s, cosSecPlan) }},

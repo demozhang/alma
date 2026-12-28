@@ -364,6 +364,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosplanContent(c, s, p)
 					case cosSecBilling:
 						a.cosbillingContent(c, s, p)
+					case cosSecVehicleOps:
+						a.cosVehicleOpsContent(c, s, p)
 					case cosSecMembers:
 						a.cosmembersContent(c, s, p)
 					case cosSecLearning:
@@ -479,6 +481,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecPlan, label: "排布"},
 		// 计费（2026-12-29）：无人车租户专属只读（无价责任 + 计费规则只读源）。
 		{sec: cosSecBilling, label: "计费"},
+		// 线路车效（2026-12-29 P1，批5 只读代理）：无人车租户专属，平台 vehicle-ops-report。
+		{sec: cosSecVehicleOps, label: "线路车效"},
 		// 成员与角色（2026-12-29）：只读清单+权限矩阵；改角色/停用/邀请回旧控制台。
 		{sec: cosSecMembers, label: "成员与角色"},
 		{sec: cosSecOrders, label: "订单"},
@@ -708,6 +712,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cosplanEnsure(s)
 	case cosSecBilling:
 		a.cosbillingEnsure(s)
+	case cosSecVehicleOps:
+		a.cosVehicleOpsEnsure(s)
 	case cosSecMembers:
 		a.cosmembersEnsure(s)
 	case cosSecMentions:
@@ -807,6 +813,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cosplanFetch(s)
 	case cosSecBilling:
 		a.cosbillingFetch(s)
+	case cosSecVehicleOps:
+		a.cosVehicleOpsFetch(s)
 	case cosSecMembers:
 		a.cosmembersFetch(s)
 	case cosSecMentions:
@@ -1981,4 +1989,5 @@ func cosClearSections(s *cosPanel) {
 	cosAppsSt = nil
 	cosNoticesSt = nil
 	cosWorkspaceFilesSt = nil
+	cosVehicleOpsSt = nil
 }
