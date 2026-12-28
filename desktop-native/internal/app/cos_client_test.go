@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -137,4 +138,39 @@ func TestCosFetchRetry2(t *testing.T) {
 			t.Fatalf("5xx 应调 3 次（1+2 重试），n=%d err=%v", n, err)
 		}
 	})
+}
+
+// 换租户取数必须按显式 tenant 发请求，不能读异步切换前/后的 c.tenant（2026-12-28 真机事故：
+// 管理员切到盛包后工作台仍挂无人车对账补漏审批）。
+func TestCosClientPendingInboxForExplicitTenant(t *testing.T) {
+	var paths []string
+	c, done := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		switch {
+		case strings.Contains(r.URL.Path, "/approvals"):
+			_, _ = w.Write([]byte(`[{"id":"APV-NEW","action":"x","status":"pending"}]`))
+		case strings.Contains(r.URL.Path, "/inbox"):
+			_, _ = w.Write([]byte(`{"total":1,"levels":{"L2":1},"items":[{"bucket":"approval","ref_id":"R1","title":"new-tenant"}]}`))
+		default:
+			w.WriteHeader(404)
+		}
+	})
+	defer done()
+	c.tenant = "TEN-OLD"
+	got, err := c.pendingFor("TEN-NEW")
+	if err != nil || len(got) != 1 || got[0].ID != "APV-NEW" {
+		t.Fatalf("pendingFor 应按显式租户返回：got=%v err=%v", got, err)
+	}
+	in, err := c.inboxFor("TEN-NEW")
+	if err != nil || in == nil || len(in.Items) != 1 || in.Items[0].Title != "new-tenant" {
+		t.Fatalf("inboxFor 应按显式租户返回：in=%v err=%v", in, err)
+	}
+	if len(paths) != 2 {
+		t.Fatalf("应发 2 个请求，得 %v", paths)
+	}
+	for _, p := range paths {
+		if !strings.Contains(p, "/tenants/TEN-NEW/") {
+			t.Fatalf("请求必须用显式租户 TEN-NEW，实际 %s", p)
+		}
+	}
 }

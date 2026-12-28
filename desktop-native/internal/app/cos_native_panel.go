@@ -425,9 +425,14 @@ func (c *cosClient) login(email, password string) error {
 	return c.whoami()
 }
 
-// pending 拉本租户待批审批。
 // pending 拉本租户待批审批（与 approvalsByStatus 同一条路，角标/分区同源）。
 func (c *cosClient) pending() ([]cosApproval, error) { return c.approvalsByStatus("pending") }
+
+// pendingFor 按显式租户拉待批审批（换租户切换时用：不依赖异步更新后的 c.tenant，
+// 避免旧租户数据写进新租户视图——2026-12-28 真机事故：切到盛包仍挂无人车对账补漏审批）。
+func (c *cosClient) pendingFor(tenant string) ([]cosApproval, error) {
+	return c.approvalsByStatusFor(tenant, "pending")
+}
 
 // approvalsByStatus 按状态拉一页审批（只读；既有端点 approvals?status=，
 // pending/approved/rejected 实测都在）。
@@ -435,6 +440,12 @@ func (c *cosClient) approvalsByStatus(status string) ([]cosApproval, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
+	return c.approvalsByStatusFor(tenant, status)
+}
+
+// approvalsByStatusFor 按显式租户 + 状态拉一页审批。
+func (c *cosClient) approvalsByStatusFor(tenant, status string) ([]cosApproval, error) {
+	tenant = strings.TrimSpace(tenant)
 	if tenant == "" {
 		return nil, fmt.Errorf("未登录")
 	}
