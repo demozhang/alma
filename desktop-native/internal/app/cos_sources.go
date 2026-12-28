@@ -549,6 +549,10 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			}
 			ui.Text(c, auth).FontSize(textXs).TextColor(authInk).Margin(3, 0, 0, 0).Wrap()
 		}
+		if isPlaceholderDataURL(pl.DataURL) {
+			ui.Text(c, "data_url 为占位/空地址：认证探测会如实失败；接入真实数据前请先配置真实地址。").
+				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
+		}
 		// 原生数据源动作（认证探测/手动同步 + 凭据状态）；写门槛 owner/ops 由服务端兜底。
 		a.cosSourceActions(c, s, p, pl, ps)
 		a.cosSourceWorkLedgerCard(c, s, p, pl, ps)
@@ -646,4 +650,11 @@ func (a *App) cosSourceHealthSection(c *ui.Context, p *theme.Palette, d *cosSour
 	if len(h.Notes) > 0 {
 		ui.Text(c, strings.Join(h.Notes, "；")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 2, 0).Wrap()
 	}
+}
+
+// isPlaceholderDataURL 标记占位/空数据地址（如 aichat 的 example.com 占位），
+// 原生页显式提示认证探测会如实失败，避免用户误以为页面坏了。
+func isPlaceholderDataURL(u string) bool {
+	t := strings.ToLower(strings.TrimSpace(u))
+	return t == "" || strings.Contains(t, "example.com") || strings.Contains(t, "placeholder")
 }
