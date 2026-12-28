@@ -58,9 +58,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// cosAskBotID 是 COS 助手 bot（2026-12-27 实测 POST /api/bots 所建，
-// slug cos，SOUL=COS API 真值纪律，留档 docs/cos-assistant-soul.md）。
-const cosAskBotID = "bot_6c4a78679a"
+// COS 助手 bot 不再写死某个全局 id：切流后每个租户实例独立，
+// 统一按 slug=cos 动态解析（cosAlmaBotIDBySlug）；缺失时抽屉/侧栏明确提示
+// 「当前租户尚未配置 COS 助手」，不再静默失败或误指别的实例 bot。
 
 const (
 	cosAskPollInterval = 1500 * time.Millisecond // 抽屉开着才轮询
@@ -163,17 +163,22 @@ func (a *App) cosAskEnsureThread(s *cosPanel, section, prompt string, gen int) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(a.ctxOrBg(), cosAskHTTPTimeout)
-		tid, err := c.NewBotDM(ctx, cosAskBotID)
+		// 按 slug=cos 动态解析当前租户实例的 COS 助手 bot（不写死全局 id）。
+		botID, err := a.cosAlmaBotIDBySlug("cos")
+		var tid string
 		if err == nil {
-			// 标题按设计：COS 助手 · <分区>（dm/new 只给 bot 名，改一下）。
-			if _, err2 := c.UpdateThread(ctx, tid, map[string]any{
-				"title": "COS 助手 · " + cosAskSectionLabel(section),
-			}); err2 != nil {
-				err = err2
+			ctx, cancel := context.WithTimeout(a.ctxOrBg(), cosAskHTTPTimeout)
+			tid, err = c.NewBotDM(ctx, botID)
+			if err == nil {
+				// 标题按设计：COS 助手 · <分区>（dm/new 只给 bot 名，改一下）。
+				if _, err2 := c.UpdateThread(ctx, tid, map[string]any{
+					"title": "COS 助手 · " + cosAskSectionLabel(section),
+				}); err2 != nil {
+					err = err2
+				}
 			}
+			cancel()
 		}
-		cancel()
 		a.cosMutateState(s, func() {
 			if st.gen != gen {
 				return // 已关/已切：线程不记不发

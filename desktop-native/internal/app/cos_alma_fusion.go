@@ -46,7 +46,14 @@ type cosAlmaErr string
 func (e cosAlmaErr) Error() string { return string(e) }
 func errAlmaNotReady() error       { return cosAlmaErr("Orvia 服务未就绪") }
 func errAlmaBotMissing(slug string) error {
-	return cosAlmaErr("没找到小诺机器人：" + slug + "（可在侧栏「管理」里确认）")
+	switch strings.TrimSpace(slug) {
+	case "cos":
+		return cosAlmaErr("当前租户尚未配置 COS 助手（Alma 里没有 slug=cos 的机器人）")
+	case "cos-duty":
+		return cosAlmaErr("当前租户尚未配置 COS 值班（Alma 里没有 slug=cos-duty 的机器人）")
+	default:
+		return cosAlmaErr("没找到小诺机器人：" + slug + "（可在侧栏「管理」里确认）")
+	}
 }
 
 // cosOpenAlmaBotThread 在 Alma 主界面打开某机器人的 DM 线程（异步找 id → OpenBotDM → navigate）。

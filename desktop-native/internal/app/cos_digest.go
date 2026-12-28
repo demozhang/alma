@@ -142,9 +142,21 @@ func (a *App) cosDigestStart(s *cosPanel) {
 			}
 		}
 		if room == nil {
+			// 按 slug=cos 动态解析当前租户实例的 COS 助手 bot（不写死全局 id）。
+			botID, berr := a.cosAlmaBotIDBySlug("cos")
+			if berr != nil {
+				cancel()
+				a.cosMutateState(s, func() {
+					if d.gen == gen {
+						d.running = false
+						d.err = "当前租户尚未配置 COS 助手（Alma 里没有 slug=cos 的机器人），无法创建深挖房间"
+					}
+				})
+				return
+			}
 			room, err = c.CreateRoom(ctx, map[string]any{
 				"title":        "深挖今天 · " + time.Now().Format("01-02 15:04"),
-				"memberBotIds": []string{cosAskBotID},
+				"memberBotIds": []string{botID},
 			})
 		}
 		cancel()
