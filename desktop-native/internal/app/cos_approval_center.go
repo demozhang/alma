@@ -191,6 +191,7 @@ type cosapprovalcenterState struct {
 	loading  bool
 	err      string
 	data     *cosApprovalPolicyResp
+	edit     *cosApprovalCenterEdit
 }
 
 var cosapprovalcenterSt *cosapprovalcenterState
@@ -237,7 +238,11 @@ func (a *App) cosapprovalcenterFetch(s *cosPanel) {
 				st.tenant, st.err, st.data = cur, err.Error(), nil
 				return
 			}
+			changedTenant := st.tenant != cur
 			st.tenant, st.data, st.err = cur, data, ""
+			if changedTenant || st.edit == nil {
+				st.edit = cosApprovalEditFromSettings(&data.Settings)
+			}
 		})
 	}()
 }
@@ -269,15 +274,12 @@ func (a *App) cosapprovalcenterContent(c *ui.Context, s *cosPanel, p *theme.Pale
 			head := fmt.Sprintf("审批分工 · 动作 %d 类 · 分工行 %d 条",
 				len(cfg.Actions), len(cfg.Settings.ActionAssignments))
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			if cosRoleCanManageConsole(s) {
-				ui.Button(c, "控制台管理").Key(s.key("approval-center-console")).Shrink(0).
-					OnClick(func() { a.OpenCosConsoleWindow() })
-			}
 		})
-		ui.Text(c, "只读：修改默认审批人/分工行请到旧控制台「审批设置」保存；某动作有分工行时只由指定人审批（覆盖默认审批人），角色名称仅用于显示，实际审批权只认指定人账号。").
+		ui.Text(c, "某动作有分工行时只由指定人审批（覆盖默认审批人）；角色名称仅用于显示，实际审批权只认指定人账号。动作是否必须审批与批准后执行方式是固定安全边界。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		if !cfg.CanManage {
-			ui.Text(c, "当前角色只读：不能修改审批分工。").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 6).Wrap()
+			ui.Text(c, "当前角色只读：只有所有者(owner)可以修改审批分工与默认审批人；ops/viewer 只查看。").
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 6).Wrap()
 		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
@@ -295,7 +297,11 @@ func (a *App) cosapprovalcenterContent(c *ui.Context, s *cosPanel, p *theme.Pale
 						ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 					}
 				})
-				// 动作目录 + 各自分工。
+				// 所有者可编辑：默认审批人 + 分工表（PUT 后立即生效，写审计）。
+				if cfg.CanManage {
+					a.cosApprovalEditForm(c, s, p, cfg)
+				}
+				// 动作目录 + 各自分工（当前生效）。
 				known := map[string]bool{}
 				if len(cfg.Actions) == 0 {
 					cosEmptyLine(c, p, "当前租户没有审批动作目录（接口 actions 为空）。")
