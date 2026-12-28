@@ -146,6 +146,10 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 		if err := s.client.platformPlanTasksAvailableProbe(); cosAvailHiddenByErr(err) {
 			hidden[cosSecPlan] = true
 		}
+		// 计费随对账/无人车数据源裁剪（盛包无平台对账数据源，不显示计费页）。
+		if hidden[cosSecReconcile] {
+			hidden[cosSecBilling] = true
+		}
 		a.cosMutateState(s, func() {
 			cosAvailMu.Lock()
 			cosAvailByTenant[id] = &cosAvailEntry{hidden: hidden}

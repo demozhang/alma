@@ -45,6 +45,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		{"vehicles", "车辆管理（只读）", func() { a.cosEnterSection(s, cosSecVehicles) }},
 		{"reconcile", "对账（平台账/运营对账·只读）", func() { a.cosEnterSection(s, cosSecReconcile) }},
 		{"plan", "排布表（无人车·只读）", func() { a.cosEnterSection(s, cosSecPlan) }},
+		{"billing", "计费（无价责任/规则源·只读）", func() { a.cosEnterSection(s, cosSecBilling) }},
 		{"sources", "数据源与同步状态（只读）", func() { a.cosEnterSection(s, cosSecSources) }},
 		{"members", "成员与角色（只读）", func() { a.cosEnterSection(s, cosSecMembers) }},
 		{"orders", "订单（订单监控）", func() { a.cosEnterSection(s, cosSecOrders) }},
