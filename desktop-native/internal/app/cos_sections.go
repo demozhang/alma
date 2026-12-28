@@ -364,6 +364,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosOrderMonitorContent(c, s, p)
 					case cosSecConfigCenter:
 						a.cosConfigCenterContent(c, s, p)
+					case cosSecSystem:
+						a.cosSystemContent(c, s, p)
 					case cosSecVehicles:
 						a.cosvehiclesContent(c, s, p)
 					case cosSecReconcile:
@@ -489,6 +491,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecOrderMonitor, label: "订单监控"},
 		// 映射与权限（2026-12-29 P1）：config_patch 保存字段映射 objects / 权限约束 capabilities。
 		{sec: cosSecConfigCenter, label: "映射与权限"},
+		// 系统与安全（2026-12-29 P3，批9）：安全策略/审计、设备、留存导出、DLP。
+		{sec: cosSecSystem, label: "系统与安全"},
 		// 车辆管理（2026-12-29）：无人车租户专属只读；盛包按可用性裁剪（platform 403）。
 		{sec: cosSecVehicles, label: "车辆"},
 		// 对账（2026-12-29）：无人车租户专属只读（平台账 vs 系统账 + 运营对账逐日）。
@@ -728,6 +732,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cosOrderMonitorEnsure(s)
 	case cosSecConfigCenter:
 		a.cosConfigCenterEnsure(s)
+	case cosSecSystem:
+		// 系统与安全：内容首帧按 tab 懒加载（cosSystemContent → cosSystemLoadTab）
 	case cosSecVehicles:
 		a.cosvehiclesEnsure(s)
 	case cosSecReconcile:
@@ -837,6 +843,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cosOrderMonitorFetch(s)
 	case cosSecConfigCenter:
 		a.cosConfigCenterFetch(s)
+	case cosSecSystem:
+		// 系统与安全：内容首帧按 tab 懒加载
 	case cosSecVehicles:
 		a.cosvehiclesFetch(s)
 	case cosSecReconcile:
@@ -2028,4 +2036,5 @@ func cosClearSections(s *cosPanel) {
 	cosConfigCenterSt = nil
 	cosGroupSwapSt = nil
 	cosReconOpsSt = nil
+	cosSystemSt = nil
 }
