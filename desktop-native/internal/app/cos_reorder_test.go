@@ -35,3 +35,20 @@ func TestCosStrField(t *testing.T) {
 		t.Fatal("non-string/missing must be empty")
 	}
 }
+
+func TestCosBoardMineMatch(t *testing.T) {
+	oa := &cosBoardOwnerAcct{ID: "USR-1", Email: "shengbao-ops@cos.local"}
+	in := cosBoardInstance{OwnerAccount: oa}
+	if !cosBoardMineMatch(in, "USR-1", "") {
+		t.Fatal("owner id match must be mine")
+	}
+	if !cosBoardMineMatch(in, "", "shengbao-ops@cos.local") {
+		t.Fatal("email match must be mine")
+	}
+	if cosBoardMineMatch(in, "USR-2", "other@cos.local") {
+		t.Fatal("other account must not match")
+	}
+	if cosBoardMineMatch(cosBoardInstance{}, "USR-1", "x@y") {
+		t.Fatal("missing owner_account must not match (don't guess)")
+	}
+}
