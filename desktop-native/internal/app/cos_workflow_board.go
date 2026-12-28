@@ -373,6 +373,9 @@ type cosboardState struct {
 	colOff  map[string]int
 	colBusy map[string]bool
 	colErr  map[string]string
+	// 一键推进（②）：每列 confirm/busy 状态（人点确认后逐条调 advance，有失败逐条报）。
+	bulkConfirm map[string]bool
+	bulkBusy    map[string]bool
 
 	// mine = 只看「我的」：owner_account == 当前登录人（创始人 2026-12-28「傻瓜式：只看自己该办的」）。
 	mine bool
@@ -463,6 +466,7 @@ func (a *App) cosboardFetch(s *cosPanel) {
 			st.adv = map[string]*cosboardAdv{}
 			st.colOff = cosBoardInitColOff(resp.Instances)
 			st.colBusy, st.colErr = map[string]bool{}, map[string]string{}
+			st.bulkConfirm, st.bulkBusy = map[string]bool{}, map[string]bool{}
 			st.mention = map[string]*cosboardMention{}
 		})
 	}()
@@ -659,6 +663,7 @@ func (a *App) cosboardColumn(c *ui.Context, s *cosPanel, p *theme.Palette, col c
 					FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Margin(0, 0, 4, 2).MaxLines(1)
 			}
 		}
+		a.cosboardBulkAdvanceBar(c, s, p, col, insts)
 		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
 				if loadedHere == 0 && col.Total == 0 {
@@ -1094,4 +1099,86 @@ func cosboardSortedStatuses(insts []cosBoardInstance) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// cosboardBulkAdvanceBar 「本页可推进 N 条 → 一键推进」（② 一键操作）：
+// 只对当前列已加载里 can_advance 的实例；人点 → 确认（说明逐条推进、有失败逐条报）→
+// 逐条调 cosBoardAdvance（默认备注，等价逐张点推进），完成后整板重拉 + toast 汇总。
+func (a *App) cosboardBulkAdvanceBar(c *ui.Context, s *cosPanel, p *theme.Palette, col cosBoardCol, insts []cosBoardInstance) {
+	if s.client == nil || !s.client.cosCanOperate() {
+		return
+	}
+	var ids []cosBoardInstance
+	for i := range insts {
+		if insts[i].CanAdvance && insts[i].Status == "in_progress" {
+			ids = append(ids, insts[i])
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	st := cosboardGetState()
+	if st.bulkBusy[col.Key] {
+		ui.Text(c, "一键推进中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 2)
+		return
+	}
+	if !st.bulkConfirm[col.Key] {
+		lbl := "一键推进本列 " + itoa(len(ids)) + " 条"
+		b := ui.ButtonBase(c.Key(s.key("board-bulk-" + col.Key))).Shrink(0).Label(lbl)
+		b.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
+		if b.Clicked() {
+			st.bulkConfirm[col.Key] = true
+		}
+		return
+	}
+	ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(6).Margin(2, 0, 4, 2).Children(func() {
+		ui.Text(c, "确认逐条推进 "+itoa(len(ids))+" 条？（每单按默认为已核实/已确认；有失败逐条报）").
+			FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+		okb := ui.PrimaryButton(c, "确认推进").Key(s.key("board-bulk-ok-" + col.Key))
+		okb.Shrink(0)
+		if okb.Clicked() {
+			a.cosboardBulkAdvance(s, col.Key, ids)
+		}
+		cb := ui.ButtonBase(c.Key(s.key("board-bulk-cancel-" + col.Key))).Shrink(0).Label("取消")
+		cb.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
+		if cb.Clicked() {
+			delete(st.bulkConfirm, col.Key)
+		}
+	})
+}
+
+// cosboardBulkAdvance 逐条推进（顺序执行，记录成功/失败；完成后整板重拉 + toast）。
+func (a *App) cosboardBulkAdvance(s *cosPanel, colKey string, ids []cosBoardInstance) {
+	st := cosboardGetState()
+	if st.bulkBusy == nil {
+		st.bulkBusy = map[string]bool{}
+	}
+	st.bulkBusy[colKey] = true
+	delete(st.bulkConfirm, colKey)
+	client := s.client
+	todo := append([]cosBoardInstance(nil), ids...)
+	go func() {
+		okN, failN := 0, 0
+		var firstErr string
+		for _, in := range todo {
+			_, err := client.cosBoardAdvance(in.ID, cosboardAdvanceAction(in), "")
+			if err != nil {
+				failN++
+				if firstErr == "" {
+					firstErr = in.ObjectID + "：" + err.Error()
+				}
+				continue
+			}
+			okN++
+		}
+		a.cosMutateState(s, func() {
+			st.bulkBusy[colKey] = false
+			if failN > 0 {
+				s.note = "一键推进：成功 " + itoa(okN) + " / 失败 " + itoa(failN) + "（" + firstErr + "）"
+			} else {
+				s.note = "一键推进完成：" + itoa(okN) + " 条已推进"
+			}
+			a.cosboardFetch(s)
+		})
+	}()
 }
