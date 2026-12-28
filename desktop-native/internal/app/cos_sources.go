@@ -132,10 +132,12 @@ type cosDataHealth struct {
 }
 
 type cosDataPluginState struct {
-	Status  *cosDataPluginStatus
-	Sync    *cosDataSyncState
-	Batches *cosDataBatchesResp
-	Err     string
+	Status        *cosDataPluginStatus
+	Sync          *cosDataSyncState
+	Batches       *cosDataBatchesResp
+	Credential    *cosDataSourceCredential
+	CredentialErr string
+	Err           string
 }
 
 type cosSourceData struct {
@@ -229,6 +231,11 @@ func (c *cosClient) cosSourceDataFor(tenant string) (*cosSourceData, error) {
 			}
 		} else {
 			st.Batches = &v
+		}
+		if cs, cerr := c.cosPluginCredentialStateFor(tenant, pl.ID); cerr != nil {
+			st.CredentialErr = cerr.Error()
+		} else {
+			st.Credential = cs
 		}
 		out.Per[pl.ID] = st
 	}
@@ -342,11 +349,15 @@ func cosSourceJobStatusLabel(j cosDataJob) string {
 // ---- 状态与拉取 ----
 
 type cossourcesState struct {
-	tenant   string
-	fetching bool
-	loading  bool
-	err      string
-	data     *cosSourceData
+	tenant      string
+	fetching    bool
+	loading     bool
+	err         string
+	data        *cosSourceData
+	busyPlugin  string
+	confirmSync string
+	pluginErr   map[string]string
+	pluginNote  map[string]string
 }
 
 var cossourceSt *cossourcesState
@@ -393,7 +404,18 @@ func (a *App) cossourcesFetch(s *cosPanel) {
 				st.tenant, st.err, st.data = cur, err.Error(), nil
 				return
 			}
+			changedTenant := st.tenant != cur
 			st.tenant, st.data, st.err = cur, data, ""
+			if changedTenant {
+				st.busyPlugin, st.confirmSync = "", ""
+				st.pluginErr, st.pluginNote = map[string]string{}, map[string]string{}
+			}
+			if st.pluginErr == nil {
+				st.pluginErr = map[string]string{}
+			}
+			if st.pluginNote == nil {
+				st.pluginNote = map[string]string{}
+			}
 		})
 	}()
 }
@@ -513,6 +535,8 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			}
 			ui.Text(c, auth).FontSize(textXs).TextColor(authInk).Margin(3, 0, 0, 0).Wrap()
 		}
+		// 原生数据源动作（认证探测/手动同步 + 凭据状态）；写门槛 owner/ops 由服务端兜底。
+		a.cosSourceActions(c, s, p, pl, ps)
 		if ps != nil && ps.Err != "" {
 			ui.Text(c, "部分状态读取失败："+ps.Err).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
 		}
