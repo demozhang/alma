@@ -307,7 +307,8 @@ func (a *App) cosRuleSubmit(s *cosPanel, r cosBusinessRule) {
 			if id == "" {
 				id = "（未返回编号）"
 			}
-			st.note = "已提交规则修改审批 " + id + "：" + msg + "（批准前规则不变，批准后自动应用并回读）"
+			// API message 已含「批准前规则不会改变，批准后自动应用并回读」，不重复拼接。
+			st.note = "已提交规则修改审批 " + id + "：" + msg
 		})
 	}()
 }
