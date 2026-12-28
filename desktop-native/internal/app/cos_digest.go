@@ -23,6 +23,7 @@ import (
 )
 
 type cosDigestState struct {
+	tenant  string // 结论属于哪个租户（切租户后不拿旧租户结论当新的）
 	running bool
 	roomTID string
 	reply   string // 今日结论（助手回复首行摘要）
@@ -42,8 +43,24 @@ func cosDigestGet() *cosDigestState {
 
 // cosDigestPrompt 今日摘要 + Top 报警（只拼内存数据）。没任何已加载数据 → ok=false。
 func cosDigestPrompt(s *cosPanel) (string, bool) {
+	cur := ""
+	if s.client != nil {
+		cur, _ = s.client.tenantInfo()
+	}
 	lines := []string{"【深挖今天】请按 R1–R11 规则给我今天最该做的 3 件事和各自负责人；只给建议，不要执行任何操作。"}
 	got := false
+	// 无人车租户：用今日任务/车辆概况（platform 数据）；不要拿盛包 R1–R11 套它。
+	if u := cosUnmannedGet(); u.tasks != nil && u.tenant == cur {
+		got = true
+		lines[0] = "【深挖今天】请结合无人车今日任务与车辆概况，给我今天最该做的 3 件事和各自负责人；只给建议，不要执行任何操作。"
+		t := u.tasks
+		lines = append(lines, fmt.Sprintf("今日任务：共 %d 条（计划 %d · 在途 %d · 到达 %d · 已完成 %d · 取消 %d）",
+			t.Total, t.Counts["planned"], t.Counts["enroute"], t.Counts["arrived"], t.Counts["completed"], t.Counts["cancelled"]))
+		if v := u.veh; v != nil {
+			lines = append(lines, fmt.Sprintf("车辆：共 %d 台（在线 %d · 充电 %d · 空闲 %d · 维修 %d · 低电量 %d）",
+				v.Total, v.Counts["online"], v.Counts["charging"], v.Counts["idle"], v.Maintenance, v.LowBattery))
+		}
+	}
 	if bf := s.brief; bf != nil {
 		got = true
 		ex, wf := bf.Execution, bf.Workflow
@@ -90,6 +107,11 @@ func (a *App) cosDigestStart(s *cosPanel) {
 	if d.running {
 		return
 	}
+	cur, curName := s.client.tenantInfo()
+	if cosIsEmptyUnmannedDemo(cur, curName) {
+		d.err = "当前是旧演示租户（无平台数据）——先切到「无人车运营台账」再深挖"
+		return
+	}
 	prompt, ok := cosDigestPrompt(s)
 	if !ok {
 		d.err = "今日运营/报警数据还没加载 —— 先点顶栏「刷新」再来深挖"
@@ -97,11 +119,12 @@ func (a *App) cosDigestStart(s *cosPanel) {
 	}
 	c := a.client
 	if c == nil {
-		d.err = "Alma 服务未就绪"
+		d.err = "小诺服务未就绪"
 		return
 	}
 	d.gen++
 	gen := d.gen
+	d.tenant = cur
 	d.running, d.err, d.reply, d.full, d.roomTID = true, "", "", "", ""
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 20*time.Second)
@@ -163,6 +186,9 @@ func (a *App) cosDigestStart(s *cosPanel) {
 // cosDigestCard 工作台顶部「深挖今天」卡：idle=入口钮；running=等结论；done=结论+打开房间；err=红字+重试。
 func (a *App) cosDigestCard(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	d := cosDigestGet()
+	if cur, _ := s.client.tenantInfo(); d.tenant != "" && d.tenant != cur {
+		return // 旧租户结论不跨租户显示
+	}
 	if d.running {
 		ui.Row(c).FillWidth().Shrink(0).Padding(4, 12, 4, 12).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Spinner(c).FontSize(textXs)
@@ -200,7 +226,7 @@ func (a *App) cosDigestCard(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		if d.err != "" {
 			ui.Text(c, d.err).FontSize(textXs).TextColor(p.Destructive).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		} else {
-			ui.Text(c, "开一个 Alma 协作房间，把今日摘要+Top 报警丢给 COS 助手深挖 → 结论回到这里").
+			ui.Text(c, "开一个小诺协作房间，把今日摘要+Top 报警丢给 COS 助手深挖 → 结论回到这里").
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		}
 	})

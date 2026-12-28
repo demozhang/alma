@@ -598,7 +598,7 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, "COS 助手 · "+cosAskSectionLabel(st.section)).
 				FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 			if tid := st.thr[st.section]; tid != "" {
-				ui.Button(c.Key("cos-ask-open-alma"), "在 Alma 打开").Shrink(0).Margin(0, 6, 0, 0).OnClick(func() {
+				ui.Button(c.Key("cos-ask-open-alma"), "在小诺打开").Shrink(0).Margin(0, 6, 0, 0).OnClick(func() {
 					a.navigate(tid) // 提升为 Alma 完整线程视图（文件/变更/终端等）
 				})
 			}

@@ -46,7 +46,7 @@ type cosAlmaErr string
 func (e cosAlmaErr) Error() string { return string(e) }
 func errAlmaNotReady() error       { return cosAlmaErr("Orvia 服务未就绪") }
 func errAlmaBotMissing(slug string) error {
-	return cosAlmaErr("没找到 Alma 机器人：" + slug + "（可在侧栏「管理」里确认）")
+	return cosAlmaErr("没找到小诺机器人：" + slug + "（可在侧栏「管理」里确认）")
 }
 
 // cosOpenAlmaBotThread 在 Alma 主界面打开某机器人的 DM 线程（异步找 id → OpenBotDM → navigate）。
@@ -165,7 +165,7 @@ func (a *App) cosAlmaLinkRow(c *ui.Context, s *cosPanel, p *theme.Palette, key, 
 
 // cosDeepLinkSection 解析 Alma 聊天里的承诺 OS 深链：
 //
-//	alter://cos            → workbench
+//	alma://cos            → workbench
 //	alma://cos/brief       → brief
 //	cos://alerts           → alerts
 //
@@ -216,4 +216,149 @@ func (a *App) cosDeepLinkOpen(raw string) bool {
 		a.cosEnterSection(s, sec)
 	})
 	return true
+}
+
+// ---- 旧 COS web 链接 → 客户端分区 ----
+
+// cosWebURLTarget 识别旧 web 控制台/手机页链接（127.0.0.1:8010 / localhost:8010 /
+// cos.ccme.cc / agent.ccme.cc），把 hash 映射到客户端分区；带 ?tenant= 一并返回。
+// 支持：#tasks #inbox #approval #alerts #orders #kpi #board #todo #brief #mentions #learning #ledger；
+// 带 tenant 参数的根路径链接默认落工作台；其它 URL 不接管。
+func cosWebURLTarget(raw string) (section, tenant string, ok bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", "", false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	allowed := ((host == "127.0.0.1" || host == "localhost") && port == "8010") ||
+		host == "cos.ccme.cc" || host == "agent.ccme.cc"
+	if !allowed {
+		return "", "", false
+	}
+	path := strings.TrimSuffix(u.Path, "/")
+	if path != "" && path != "/console" && !strings.HasPrefix(path, "/console/") && path != "/m" {
+		return "", "", false
+	}
+	h := strings.ToLower(strings.Trim(u.Fragment, "/"))
+	if i := strings.IndexAny(h, "=/"); i > 0 {
+		h = h[:i]
+	}
+	switch h {
+	case "tasks", "task", "vehicles", "brief", "today":
+		section = cosSecBrief
+	case "inbox", "home", "workbench":
+		section = cosSecWorkbench
+	case "approval", "approvals":
+		section = cosSecApprovals
+	case "todo":
+		section = cosSecTodo
+	case "alerts", "alert", "alarm", "alarms":
+		section = cosSecAlerts
+	case "orders", "order":
+		section = cosSecOrders
+	case "kpi":
+		section = cosSecKPI
+	case "board", "workflows", "flow", "flows":
+		section = cosSecBoard
+	case "mentions":
+		section = cosSecMentions
+	case "learning":
+		section = cosSecLearning
+	case "ledger":
+		section = cosSecLedger
+	}
+	tenant = strings.TrimSpace(u.Query().Get("tenant"))
+	if section == "" {
+		if tenant == "" {
+			return "", "", false
+		}
+		section = cosSecWorkbench
+	}
+	return section, tenant, true
+}
+
+// cosHandleLinkClick 聊天/文档里的链接点击统一入口（app.go 装到 a.md.OnLinkClick）：
+// 1) 旧 COS web 链接 → 应用内承诺 OS 对应分区（必要时切租户）；
+// 2) alma://cos/... 或 cos://... → 同上；
+// 3) 应用内路径 /... → a.navigate；4) 其它 http(s)/mailto 照旧系统浏览器打开；
+// 5) #锚点返回 false 让 markdown 自己滚动。
+func (a *App) cosHandleLinkClick(dest string) bool {
+	dest = strings.TrimSpace(dest)
+	if dest == "" {
+		return true
+	}
+	if sec, tenant, ok := cosWebURLTarget(dest); ok {
+		a.cosOpenWebTarget(sec, tenant)
+		return true
+	}
+	if sec, ok := cosDeepLinkSection(dest); ok {
+		a.cosOpenWebTarget(sec, "")
+		return true
+	}
+	if strings.HasPrefix(dest, "#") {
+		return false
+	}
+	if strings.HasPrefix(dest, "/") {
+		a.update(func() {
+			a.updRestoreMarkExplicit()
+			a.navigate(dest)
+		})
+		return true
+	}
+	go openExternal(dest)
+	return true
+}
+
+// cosOpenWebTarget 在客户端打开 COS 分区；tenant 非空且与当前租户不同时尝试切租户
+// （只切当前账号可访问列表里的租户；找不到就留在当前租户并提示）。
+func (a *App) cosOpenWebTarget(section, tenant string) {
+	a.update(func() {
+		a.updRestoreMarkExplicit()
+		s := a.cosMainEnsure()
+		if tenant != "" {
+			if cur, _ := s.client.tenantInfo(); cur != tenant {
+				found := false
+				for _, t := range s.tenants {
+					if t.ID == tenant {
+						a.cosSetTenant(s, t)
+						found = true
+						break
+					}
+				}
+				if !found {
+					a.cosMutateState(s, func() {
+						s.note = "目标租户不在当前账号可访问列表里，已留在原租户"
+					})
+				}
+			}
+		}
+		a.navigate(cosRoute)
+		a.cosEnterSection(s, section)
+	})
+}
+
+// ---- 规则 ↔ Alma Skill（SOP 可见化）----
+
+type cosAlmaSkill struct {
+	ID   string // ~/.config/alma/skills/<id>/SKILL.md
+	Name string
+}
+
+var cosAlmaRuleSkills = map[string]cosAlmaSkill{
+	"R4":  {"sop-r4-overdue-sign", "超期未签收催办"},
+	"R5":  {"sop-r5-missing-customer", "缺客户名补名"},
+	"R7":  {"sop-r7-reschedule", "工厂直配改期"},
+	"R9":  {"sop-r9-picking-diff", "拣货差异处置"},
+	"R10": {"sop-r10-partial-ship", "部分发货跟进"},
+	"R11": {"sop-r11-sign-exception", "签收异常处置"},
+}
+
+func cosAlmaSkillForRule(rule string) (cosAlmaSkill, bool) {
+	sk, ok := cosAlmaRuleSkills[strings.TrimSpace(rule)]
+	return sk, ok
 }

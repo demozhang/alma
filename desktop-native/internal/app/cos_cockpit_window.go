@@ -17,6 +17,7 @@ package app
 
 import (
 	"os"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -38,11 +39,54 @@ func (a *App) cosConsoleContentView(c *ui.Context) {
 	}
 }
 
-// OpenCosConsoleWindow 打开（或前置）完整 COS 控制台窗口。
-func (a *App) OpenCosConsoleWindow() {
-	if cosConsoleWin != nil {
+// cosConsoleDeepURL 拼控制台上下文深链：?tenant=<tid>#<fragment>（fragment 例：approval=APV-… / rule=R4）。
+// 已有 query 保留，只覆盖 tenant；不传 tenant 保留原 URL。
+func cosConsoleDeepURL(base, fragment, tenant string) string {
+	base = strings.TrimSpace(base)
+	if i := strings.Index(base, "#"); i >= 0 {
+		base = base[:i]
+	}
+	if tenant != "" {
+		sep := "?"
+		if strings.Contains(base, "?") {
+			sep = "&"
+		}
+		// 粗暴替换已有 tenant 参数（避免重复）
+		if strings.Contains(base, "tenant=") {
+			// 用 strings 简单清理：拆 query
+			parts := strings.SplitN(base, "?", 2)
+			qs := []string{}
+			for _, kv := range strings.Split(parts[1], "&") {
+				if strings.HasPrefix(kv, "tenant=") || kv == "" {
+					continue
+				}
+				qs = append(qs, kv)
+			}
+			qs = append(qs, "tenant="+tenant)
+			base = parts[0] + "?" + strings.Join(qs, "&")
+		} else {
+			base = base + sep + "tenant=" + tenant
+		}
+	}
+	if fragment != "" {
+		base += "#" + fragment
+	}
+	return base
+}
+
+// OpenCosConsoleWindow 打开（或前置）完整 COS 控制台窗口（无上下文）。
+func (a *App) OpenCosConsoleWindow() { a.OpenCosConsoleAt("", "") }
+
+// OpenCosConsoleAt 打开（或前置）完整 COS 控制台并定位到上下文：
+// fragment 例 "approval=APV-…" / "rule=R4"；tenant 非空会拼 ?tenant= 让控制台选对租户。
+func (a *App) OpenCosConsoleAt(fragment, tenant string) {
+	target := cosConsoleDeepURL(cosConsoleURL(), fragment, tenant)
+	if cosConsoleWin != nil && cosConsoleView != nil {
 		cosConsoleWin.Show()
 		cosConsoleWin.Focus()
+		if fragment != "" || tenant != "" {
+			_ = cosConsoleView.Page().LoadURL(target)
+		}
 		return
 	}
 	win := mygo.NewWindow(mygo.WindowOptions{
@@ -57,7 +101,7 @@ func (a *App) OpenCosConsoleWindow() {
 	cosConsoleWin = win
 	win.OnClosed(func() { cosConsoleWin = nil; cosConsoleView = nil })
 	v, err := win.NewWebView(mygo.WebViewOptions{
-		URL: cosConsoleURL(),
+		URL: target,
 		// 命名持久会话：cookie 存磁盘，登录一次后关窗/重启都还在。
 		Page: mygo.PageOptions{Session: mygo.NewSession("cos-cockpit")},
 	})
