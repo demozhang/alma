@@ -105,3 +105,34 @@ func TestCosBillingPageHasNoConsoleJump(t *testing.T) {
 		}
 	}
 }
+
+func TestCosEdipBody(t *testing.T) {
+	item := map[string]any{"tiers_json": []any{map[string]any{"km": 10}}, "components_json": map[string]any{"x": 1}}
+	fields := map[string]string{
+		"scope": "customer", "rule_type": "start_plus_overage", "customer_id": "23", "vehicle_code": "",
+		"base_fare_yuan": "8", "base_km": "3", "per_km_yuan": "2", "effective_from": "2026-12-01", "effective_to": "",
+		"priority": "5", "enabled": "true", "notes": " 备注 ",
+	}
+	body, err := cosEdipBody(item, fields, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body["scope"] != "customer" || body["customer_id"] != 23 || body["rule_type"] != "start_plus_overage" || body["per_km_yuan"] != float64(2) || body["enabled"] != true || body["effective_from"] != "2026-12-01" || body["notes"] != "备注" || body["priority"] != 5 {
+		t.Fatalf("edip body = %v", body)
+	}
+	if body["tiers_json"] == nil || body["components_json"] == nil {
+		t.Fatalf("tiers/components lost: %v", body)
+	}
+	if _, err := cosEdipBody(item, map[string]string{"scope": "customer", "customer_id": "1"}, true); err == nil {
+		t.Error("missing effective_from should fail")
+	}
+	if _, err := cosEdipBody(item, map[string]string{"effective_from": "2026-12-01", "scope": "customer"}, true); err == nil {
+		t.Error("scope=customer without customer_id should fail")
+	}
+	if _, err := cosEdipBody(item, map[string]string{"effective_from": "2026-12-01", "scope": "vehicle"}, true); err == nil {
+		t.Error("scope=vehicle without vehicle_code should fail")
+	}
+	if _, err := cosEdipBody(item, map[string]string{"effective_from": "2026-12-01", "scope": "global", "per_km_yuan": "x"}, true); err == nil {
+		t.Error("bad number should fail")
+	}
+}

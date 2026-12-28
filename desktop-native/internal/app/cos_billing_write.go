@@ -229,6 +229,59 @@ func cosBillingCprBody(item map[string]any, fields map[string]string, enabled bo
 	}, nil
 }
 
+// cosEdipBody 生成 PUT /reconcile/billing-rules/edip/{id}（仅 source_table=v2）。
+func cosEdipBody(item map[string]any, fields map[string]string, enabled bool) (map[string]any, error) {
+	ef := strings.TrimSpace(fields["effective_from"])
+	if ef == "" {
+		return nil, fmt.Errorf("effective_from（生效开始 YYYY-MM-DD）必填")
+	}
+	scope := strings.TrimSpace(fields["scope"])
+	if scope == "" {
+		return nil, fmt.Errorf("scope 必填")
+	}
+	cid := strings.TrimSpace(fields["customer_id"])
+	if scope == "customer" && cid == "" {
+		return nil, fmt.Errorf("scope=customer 时必须填 customer_id")
+	}
+	if scope == "vehicle" && strings.TrimSpace(fields["vehicle_code"]) == "" {
+		return nil, fmt.Errorf("scope=vehicle 时必须填 vehicle_code")
+	}
+	var cidVal any = nil
+	if cid != "" {
+		if n, err := strconv.Atoi(cid); err == nil {
+			cidVal = n
+		} else {
+			cidVal = cid
+		}
+	}
+	nums := map[string]float64{}
+	for _, k := range []string{"base_fare_yuan", "base_km", "per_km_yuan", "per_piece_yuan", "per_day_yuan", "per_month_yuan", "safety_fee_per_car_day", "employee_incentive_pct"} {
+		v, err := cosBillingParseFloat(fields[k], k)
+		if err != nil {
+			return nil, err
+		}
+		nums[k] = v
+	}
+	prio, err := cosBillingParseInt(fields["priority"], "priority")
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"scope": scope, "rule_type": strings.TrimSpace(fields["rule_type"]),
+		"customer_id": cidVal, "vehicle_code": strings.TrimSpace(fields["vehicle_code"]),
+		"vehicle_brand": strings.TrimSpace(fields["vehicle_brand"]), "vehicle_model": strings.TrimSpace(fields["vehicle_model"]),
+		"route_code": strings.TrimSpace(fields["route_code"]), "route_pattern": strings.TrimSpace(fields["route_pattern"]),
+		"region_code": strings.TrimSpace(fields["region_code"]), "uv_model_code": strings.TrimSpace(fields["uv_model_code"]),
+		"order_type": strings.TrimSpace(fields["order_type"]), "task_code": strings.TrimSpace(fields["task_code"]),
+		"base_fare_yuan": nums["base_fare_yuan"], "base_km": nums["base_km"], "per_km_yuan": nums["per_km_yuan"],
+		"per_piece_yuan": nums["per_piece_yuan"], "per_day_yuan": nums["per_day_yuan"], "per_month_yuan": nums["per_month_yuan"],
+		"safety_fee_per_car_day": nums["safety_fee_per_car_day"], "employee_incentive_pct": nums["employee_incentive_pct"],
+		"tiers_json": item["tiers_json"], "components_json": item["components_json"],
+		"enabled": enabled, "effective_from": ef, "effective_to": cosBillingD10(fields["effective_to"]),
+		"priority": prio, "notes": strings.TrimSpace(fields["notes"]),
+	}, nil
+}
+
 func (c *cosClient) cosBillingPutFor(tenant, path string, body map[string]any) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -241,6 +294,9 @@ func cosBillingEditFieldsFromItem(m map[string]any, kind string) map[string]stri
 	keys := []string{"name", "rule_type", "uv_model_code", "flat_monthly_yuan", "per_km_yuan", "per_km_base_yuan", "per_km_base_km", "per_piece_yuan", "per_day_yuan", "effective_from", "effective_to"}
 	if kind == "customer-pricing-rules" {
 		keys = []string{"customer_id", "name", "order_type", "route_pattern", "mode", "base_fare_yuan", "base_km", "per_km_yuan", "per_piece_yuan", "per_day_yuan", "per_month_yuan", "safety_fee_per_car_day", "uv_model_code", "region", "priority", "employee_incentive_pct", "effective_from", "effective_to", "enabled", "remark"}
+	}
+	if kind == "edip-pricing-rules" {
+		keys = []string{"scope", "rule_type", "customer_id", "vehicle_code", "vehicle_brand", "vehicle_model", "route_code", "route_pattern", "region_code", "uv_model_code", "order_type", "task_code", "base_fare_yuan", "base_km", "per_km_yuan", "per_piece_yuan", "per_day_yuan", "per_month_yuan", "safety_fee_per_car_day", "employee_incentive_pct", "enabled", "effective_from", "effective_to", "priority", "notes"}
 	}
 	out := map[string]string{}
 	for _, k := range keys {
@@ -274,6 +330,9 @@ func (a *App) cosBillingSave(s *cosPanel, item map[string]any) {
 	if st.kind == "billing-rules" {
 		path = "/platform/billing-rules/" + st.ruleID
 		body, err = cosBillingRuleBody(st.fields)
+	} else if st.kind == "edip-pricing-rules" {
+		path = "/reconcile/billing-rules/edip/" + st.ruleID
+		body, err = cosEdipBody(item, st.fields, st.enabled)
 	} else {
 		path = "/platform/customer-pricing-rules/" + st.ruleID
 		body, err = cosBillingCprBody(item, st.fields, st.enabled)
@@ -372,6 +431,28 @@ func (a *App) cosBillingToggle(s *cosPanel, item map[string]any, kind string) {
 }
 
 func cosBillingFieldsView(c *ui.Context, s *cosPanel, p *theme.Palette, kind string, st *cosBillingWriteState) {
+	if kind == "edip-pricing-rules" {
+		ui.Text(c, "EDIP 定价规则（PUT /reconcile/billing-rules/edip/{id}；写入将重算受影响任务；仅 source_table=v2）").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		row3 := func(a, b, cc string) {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+				ui.TextInput(c.Key(s.key("edip-edit-"+a)), st.fieldPtr(a)).Grow(1).MinWidth(0).Placeholder(a)
+				ui.TextInput(c.Key(s.key("edip-edit-"+b)), st.fieldPtr(b)).Grow(1).MinWidth(0).Placeholder(b)
+				if cc != "" {
+					ui.TextInput(c.Key(s.key("edip-edit-"+cc)), st.fieldPtr(cc)).Grow(1).MinWidth(0).Placeholder(cc)
+				}
+			})
+		}
+		row3("scope", "rule_type", "effective_from")
+		row3("effective_to", "customer_id", "vehicle_code")
+		row3("vehicle_brand", "vehicle_model", "route_code")
+		row3("route_pattern", "region_code", "uv_model_code")
+		row3("order_type", "task_code", "priority")
+		row3("base_fare_yuan", "base_km", "per_km_yuan")
+		row3("per_piece_yuan", "per_day_yuan", "per_month_yuan")
+		row3("safety_fee_per_car_day", "employee_incentive_pct", "notes")
+		return
+	}
 	ui.TextInput(c.Key(s.key("bill-edit-name")), st.fieldPtr("name")).FillWidth().Margin(4, 0, 0, 0).Placeholder("规则名称（必填）")
 	if kind == "billing-rules" {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
@@ -443,11 +524,11 @@ func (a *App) cosBillingRulesSection(c *ui.Context, s *cosPanel, p *theme.Palett
 				ui.Text(c, cosBillingRuleSummary(it, kind)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 				if kind == "edip-pricing-rules" {
 					if cosBillingStr(it, "source_table") == "v2" {
-						ui.Text(c, "EDIP v2 规则：写入将重算受影响任务；独立编辑表单下一步补齐。").FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
+						ui.Text(c, "EDIP v2 规则：可编辑（写入将重算受影响任务）；ETL 同步规则只读。").FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
 					} else {
 						ui.Text(c, "ETL 同步规则（"+orDash(cosBillingStr(it, "source_table"))+"）只读：请到原平台修改后重跑 ETL。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+						return
 					}
-					return
 				}
 				if !canWrite {
 					return
@@ -482,7 +563,11 @@ func (a *App) cosBillingRulesSection(c *ui.Context, s *cosPanel, p *theme.Palett
 							if ws.busy == "save" {
 								ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 							} else if ws.confirm == "save" {
-								ui.Text(c, "确认保存并写审计？").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+								confirmHint := "确认保存并写审计？"
+								if kind == "edip-pricing-rules" {
+									confirmHint = "确认保存 EDIP 定价规则？将写入 EDIP 并重算受影响任务。"
+								}
+								ui.Text(c, confirmHint).FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
 								ui.Button(c, "取消").Key(s.key("bill-edit-cancel")).Shrink(0).OnClick(func() { ws.confirm = "" })
 								ui.Button(c, "确认保存").Key(s.key("bill-edit-ok")).Shrink(0).OnClick(func() { a.cosBillingSave(s, it) })
 							} else {
