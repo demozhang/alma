@@ -113,6 +113,7 @@ func cosWorkbenchBadgeTotal(s *cosPanel) int {
 
 var (
 	cosINavWorkbench = lucide(`<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>`)
+	cosINavWork      = lucide(`<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/>`)
 	cosINavBrief     = lucide(`<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>`)
 	cosINavAlerts    = lucide(`<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>`)
 	cosINavOrders    = lucide(`<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/><path d="m7.5 4.27 9 5.15"/>`)
@@ -128,6 +129,8 @@ func cosSectionIcon(sec string) *ui.SVG {
 	switch sec {
 	case cosSecWorkbench:
 		return cosINavWorkbench
+	case cosSecWork:
+		return cosINavWork
 	case cosSecBrief:
 		return cosINavBrief
 	case cosSecAlerts:
@@ -196,7 +199,7 @@ func cosDeepLinkSection(raw string) (string, bool) {
 		return cosSecWorkbench, true
 	}
 	switch sec {
-	case cosSecWorkbench, cosSecBrief, cosSecAlerts, cosSecOrders, cosSecKPI,
+	case cosSecWork, cosSecWorkbench, cosSecBrief, cosSecAlerts, cosSecOrders, cosSecKPI,
 		cosSecBoard, cosSecApprovals, cosSecTodo, cosSecMentions, cosSecLearning, cosSecLedger:
 		return sec, true
 	}
@@ -249,6 +252,8 @@ func cosWebURLTarget(raw string) (section, tenant string, ok bool) {
 		h = h[:i]
 	}
 	switch h {
+	case "work", "mywork", "todaywork":
+		section = cosSecWork
 	case "tasks", "task", "vehicles", "brief", "today":
 		section = cosSecBrief
 	case "inbox", "home", "workbench":

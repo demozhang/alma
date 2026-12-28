@@ -1,0 +1,1038 @@
+package app
+
+// 「今日工作」分区（2026-12-28 创始人：盛包各角色看今天自己工作进展 + owner 看全局每个
+// 环节每个订单进展 + 超期报警 + 明日计划/建议/重点订单客户/待办；无人车看每天任务、
+// 完成情况、故障率、车辆数等每日运营）。
+//
+// 只读聚合：数据全部来自既有 COS 端点（order-lifecycle / alerts / workflows?mine=true /
+// workflows overview / approvals / inbox / platform tasks+vehicle-summary+screen-brief），
+// 不新造后端 API、不写库、不编数（缺字段如实「—」）。建议是按当前数据确定性推导的
+// 文本，不是 AI 编造；点入口可去对应分区处理（写动作仍由人点）。
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const cosSecWork = "mywork"
+
+// ---- 数据模型 ----
+
+type cosMyWorkData struct {
+	Tenant     string
+	TenantName string
+	Day        string
+	UserName   string
+	UserID     string
+	Email      string
+	Role       string
+	RoleLabel  string
+	Platform   bool
+	Scope      string // owner | personal | unmanned
+
+	Lifecycle       *cosOrdersBoard
+	Alerts          []cosAlertRule
+	Pending         []cosApproval
+	Inbox           *cosInbox
+	WorkflowsMine   *cosBoardResp
+	WorkflowsGlobal *cosBoardResp
+	UnmannedTasks   *cosPlatformTasks
+	UnmannedVeh     *cosVehicleSummary
+	UnmannedScreen  *cosScreenBrief
+}
+
+type cosWorkSuggestion struct {
+	Priority string // error | warn | info
+	Rule     string
+	Title    string
+	Detail   string
+	Action   string
+}
+
+type cosWorkFocusOrder struct {
+	OrderNo  string
+	Customer string
+	Goods    string
+	Stage    string
+	Status   string
+	Rule     string
+	Reason   string
+	AgeDays  int
+	Overdue  int
+	Priority string
+}
+
+type cosWorkFocusCustomer struct {
+	Name   string
+	Count  int
+	Rules  []string
+	Orders []string
+}
+
+// ---- 客户端只读取数 ----
+
+type cosMyWorkState struct {
+	sig     string
+	loading bool
+	err     string
+	data    *cosMyWorkData
+}
+
+var cosMyWorkSt *cosMyWorkState
+
+func cosMyWorkGet() *cosMyWorkState {
+	if cosMyWorkSt == nil {
+		cosMyWorkSt = &cosMyWorkState{}
+	}
+	return cosMyWorkSt
+}
+
+func (c *cosClient) myIdentity() (uid, email, role, roleLabel string, platform bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.userID, c.email, c.role, c.roleLabel, c.platform
+}
+
+// cosWorkflowsMine 拉当前账号名下流程实例（mine=true；与流程看板「我的」同源）。
+func (c *cosClient) cosWorkflowsMine(limit int) (*cosBoardResp, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 200
+	}
+	path := fmt.Sprintf("/v1/tenants/%s/app-plugins/%s/workflows?limit=%d&offset=0&mine=true",
+		tenant, cosAlertsPlugin, limit)
+	resp, err := c.do(http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		if resp.StatusCode == 404 {
+			return nil, cosErrf(404, "当前租户没有「流程看板」数据源（盛包插件专属）")
+		}
+		return nil, cosErrf(resp.StatusCode, "我的任务拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosBoardResp
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *App) cosMyWorkEnsure(s *cosPanel) {
+	st := cosMyWorkGet()
+	cur, tname := s.client.tenantInfo()
+	if cur == "" {
+		return
+	}
+	uid, _, role, _, _ := s.client.myIdentity()
+	sig := cur + "|" + tname + "|" + uid + "|" + role
+	if st.loading || (st.data != nil && st.sig == sig) || (st.err != "" && st.sig == sig) {
+		return
+	}
+	st.loading, st.err, st.sig = true, "", sig
+	go func() {
+		data, err := a.cosMyWorkFetch(s, sig)
+		if err != nil && a.cosAuthGone(s, err) {
+			return
+		}
+		a.cosMutateState(s, func() {
+			if cur2, _ := s.client.tenantInfo(); cur2 != cur {
+				return
+			}
+			st.loading = false
+			if err != nil {
+				st.err, st.data = err.Error(), nil
+				return
+			}
+			st.data, st.err = data, ""
+		})
+	}()
+}
+
+func (a *App) cosMyWorkRefresh(s *cosPanel) {
+	st := cosMyWorkGet()
+	st.sig = ""
+	a.cosMyWorkEnsure(s)
+}
+
+func (a *App) cosMyWorkFetch(s *cosPanel, sig string) (*cosMyWorkData, error) {
+	c := s.client
+	tenant, tname := c.tenantInfo()
+	uid, email, role, roleLabel, platform := c.myIdentity()
+	d := &cosMyWorkData{
+		Tenant: tenant, TenantName: tname, Day: time.Now().Format("2006-01-02"),
+		UserID: uid, Email: email, Role: role, RoleLabel: roleLabel, Platform: platform,
+		Scope: "personal",
+	}
+	d.UserName, _, _ = c.cosWhoAmI()
+	if roleLabel == "" {
+		roleLabel = cosRoleLabel(role, platform)
+	}
+	d.RoleLabel = roleLabel
+	isOwner := role == "owner" && !platform || (role == "owner" && platform)
+	if role == "owner" {
+		isOwner = true
+	}
+	if isOwner {
+		d.Scope = "owner"
+	}
+	// 审批分工预判需要设置缓存（个人视角判断「待我批」/「不在分工」）。
+	c.fetchApprovalSettings()
+
+	// 人人都有：待批 + 待办/通知。
+	if pending, err := c.pending(); err == nil {
+		d.Pending = pending
+	}
+	if in, err := c.inbox(); err == nil {
+		d.Inbox = in
+	}
+
+	// 无人车：按租户名识别（无人车运营台账 / 旧演示）；每日运营指标。
+	if strings.Contains(tname, "无人车") {
+		d.Scope = "unmanned"
+		t, errT := c.platformTasks()
+		v, errV := c.vehicleSummary()
+		sb, _ := c.screenBrief()
+		if errT != nil && errV != nil {
+			return nil, fmt.Errorf("当前租户没有无人车平台数据（旧演示租户请切到「无人车运营台账」）")
+		}
+		d.UnmannedTasks, d.UnmannedVeh, d.UnmannedScreen = t, v, sb
+		return d, nil
+	}
+
+	// 盛包：订单全链路 + 报警 + 流程。
+	lc, lerr := c.orderLifecycle()
+	if lerr == nil {
+		d.Lifecycle = lc
+	}
+	al, aerr := c.cosAlerts()
+	if aerr == nil && al != nil {
+		d.Alerts = al.Alerts
+	}
+	if isOwner {
+		if ov, e := c.cosBoardPage(1, 0, "", ""); e == nil {
+			d.WorkflowsGlobal = ov
+		}
+	} else {
+		if mine, e := c.cosWorkflowsMine(200); e == nil {
+			d.WorkflowsMine = mine
+		}
+	}
+	if lerr != nil && aerr != nil && d.WorkflowsMine == nil && d.WorkflowsGlobal == nil {
+		return nil, fmt.Errorf("当前租户没有盛包运营数据源")
+	}
+	return d, nil
+}
+
+// ---- 确定性口径（纯函数，测试靶） ----
+
+var cosWorkRoleRules = map[string][]string{
+	"财务经理": {"R2", "R12", "R15"},
+	"供应经理": {"R7"},
+	"运营经理": {"R3", "R4", "R5", "R8", "R9", "R10", "R11", "R14", "R15"},
+	"数据运维": {"R1", "R6"},
+	"销售经理": {"R5", "R14"},
+}
+
+// cosWorkRuleForRole 个人视角的规则过滤（viewer 销售经理由前端收窄；ops 后端已按角色过滤）。
+func cosWorkRuleForRole(rule, roleLabel string) bool {
+	if roleLabel == "" {
+		return true
+	}
+	switch roleLabel {
+	case "销售经理":
+		return rule == "R5" || rule == "R14"
+	case "财务经理":
+		return rule == "R2" || rule == "R12" || rule == "R15"
+	case "供应经理":
+		return rule == "R7"
+	case "数据运维":
+		return rule == "R1" || rule == "R6"
+	case "运营经理":
+		return rule == "R3" || rule == "R4" || rule == "R5" || rule == "R8" || rule == "R9" || rule == "R10" || rule == "R11" || rule == "R14" || rule == "R15"
+	}
+	return true
+}
+
+type cosWorkScopeAlerts struct {
+	Rules []cosAlertRule
+	Hits  int
+}
+
+func cosWorkAlertsFor(d *cosMyWorkData) cosWorkScopeAlerts {
+	out := cosWorkScopeAlerts{}
+	if d == nil {
+		return out
+	}
+	for _, a := range d.Alerts {
+		if d.Scope == "personal" && !cosWorkRuleForRole(a.Rule, d.RoleLabel) {
+			continue
+		}
+		out.Rules = append(out.Rules, a)
+		out.Hits += a.Count
+	}
+	sort.SliceStable(out.Rules, func(i, j int) bool {
+		si, sj := cosSeverityRank(out.Rules[i].Severity), cosSeverityRank(out.Rules[j].Severity)
+		if si != sj {
+			return si < sj
+		}
+		return out.Rules[i].Count > out.Rules[j].Count
+	})
+	return out
+}
+
+func cosSeverityRank(s string) int {
+	switch s {
+	case "error":
+		return 0
+	case "warn":
+		return 1
+	}
+	return 2
+}
+
+const cosWorkRuleSuggestion = "规则命中"
+
+var cosWorkRuleActionHints = map[string]string{
+	"R1":  "数据运维核实源端是否真无/过期；确认不用走清理审批（不自动删）",
+	"R2":  "财务核对签收单并补应收（补应收/改账走审批）",
+	"R3":  "仓管安排自仓拣配，运营盯当天进度",
+	"R4":  "催签收/查物流；超窗或僵尸缺名按 R4 分拣清单处理",
+	"R5":  "缺客户名（数据质量）：推盛包 IT 补源端客户名，不进默认待办",
+	"R7":  "供应经理跟工厂交期，必要时提改交期审批",
+	"R8":  "运营核对父子单是否拆批或状态未同步（仅含 PENDING 的异常父单）",
+	"R9":  "仓管先核实少拣/差异，运营确认补发/取消/转后续",
+	"R10": "运营核对拆批与剩余发货：等仓催仓管、等工厂催供应",
+	"R11": "运营+司机核实签收/验收异常（少签/拒收），源端 RESOLVED 后关单",
+	"R12": "财务经理催收逾期应收并登记进展",
+	"R14": "运营/销售补客户区域等档案字段（仅已建档客户）",
+	"R15": "运营核对送货/签收证据，财务确认调账或补收（12月平衡合拢）",
+}
+
+func cosWorkSuggestions(d *cosMyWorkData) []cosWorkSuggestion {
+	if d == nil {
+		return nil
+	}
+	var out []cosWorkSuggestion
+	if d.Scope == "unmanned" {
+		st := cosUnmannedDailyStats(d.UnmannedTasks, d.UnmannedVeh)
+		if st.Planned > 0 {
+			out = append(out, cosWorkSuggestion{"warn", "", "今日还有计划中任务", fmt.Sprintf("计划中 %d 条未发车——明日先排车/派车，避免继续积压", st.Planned), "去今日运营排车"})
+		}
+		if st.Enroute > 0 {
+			out = append(out, cosWorkSuggestion{"info", "", "在途任务跟进", fmt.Sprintf("在途 %d 条——跟进到达与卸货", st.Enroute), "去今日运营看任务"})
+		}
+		if st.PendingUnload > 0 {
+			out = append(out, cosWorkSuggestion{"warn", "", "到站待卸", fmt.Sprintf("到站待卸 %d 条——尽快确认卸货，避免压车", st.PendingUnload), "去今日运营确认卸货"})
+		}
+		if st.Maintenance > 0 {
+			out = append(out, cosWorkSuggestion{"warn", "", "车辆维修/故障", fmt.Sprintf("维修中 %d 台（故障率 %.1f%%）——跟进修复并安排替补车", st.Maintenance, st.FaultRate), "去车辆/今日运营"})
+		}
+		if st.LowBattery > 0 {
+			out = append(out, cosWorkSuggestion{"warn", "", "低电量车辆", fmt.Sprintf("低电量 %d 台——明日优先安排充电", st.LowBattery), "去车辆"})
+		}
+		if st.Offline > 0 {
+			out = append(out, cosWorkSuggestion{"info", "", "离线车辆", fmt.Sprintf("离线 %d 台——排查定位/网络", st.Offline), "去车辆"})
+		}
+		if st.Cancelled > 0 {
+			out = append(out, cosWorkSuggestion{"info", "", "今日取消任务", fmt.Sprintf("取消 %d 条（取消率 %.1f%%）——核对是否异常取消", st.Cancelled, st.CancelRate), "去今日运营"})
+		}
+		if len(out) == 0 {
+			out = append(out, cosWorkSuggestion{"info", "", "今日运营平稳", "暂无需要特别盯的任务/车辆异常", ""})
+		}
+		return out
+	}
+
+	// 盛包：按报警规则给建议（个人视角只看本角色规则）。
+	sa := cosWorkAlertsFor(d)
+	for _, a := range sa.Rules {
+		if a.Count <= 0 {
+			continue
+		}
+		hint := cosWorkRuleActionHints[a.Rule]
+		if hint == "" {
+			hint = a.Summary
+		}
+		if hint == "" {
+			hint = cosWorkRuleSuggestion
+		}
+		prio := a.Severity
+		if a.Rule == "R5" {
+			prio = "info"
+		}
+		out = append(out, cosWorkSuggestion{prio, a.Rule, a.Title, fmt.Sprintf("%d 条：%s", a.Count, hint), "去异常"})
+	}
+	// 今日任务超期（全局/运营/供应/财务都能看到自己的侧重点）。
+	if lc := d.Lifecycle; lc != nil {
+		od, dt := 0, 0
+		for _, t := range lc.Tasks {
+			od += t.Overdue
+			dt += t.DueToday
+		}
+		if od > 0 {
+			out = append(out, cosWorkSuggestion{"warn", "", "任务超期", fmt.Sprintf("今日任务超期 %d 条（备货/发货/验收/关单）——明日优先清超期", od), "去订单"})
+		} else if dt > 0 {
+			out = append(out, cosWorkSuggestion{"info", "", "今日到期任务", fmt.Sprintf("今日到期 %d 条——下班前确认闭环", dt), "去订单"})
+		}
+	}
+	// 待办事项（审批 / 我的任务）。
+	if n := len(d.Pending); n > 0 {
+		if d.Scope == "owner" {
+			out = append(out, cosWorkSuggestion{"error", "", "待批审批", fmt.Sprintf("%d 张待批——按分工尽快拍板，批/驳仍由人点", n), "去工作台"})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return cosSeverityRank(out[i].Priority) < cosSeverityRank(out[j].Priority) })
+	return out
+}
+
+// cosWorkPendingMine 个人视角「待我批」数量（用客户端分工预判；scope owner 用全部待批）。
+func cosWorkPendingMine(c *cosClient, d *cosMyWorkData) int {
+	if d == nil {
+		return 0
+	}
+	if d.Scope == "owner" {
+		return len(d.Pending)
+	}
+	if c == nil {
+		return 0
+	}
+	n := 0
+	for _, ap := range d.Pending {
+		if c.cosCanDecideApproval(ap) {
+			n++
+		}
+	}
+	return n
+}
+
+type cosUnmannedDaily struct {
+	Total          int
+	Completed      int
+	Cancelled      int
+	Planned        int
+	Enroute        int
+	Arrived        int
+	PendingUnload  int
+	CompletionRate float64 // 已完成 / (总任务-取消)，无有效分母=0
+	CancelRate     float64
+	Vehicles       int
+	Online         int
+	Offline        int
+	Charging       int
+	Idle           int
+	Maintenance    int
+	LowBattery     int
+	FaultRate      float64 // 维修中 / 车辆总数
+	OnlineRate     float64
+}
+
+func cosUnmannedDailyStats(t *cosPlatformTasks, v *cosVehicleSummary) cosUnmannedDaily {
+	var s cosUnmannedDaily
+	if t != nil {
+		s.Total = t.Total
+		c := t.Counts
+		if len(t.EffectiveCounts) > 0 {
+			for k, n := range t.EffectiveCounts {
+				c[k] = n
+			}
+		}
+		s.Completed = c["completed"]
+		s.Cancelled = c["cancelled"]
+		s.Planned = c["planned"]
+		s.Enroute = c["enroute"]
+		s.Arrived = c["arrived"]
+		if s.Arrived == 0 {
+			s.Arrived = c["unloading"]
+		}
+		for _, it := range t.Items {
+			if (it.Status == "arrived" || it.EffectiveStatus == "arrived") && it.UnloadedAt == "" {
+				s.PendingUnload++
+			}
+		}
+		base := s.Total - s.Cancelled
+		if base > 0 {
+			s.CompletionRate = float64(s.Completed) / float64(base) * 100
+			s.CancelRate = float64(s.Cancelled) / float64(s.Total) * 100
+		}
+	}
+	if v != nil {
+		s.Vehicles = v.Total
+		s.Online = v.Counts["online"]
+		s.Offline = v.Counts["offline"]
+		s.Charging = v.Counts["charging"]
+		s.Idle = v.Counts["idle"]
+		s.Maintenance = v.Maintenance
+		s.LowBattery = v.LowBattery
+		if s.Vehicles > 0 {
+			s.FaultRate = float64(s.Maintenance) / float64(s.Vehicles) * 100
+			s.OnlineRate = float64(s.Online) / float64(s.Vehicles) * 100
+		}
+	}
+	return s
+}
+
+// cosWorkFocusOrders 重点盯的订单：报警样例 + 今日任务超期样例（按严重度/超期排序，去重）。
+func cosWorkFocusOrders(d *cosMyWorkData, limit int) []cosWorkFocusOrder {
+	if d == nil {
+		return nil
+	}
+	if limit <= 0 {
+		limit = 8
+	}
+	var out []cosWorkFocusOrder
+	seen := map[string]bool{}
+	sa := cosWorkAlertsFor(d)
+	for _, a := range sa.Rules {
+		for _, sp := range a.Samples {
+			key := strings.TrimSpace(sp.ExternalID)
+			if key == "" {
+				key = strings.TrimSpace(sp.OrderNo)
+			}
+			if key == "" || seen[key+"|"+a.Rule] {
+				continue
+			}
+			seen[key+"|"+a.Rule] = true
+			out = append(out, cosWorkFocusOrder{
+				OrderNo: sp.ExternalID, Customer: sp.Customer, Goods: sp.Goods,
+				Stage: sp.Status, Status: sp.Status, Rule: a.Rule,
+				Reason: sp.Reason, Priority: a.Severity,
+			})
+		}
+	}
+	if lc := d.Lifecycle; lc != nil {
+		for _, tk := range lc.Tasks {
+			for _, sp := range tk.Samples {
+				if sp.DueState != "overdue" && sp.DueState != "today" {
+					continue
+				}
+				key := strings.TrimSpace(sp.OrderNo)
+				if key == "" || seen[key+"|task"] {
+					continue
+				}
+				seen[key+"|task"] = true
+				od := 0
+				if sp.OverdueDays != nil {
+					od = *sp.OverdueDays
+				}
+				out = append(out, cosWorkFocusOrder{
+					OrderNo: key, Customer: sp.Customer, Goods: sp.Goods,
+					Stage: sp.StageLabel, Status: sp.StatusLabel, Rule: tk.Label,
+					Reason: cosOrdersTaskDueText(sp), Overdue: od,
+					Priority: map[bool]string{true: "warn", false: "info"}[sp.DueState == "overdue"],
+				})
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		si, sj := cosSeverityRank(out[i].Priority), cosSeverityRank(out[j].Priority)
+		if si != sj {
+			return si < sj
+		}
+		return out[i].Overdue > out[j].Overdue
+	})
+	// 按订单一单一条（同一订单多规则合并：保留最严重第一条，补规则名）。
+	uniq := make([]cosWorkFocusOrder, 0, len(out))
+	idxByNo := map[string]int{}
+	for _, o := range out {
+		if i, ok := idxByNo[o.OrderNo]; ok {
+			if !strings.Contains(uniq[i].Rule, o.Rule) {
+				uniq[i].Rule += "/" + o.Rule
+			}
+			continue
+		}
+		idxByNo[o.OrderNo] = len(uniq)
+		uniq = append(uniq, o)
+	}
+	if len(uniq) > limit {
+		uniq = uniq[:limit]
+	}
+	return uniq
+}
+
+func cosWorkFocusCustomers(orders []cosWorkFocusOrder, limit int) []cosWorkFocusCustomer {
+	if limit <= 0 {
+		limit = 5
+	}
+	m := map[string]*cosWorkFocusCustomer{}
+	for _, o := range orders {
+		name := strings.TrimSpace(o.Customer)
+		if name == "" {
+			continue
+		}
+		c := m[name]
+		if c == nil {
+			c = &cosWorkFocusCustomer{Name: name}
+			m[name] = c
+		}
+		c.Count++
+		if o.Rule != "" && !strings.Contains(strings.Join(c.Rules, ","), o.Rule) {
+			c.Rules = append(c.Rules, o.Rule)
+		}
+		if o.OrderNo != "" && len(c.Orders) < 3 {
+			c.Orders = append(c.Orders, o.OrderNo)
+		}
+	}
+	out := make([]cosWorkFocusCustomer, 0, len(m))
+	for _, c := range m {
+		out = append(out, *c)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Name < out[j].Name
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+// ---- 视图 ----
+
+func (a *App) cosMyWorkContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	a.cosMyWorkEnsure(s)
+	st := cosMyWorkGet()
+	ui.Column(c.Key("cos-mywork")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+			title := "今日工作"
+			if st.data != nil && st.data.Scope == "owner" {
+				title = "全局今日运营"
+			} else if st.data != nil && st.data.Scope == "unmanned" {
+				title = "无人车每日运营"
+			}
+			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			ui.Button(c.Key(s.key("mywork-refresh")), "刷新").Shrink(0).OnClick(func() { a.cosMyWorkRefresh(s) })
+		})
+		if st.err != "" {
+			ui.Column(c).Padding(12).Children(func() {
+				cosErrLine(c, p, st.err)
+				cur, curName := s.client.tenantInfo()
+				if cosIsEmptyUnmannedDemo(cur, curName) {
+					a.cosSwitchToUnmannedLedgerBtn(c, s, p)
+				}
+			})
+			return
+		}
+		if st.loading && st.data == nil {
+			cosLoadingLine(c, p)
+			return
+		}
+		d := st.data
+		if d == nil {
+			cosLoadingLine(c, p)
+			return
+		}
+		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Padding(12).Children(func() {
+				if d.Scope == "unmanned" {
+					a.cosMyWorkUnmanned(c, s, p, d)
+					return
+				}
+				if d.Scope == "owner" {
+					a.cosMyWorkOwner(c, s, p, d)
+					return
+				}
+				a.cosMyWorkPersonal(c, s, p, d)
+			})
+		})
+	})
+}
+
+func (a *App) cosMyWorkSection(c *ui.Context, p *theme.Palette, title, hint string) {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(10, 0, 4, 0).Children(func() {
+		ui.Text(c, title).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+		if hint != "" {
+			ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		}
+	})
+}
+
+func (a *App) cosMyWorkCard(c *ui.Context, p *theme.Palette, fn func()) {
+	ui.Column(c).FillWidth().Padding(10).Radius(radiusSm).Border(1, p.Border).Margin(0, 0, 8, 0).Children(fn)
+}
+
+func (a *App) cosMyWorkPersonal(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosMyWorkData) {
+	sa := cosWorkAlertsFor(d)
+	// 今日进展指标带。
+	myInProg, myDoneToday, myActionable := 0, 0, 0
+	if d.WorkflowsMine != nil {
+		myInProg = d.WorkflowsMine.Counts["in_progress"]
+		for _, in := range d.WorkflowsMine.Instances {
+			if strings.HasPrefix(in.ClosedAt, d.Day) {
+				myDoneToday++
+			}
+			if in.Status == "in_progress" && (in.CanAdvance || in.CanConfirmOps) {
+				myActionable++
+			}
+		}
+	}
+	pendMine := cosWorkPendingMine(s.client, d)
+	inboxN := 0
+	if d.Inbox != nil {
+		inboxN = d.Inbox.Total
+	}
+	metrics := []cosMetric{
+		{Label: "我的进行中任务", Value: itoa(myInProg), Delta: fmt.Sprintf("可推进 %d", myActionable), Hint: "流程看板 ›", OnClick: func() { a.cosEnterSection(s, cosSecBoard) }},
+		{Label: "今日已关单", Value: itoa(myDoneToday), Delta: "按今日 closed_at", Hint: "流程看板 ›", OnClick: func() { a.cosEnterSection(s, cosSecBoard) }},
+		{Label: "待我审批", Value: itoa(pendMine), Delta: "按审批分工", Hint: "工作台 ›", OnClick: func() { a.cosEnterSection(s, cosSecWorkbench) }},
+		{Label: "我负责规则命中", Value: itoa(sa.Hits), Delta: fmt.Sprintf("%d 类规则", len(sa.Rules)), Hint: "异常 ›", OnClick: func() { a.cosEnterSection(s, cosSecAlerts) }},
+		{Label: "待办/通知", Value: itoa(inboxN), Delta: "团队待办", Hint: "工作台 ›", OnClick: func() { a.cosEnterSection(s, cosSecWorkbench) }},
+	}
+	a.cosMetricStrip(c, p, metrics)
+
+	// 我的今日进展明细（任务/审批列表前几项）。
+	a.cosMyWorkSection(c, p, "我的今日进展", d.TenantName+" · "+d.RoleLabel+" · "+d.Day)
+	a.cosMyWorkCard(c, p, func() {
+		if d.WorkflowsMine == nil || len(d.WorkflowsMine.Instances) == 0 {
+			ui.Text(c, "名下暂无流程任务（待批/待办见工作台）。").FontSize(textXs).TextColor(p.MutedForeground)
+		} else {
+			shown := 0
+			for _, in := range d.WorkflowsMine.Instances {
+				if in.Status != "in_progress" {
+					continue
+				}
+				line := fmt.Sprintf("%s %s · %s", in.RuleID, in.WorkflowName, in.CurrentStepName)
+				if in.Order != nil && strings.TrimSpace(in.Order.Customer) != "" {
+					line += " · " + in.Order.Customer
+				}
+				if in.CanAdvance || in.CanConfirmOps {
+					line += " · 可推进"
+				}
+				ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				shown++
+				if shown >= 5 {
+					break
+				}
+			}
+			if shown == 0 {
+				ui.Text(c, "名下进行中任务 0 条。").FontSize(textXs).TextColor(p.MutedForeground)
+			}
+		}
+	})
+
+	// 明日计划与建议。
+	a.cosMyWorkSection(c, p, "明日计划与建议", "按今天数据确定性地推；只给建议，写动作仍由人点")
+	a.cosMyWorkCard(c, p, func() {
+		sugs := cosWorkSuggestions(d)
+		if len(sugs) == 0 {
+			ui.Text(c, "今天没有命中规则/超期事项，保持节奏即可。").FontSize(textXs).TextColor(p.MutedForeground)
+			return
+		}
+		for _, sg := range sugs {
+			line := sg.Title
+			if sg.Rule != "" {
+				line = sg.Rule + " " + sg.Title
+			}
+			ui.Text(c, "· "+line+" —— "+sg.Detail).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
+	})
+
+	// 重点盯的订单 + 客户。
+	a.cosMyWorkSection(c, p, "重点盯的订单与客户", "")
+	a.cosMyWorkCard(c, p, func() {
+		orders := cosWorkFocusOrders(d, 6)
+		if len(orders) == 0 {
+			ui.Text(c, "暂无重点订单（报警样例为空）。").FontSize(textXs).TextColor(p.MutedForeground)
+		} else {
+			for _, o := range orders {
+				parts := []string{}
+				if o.OrderNo != "" {
+					parts = append(parts, o.OrderNo)
+				}
+				if o.Customer != "" {
+					parts = append(parts, o.Customer)
+				}
+				if o.Rule != "" {
+					parts = append(parts, o.Rule)
+				}
+				if o.Reason != "" {
+					parts = append(parts, o.Reason)
+				} else if o.Status != "" {
+					parts = append(parts, o.Status)
+				}
+				ui.Text(c, "· "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			}
+			custs := cosWorkFocusCustomers(orders, 5)
+			if len(custs) > 0 {
+				names := make([]string, 0, len(custs))
+				for _, cu := range custs {
+					names = append(names, fmt.Sprintf("%s（%d 单）", cu.Name, cu.Count))
+				}
+				ui.Text(c, "重点客户："+strings.Join(names, "、")).FontSize(textXs).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap()
+			}
+		}
+	})
+
+	// 待办事项。
+	a.cosMyWorkSection(c, p, "待办事项", "")
+	a.cosMyWorkCard(c, p, func() {
+		rows := []string{}
+		rows = append(rows, fmt.Sprintf("待我审批 %d 张（按审批分工）", pendMine))
+		rows = append(rows, fmt.Sprintf("我的进行中任务 %d 项（可推进 %d）", myInProg, myActionable))
+		rows = append(rows, fmt.Sprintf("待办/通知 %d 条", inboxN))
+		for _, r := range rows {
+			ui.Text(c, "· "+r).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		}
+	})
+}
+
+func (a *App) cosMyWorkOwner(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosMyWorkData) {
+	sa := cosWorkAlertsFor(d)
+	lc := d.Lifecycle
+	todayN, stockN := 0, 0
+	if lc != nil {
+		todayN = lc.Today.OrderCount
+		stockN = lc.Stock.Total
+	}
+	overdue := 0
+	if lc != nil {
+		for _, t := range lc.Tasks {
+			overdue += t.Overdue
+		}
+	}
+	metrics := []cosMetric{
+		{Label: "今日新单", Value: itoa(todayN), Delta: fmt.Sprintf("存量 %d 单", stockN), Hint: "订单 ›", OnClick: func() { a.cosEnterSection(s, cosSecOrders) }},
+		{Label: "任务超期", Value: itoa(overdue), Delta: "备货/发货/验收/关单", Hint: "订单 ›", OnClick: func() { a.cosEnterSection(s, cosSecOrders) }},
+		{Label: "待批审批", Value: itoa(len(d.Pending)), Delta: "全局", Hint: "工作台 ›", OnClick: func() { a.cosEnterSection(s, cosSecWorkbench) }},
+		{Label: "异常规则命中", Value: itoa(sa.Hits), Delta: fmt.Sprintf("%d 类规则", len(sa.Rules)), Hint: "异常 ›", OnClick: func() { a.cosEnterSection(s, cosSecAlerts) }},
+	}
+	a.cosMetricStrip(c, p, metrics)
+
+	// 全局环节进度（存量 + 今日）。
+	if lc != nil {
+		a.cosMyWorkSection(c, p, "全局环节进展", fmt.Sprintf("存量 %d 单 · 今日 %d 单（逐单明细去订单监控筛选/点单看生命周期）", stockN, todayN))
+		a.cosMyWorkCard(c, p, func() {
+			ui.Text(c, "存量阶段").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(0, 0, 2, 0)
+			for _, stg := range lc.Stock.Stages {
+				if stg.Count == 0 && stg.Key == "picking" {
+					continue
+				}
+				ui.Text(c, fmt.Sprintf("· %s %d", stg.Label, stg.Count)).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0)
+			}
+			ui.Text(c, "今日阶段").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 2, 0)
+			parts := make([]string, 0, len(lc.Today.Stages))
+			for _, stg := range lc.Today.Stages {
+				parts = append(parts, fmt.Sprintf("%s %d", stg.Label, stg.Count))
+			}
+			ui.Text(c, "· "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+			td := lc.TodayDone
+			ui.Text(c, fmt.Sprintf("今日完成：回单上传 %d · 待审 %d · 已回写 %d · 流程关单 %d", td.ReceiptsUploaded, td.ReceiptsReviewPending, td.ReceiptsWritebackDone, td.WorkflowsClosed)).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
+			ui.Row(c).Margin(6, 0, 0, 0).Children(func() {
+				ui.Button(c.Key(s.key("mywork-owner-orders")), "打开订单监控（逐单）").Shrink(0).OnClick(func() { a.cosEnterSection(s, cosSecOrders) })
+			})
+		})
+		// 四类任务（备货/发货/验收/关单）计数 + 样例。
+		a.cosMyWorkSection(c, p, "今日任务（全局）", "每类给计数/超期/到期/规则 + 样例订单")
+		a.cosMyWorkCard(c, p, func() {
+			for _, tk := range lc.Tasks {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+					ui.Text(c, tk.Label).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+					ui.Text(c, fmt.Sprintf("计 %d · 超期 %d · 今日到期 %d", tk.Count, tk.Overdue, tk.DueToday)).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+				})
+				if tk.ActionHint != "" {
+					ui.Text(c, tk.ActionHint).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				}
+				shown := 0
+				for _, sp := range tk.Samples {
+					line := fmt.Sprintf("· %s %s %s", orDash(sp.OrderNo), orDash(sp.Customer), sp.StageLabel)
+					if due := cosOrdersTaskDueText(sp); due != "" {
+						line += " · " + due
+					}
+					if len(sp.RuleIDs) > 0 {
+						line += " · " + strings.Join(sp.RuleIDs, "/")
+					}
+					ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).MaxLines(1).Ellipsis("…")
+					shown++
+					if shown >= 2 {
+						break
+					}
+				}
+			}
+		})
+	}
+
+	// 分角色进展 + 建议。
+	a.cosMyWorkSection(c, p, "分角色进展与明日建议", "运营经理 / 供应经理 / 财务经理 / 销售经理")
+	a.cosMyWorkCard(c, p, func() {
+		roles := []struct{ name, rules string }{
+			{"运营经理", "R3/R4/R5/R8/R9/R10/R11/R14/R15"},
+			{"供应经理", "R7"},
+			{"财务经理", "R2/R12/R15"},
+			{"销售经理", "R5/R14（只读视角）"},
+		}
+		for _, r := range roles {
+			ui.Text(c, r.name+"（"+r.rules+"）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(4, 0, 0, 0)
+			lines := 0
+			for _, sg := range cosWorkSuggestions(d) {
+				if sg.Rule != "" && !strings.Contains(r.rules, sg.Rule) {
+					continue
+				}
+				ui.Text(c, "· "+sg.Title+" —— "+sg.Detail).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+				lines++
+				if lines >= 3 {
+					break
+				}
+			}
+			if lines == 0 {
+				ui.Text(c, "· 该角色规则当前无命中/超期").FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0)
+			}
+		}
+	})
+
+	// 明日计划建议（全局）。
+	a.cosMyWorkSection(c, p, "明日计划与建议（全局）", "")
+	a.cosMyWorkCard(c, p, func() {
+		sugs := cosWorkSuggestions(d)
+		if len(sugs) == 0 {
+			ui.Text(c, "全局暂无命中/超期事项。").FontSize(textXs).TextColor(p.MutedForeground)
+			return
+		}
+		for _, sg := range sugs {
+			line := sg.Title
+			if sg.Rule != "" {
+				line = sg.Rule + " " + sg.Title
+			}
+			ui.Text(c, "· "+line+" —— "+sg.Detail).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
+	})
+
+	// 重点盯的订单/客户。
+	a.cosMyWorkSection(c, p, "重点盯的订单与客户", "")
+	a.cosMyWorkCard(c, p, func() {
+		orders := cosWorkFocusOrders(d, 8)
+		if len(orders) == 0 {
+			ui.Text(c, "暂无重点订单样例（报警/任务样例为空）。").FontSize(textXs).TextColor(p.MutedForeground)
+		} else {
+			for _, o := range orders {
+				parts := []string{}
+				if o.OrderNo != "" {
+					parts = append(parts, o.OrderNo)
+				}
+				if o.Customer != "" {
+					parts = append(parts, o.Customer)
+				}
+				if o.Rule != "" {
+					parts = append(parts, o.Rule)
+				}
+				if o.Reason != "" {
+					parts = append(parts, o.Reason)
+				} else if o.Stage != "" {
+					parts = append(parts, o.Stage)
+				}
+				ui.Text(c, "· "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			}
+			if custs := cosWorkFocusCustomers(orders, 6); len(custs) > 0 {
+				names := make([]string, 0, len(custs))
+				for _, cu := range custs {
+					names = append(names, fmt.Sprintf("%s（%d 单）", cu.Name, cu.Count))
+				}
+				ui.Text(c, "重点客户："+strings.Join(names, "、")).FontSize(textXs).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap()
+			}
+		}
+	})
+
+	// 待办事项。
+	inboxN := 0
+	if d.Inbox != nil {
+		inboxN = d.Inbox.Total
+	}
+	wfOpen := 0
+	if d.WorkflowsGlobal != nil {
+		wfOpen = d.WorkflowsGlobal.Counts["in_progress"]
+	} else if lc != nil {
+		wfOpen = lc.Workflow.TotalOpen
+	}
+	a.cosMyWorkSection(c, p, "待办事项（全局）", "")
+	a.cosMyWorkCard(c, p, func() {
+		rows := []string{
+			fmt.Sprintf("待批审批 %d 张", len(d.Pending)),
+			fmt.Sprintf("待办/通知 %d 条", inboxN),
+			fmt.Sprintf("进行中流程 %d 条（人工待办 %d）", wfOpen, func() int {
+				if lc != nil {
+					return lc.Workflow.ManualPending
+				}
+				return 0
+			}()),
+			fmt.Sprintf("今日任务超期 %d 条", overdue),
+		}
+		for _, r := range rows {
+			ui.Text(c, "· "+r).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		}
+	})
+}
+
+func (a *App) cosMyWorkUnmanned(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosMyWorkData) {
+	st := cosUnmannedDailyStats(d.UnmannedTasks, d.UnmannedVeh)
+	metrics := []cosMetric{
+		{Label: "今日任务", Value: itoa(st.Total), Delta: fmt.Sprintf("完成 %d · 取消 %d", st.Completed, st.Cancelled), Hint: "今日运营 ›", OnClick: func() { a.cosEnterSection(s, cosSecBrief) }},
+		{Label: "任务完成率", Value: fmt.Sprintf("%.1f%%", st.CompletionRate), Delta: "已完成 /（总-取消）"},
+		{Label: "车辆总数", Value: itoa(st.Vehicles), Delta: fmt.Sprintf("在线 %d · 离线 %d", st.Online, st.Offline)},
+		{Label: "车辆故障率", Value: fmt.Sprintf("%.1f%%", st.FaultRate), Delta: fmt.Sprintf("维修 %d 台", st.Maintenance)},
+	}
+	a.cosMetricStrip(c, p, metrics)
+
+	a.cosMyWorkSection(c, p, "每日运营", d.TenantName+" · "+d.Day)
+	a.cosMyWorkCard(c, p, func() {
+		ui.Text(c, fmt.Sprintf("任务：今日共 %d 条 · 已完成 %d（%.1f%%）· 取消 %d（%.1f%%）· 计划中 %d · 在途 %d · 到站待卸 %d",
+			st.Total, st.Completed, st.CompletionRate, st.Cancelled, st.CancelRate, st.Planned, st.Enroute, st.PendingUnload)).
+			FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+		ui.Text(c, fmt.Sprintf("车辆：共 %d 台 · 在线 %d（%.1f%%）· 离线 %d · 充电 %d · 空闲 %d · 维修 %d（故障率 %.1f%%）· 低电量 %d",
+			st.Vehicles, st.Online, st.OnlineRate, st.Offline, st.Charging, st.Idle, st.Maintenance, st.FaultRate, st.LowBattery)).
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		if sb := d.UnmannedScreen; sb != nil {
+			for i, ln := range sb.Lines {
+				if i >= 3 {
+					break
+				}
+				ui.Text(c, "· "+ln.Text).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+			}
+		}
+		ui.Row(c).Margin(8, 0, 0, 0).Children(func() {
+			ui.Button(c.Key(s.key("mywork-uvd-brief")), "打开今日运营").Shrink(0).OnClick(func() { a.cosEnterSection(s, cosSecBrief) })
+		})
+	})
+
+	a.cosMyWorkSection(c, p, "明日计划与建议", "按今日任务/车辆数据确定性推导")
+	a.cosMyWorkCard(c, p, func() {
+		for _, sg := range cosWorkSuggestions(d) {
+			ui.Text(c, "· "+sg.Title+" —— "+sg.Detail).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
+	})
+
+	inboxN := 0
+	if d.Inbox != nil {
+		inboxN = d.Inbox.Total
+	}
+	a.cosMyWorkSection(c, p, "待办事项", "")
+	a.cosMyWorkCard(c, p, func() {
+		rows := []string{
+			fmt.Sprintf("待批审批 %d 张", len(d.Pending)),
+			fmt.Sprintf("待办/通知 %d 条", inboxN),
+			fmt.Sprintf("今日到站待卸 %d 条", st.PendingUnload),
+		}
+		for _, r := range rows {
+			ui.Text(c, "· "+r).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		}
+	})
+}
