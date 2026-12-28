@@ -362,12 +362,8 @@ func (a *App) cosplanContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				head += fmt.Sprintf(" · %d 台车", len(d.ByVehicle))
 			}
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			if cosRoleCanManageConsole(s) {
-				ui.Button(c, "控制台管理").Key(s.key("plan-console")).Shrink(0).
-					OnClick(func() { a.OpenCosConsoleWindow() })
-			}
 		})
-		ui.Text(c, "只读：派车/改期/换车/调排布/清重复/发布批次请在旧控制台「无人车管理 · 排布表」办理；本页只展示排布与风险。").
+		ui.Text(c, "排布表只读展示（平台 plan-tune/tasks 代理）；整组换车在页底原生办理（预览 → 提交待审批，批准后调平台 by-car 写口并回读）。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
