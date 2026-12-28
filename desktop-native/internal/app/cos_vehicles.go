@@ -321,12 +321,8 @@ func (a *App) cosvehiclesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				head += " · " + src
 			}
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			if cosRoleCanManageConsole(s) {
-				ui.Button(c, "控制台管理").Key(s.key("vehicles-console")).Shrink(0).
-					OnClick(func() { a.OpenCosConsoleWindow() })
-			}
 		})
-		ui.Text(c, "只读：派车/改期/换车/退役/绑定/计费等写操作请在旧控制台「无人车管理」办理；本页只展示车辆当前状态。").
+		ui.Text(c, "原生车辆写操作：改车牌/用途/激活/自动调度/V3 直发/归档/绑定客户（owner/ops 在车辆卡「写操作」内办理，服务端现签令牌并写审计）；派车/改期/换车见排布页，计费见计费页。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		// 汇总一行。
 		summary := fmt.Sprintf("平台状态：在线 %d · 充电 %d · 离线 %d · 维修中 %d · 低电量 %d",

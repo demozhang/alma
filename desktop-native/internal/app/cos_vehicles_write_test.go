@@ -89,3 +89,41 @@ func TestCosVehicleIDHelpers(t *testing.T) {
 	}
 	_ = strings.TrimSpace("")
 }
+
+func TestCosVehicleAutoDispatch(t *testing.T) {
+	var method, path string
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path = r.Method, r.URL.Path
+		raw, _ := io.ReadAll(r.Body)
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw, &body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == "GET" && r.URL.Path == "/v1/tenants/TEN-X/platform/auto-dispatch" {
+			fmt.Fprint(w, `{"source":"prod-auto-dispatch","mode":"auto","vehicles":[{"code":"V1","auto_dispatch_enabled":true},{"code":"V2","auto_dispatch_enabled":false}]}`)
+			return
+		}
+		if r.Method == "POST" && r.URL.Path == "/v1/tenants/TEN-X/platform/auto-dispatch/set" {
+			fmt.Fprint(w, `{"ok":true,"platform_status":200,"result":{"ok":true}}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client()}
+	m, err := c.cosVehicleAutoDispatchFor("TEN-X")
+	if err != nil || !m["V1"] || m["V2"] || len(m) != 2 {
+		t.Fatalf("auto map = %v err=%v", m, err)
+	}
+	if err := c.cosVehicleWriteCallFor("TEN-X", "POST", "/platform/auto-dispatch/set", map[string]any{"codes": []string{"V1"}, "enabled": false}); err != nil {
+		t.Fatal(err)
+	}
+	if method != "POST" || path != "/v1/tenants/TEN-X/platform/auto-dispatch/set" {
+		t.Fatalf("request = %s %s", method, path)
+	}
+	codes, _ := body["codes"].([]any)
+	if len(codes) != 1 || codes[0] != "V1" || body["enabled"] != false {
+		t.Fatalf("body = %v", body)
+	}
+}

@@ -56,13 +56,20 @@ type cosVehicleWriteState struct {
 	custErr      string
 	custLoading  bool
 	custLoaded   bool
+	auto         map[string]bool
+	autoLoaded   bool
+	autoLoading  bool
+	autoErr      string
 }
 
 var cosVehicleWriteSt *cosVehicleWriteState
 
 func cosVehicleWriteGetState() *cosVehicleWriteState {
 	if cosVehicleWriteSt == nil {
-		cosVehicleWriteSt = &cosVehicleWriteState{bindPriority: "50", bindEnabled: true}
+		cosVehicleWriteSt = &cosVehicleWriteState{bindPriority: "50", bindEnabled: true, auto: map[string]bool{}}
+	}
+	if cosVehicleWriteSt.auto == nil {
+		cosVehicleWriteSt.auto = map[string]bool{}
 	}
 	return cosVehicleWriteSt
 }
@@ -87,6 +94,29 @@ func cosVehicleIDText(v any) string {
 		}
 		return s
 	}
+}
+
+func (c *cosClient) cosVehicleAutoDispatchFor(tenant string) (map[string]bool, error) {
+	b, err := c.cosTenantGetBytesFor(tenant, "/platform/auto-dispatch")
+	if err != nil {
+		return nil, err
+	}
+	r, err := cosDecodeSource[struct {
+		Vehicles []struct {
+			Code    string `json:"code"`
+			Enabled bool   `json:"auto_dispatch_enabled"`
+		} `json:"vehicles"`
+	}](b)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, v := range r.Vehicles {
+		if strings.TrimSpace(v.Code) != "" {
+			out[strings.TrimSpace(v.Code)] = v.Enabled
+		}
+	}
+	return out, nil
 }
 
 func (c *cosClient) cosVehicleCustomersFor(tenant string) ([]cosPlatformCustomer, error) {
@@ -114,6 +144,26 @@ func (c *cosClient) cosVehicleWriteCallFor(tenant, method, path string, body map
 		raw = b
 	}
 	return c.cosJSONDoFor(tenant, method, path, raw, nil, 60*time.Second)
+}
+
+func (a *App) cosVehicleAutoDispatchLoad(s *cosPanel) {
+	st := cosVehicleWriteGetState()
+	if st.autoLoaded || st.autoLoading {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	st.autoLoading, st.autoErr = true, ""
+	go func() {
+		m, err := s.client.cosVehicleAutoDispatchFor(cur)
+		a.cosMutateState(s, func() {
+			st.autoLoading = false
+			if err != nil {
+				st.autoErr = err.Error()
+				return
+			}
+			st.auto, st.autoLoaded, st.autoErr = m, true, ""
+		})
+	}()
 }
 
 func (a *App) cosVehicleWriteCustomers(s *cosPanel) {
@@ -154,6 +204,7 @@ func (a *App) cosVehicleWriteOpen(s *cosPanel, v cosVehicle) {
 	st.bindCustomer, st.bindPriority, st.bindEnabled = "", "50", true
 	st.confirm, st.note, st.err = "", "", ""
 	a.cosVehicleWriteCustomers(s)
+	a.cosVehicleAutoDispatchLoad(s)
 }
 
 func (a *App) cosVehicleWriteRun(s *cosPanel, v cosVehicle, action string) {
@@ -229,6 +280,26 @@ func (a *App) cosVehicleWriteRun(s *cosPanel, v cosVehicle, action string) {
 		} else {
 			method, path, label = "POST", "/platform/vehicles/"+url.PathEscape(id)+"/archive", "归档车辆"
 		}
+	case "auto":
+		if code == "" {
+			st.err, st.note = "自动调度切换失败：缺少 vehicle_code", ""
+			return
+		}
+		if !st.autoLoaded {
+			st.err, st.note = "自动调度状态尚未加载完成，请稍候再试", ""
+			return
+		}
+		curEnabled, known := st.auto[code]
+		nextEnabled := true
+		if known {
+			nextEnabled = !curEnabled
+		}
+		if nextEnabled {
+			label = "开启自动调度"
+		} else {
+			label = "关闭自动调度"
+		}
+		method, path, body = "POST", "/platform/auto-dispatch/set", map[string]any{"codes": []string{code}, "enabled": nextEnabled}
 	case "bind":
 		cid := strings.TrimSpace(st.bindCustomer)
 		if cid == "" {
@@ -333,6 +404,27 @@ func (a *App) cosVehicleWriteCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			}
 			a.cosVehConfirmBtn(c, s, p, st, v, "archive", archTxt, "toggle-archive")
 		})
+		// 自动调度开关
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			autoTxt := "开启自动调度"
+			if st.autoLoaded {
+				if en, known := st.auto[v.Code]; known && en {
+					autoTxt = "关闭自动调度"
+				}
+			}
+			statusTxt := "自动调度：未知（可开启）"
+			if st.autoLoading {
+				statusTxt = "自动调度：读取中…"
+			} else if st.autoLoaded {
+				if en, known := st.auto[v.Code]; known {
+					statusTxt = fmt.Sprintf("自动调度：%v", en)
+				} else {
+					statusTxt = "自动调度：未登记（可开启）"
+				}
+			}
+			ui.Text(c, statusTxt).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			a.cosVehConfirmBtn(c, s, p, st, v, "auto", autoTxt, "toggle-auto")
+		})
 		// 绑定客户
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
 			curLabel := "选择客户"
@@ -378,6 +470,9 @@ func (a *App) cosVehicleWriteCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		}
 		if st.custErr != "" {
 			ui.Text(c, "客户列表读取失败（仍可手动填? 请重试）："+st.custErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		}
+		if st.autoErr != "" {
+			ui.Text(c, "自动调度状态读取失败："+st.autoErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
 		}
 	})
 }
