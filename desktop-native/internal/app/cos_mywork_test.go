@@ -79,3 +79,11 @@ func TestCosUnmannedDailyStats(t *testing.T) {
 		t.Fatalf("无人车应给出明日建议")
 	}
 }
+
+func TestCosBoardCardTextCarriesContextAndReadOnly(t *testing.T) {
+	got := cosBoardCardText("盛包", "盛包财务", "财务经理", "R15 对账差异 19 行", "alma://cos/alerts")
+	if !strings.Contains(got, "承诺 OS · 盛包 · 盛包财务（财务经理）") || !strings.Contains(got, "R15 对账差异 19 行") ||
+		!strings.Contains(got, "alma://cos/alerts") || !strings.Contains(got, "只读，不代替人审批") {
+		t.Fatalf("看板正文缺上下文/深链/只读纪律：%q", got)
+	}
+}

@@ -554,6 +554,25 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 			if cosRuleHasOrderRows(r.Rule) {
 				a.cosRuleOrdersBtn(c, s, p, r.Rule)
 			}
+			// 交看板：把这条规则命中交给 Alma 看板让 Agent 长期跟踪（只建待办卡，不自动跑、不写库）。
+			tb := ui.ButtonBase(c.Key(s.key("alerts-board-" + r.Rule))).Shrink(0).Label("交看板")
+			tb.Children(func() { ui.Text(c, "交看板").FontSize(textXs).TextColor(p.Primary) })
+			if tb.Clicked() {
+				detail := fmt.Sprintf("规则 %s %s · 命中 %d 条 · 负责人 %s\n%s", r.Rule, r.Title, r.Count, orDash(r.Owner), r.Summary)
+				n := 0
+				for _, sp := range r.Samples {
+					line := cosAlertSampleLine(sp)
+					if line == "" {
+						continue
+					}
+					detail += "\n· " + line
+					n++
+					if n >= 3 {
+						break
+					}
+				}
+				a.cosSendToBoard(s, "跟进 "+r.Rule+" "+r.Title, detail, "alma://cos/alerts")
+			}
 			// 控制台规则详情（带上下文深链）：直接落控制台对应规则卡。
 			rd := ui.ButtonBase(c.Key(s.key("alerts-console-rule-" + r.Rule))).Shrink(0).Label("规则详情")
 			rd.Children(func() { ui.Text(c, "规则详情").FontSize(textXs).TextColor(p.MutedForeground) })
