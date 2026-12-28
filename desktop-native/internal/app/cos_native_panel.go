@@ -628,6 +628,12 @@ func (a *App) cosView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	if !s.authed {
+		if s.loading {
+			ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Text(c, "正在检查登录状态…").FontSize(textSm).TextColor(p.MutedForeground)
+			})
+			return
+		}
 		a.cosLoginView(c, s, p)
 		return
 	}

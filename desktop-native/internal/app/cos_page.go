@@ -53,6 +53,23 @@ func (a *App) cosMainEnsure() *cosPanel {
 				a.cosFetchInto(s)
 			})
 		}()
+	} else if webBuild {
+		// Web 统一入口（8011）：浏览器已通过 HTML 登录页种下同源 cos_session cookie，
+		// 这里自动 /auth/me 免二次登录（2026-12-28 创始人：登录窗口要用 web 的方式）。
+		// Go WASM 的 fetch 同源自动带浏览器 cookie（含 HttpOnly cos_session）。
+		s.loading = true
+		go func() {
+			err := s.client.whoami()
+			a.cosMutateState(s, func() {
+				s.loading = false
+				if err != nil {
+					return // 没登录/过期 → 显示登录视图
+				}
+				s.authed = true
+				a.cosAfterLoginMain(s)
+				a.cosFetchInto(s)
+			})
+		}()
 	}
 	return s
 }
