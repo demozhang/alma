@@ -373,19 +373,9 @@ func (a *App) cosWLFetch(s *cosPanel) {
 	st.fetching, st.err, st.listErr = true, "", ""
 	view, status, q := st.view, st.status, st.q
 	go func() {
-		type res struct {
-			list   *cosWLListResp
-			sum    *cosWLSummary
-			le, se error
-		}
-		ch := make(chan res, 1)
-		go func() {
-			list, le := cosFetchRetry2(func() (*cosWLListResp, error) { return s.client.cosWLListFor(cur, view, status, q) })
-			sum, se := cosFetchRetry2(func() (*cosWLSummary, error) { return s.client.cosWLSummaryFor(cur) })
-			ch <- res{list, sum, le, se}
-		}()
-		r := <-ch
-		if r.le != nil && a.cosAuthGone(s, r.le) {
+		// 首屏分段加载：先更新工作项列表，再异步补汇总计数（7117 项时 summary 较慢，不阻塞首屏）。
+		list, le := cosFetchRetry2(func() (*cosWLListResp, error) { return s.client.cosWLListFor(cur, view, status, q) })
+		if le != nil && a.cosAuthGone(s, le) {
 			a.cosMutateState(s, func() { st.fetching = false })
 			return
 		}
@@ -401,19 +391,32 @@ func (a *App) cosWLFetch(s *cosPanel) {
 				st.delChannel, st.delChannelRef, st.delAcceptanceID = "", "", ""
 				st.waitKind, st.waitObjType, st.waitObjID, st.hoOwnerUser, st.hoOwnerRole, st.hoAgentID, st.hoReason, st.waiveReason = "object_state", "order_item", "", "", "", "", "", ""
 				st.waitIDToCancel = ""
+				st.summary = nil
 			}
 			st.tenant = cur
-			if r.le != nil {
-				st.listErr = r.le.Error()
+			if le != nil {
+				st.listErr = le.Error()
 				st.list = nil
 			} else {
-				st.list = r.list
+				st.list = list
 				st.listErr = ""
 			}
-			if r.se != nil {
+		})
+		if le != nil {
+			return
+		}
+		sum, se := cosFetchRetry2(func() (*cosWLSummary, error) { return s.client.cosWLSummaryFor(cur) })
+		if se != nil && a.cosAuthGone(s, se) {
+			return
+		}
+		a.cosMutateState(s, func() {
+			if st.tenant != cur {
+				return
+			}
+			if se != nil {
 				st.summary = nil
 			} else {
-				st.summary = r.sum
+				st.summary = sum
 			}
 		})
 	}()
