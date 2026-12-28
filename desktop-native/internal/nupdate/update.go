@@ -548,7 +548,12 @@ func verifyApp(c *Config, newApp, version string) error {
 }
 
 func codesignValid(app string) bool {
-	return exec.Command("/usr/bin/codesign", "--verify", "--deep", "--strict", app).Run() == nil
+	// 2026-12-28 实测（打包后的 Orvia.app）：`--strict` 会因为 macOS 给 app 里的文件打上
+	// com.apple.provenance xattr 而报 “resource fork, Finder information, or similar
+	// detritus not allowed”（strict=1），而不带 --strict 的 `--verify --deep` 通过（=0）。
+	// 这里只验证签名完整（含嵌套 helper），不带 --strict：否则 devSignedNoTeam 会把
+	// 本地开发签名包误判成“签名无效”→ 官方自动更新又被放进来（把 dev 包换掉）。
+	return exec.Command("/usr/bin/codesign", "--verify", "--deep", app).Run() == nil
 }
 
 // devSignedNoTeam reports whether app carries a valid but team-less code

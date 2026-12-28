@@ -1,0 +1,1309 @@
+package app
+
+// COS 无人车运营作业（2026-12-28 创始人「在客户端实现排车、派车、换车和装卸确认」）。
+//
+// 数据入口（全部走 OS 服务端代理；cookie 会话；写口 owner/ops 鉴权 + 审计）：
+//   GET  /v1/tenants/{t}/platform/plan-tasks?day=              今日排班（rows + by_vehicle）
+//   GET  /v1/tenants/{t}/platform/tasks/{id}/candidates?task_no= 候选车（平台 match-candidates）
+//   POST /v1/tenants/{t}/platform/tasks/{id}/set-vehicle       派车/改车（409 HOLD_… → 填理由再确认）
+//   POST /v1/tenants/{t}/platform/tasks/{id}/confirm-unload    卸货确认（走服务端代理，代点由后端判）
+//   POST /v1/tenants/{t}/agent-intents/preview|                整组换车：只读预览 → 提交待审批
+//   GET  /v1/tenants/{t}/platform/vehicles                     换车新车候选（只读）
+//   GET  /v1/tenants/{t}/platform/realtime/orders?limit=       实时单（装货确认）
+//   POST /v1/tenants/{t}/platform/realtime/orders/{id}/confirm-load  装货确认
+//
+// 红线：所有写操作都由人点按钮 + 二次确认；不新造写口（平台状态机/校验保留）；
+// 缺数据/失败如实显示，不编不装成功。
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// ---- 数据模型 ----
+
+type cosOpsPlanRow struct {
+	TaskID               int    `json:"task_id"`
+	TaskNo               string `json:"task_no"`
+	Origin               string `json:"origin"`
+	Dest                 string `json:"dest"`
+	OriginName           string `json:"origin_name"`
+	DestName             string `json:"dest_name"`
+	PlannedDepartAt      string `json:"planned_depart_at"`
+	Status               string `json:"status"`
+	SurfaceStatus        string `json:"surface_status"`
+	SurfaceStatusLabel   string `json:"surface_status_label"`
+	VehicleCode          string `json:"vehicle_code"`
+	VehiclePlate         string `json:"vehicle_plate"`
+	RequiredCabin        string `json:"required_cabin"`
+	RequiredCabinDisplay string `json:"required_cabin_display"`
+	ConflictWith         string `json:"conflict_with"`
+	Changed              bool   `json:"changed"`
+	BillingWarn          bool   `json:"billing_warn"`
+}
+
+type cosOpsPlanVehicle struct {
+	VehicleCode   string   `json:"vehicle_code"`
+	VehiclePlate  string   `json:"vehicle_plate"`
+	VehicleStatus string   `json:"vehicle_status"`
+	BatteryPct    *float64 `json:"battery_pct"`
+	TaskIDs       []int    `json:"task_ids"`
+}
+
+type cosOpsPlanBoard struct {
+	Source    string              `json:"source"`
+	Day       string              `json:"day"`
+	Date      string              `json:"date"`
+	Counts    map[string]any      `json:"counts"`
+	Rows      []cosOpsPlanRow     `json:"rows"`
+	ByVehicle []cosOpsPlanVehicle `json:"by_vehicle"`
+}
+
+type cosOpsGroup struct {
+	VehicleCode   string
+	VehiclePlate  string
+	VehicleStatus string
+	BatteryPct    *float64
+	Tasks         []cosOpsPlanRow
+	Unassigned    bool
+}
+
+type cosOpsCandidate struct {
+	VIN           string   `json:"vin"`
+	PlateNo       string   `json:"plate_no"`
+	VehicleStatus string   `json:"vehicle_status"`
+	BatteryPct    *float64 `json:"battery_pct"`
+	DistanceKM    *float64 `json:"distance_km"`
+	OnSite        bool     `json:"on_site"`
+	ConflictWith  any      `json:"conflict_with"`
+	Current       bool     `json:"current"`
+}
+
+type cosOpsVehicle struct {
+	Code           string   `json:"code"`
+	PlateNo        string   `json:"plate_no"`
+	Status         string   `json:"status"`
+	DisplayStatus  string   `json:"display_status"`
+	BatteryPercent *float64 `json:"battery_percent"`
+	ModelName      string   `json:"model_name"`
+	InMaintenance  bool     `json:"in_maintenance"`
+}
+
+type cosOpsRealtimeOrder struct {
+	ID           int      `json:"id"`
+	OrderNo      string   `json:"order_no"`
+	Status       string   `json:"status"`
+	PickupName   string   `json:"pickup_name"`
+	DropoffName  string   `json:"dropoff_name"`
+	MatchedPlate string   `json:"matched_plate"`
+	MatchedVIN   string   `json:"matched_vin"`
+	CreatedAt    string   `json:"created_at"`
+	Fare         *float64 `json:"fare"`
+}
+
+type cosSwapPreviewSummary struct {
+	TaskCount        int      `json:"task_count"`
+	OldVehicleCode   string   `json:"old_vehicle_code"`
+	OldVehiclePlate  string   `json:"old_vehicle_plate"`
+	NewVehicleCode   string   `json:"new_vehicle_code"`
+	NewVehiclePlate  string   `json:"new_vehicle_plate"`
+	NewVehicleStatus string   `json:"new_vehicle_status"`
+	BatteryPct       *float64 `json:"battery_pct"`
+	ConflictCount    int      `json:"conflict_count"`
+	ConflictTaskNos  []string `json:"conflict_task_nos"`
+	AssignGate       string   `json:"assign_gate"`
+	BillingWarn      bool     `json:"billing_warn"`
+	Eligible         bool     `json:"eligible"`
+}
+
+type cosSwapPreviewOut struct {
+	IntentType string                `json:"intent_type"`
+	DryRun     bool                  `json:"dry_run"`
+	Eligible   bool                  `json:"eligible"`
+	Summary    cosSwapPreviewSummary `json:"summary"`
+	Warnings   []string              `json:"warnings"`
+	Note       string                `json:"note"`
+}
+
+type cosSwapSubmitOut struct {
+	IntentType       string `json:"intent_type"`
+	ApprovalID       string `json:"approval_id"`
+	Status           string `json:"status"`
+	Message          string `json:"message"`
+	IdempotentReplay bool   `json:"idempotent_replay"`
+}
+
+// ---- 客户端方法（全走租户路径 + cookie 会话）----
+
+func (c *cosClient) opsTenant() (string, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return "", fmt.Errorf("未登录")
+	}
+	return tenant, nil
+}
+
+func (c *cosClient) opsGet(path string, out any) error {
+	tenant, err := c.opsTenant()
+	if err != nil {
+		return err
+	}
+	resp, err := c.do("GET", "/v1/tenants/"+tenant+path, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return cosIntentErr(resp.StatusCode, raw)
+	}
+	if out != nil {
+		return decodeJSONBody(resp.Body, out)
+	}
+	return nil
+}
+
+func (c *cosClient) opsPost(path string, body map[string]any, out any) error {
+	tenant, err := c.opsTenant()
+	if err != nil {
+		return err
+	}
+	b, _ := json.Marshal(body)
+	resp, err := c.do("POST", "/v1/tenants/"+tenant+path, b)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return cosIntentErr(resp.StatusCode, raw)
+	}
+	if out != nil {
+		return decodeJSONBody(resp.Body, out)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return nil
+}
+
+func (c *cosClient) platformPlanTasks(day string) (*cosOpsPlanBoard, error) {
+	var out cosOpsPlanBoard
+	if err := c.opsGet("/platform/plan-tasks?day="+url.QueryEscape(day), &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *cosClient) platformTaskCandidates(taskID int, taskNo string) ([]cosOpsCandidate, error) {
+	var out struct {
+		Candidates []cosOpsCandidate `json:"candidates"`
+	}
+	path := fmt.Sprintf("/platform/tasks/%d/candidates?task_no=%s", taskID, url.QueryEscape(taskNo))
+	if err := c.opsGet(path, &out); err != nil {
+		return nil, err
+	}
+	return out.Candidates, nil
+}
+
+func (c *cosClient) platformSetVehicle(taskID int, taskNo, vehicleCode, bypassReason string) error {
+	body := map[string]any{"vehicle_code": vehicleCode, "task_no": taskNo}
+	if strings.TrimSpace(bypassReason) != "" {
+		body["bypass_reason"] = strings.TrimSpace(bypassReason)
+	}
+	return c.opsPost(fmt.Sprintf("/platform/tasks/%d/set-vehicle", taskID), body, nil)
+}
+
+func (c *cosClient) platformConfirmUnloadTask(taskID int) error {
+	return c.opsPost(fmt.Sprintf("/platform/tasks/%d/confirm-unload", taskID), map[string]any{"proxy": false}, nil)
+}
+
+func (c *cosClient) platformVehicles() ([]cosOpsVehicle, error) {
+	var out struct {
+		Items []cosOpsVehicle `json:"items"`
+	}
+	if err := c.opsGet("/platform/vehicles", &out); err != nil {
+		return nil, err
+	}
+	return out.Items, nil
+}
+
+func (c *cosClient) platformRealtimeOrders(limit int) ([]cosOpsRealtimeOrder, error) {
+	if limit < 1 || limit > 100 {
+		limit = 30
+	}
+	var out struct {
+		Items []cosOpsRealtimeOrder `json:"items"`
+	}
+	if err := c.opsGet(fmt.Sprintf("/platform/realtime/orders?limit=%d", limit), &out); err != nil {
+		return nil, err
+	}
+	return out.Items, nil
+}
+
+func (c *cosClient) platformRealtimeConfirmLoad(orderID int) error {
+	return c.opsPost(fmt.Sprintf("/platform/realtime/orders/%d/confirm-load", orderID), map[string]any{}, nil)
+}
+
+func (c *cosClient) groupSwapPreview(day, oldV, newV string, allowConflict bool) (*cosSwapPreviewOut, error) {
+	var out cosSwapPreviewOut
+	if err := c.intentPost("/agent-intents/preview", map[string]any{
+		"type": "platform.group_swap",
+		"params": map[string]any{
+			"day": day, "old_vehicle": oldV, "new_vehicle": newV,
+			"allow_conflict": allowConflict, "source": "console",
+		},
+	}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *cosClient) groupSwapSubmit(day, oldV, newV string, allowConflict bool) (*cosSwapSubmitOut, error) {
+	var out cosSwapSubmitOut
+	if err := c.intentPost("/agent-intents", map[string]any{
+		"type": "platform.group_swap",
+		"params": map[string]any{
+			"day": day, "old_vehicle": oldV, "new_vehicle": newV,
+			"allow_conflict": allowConflict, "source": "console",
+		},
+		"requested_by": "console",
+	}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ---- 纯函数（测试靶）----
+
+func cosOpsToday() string {
+	return time.Now().In(time.FixedZone("CST", 8*3600)).Format("2006-01-02")
+}
+
+// cosOpsGroupBoard 把排班 rows 按车分组：by_vehicle 给车牌/电量/状态，未派车的归「待派」放最后；
+// 每组任务按计划发车时间升序；有车组按车牌排序。
+func cosOpsGroupBoard(board *cosOpsPlanBoard) []cosOpsGroup {
+	if board == nil {
+		return nil
+	}
+	meta := map[string]cosOpsPlanVehicle{}
+	for _, v := range board.ByVehicle {
+		meta[v.VehicleCode] = v
+	}
+	byCode := map[string]*cosOpsGroup{}
+	var order []string
+	for _, r := range board.Rows {
+		code := strings.TrimSpace(r.VehicleCode)
+		g, ok := byCode[code]
+		if !ok {
+			g = &cosOpsGroup{VehicleCode: code, Unassigned: code == ""}
+			if v, ok2 := meta[code]; ok2 {
+				g.VehiclePlate = v.VehiclePlate
+				g.VehicleStatus = v.VehicleStatus
+				g.BatteryPct = v.BatteryPct
+			}
+			if g.VehiclePlate == "" {
+				g.VehiclePlate = r.VehiclePlate
+			}
+			byCode[code] = g
+			order = append(order, code)
+		}
+		g.Tasks = append(g.Tasks, r)
+	}
+	out := make([]cosOpsGroup, 0, len(order))
+	for _, code := range order {
+		g := byCode[code]
+		sort.SliceStable(g.Tasks, func(i, j int) bool {
+			if g.Tasks[i].PlannedDepartAt != g.Tasks[j].PlannedDepartAt {
+				return g.Tasks[i].PlannedDepartAt < g.Tasks[j].PlannedDepartAt
+			}
+			return g.Tasks[i].TaskNo < g.Tasks[j].TaskNo
+		})
+		out = append(out, *g)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Unassigned != out[j].Unassigned {
+			return !out[i].Unassigned // 有车在前，待派在后
+		}
+		return cosOpsPlateOf(out[i]) < cosOpsPlateOf(out[j])
+	})
+	return out
+}
+
+func cosOpsPlateOf(g cosOpsGroup) string {
+	if g.VehiclePlate != "" {
+		return g.VehiclePlate
+	}
+	return g.VehicleCode
+}
+
+// cosOpsUnloadTargets 到站待卸任务：effective_status（或 status）=arrived 且未卸货、有 task_id。
+func cosOpsUnloadTargets(items []cosPlatformTask) []cosPlatformTask {
+	var out []cosPlatformTask
+	for _, t := range items {
+		st := t.EffectiveStatus
+		if st == "" {
+			st = t.Status
+		}
+		if st == "arrived" && t.UnloadedAt == "" && t.TaskID > 0 {
+			out = append(out, t)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].PlannedDepartAt < out[j].PlannedDepartAt })
+	return out
+}
+
+// cosOpsMatchedRealtime 待装货的实时单（平台状态 matched：已匹配车、未装货发车）。
+func cosOpsMatchedRealtime(orders []cosOpsRealtimeOrder) []cosOpsRealtimeOrder {
+	var out []cosOpsRealtimeOrder
+	for _, o := range orders {
+		if strings.EqualFold(o.Status, "matched") {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// cosOpsSwapVehicles 整组换车的新车候选：在线、未维修、不是旧车/同车；按电量降序、车牌升序。
+func cosOpsSwapVehicles(vs []cosOpsVehicle, oldCode, oldPlate string) []cosOpsVehicle {
+	var out []cosOpsVehicle
+	for _, v := range vs {
+		if v.InMaintenance || strings.EqualFold(v.Status, "offline") {
+			continue
+		}
+		if v.Code != "" && (v.Code == oldCode || v.PlateNo == oldPlate) {
+			continue
+		}
+		if v.Status != "" && !strings.EqualFold(v.Status, "online") {
+			continue
+		}
+		out = append(out, v)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		bi, bj := -1.0, -1.0
+		if out[i].BatteryPercent != nil {
+			bi = *out[i].BatteryPercent
+		}
+		if out[j].BatteryPercent != nil {
+			bj = *out[j].BatteryPercent
+		}
+		if bi != bj {
+			return bi > bj
+		}
+		return cosOpsVehicleLabel(out[i]) < cosOpsVehicleLabel(out[j])
+	})
+	return out
+}
+
+func cosOpsVehicleLabel(v cosOpsVehicle) string {
+	if v.PlateNo != "" {
+		return v.PlateNo
+	}
+	if v.Code != "" {
+		return v.Code
+	}
+	return "—"
+}
+
+func cosOpsPct(v *float64) string {
+	if v == nil {
+		return "—"
+	}
+	if *v == float64(int(*v)) {
+		return fmt.Sprintf("%.0f%%", *v)
+	}
+	return fmt.Sprintf("%.1f%%", *v)
+}
+
+func cosOpsCountInt(counts map[string]any, key string) int {
+	if counts == nil {
+		return 0
+	}
+	switch n := counts[key].(type) {
+	case float64:
+		return int(n)
+	case int:
+		return n
+	case json.Number:
+		i, _ := n.Int64()
+		return int(i)
+	}
+	return 0
+}
+
+// ---- 状态（包级单例；按租户归零）----
+
+type cosOpsState struct {
+	tenant string
+	open   bool
+	day    string
+
+	loading bool
+	err     string
+	board   *cosOpsPlanBoard
+
+	filter        string // all / unassigned
+	showAllGroups bool
+
+	// 派车/改车候选
+	pickTaskID   int
+	pickTaskNo   string
+	pickCur      string
+	candLoading  bool
+	candErr      string
+	cands        []cosOpsCandidate
+	pickCand     *cosOpsCandidate
+	pickBusy     bool
+	pickErr      string
+	bypassNeeded bool
+	bypassReason string
+
+	// 整组换车
+	swapOldCode     string
+	swapOldPlate    string
+	swapNewCode     string
+	swapNewPlate    string
+	vehicles        []cosOpsVehicle
+	vehiclesLoading bool
+	vehiclesErr     string
+	swapBusy        bool
+	swapErr         string
+	swapAllow       bool
+	swapPreview     *cosSwapPreviewOut
+	swapMsg         string
+	swapApprovalID  string
+
+	// 到站卸货确认（两击确认）
+	unloadConfirmID int
+	unloadBusy      int
+
+	// 实时单装货确认
+	rtOrders    []cosOpsRealtimeOrder
+	rtLoaded    bool
+	rtErr       string
+	rtConfirmID int
+	rtBusy      int
+
+	msg string
+}
+
+var cosOpsSt *cosOpsState
+
+func cosOpsGet() *cosOpsState {
+	if cosOpsSt == nil {
+		cosOpsSt = &cosOpsState{}
+	}
+	return cosOpsSt
+}
+
+func (st *cosOpsState) resetFor(tenant string) {
+	*st = cosOpsState{tenant: tenant, day: cosOpsToday(), filter: "all"}
+}
+
+// ---- 加载 / 动作 ----
+
+func (a *App) cosOpsLoad(s *cosPanel) {
+	st := cosOpsGet()
+	if st.loading || s.client == nil {
+		return
+	}
+	c := s.client
+	cur, _ := c.tenantInfo()
+	if cur == "" {
+		return
+	}
+	day := st.day
+	if day == "" {
+		day = cosOpsToday()
+		st.day = day
+	}
+	st.loading, st.err = true, ""
+	go func() {
+		board, err := c.platformPlanTasks(day)
+		var rt []cosOpsRealtimeOrder
+		rtErr := ""
+		if err == nil {
+			if rts, e := c.platformRealtimeOrders(30); e != nil {
+				rtErr = e.Error()
+			} else {
+				rt = rts
+			}
+		}
+		a.cosMutateState(s, func() {
+			if cur2, _ := c.tenantInfo(); cur2 != cur || st.tenant != cur {
+				return
+			}
+			st.loading = false
+			if err != nil {
+				st.err = err.Error()
+				return
+			}
+			st.board = board
+			if rtErr == "" {
+				st.rtOrders, st.rtLoaded, st.rtErr = rt, true, ""
+			} else {
+				st.rtErr = rtErr
+			}
+		})
+	}()
+}
+
+func (a *App) cosOpsReload(s *cosPanel) {
+	st := cosOpsGet()
+	a.cosMutateState(s, func() {
+		st.board, st.err, st.loading = nil, "", false
+		st.rtOrders, st.rtLoaded, st.rtErr = nil, false, ""
+	})
+	a.cosOpsLoad(s)
+}
+
+func (a *App) cosOpsOpenPicker(s *cosPanel, taskID int, taskNo, curPlate string) {
+	st := cosOpsGet()
+	st.pickTaskID, st.pickTaskNo, st.pickCur = taskID, taskNo, curPlate
+	st.cands, st.candErr, st.pickCand, st.pickErr = nil, "", nil, ""
+	st.bypassNeeded, st.bypassReason = false, ""
+	if s.client == nil {
+		return
+	}
+	c := s.client
+	cur, _ := c.tenantInfo()
+	st.candLoading = true
+	go func() {
+		cands, err := c.platformTaskCandidates(taskID, taskNo)
+		a.cosMutateState(s, func() {
+			if cur2, _ := c.tenantInfo(); cur2 != cur || st.pickTaskID != taskID {
+				return
+			}
+			st.candLoading = false
+			if err != nil {
+				st.candErr = err.Error()
+				return
+			}
+			st.cands = cands
+		})
+	}()
+}
+
+func (a *App) cosOpsConfirmPick(s *cosPanel, cand cosOpsCandidate, bypass string) {
+	st := cosOpsGet()
+	if st.pickBusy || s.client == nil {
+		return
+	}
+	taskID, taskNo := st.pickTaskID, st.pickTaskNo
+	st.pickBusy, st.pickErr = true, ""
+	c := s.client
+	cur, _ := c.tenantInfo()
+	go func() {
+		err := c.platformSetVehicle(taskID, taskNo, cand.VIN, bypass)
+		a.cosMutateState(s, func() {
+			if cur2, _ := c.tenantInfo(); cur2 != cur {
+				return
+			}
+			st.pickBusy = false
+			if err != nil {
+				st.bypassNeeded = strings.Contains(err.Error(), "HOLD_A_NO_CONFIRM_SAME_VEHICLE_PRIOR_DP")
+				st.pickErr = err.Error()
+				return
+			}
+			plate := cand.PlateNo
+			if plate == "" {
+				plate = cand.VIN
+			}
+			st.msg = fmt.Sprintf("已派车/改车：%s → %s", taskNo, plate)
+			st.pickTaskID, st.pickTaskNo, st.pickCur, st.pickCand = 0, "", "", nil
+			st.cands, st.pickErr, st.bypassNeeded, st.bypassReason = nil, "", false, ""
+			a.cosOpsReload(s)
+			a.cosUnmannedReload(s)
+		})
+	}()
+}
+
+func (a *App) cosOpsConfirmUnload(s *cosPanel, taskID int, taskNo string) {
+	st := cosOpsGet()
+	if st.unloadBusy != 0 || s.client == nil {
+		return
+	}
+	st.unloadBusy = taskID
+	c := s.client
+	cur, _ := c.tenantInfo()
+	go func() {
+		err := c.platformConfirmUnloadTask(taskID)
+		a.cosMutateState(s, func() {
+			if cur2, _ := c.tenantInfo(); cur2 != cur {
+				return
+			}
+			st.unloadBusy = 0
+			st.unloadConfirmID = 0
+			if err != nil {
+				st.msg = "确认卸货失败：" + err.Error()
+				return
+			}
+			st.msg = "已确认卸货：" + taskNo
+			a.cosUnmannedReload(s)
+			a.cosOpsReload(s)
+		})
+	}()
+}
+
+func (a *App) cosOpsConfirmLoad(s *cosPanel, orderID int, orderNo string) {
+	st := cosOpsGet()
+	if st.rtBusy != 0 || s.client == nil {
+		return
+	}
+	st.rtBusy = orderID
+	c := s.client
+	cur, _ := c.tenantInfo()
+	go func() {
+		err := c.platformRealtimeConfirmLoad(orderID)
+		a.cosMutateState(s, func() {
+			if cur2, _ := c.tenantInfo(); cur2 != cur {
+				return
+			}
+			st.rtBusy = 0
+			st.rtConfirmID = 0
+			if err != nil {
+				st.msg = "装货确认失败：" + err.Error()
+				return
+			}
+			st.msg = "已装货确认：" + orderNo
+			a.cosOpsReload(s)
+		})
+	}()
+}
+
+func (a *App) cosOpsLoadVehicles(s *cosPanel) {
+	st := cosOpsGet()
+	if st.vehiclesLoading || s.client == nil {
+		return
+	}
+	st.vehiclesLoading, st.vehiclesErr = true, ""
+	c := s.client
+	cur, _ := c.tenantInfo()
+	go func() {
+		vs, err := c.platformVehicles()
+		a.cosMutateState(s, func() {
+			if cur2, _ := c.tenantInfo(); cur2 != cur {
+				return
+			}
+			st.vehiclesLoading = false
+			if err != nil {
+				st.vehiclesErr = err.Error()
+				return
+			}
+			st.vehicles = vs
+		})
+	}()
+}
+
+func (a *App) cosOpsStartSwap(s *cosPanel, g cosOpsGroup) {
+	st := cosOpsGet()
+	st.swapOldCode, st.swapOldPlate = g.VehicleCode, g.VehiclePlate
+	st.swapNewCode, st.swapNewPlate = "", ""
+	st.swapPreview, st.swapErr, st.swapMsg, st.swapApprovalID, st.swapAllow = nil, "", "", "", false
+	if len(st.vehicles) == 0 {
+		a.cosOpsLoadVehicles(s)
+	}
+}
+
+func (a *App) cosOpsPreviewSwap(s *cosPanel, allowConflict bool) {
+	st := cosOpsGet()
+	if st.swapBusy || s.client == nil || st.swapOldCode == "" || st.swapNewCode == "" {
+		return
+	}
+	st.swapBusy, st.swapErr = true, ""
+	day, oldV, newV := st.day, st.swapOldCode, st.swapNewCode
+	c := s.client
+	cur, _ := c.tenantInfo()
+	go func() {
+		pv, err := c.groupSwapPreview(day, oldV, newV, allowConflict)
+		a.cosMutateState(s, func() {
+			if cur2, _ := c.tenantInfo(); cur2 != cur {
+				return
+			}
+			st.swapBusy = false
+			if err != nil {
+				st.swapErr = err.Error()
+				return
+			}
+			st.swapPreview, st.swapAllow = pv, allowConflict
+		})
+	}()
+}
+
+func (a *App) cosOpsSubmitSwap(s *cosPanel) {
+	st := cosOpsGet()
+	if st.swapBusy || s.client == nil || st.swapPreview == nil || !st.swapPreview.Eligible {
+		return
+	}
+	st.swapBusy, st.swapErr = true, ""
+	day, oldV, newV, allow := st.day, st.swapOldCode, st.swapNewCode, st.swapAllow
+	c := s.client
+	cur, _ := c.tenantInfo()
+	go func() {
+		out, err := c.groupSwapSubmit(day, oldV, newV, allow)
+		a.cosMutateState(s, func() {
+			if cur2, _ := c.tenantInfo(); cur2 != cur {
+				return
+			}
+			st.swapBusy = false
+			if err != nil {
+				st.swapErr = err.Error()
+				return
+			}
+			st.swapApprovalID = out.ApprovalID
+			st.swapMsg = out.Message
+			if st.swapMsg == "" {
+				st.swapMsg = "已生成换车待审批"
+			}
+			a.cosRefreshMain(s)
+		})
+	}()
+}
+
+// ---- 视图 ----
+
+// cosOpsCard 今日运营（无人车）里的「排车 / 派车 / 换车 / 装卸确认」卡。
+func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPlatformTasks) {
+	st := cosOpsGet()
+	cur, _ := s.client.tenantInfo()
+	if st.tenant != cur {
+		st.resetFor(cur)
+	}
+	if st.open && st.board == nil && !st.loading && st.err == "" {
+		a.cosOpsLoad(s)
+	}
+	a.cosBriefCard(c, p, func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, "排车 / 派车 / 换车 / 装卸确认").FontSize(textSm).FontWeight(600).
+				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			if st.open {
+				rb := ui.ButtonBase(c.Key(s.key("ops-refresh"))).Shrink(0).Label("刷新")
+				rb.Children(func() { ui.Text(c, "刷新").FontSize(textXs).TextColor(p.Primary) })
+				if rb.Clicked() {
+					st.pickTaskID, st.pickCand, st.cands = 0, nil, nil
+					st.swapOldCode, st.swapPreview = "", nil
+					a.cosOpsReload(s)
+				}
+			}
+			lbl := "打开"
+			if st.open {
+				lbl = "收起"
+			}
+			tb := ui.ButtonBase(c.Key(s.key("ops-toggle"))).Shrink(0).Label(lbl)
+			tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
+			if tb.Clicked() {
+				st.open = !st.open
+				if st.open && st.board == nil && !st.loading && st.err == "" {
+					a.cosOpsLoad(s)
+				}
+			}
+		})
+		ui.Text(c, "排车：今日排班按车分组，待派任务选车派车 · 换车：单任务改车 / 整组换车走审批 · 装卸：到站确认卸货 + 实时单装货确认。写操作都要确认。").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		if !st.open {
+			return
+		}
+		if st.msg != "" {
+			ui.Text(c, st.msg).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(4, 0, 0, 0).Wrap()
+		}
+		a.cosOpsUnloadSection(c, s, p, t)
+		a.cosOpsBoardSection(c, s, p)
+		if st.swapOldCode != "" {
+			a.cosOpsSwapSection(c, s, p)
+		}
+		a.cosOpsRealtimeSection(c, s, p)
+	})
+}
+
+// ① 到站待卸 · 确认卸货
+func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPlatformTasks) {
+	st := cosOpsGet()
+	ui.Text(c, "① 装卸确认 · 到站待卸").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(8, 0, 0, 0)
+	if t == nil {
+		ui.Text(c, "任务数据未加载").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		return
+	}
+	ts := cosOpsUnloadTargets(t.Items)
+	if len(ts) == 0 {
+		ui.Text(c, "当前没有到站待卸任务（arrived 且未卸货 = 0）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+	} else {
+		for _, tk := range ts[:min(len(ts), 12)] {
+			tk := tk
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+				ui.Text(c, orDash(tk.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+				ui.Text(c, orDash(tk.PlateNo)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				ui.Text(c, orDash(tk.Origin)+" → "+orDash(tk.Dest)).FontSize(textXs).TextColor(p.MutedForeground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				if st.unloadBusy == tk.TaskID {
+					ui.Spinner(c).FontSize(textXs)
+					return
+				}
+				label := "确认卸货"
+				if st.unloadConfirmID == tk.TaskID {
+					label = "再点确认"
+				}
+				b := ui.PrimaryButton(c, label).Key(s.key(fmt.Sprintf("ops-unload-%d", tk.TaskID))).Shrink(0)
+				if b.Clicked() {
+					st.msg = ""
+					if st.unloadConfirmID == tk.TaskID {
+						a.cosOpsConfirmUnload(s, tk.TaskID, tk.TaskNo)
+					} else {
+						st.unloadConfirmID = tk.TaskID
+					}
+				}
+			})
+		}
+		if len(ts) > 12 {
+			ui.Text(c, fmt.Sprintf("（仅列前 12 条，共 %d 条待卸）", len(ts))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		}
+	}
+}
+
+// ② 排车 / 派车（今日排班）
+func (a *App) cosOpsBoardSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	st := cosOpsGet()
+	ui.Text(c, "② 排车 / 派车 · 今日排班").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 0, 0)
+	if st.loading {
+		ui.Spinner(c).FontSize(textXs)
+		ui.Text(c, "读取今日排班…").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		return
+	}
+	if st.err != "" {
+		ui.Text(c, "排班读取失败："+st.err).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		return
+	}
+	bd := st.board
+	if bd == nil {
+		return
+	}
+	groups := cosOpsGroupBoard(bd)
+	unassigned := 0
+	unassignedGroup := -1
+	for i, g := range groups {
+		if g.Unassigned {
+			unassigned = len(g.Tasks)
+			unassignedGroup = i
+		}
+	}
+	total := len(bd.Rows)
+	if v := cosOpsCountInt(bd.Counts, "total"); v > 0 {
+		total = v
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+		ui.Text(c, fmt.Sprintf("今日排班 %d 趟 · 未派车 %d · 有车 %d 台", total, unassigned, len(groups)-boolInt(unassignedGroup >= 0))).
+			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		lbl := "只看待派"
+		if st.filter == "unassigned" {
+			lbl = "看全部"
+		}
+		fb := ui.ButtonBase(c.Key(s.key("ops-filter"))).Shrink(0).Label(lbl)
+		fb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
+		if fb.Clicked() {
+			if st.filter == "unassigned" {
+				st.filter = "all"
+			} else {
+				st.filter = "unassigned"
+			}
+			st.showAllGroups = false
+		}
+	})
+	if st.day == "" && bd.Day != "" {
+		st.day = bd.Day
+	}
+	if st.pickTaskID != 0 {
+		a.cosOpsPickerBlock(c, s, p)
+	}
+	if len(groups) == 0 {
+		ui.Text(c, "今日没有排班任务").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		return
+	}
+	shown := 0
+	for i, g := range groups {
+		if st.filter == "unassigned" && i != unassignedGroup {
+			continue
+		}
+		if st.filter == "all" && !st.showAllGroups && shown >= 8 {
+			break
+		}
+		shown++
+		a.cosOpsGroupBlock(c, s, p, g)
+	}
+	if st.filter == "all" && !st.showAllGroups && len(groups) > shown {
+		more := ui.ButtonBase(c.Key(s.key("ops-more-groups"))).Shrink(0).Label(fmt.Sprintf("显示全部 %d 台车 ▾", len(groups)))
+		more.Children(func() {
+			ui.Text(c, fmt.Sprintf("显示全部 %d 台车 ▾", len(groups))).FontSize(textXs).TextColor(p.Primary)
+		})
+		if more.Clicked() {
+			st.showAllGroups = true
+		}
+	}
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func (a *App) cosOpsGroupBlock(c *ui.Context, s *cosPanel, p *theme.Palette, g cosOpsGroup) {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
+		name := g.VehiclePlate
+		if name == "" {
+			name = g.VehicleCode
+		}
+		if g.Unassigned || name == "" {
+			name = "待派（未排车）"
+		}
+		ui.Text(c, "🚚 "+name).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+		meta := fmt.Sprintf("%d 趟", len(g.Tasks))
+		if g.BatteryPct != nil {
+			meta += " · 电量 " + cosOpsPct(g.BatteryPct)
+		}
+		if g.VehicleStatus != "" {
+			meta += " · " + g.VehicleStatus
+		}
+		ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		if !g.Unassigned && g.VehicleCode != "" {
+			sb := ui.ButtonBase(c.Key(s.key("ops-swap-start-" + g.VehicleCode))).Shrink(0).Label("整组换车")
+			sb.Children(func() { ui.Text(c, "整组换车").FontSize(textXs).TextColor(p.Primary) })
+			if sb.Clicked() {
+				a.cosOpsStartSwap(s, g)
+			}
+		}
+	})
+	for _, r := range g.Tasks {
+		r := r
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+			ui.Text(c, orDash(r.TaskNo)).FontSize(textXs).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+			line := orDash(r.OriginName)
+			if line == "—" {
+				line = orDash(r.Origin)
+			}
+			dest := orDash(r.DestName)
+			if dest == "—" {
+				dest = orDash(r.Dest)
+			}
+			ui.Text(c, line+" → "+dest).FontSize(textXs).TextColor(p.MutedForeground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if r.PlannedDepartAt != "" {
+				ui.Text(c, cosalertsTime(r.PlannedDepartAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			}
+			lbl := "派车"
+			if strings.TrimSpace(r.VehicleCode) != "" {
+				lbl = "改车"
+			}
+			pb := ui.ButtonBase(c.Key(s.key(fmt.Sprintf("ops-pick-%d", r.TaskID)))).Shrink(0).Label(lbl)
+			pb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
+			if pb.Clicked() {
+				st := cosOpsGet()
+				if st.pickTaskID == r.TaskID {
+					st.pickTaskID, st.pickTaskNo, st.pickCand, st.cands = 0, "", nil, nil
+				} else {
+					curPlate := r.VehiclePlate
+					if curPlate == "" {
+						curPlate = r.VehicleCode
+					}
+					a.cosOpsOpenPicker(s, r.TaskID, r.TaskNo, curPlate)
+				}
+			}
+		})
+	}
+}
+
+// 派车 / 改车候选车选择块（内联在排班区上方）
+func (a *App) cosOpsPickerBlock(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	st := cosOpsGet()
+	ui.Column(c).FillWidth().Shrink(0).Margin(6, 0, 0, 0).Padding(8).Radius(radiusXs).
+		Border(1, p.Border).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			title := fmt.Sprintf("给 %s 派车/改车（当前：%s）", orDash(st.pickTaskNo), orDash(st.pickCur))
+			ui.Text(c, title).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			cb := ui.ButtonBase(c.Key(s.key("ops-pick-close"))).Shrink(0).Label("取消")
+			cb.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
+			if cb.Clicked() {
+				st.pickTaskID, st.pickTaskNo, st.pickCand, st.cands, st.pickErr = 0, "", nil, nil, ""
+				st.bypassNeeded, st.bypassReason = false, ""
+			}
+		})
+		if st.pickErr != "" {
+			ui.Text(c, st.pickErr).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
+		}
+		if st.bypassNeeded {
+			ui.Text(c, "平台提示：同车上一笔 DP 未卸货。要强制改派需填理由（≥4 字，写进 task_event 留痕）：").
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+				ui.TextInput(c.Key(s.key("ops-bypass-in")), &st.bypassReason).Grow(1).MinWidth(0).
+					Placeholder("强制改派理由（≥4 字）")
+			})
+			if st.pickCand != nil {
+				gb := ui.PrimaryButton(c, "带理由强制改派").Key(s.key("ops-bypass-go")).Shrink(0)
+				if gb.Clicked() {
+					if len([]rune(strings.TrimSpace(st.bypassReason))) < 4 {
+						st.pickErr = "强制改派须填理由（≥4 字）"
+					} else if st.pickBusy {
+						// 等返回
+					} else {
+						a.cosOpsConfirmPick(s, *st.pickCand, st.bypassReason)
+					}
+				}
+			}
+		}
+		if st.pickCand != nil && !st.bypassNeeded {
+			cc := *st.pickCand
+			plate := cc.PlateNo
+			if plate == "" {
+				plate = cc.VIN
+			}
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+				ui.Text(c, fmt.Sprintf("确认把 %s 派给 %s（%s）？", orDash(st.pickTaskNo), plate, cc.VIN)).
+					FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2)
+				if st.pickBusy {
+					ui.Spinner(c).FontSize(textXs)
+				} else {
+					ok := ui.PrimaryButton(c, "确认派车").Key(s.key("ops-pick-ok")).Shrink(0)
+					if ok.Clicked() {
+						a.cosOpsConfirmPick(s, cc, "")
+					}
+					no := ui.ButtonBase(c.Key(s.key("ops-pick-no"))).Shrink(0).Label("换一台")
+					no.Children(func() { ui.Text(c, "换一台").FontSize(textXs).TextColor(p.MutedForeground) })
+					if no.Clicked() {
+						st.pickCand = nil
+					}
+				}
+			})
+			return
+		}
+		if st.candLoading {
+			ui.Spinner(c).FontSize(textXs)
+			ui.Text(c, "读取候选车…").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
+			return
+		}
+		if st.candErr != "" {
+			ui.Text(c, "候选车读取失败："+st.candErr).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
+			return
+		}
+		ui.Text(c, fmt.Sprintf("候选车 %d 台（平台 match-candidates 排序：在场优先 → 无冲突 → 非当前车；选一台再确认）", len(st.cands))).
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+		limit := len(st.cands)
+		if limit > 10 {
+			limit = 10
+		}
+		for i := 0; i < limit; i++ {
+			cd := st.cands[i]
+			meta := cd.VehicleStatus
+			if cd.BatteryPct != nil {
+				meta += " · 电量 " + cosOpsPct(cd.BatteryPct)
+			}
+			if cd.DistanceKM != nil {
+				meta += fmt.Sprintf(" · 距 %.1fkm", *cd.DistanceKM)
+			}
+			if cd.OnSite {
+				meta += " · 在场"
+			}
+			if cd.ConflictWith != nil && fmt.Sprint(cd.ConflictWith) != "" && fmt.Sprint(cd.ConflictWith) != "<nil>" {
+				meta += " · 冲突"
+			}
+			if cd.Current {
+				meta += " · 当前车"
+			}
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+				plate := cd.PlateNo
+				if plate == "" {
+					plate = cd.VIN
+				}
+				ui.Text(c, plate).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+				ui.Text(c, orDash(cd.VIN)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				pick := ui.ButtonBase(c.Key(s.key(fmt.Sprintf("ops-cand-%d-%d", st.pickTaskID, i)))).Shrink(0).Label("选它")
+				pick.Children(func() { ui.Text(c, "选它").FontSize(textXs).TextColor(p.Primary) })
+				if pick.Clicked() {
+					st.pickCand, st.pickErr, st.bypassNeeded = &cd, "", false
+				}
+			})
+		}
+		if len(st.cands) > limit {
+			ui.Text(c, fmt.Sprintf("（仅列前 %d 台，共 %d 台候选）", limit, len(st.cands))).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		}
+	})
+}
+
+// ③ 整组换车（走 platform.group_swap：预览 → 提交待审批 → 审批里批准后执行+回读）
+func (a *App) cosOpsSwapSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	st := cosOpsGet()
+	oldLabel := st.swapOldPlate
+	if oldLabel == "" {
+		oldLabel = st.swapOldCode
+	}
+	ui.Column(c).FillWidth().Shrink(0).Margin(8, 0, 0, 0).Padding(8).Radius(radiusXs).
+		Border(1, p.Border).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "③ 换车 · 整组换车（旧车 "+oldLabel+"）").FontSize(textXs).FontWeight(600).
+				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			cl := ui.ButtonBase(c.Key(s.key("ops-swap-close"))).Shrink(0).Label("收起")
+			cl.Children(func() { ui.Text(c, "收起").FontSize(textXs).TextColor(p.MutedForeground) })
+			if cl.Clicked() {
+				st.swapOldCode, st.swapNewCode, st.swapPreview, st.swapErr, st.swapMsg, st.swapApprovalID = "", "", nil, "", "", ""
+			}
+		})
+		ui.Text(c, "流程：选新车 → 只读预览（任务数/冲突/电量/配牌闸）→ 提交待审批 → 到「工作台/审批」批准后才调平台整组换车并回读验证。").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+		if st.swapMsg != "" {
+			ui.Text(c, st.swapMsg).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(3, 0, 0, 0).Wrap()
+		}
+		if st.swapApprovalID != "" {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+				ui.Text(c, "待审批 "+st.swapApprovalID).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+				goBtn := ui.PrimaryButton(c, "去审批").Key(s.key("ops-swap-goappr")).Shrink(0)
+				if goBtn.Clicked() {
+					a.cosEnterSection(s, cosSecApprovals)
+				}
+			})
+		}
+		if st.swapErr != "" {
+			ui.Text(c, st.swapErr).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
+		}
+		if st.vehiclesLoading {
+			ui.Spinner(c).FontSize(textXs)
+			ui.Text(c, "读取车辆…").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		} else if st.vehiclesErr != "" {
+			ui.Text(c, "车辆读取失败："+st.vehiclesErr).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		} else {
+			cands := cosOpsSwapVehicles(st.vehicles, st.swapOldCode, st.swapOldPlate)
+			if len(cands) == 0 && len(st.vehicles) == 0 {
+				ui.Text(c, "还没有车辆候选").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+			} else {
+				ui.Text(c, fmt.Sprintf("可选新车 %d 台（在线、按电量降序，列前 10）：", len(cands))).
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
+				limit := len(cands)
+				if limit > 10 {
+					limit = 10
+				}
+				for i := 0; i < limit; i++ {
+					v := cands[i]
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+						ui.Text(c, cosOpsVehicleLabel(v)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+						ui.Text(c, fmt.Sprintf("电量 %s · %s", cosOpsPct(v.BatteryPercent), orDash(v.Code))).
+							FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+						lbl := "选它"
+						if st.swapNewCode == v.Code {
+							lbl = "已选"
+						}
+						pb := ui.ButtonBase(c.Key(s.key(fmt.Sprintf("ops-swap-new-%d", i)))).Shrink(0).Label(lbl)
+						pb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
+						if pb.Clicked() {
+							st.swapNewCode, st.swapNewPlate = v.Code, cosOpsVehicleLabel(v)
+							if st.swapOldCode == "" || st.swapNewCode == "" {
+								return
+							}
+							st.swapPreview, st.swapErr, st.swapMsg, st.swapApprovalID = nil, "", "", ""
+							a.cosOpsPreviewSwap(s, false)
+						}
+					})
+				}
+			}
+		}
+		pv := st.swapPreview
+		if pv == nil {
+			return
+		}
+		sm := pv.Summary
+		ui.Text(c, fmt.Sprintf("预览：%s 名下 %d 趟未发车 → %s（%s · 电量 %s）→ %s",
+			orDash(sm.OldVehiclePlate), sm.TaskCount, orDash(sm.NewVehiclePlate), orDash(sm.NewVehicleStatus),
+			cosOpsPct(sm.BatteryPct), orDash(sm.OldVehicleCode))).
+			FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
+		if sm.ConflictCount > 0 {
+			ui.Text(c, fmt.Sprintf("冲突 %d 单：%s", sm.ConflictCount, strings.Join(sm.ConflictTaskNos, ", "))).
+				FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		}
+		if sm.AssignGate != "" {
+			ui.Text(c, "配牌闸："+sm.AssignGate).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		}
+		if sm.BillingWarn {
+			ui.Text(c, "新车是 X6 但未绑计费规则（平台仅告警不拦）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
+		for _, w := range pv.Warnings {
+			ui.Text(c, "⚠ "+w).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			if pv.Eligible {
+				if st.swapBusy {
+					ui.Spinner(c).FontSize(textXs)
+				} else {
+					sb := ui.PrimaryButton(c, "提交换车审批").Key(s.key("ops-swap-submit")).Shrink(0)
+					if sb.Clicked() {
+						a.cosOpsSubmitSwap(s)
+					}
+				}
+			} else if sm.ConflictCount > 0 && !st.swapAllow {
+				if st.swapBusy {
+					ui.Spinner(c).FontSize(textXs)
+				} else {
+					fb := ui.ButtonBase(c.Key(s.key("ops-swap-force"))).Shrink(0).Label("承认冲突重新预览")
+					fb.Children(func() { ui.Text(c, "承认冲突重新预览").FontSize(textXs).TextColor(p.Destructive) })
+					if fb.Clicked() {
+						a.cosOpsPreviewSwap(s, true)
+					}
+				}
+			} else {
+				ui.Text(c, "当前不可提交（看上面原因）").FontSize(textXs).TextColor(p.MutedForeground)
+			}
+		})
+	})
+}
+
+// ④ 实时单 · 装货确认
+func (a *App) cosOpsRealtimeSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	st := cosOpsGet()
+	ui.Text(c, "④ 装卸确认 · 实时单装货确认").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 0, 0)
+	if st.rtErr != "" {
+		ui.Text(c, "实时单读取失败："+st.rtErr).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		return
+	}
+	if !st.rtLoaded {
+		ui.Text(c, "（未读取到实时单）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		return
+	}
+	ms := cosOpsMatchedRealtime(st.rtOrders)
+	if len(ms) == 0 {
+		ui.Text(c, fmt.Sprintf("当前没有待装货的实时单（最近 %d 单里 matched = 0）", len(st.rtOrders))).
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		return
+	}
+	for _, o := range ms[:min(len(ms), 8)] {
+		o := o
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+			ui.Text(c, orDash(o.OrderNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+			ui.Text(c, orDash(o.MatchedPlate)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			ui.Text(c, orDash(o.PickupName)+" → "+orDash(o.DropoffName)).FontSize(textXs).TextColor(p.MutedForeground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if st.rtBusy == o.ID {
+				ui.Spinner(c).FontSize(textXs)
+				return
+			}
+			lbl := "确认装货"
+			if st.rtConfirmID == o.ID {
+				lbl = "再点确认"
+			}
+			b := ui.PrimaryButton(c, lbl).Key(s.key(fmt.Sprintf("ops-load-%d", o.ID))).Shrink(0)
+			if b.Clicked() {
+				st.msg = ""
+				if st.rtConfirmID == o.ID {
+					a.cosOpsConfirmLoad(s, o.ID, o.OrderNo)
+				} else {
+					st.rtConfirmID = o.ID
+				}
+			}
+		})
+	}
+}

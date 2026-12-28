@@ -38,3 +38,20 @@ func TestTeamlessValue(t *testing.T) {
 		}
 	}
 }
+
+// 2026-12-28 事故回归：打包后的 Orvia.app（本地开发签名）在真实机器上被 macOS 打了
+// com.apple.provenance xattr，`codesign --verify --deep --strict` 报 detritus → 旧代码
+// devSignedNoTeam 返回 false → 官方 0.4.3155 又被下载/准备替换 dev 包（「重启更新」徽标）。
+// 这里直接对已打包产物做真机守卫（没打包过就跳过）。
+func TestDevSignedNoTeamPackagedOrviaIfPresent(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("codesign is macOS-only")
+	}
+	app := filepath.Join("..", "..", "build", "package", "app", "darwin-arm64", "Orvia.app")
+	if _, err := os.Stat(app); err != nil {
+		t.Skip("packaged Orvia.app not present")
+	}
+	if !devSignedNoTeam(app) {
+		t.Fatal("packaged dev-signed Orvia.app must be treated as dev-signed (auto-update disabled)")
+	}
+}
