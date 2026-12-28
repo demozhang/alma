@@ -340,6 +340,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cossourcesContent(c, s, p)
 					case cosSecVehicles:
 						a.cosvehiclesContent(c, s, p)
+					case cosSecReconcile:
+						a.cosreconcileContent(c, s, p)
 					case cosSecMembers:
 						a.cosmembersContent(c, s, p)
 					case cosSecLearning:
@@ -431,6 +433,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecSources, label: "数据源"},
 		// 车辆管理（2026-12-29）：无人车租户专属只读；盛包按可用性裁剪（platform 403）。
 		{sec: cosSecVehicles, label: "车辆"},
+		// 对账（2026-12-29）：无人车租户专属只读（平台账 vs 系统账 + 运营对账逐日）。
+		{sec: cosSecReconcile, label: "对账"},
 		// 成员与角色（2026-12-29）：只读清单+权限矩阵；改角色/停用/邀请回旧控制台。
 		{sec: cosSecMembers, label: "成员与角色"},
 		{sec: cosSecOrders, label: "订单"},
@@ -636,6 +640,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cossourcesEnsure(s)
 	case cosSecVehicles:
 		a.cosvehiclesEnsure(s)
+	case cosSecReconcile:
+		a.cosreconcileEnsure(s)
 	case cosSecMembers:
 		a.cosmembersEnsure(s)
 	case cosSecMentions:
@@ -711,6 +717,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cossourcesFetch(s)
 	case cosSecVehicles:
 		a.cosvehiclesFetch(s)
+	case cosSecReconcile:
+		a.cosreconcileFetch(s)
 	case cosSecMembers:
 		a.cosmembersFetch(s)
 	case cosSecMentions:
@@ -1873,4 +1881,5 @@ func cosClearSections(s *cosPanel) {
 	cosmembersSt = nil
 	cosapprovalcenterSt = nil
 	cosvehiclesSt = nil
+	cosreconcileSt = nil
 }
