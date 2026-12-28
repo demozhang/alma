@@ -136,10 +136,10 @@ type cosClient struct {
 }
 
 func cosBaseURL() string {
-	if u := os.Getenv("COS_BASE_URL"); u != "" {
-		return u
+	if u := strings.TrimSpace(os.Getenv("COS_BASE_URL")); u != "" {
+		return strings.TrimRight(u, "/")
 	}
-	return "http://127.0.0.1:8010"
+	return cosDefaultBaseURL()
 }
 
 // cosHTTPError 拉取失败带 HTTP 状态码（阶段三：重试/自愈的判定依据——
