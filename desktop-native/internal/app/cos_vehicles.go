@@ -29,29 +29,32 @@ type cosVehicleDerivedStatus struct {
 }
 
 type cosVehicle struct {
-	Code             string                   `json:"code"`
-	PlateNo          string                   `json:"plate_no"`
-	Status           string                   `json:"status"`
-	DisplayStatus    string                   `json:"display_status"`
-	DerivedStatus    *cosVehicleDerivedStatus `json:"derived_status"`
-	LocationText     string                   `json:"location_text"`
-	Lat              *float64                 `json:"lat"`
-	Lng              *float64                 `json:"lng"`
-	GpsUpdatedAgeMin *float64                 `json:"gps_updated_age_min"`
-	BatteryPercent   *float64                 `json:"battery_percent"`
-	Model            string                   `json:"model"`
-	ModelName        string                   `json:"model_name"`
-	Vin              string                   `json:"vin"`
-	UvModelCode      string                   `json:"uv_model_code"`
-	InMaintenance    bool                     `json:"in_maintenance"`
-	UpdatedAt        string                   `json:"updated_at"`
-	City             string                   `json:"city"`
-	AssignCity       string                   `json:"assign_city"`
-	UsageType        string                   `json:"usage_type"`
-	IsArchived       bool                     `json:"is_archived"`
-	IsActivated      bool                     `json:"is_activated"`
-	IsPilot          bool                     `json:"is_pilot"`
-	PilotNote        string                   `json:"pilot_note"`
+	ID                any                      `json:"id"`
+	Code              string                   `json:"code"`
+	PlateNo           string                   `json:"plate_no"`
+	ActivatedAt       string                   `json:"activated_at"`
+	V3DispatchEnabled bool                     `json:"v3_dispatch_enabled"`
+	Status            string                   `json:"status"`
+	DisplayStatus     string                   `json:"display_status"`
+	DerivedStatus     *cosVehicleDerivedStatus `json:"derived_status"`
+	LocationText      string                   `json:"location_text"`
+	Lat               *float64                 `json:"lat"`
+	Lng               *float64                 `json:"lng"`
+	GpsUpdatedAgeMin  *float64                 `json:"gps_updated_age_min"`
+	BatteryPercent    *float64                 `json:"battery_percent"`
+	Model             string                   `json:"model"`
+	ModelName         string                   `json:"model_name"`
+	Vin               string                   `json:"vin"`
+	UvModelCode       string                   `json:"uv_model_code"`
+	InMaintenance     bool                     `json:"in_maintenance"`
+	UpdatedAt         string                   `json:"updated_at"`
+	City              string                   `json:"city"`
+	AssignCity        string                   `json:"assign_city"`
+	UsageType         string                   `json:"usage_type"`
+	IsArchived        bool                     `json:"is_archived"`
+	IsActivated       bool                     `json:"is_activated"`
+	IsPilot           bool                     `json:"is_pilot"`
+	PilotNote         string                   `json:"pilot_note"`
 }
 
 type cosVehiclesListResp struct {
@@ -370,7 +373,7 @@ func (a *App) cosvehiclesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					return
 				}
 				for _, v := range filtered {
-					a.cosVehicleCard(c, p, v)
+					a.cosVehicleCard(c, s, p, v)
 				}
 			})
 		})
@@ -392,7 +395,7 @@ func cosVehicleDisplayInk(p *theme.Palette, label string) ui.Color {
 	}
 }
 
-func (a *App) cosVehicleCard(c *ui.Context, p *theme.Palette, v cosVehicle) {
+func (a *App) cosVehicleCard(c *ui.Context, s *cosPanel, p *theme.Palette, v cosVehicle) {
 	display := cosVehicleDisplayLabel(v)
 	ui.Column(c.Key("cos-vehicle-"+cosVehicleTitle(v))).FillWidth().Padding(9).Margin(0, 0, 6, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
@@ -456,5 +459,6 @@ func (a *App) cosVehicleCard(c *ui.Context, p *theme.Palette, v cosVehicle) {
 		if ts := strings.TrimSpace(v.UpdatedAt); ts != "" {
 			ui.Text(c, "更新 "+cosalertsTime(ts)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		}
+		a.cosVehicleWriteCard(c, s, p, v)
 	})
 }
