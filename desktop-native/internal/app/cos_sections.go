@@ -250,9 +250,9 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Row(c).FillWidth().Height(topBarH).Shrink(0).Padding(0, 12, 0, 12).AlignItems(ui.Center).Children(func() {
 			_, tname := s.client.tenantInfo()
 			// 顶栏 = 租户 · 姓名 · 角色（创始人 2026-12-28「web 与客户端用户信息和角色对齐」）。
-			who, role, platform := s.client.cosWhoAmI()
+			who, _, _ := s.client.cosWhoAmI()
 			hdr := who
-			if rl := cosRoleLabel(role, platform); rl != "" {
+			if rl := s.client.cosRoleDisplay(); rl != "" {
 				hdr += "（" + rl + "）"
 			}
 			if tname != "" {
@@ -987,6 +987,10 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 				ui.Text(c, "AI 诊断").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
 				a.cosDiagBtn(c, s, p, cosSecApprovals, diagKey, prompt)
 			})
+		}
+		if s.client != nil && !s.client.cosCanDecide() {
+			ui.Text(c, "只读账号 · 仅查看").FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
+			return
 		}
 		// 理由可编辑（默认回落 s.origin+批准/驳回；空=默认）；Key 构造前设。
 		if !expired {
