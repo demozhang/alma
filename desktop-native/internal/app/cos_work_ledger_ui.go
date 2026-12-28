@@ -329,6 +329,7 @@ func (a *App) cosWLDetailView(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 					btns := []struct{ id, label string }{{"result", "提交结果"}, {"accept", "验收"}, {"deliver", "投递"}, {"wait", "等待条件"}, {"handoff", "交接"}, {"close", "关单"}}
 					if owner {
 						btns = append(btns, struct{ id, label string }{"waive", "豁免责任"})
+						btns = append(btns, struct{ id, label string }{"contract", "修订契约"})
 					}
 					for _, b := range btns {
 						btn := ui.Button(c, b.label).Key(s.key("wl-act-" + b.id)).Shrink(0)
@@ -336,6 +337,10 @@ func (a *App) cosWLDetailView(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 						btn.OnClick(func() {
 							st.form = uiID
 							st.confirm, st.actErr, st.note = "", "", ""
+							if uiID == "contract" {
+								st.ctC01, st.ctC02, st.ctC03, st.ctC04, st.ctRequired = cosWLContractPrefill(st.detail.Contract)
+								st.ctReason, st.ctApprovedBy = "", ""
+							}
 						})
 					}
 				})
@@ -359,7 +364,7 @@ func (a *App) cosWLDetailView(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 func (a *App) cosWLDetailActionForm(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosWLState, d *cosWLDetail, owner bool) {
 	ui.Column(c.Key("cos-wl-action-form")).FillWidth().Padding(9).Margin(6, 0, 0, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			label := map[string]string{"result": "提交结果", "accept": "记录验收", "deliver": "记录投递", "wait": "注册等待条件", "handoff": "交接", "waive": "豁免未履行责任（owner-only）", "close": "关单"}[st.form]
+			label := map[string]string{"result": "提交结果", "accept": "记录验收", "deliver": "记录投递", "wait": "注册等待条件", "handoff": "交接", "waive": "豁免未履行责任（owner-only）", "contract": "修订交付契约（owner-only）", "close": "关单"}[st.form]
 			ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MaxLines(1)
 			ui.Button(c, "收起").Key(s.key("wl-form-close")).Shrink(0).OnClick(func() { st.form = ""; st.confirm, st.actErr = "", "" })
 		})
@@ -410,6 +415,43 @@ func (a *App) cosWLDetailActionForm(c *ui.Context, s *cosPanel, p *theme.Palette
 			}
 			ui.TextInput(c.Key(s.key("wl-waive-reason")), &st.waiveReason).FillWidth().Margin(4, 0, 0, 0).Placeholder("豁免原因（必填 ≤300）")
 			a.cosWLConfirmRow(c, s, p, st, "waive", "确认豁免未履行责任？owner-only，写审计，不可静默抹掉。", d.ID)
+		case "contract":
+			if !owner {
+				ui.Text(c, "仅 owner 可修订交付契约。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+				return
+			}
+			ui.Text(c, "契约修订（owner-only）：c01–c04 为 JSON 数组；空=[]；required 默认 true；写审计且保留历史版本。").
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+				ui.TextInput(c.Key(s.key("wl-ct-reason")), &st.ctReason).Grow(1).MinWidth(0).Placeholder("change_reason（必填 ≤300）")
+				ui.TextInput(c.Key(s.key("wl-ct-approved")), &st.ctApprovedBy).Width(140).Placeholder("approved_by（可空）")
+				ui.PopoverMenuButton(c, func() string {
+					if st.ctRequired {
+						return "required=true"
+					}
+					return "required=false"
+				}(), func(m *ui.Menu) {
+					if m.Item("required=true").Checked(st.ctRequired).Chosen() {
+						st.ctRequired = true
+					}
+					if m.Item("required=false").Checked(!st.ctRequired).Chosen() {
+						st.ctRequired = false
+					}
+				})
+			})
+			for _, fld := range []struct {
+				key, label string
+				v          *string
+			}{
+				{"c01", "c01_expected_artifacts", &st.ctC01},
+				{"c02", "c02_acceptance_criteria", &st.ctC02},
+				{"c03", "c03_delivery_targets", &st.ctC03},
+				{"c04", "c04_delivery_channels", &st.ctC04},
+			} {
+				ui.Text(c, fld.label).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+				ui.TextAreaBase(c.Key(s.key("wl-ct-"+fld.key)), fld.v).Lines(2, 5).MinHeight(52).FillWidth().Margin(2, 0, 0, 0)
+			}
+			a.cosWLConfirmRow(c, s, p, st, "contract", "确认修订契约？owner-only，写审计并生成新契约版本。", d.ID)
 		case "close":
 			if st.confirm == "close" {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {

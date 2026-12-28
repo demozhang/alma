@@ -316,6 +316,10 @@ type cosWLState struct {
 	actErr        string
 	// create
 	cTitle, cObjType, cObjID, cOwnerUser, cOwnerRole, cRuleID, cServiceKey string
+	// contract revise（owner-only）
+	ctReason, ctApprovedBy     string
+	ctRequired                 bool
+	ctC01, ctC02, ctC03, ctC04 string
 	// action inputs
 	resSummary      string
 	accVerdict      string
@@ -339,7 +343,7 @@ var cosWLSt *cosWLState
 
 func cosWLGetState() *cosWLState {
 	if cosWLSt == nil {
-		cosWLSt = &cosWLState{view: "all", status: "active", accVerdict: "accepted", cObjType: "order", cServiceKey: "shengbao-manual", waitKind: "object_state", waitObjType: "order_item"}
+		cosWLSt = &cosWLState{view: "all", status: "active", accVerdict: "accepted", cObjType: "order", cServiceKey: "shengbao-manual", waitKind: "object_state", waitObjType: "order_item", ctRequired: true, ctC01: "[]", ctC02: "[]", ctC03: "[]", ctC04: "[]"}
 	}
 	return cosWLSt
 }
@@ -497,6 +501,9 @@ func (a *App) cosWLPost(s *cosPanel, action, path string, body map[string]any) {
 			case "waive":
 				st.form, st.waiveReason = "", ""
 				st.note = "已豁免未履行责任（owner-only，写审计）"
+			case "contract":
+				st.form, st.ctReason = "", ""
+				st.note = "已修订交付契约（owner-only，写审计）"
 			case "close":
 				st.note = "已关单（写审计）"
 			}
@@ -511,7 +518,7 @@ func (a *App) cosWLPost(s *cosPanel, action, path string, body map[string]any) {
 }
 
 func cosWLWriteErrorText(action string, err error) string {
-	p := map[string]string{"create": "新建失败：", "result": "提交结果失败：", "accept": "验收失败：", "deliver": "投递失败：", "wait": "注册等待失败：", "wait-cancel": "取消失败：", "handoff": "交接失败：", "waive": "豁免失败：", "close": "关单失败："}[action]
+	p := map[string]string{"create": "新建失败：", "result": "提交结果失败：", "accept": "验收失败：", "deliver": "投递失败：", "wait": "注册等待失败：", "wait-cancel": "取消失败：", "handoff": "交接失败：", "waive": "豁免失败：", "close": "关单失败：", "contract": "契约修订失败："}[action]
 	if p == "" {
 		p = "操作失败："
 	}
@@ -616,7 +623,75 @@ func (a *App) cosWLDetailActionSubmit(s *cosPanel, action string) {
 			return
 		}
 		a.cosWLPost(s, "waive", base+"/waive-obligations", map[string]any{"reason": r})
+	case "contract":
+		reason := strings.TrimSpace(st.ctReason)
+		if reason == "" || len([]rune(reason)) > 300 {
+			st.actErr, st.note = "契约修订失败：change_reason 必填且不超过 300 字", ""
+			return
+		}
+		c01, err := cosWLParseContractList(st.ctC01, "c01_expected_artifacts")
+		if err != nil {
+			st.actErr, st.note = "契约修订失败："+err.Error(), ""
+			return
+		}
+		c02, err := cosWLParseContractList(st.ctC02, "c02_acceptance_criteria")
+		if err != nil {
+			st.actErr, st.note = "契约修订失败："+err.Error(), ""
+			return
+		}
+		c03, err := cosWLParseContractList(st.ctC03, "c03_delivery_targets")
+		if err != nil {
+			st.actErr, st.note = "契约修订失败："+err.Error(), ""
+			return
+		}
+		c04, err := cosWLParseContractList(st.ctC04, "c04_delivery_channels")
+		if err != nil {
+			st.actErr, st.note = "契约修订失败："+err.Error(), ""
+			return
+		}
+		a.cosWLPost(s, "contract", base+"/contracts", map[string]any{
+			"c01_expected_artifacts": c01, "c02_acceptance_criteria": c02,
+			"c03_delivery_targets": c03, "c04_delivery_channels": c04,
+			"required": st.ctRequired, "change_reason": reason, "approved_by": strings.TrimSpace(st.ctApprovedBy),
+		})
 	case "close":
 		a.cosWLPost(s, "close", base+"/close", map[string]any{})
 	}
+}
+
+// cosWLParseContractList 解析契约某字段的 JSON 数组文本（空串视为 []）。
+func cosWLParseContractList(text, field string) ([]any, error) {
+	t := strings.TrimSpace(text)
+	if t == "" {
+		return []any{}, nil
+	}
+	var out []any
+	if err := json.Unmarshal([]byte(t), &out); err != nil {
+		return nil, fmt.Errorf("%s 不是合法 JSON 数组：%v", field, err)
+	}
+	if out == nil {
+		out = []any{}
+	}
+	return out, nil
+}
+
+// cosWLContractPrefill 从已有契约（或空契约）生成表单初值。
+func cosWLContractPrefill(contract map[string]any) (c01, c02, c03, c04 string, required bool) {
+	required = true
+	if len(contract) == 0 {
+		return "[]", "[]", "[]", "[]", true
+	}
+	enc := func(k string) string {
+		if v, ok := contract[k]; ok && v != nil {
+			raw, err := json.Marshal(v)
+			if err == nil {
+				return string(raw)
+			}
+		}
+		return "[]"
+	}
+	if v, ok := contract["required"].(bool); ok {
+		required = v
+	}
+	return enc("c01_expected_artifacts"), enc("c02_acceptance_criteria"), enc("c03_delivery_targets"), enc("c04_delivery_channels"), required
 }

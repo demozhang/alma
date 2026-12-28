@@ -129,4 +129,19 @@ func TestCosWorkLedgerHelpers(t *testing.T) {
 	if len(cosWLCompact(map[string]any{"a": 1})) == 0 {
 		t.Error("compact empty")
 	}
+	if arr, err := cosWLParseContractList("", "c01"); err != nil || len(arr) != 0 {
+		t.Errorf("parse empty=%v err=%v", arr, err)
+	}
+	if arr, err := cosWLParseContractList(`[{"title":"照片"}]`, "c01"); err != nil || len(arr) != 1 {
+		t.Errorf("parse valid=%v err=%v", arr, err)
+	}
+	if _, err := cosWLParseContractList(`{bad`, "c01"); err == nil {
+		t.Error("parse bad should fail")
+	}
+	c01, c02, c03, c04, req := cosWLContractPrefill(map[string]any{
+		"c01_expected_artifacts": []any{map[string]any{"title": "照片"}}, "required": false,
+	})
+	if !strings.Contains(c01, "照片") || c02 != "[]" || c03 != "[]" || c04 != "[]" || req {
+		t.Errorf("prefill = %s %s %s %s %v", c01, c02, c03, c04, req)
+	}
 }
