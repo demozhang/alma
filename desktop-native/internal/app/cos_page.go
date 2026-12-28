@@ -34,6 +34,15 @@ var cosMainSt *cosPanel
 
 // cosMainEnsure 取（首次创建）主栏 COS 视图状态；有持久化会话就静默
 // whoami 复核，有效直接进已登录态（同独立窗的开箱逻辑）。
+// WebOpenCOS 在 Web 构建启动时调用：8011 登录页种下的同源 cookie 经 cosMainEnsure 的
+// /auth/me hydrate 成功后，自动进入「承诺 OS」原生主栏（单壳落地页，无需用户再点侧栏）。
+func (a *App) WebOpenCOS() {
+	if !webBuild {
+		return
+	}
+	a.cosMainEnsure()
+}
+
 func (a *App) cosMainEnsure() *cosPanel {
 	if cosMainSt != nil {
 		return cosMainSt
@@ -44,14 +53,16 @@ func (a *App) cosMainEnsure() *cosPanel {
 	if s.client.loadSession() {
 		go func() {
 			err := s.client.whoami()
-			a.cosMutateState(s, func() {
-				if err != nil {
-					return // 会话过期，安静回登录页
-				}
-				s.authed = true
-				a.cosAfterLoginMain(s)
-				a.cosFetchInto(s)
-			})
+			if err != nil {
+				a.cosMutateState(s, func() { s.loading = false })
+				return // 会话过期，安静回登录页
+			}
+			a.cosMutateState(s, func() { s.loading, s.authed = false, true })
+			// 网络请求不能占 UI 主线程（Web 构建会卡住渲染/回调）；放到后台 goroutine。
+			go func() { a.cosAfterLoginMain(s); a.cosFetchInto(s) }()
+			if webBuild {
+				a.update(func() { a.navigate(cosRoute) }) // Web 单壳默认落承诺 OS 原生主栏（8011 登录后直达）
+			}
 		}()
 	} else if webBuild {
 		// Web 统一入口（8011）：浏览器已通过 HTML 登录页种下同源 cos_session cookie，
@@ -60,15 +71,16 @@ func (a *App) cosMainEnsure() *cosPanel {
 		s.loading = true
 		go func() {
 			err := s.client.whoami()
-			a.cosMutateState(s, func() {
-				s.loading = false
-				if err != nil {
-					return // 没登录/过期 → 显示登录视图
-				}
-				s.authed = true
-				a.cosAfterLoginMain(s)
-				a.cosFetchInto(s)
-			})
+			if err != nil {
+				a.cosMutateState(s, func() { s.loading = false })
+				return // 没登录/过期 → 显示登录视图
+			}
+			a.cosMutateState(s, func() { s.loading, s.authed = false, true })
+			// 网络请求不能占 UI 主线程（Web 构建会卡住渲染/回调）；放到后台 goroutine。
+			go func() { a.cosAfterLoginMain(s); a.cosFetchInto(s) }()
+			if webBuild {
+				a.update(func() { a.navigate(cosRoute) }) // Web 单壳默认落承诺 OS 原生主栏（8011 登录后直达）
+			}
 		}()
 	}
 	return s

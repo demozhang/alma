@@ -810,19 +810,22 @@ func (a *App) cosDoLogin(s *cosPanel) {
 	a.cosMutateState(s, func() { s.loading, s.err = true, "" })
 	go func() {
 		err := s.client.login(email, pass)
+		if err != nil {
+			a.cosMutateState(s, func() { s.loading, s.err, s.authed = false, err.Error(), false })
+			return
+		}
 		a.cosMutateState(s, func() {
 			s.loading = false
-			if err != nil {
-				s.err, s.authed = err.Error(), false
-				return
-			}
 			s.err, s.authed = "", true
 			s.client.saveSession()
+		})
+		// 网络请求放到后台 goroutine，避免在 UI 主线程同步 RoundTrip 卡住 Web 渲染。
+		go func() {
 			if s.win == nil {
 				a.cosAfterLoginMain(s) // 主栏功能区：角标数据与租户列表
 			}
 			a.cosFetchInto(s)
-		})
+		}()
 	}()
 }
 
