@@ -2,14 +2,15 @@ package app
 
 // 数据源与同步状态（只读原生页，2026-12-29 统一 Web 页面切片 #2）。
 //
-// 数据源与旧控制台「应用插件」同源（只读 GET，不新增写口、不触发同步）：
+// 数据源页接口（列表/状态只读；写操作走 cos_sources_write.go / cos_sources_config.go / cos_sources_wl.go）：
 //   GET /v1/tenants/{t}/app-plugins                         → 插件清单
 //   GET /v1/tenants/{t}/app-plugins/{id}/status             → 发布/新鲜/对账/认证/自动同步
 //   GET /v1/tenants/{t}/app-plugins/{id}/sync-state         → 各对象最近同步/完整扫描/不完整原因
 //   GET /v1/tenants/{t}/app-plugins/{id}/batches?limit=5    → 最近同步批次 + 对齐报告
 //   GET /v1/tenants/{t}/ops/health                          → 最近 24h 调度运行健康
 //
-// 红线：只读；配置/凭据不落客户端（Plugin 结构不解析 config），同步/改配置/重跑走旧控制台。
+// 2026-12-29 P0-④：本页已原生化认证探测/手动同步/插件配置与凭据/能力版本/Work Ledger 模式；
+// config 仅原样回传不展示，GET 出现脱敏 *** 时禁止保存（防破坏原值）。
 
 import (
 	"encoding/json"
@@ -38,7 +39,7 @@ type cosDataPlugin struct {
 	DataURL     string `json:"data_url"`
 	ActionsURL  string `json:"actions_url"`
 	UpdatedAt   string `json:"updated_at"`
-	// 注意：不解析 config（可能含 engine_token/secret）；本页不展示凭据。
+	// 注意：不解析 config（可能含 engine_token/secret）；编辑配置时按需单独拉取并仅在编辑态持有。
 }
 
 type cosDataSourceAuth struct {
@@ -423,6 +424,7 @@ func (a *App) cossourcesFetch(s *cosPanel) {
 				st.pluginErr, st.pluginNote = map[string]string{}, map[string]string{}
 				st.wlMode, st.wlReason, st.wlErr, st.wlNote = map[string]string{}, map[string]*string{}, map[string]string{}, map[string]string{}
 				st.confirmMode = map[string]bool{}
+				cosSourcesPluginEditSt = nil
 			}
 			if st.pluginErr == nil {
 				st.pluginErr = map[string]string{}
@@ -463,12 +465,8 @@ func (a *App) cossourcesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				head += fmt.Sprintf(" · 调度窗口 %d 小时", d.Health.WindowHours)
 			}
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			if cosRoleCanManageConsole(s) {
-				ui.Button(c, "控制台管理").Key(s.key("sources-console")).Shrink(0).
-					OnClick(func() { a.OpenCosConsoleWindow() })
-			}
 		})
-		ui.Text(c, "只读：同步触发、插件配置、凭据与重跑请在旧控制台「应用插件」操作；本页只展示当前状态与最近记录。").
+		ui.Text(c, "原生操作：认证探测、手动同步、插件基础配置与凭据更新、能力版本、字段发现/预览对齐/Skill 文档均在页内完成（owner/ops 写，viewer 只读）。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
@@ -555,6 +553,7 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		}
 		// 原生数据源动作（认证探测/手动同步 + 凭据状态）；写门槛 owner/ops 由服务端兜底。
 		a.cosSourceActions(c, s, p, pl, ps)
+		a.cosSourcePluginEditCard(c, s, p, pl, ps)
 		a.cosSourceWorkLedgerCard(c, s, p, pl, ps)
 		if ps != nil && ps.Err != "" {
 			ui.Text(c, "部分状态读取失败："+ps.Err).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
