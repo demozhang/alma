@@ -4,6 +4,7 @@ package app
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -121,5 +122,42 @@ func TestCosAvailUnloadHidden(t *testing.T) {
 	}
 	if cosAvailHiddenFor("TEN-UV", cosAvailKeyUnload) {
 		t.Fatal("另一租户不受影响")
+	}
+}
+
+func TestCosAvailHiddenHintAccurateAndEntryHidden(t *testing.T) {
+	if got := cosAvailHiddenHint(cosSecVehicles); !strings.Contains(got, "无人车") || strings.Contains(got, "盛包") {
+		t.Errorf("vehicle hint = %q", got)
+	}
+	if got := cosAvailHiddenHint(cosSecBrief); !strings.Contains(got, "盛包") {
+		t.Errorf("brief hint = %q", got)
+	}
+	if got := cosAvailHiddenHint(cosSecMentions); !strings.Contains(got, "成员") {
+		t.Errorf("mentions hint = %q", got)
+	}
+	cosAvailMu.Lock()
+	old := cosAvailByTenant["TEN-NAV-T"]
+	cosAvailByTenant["TEN-NAV-T"] = &cosAvailEntry{hidden: map[string]bool{cosSecVehicles: true, cosSecOrders: true}}
+	cosAvailMu.Unlock()
+	defer func() {
+		cosAvailMu.Lock()
+		if old == nil {
+			delete(cosAvailByTenant, "TEN-NAV-T")
+		} else {
+			cosAvailByTenant["TEN-NAV-T"] = old
+		}
+		cosAvailMu.Unlock()
+	}()
+	if !cosNavEntryHidden("TEN-NAV-T", cosSecVehicles) {
+		t.Error("vehicles should be hidden")
+	}
+	if !cosNavEntryHidden("TEN-NAV-T", cosSecFollow) {
+		t.Error("follow should follow orders hidden")
+	}
+	if cosNavEntryHidden("TEN-NAV-T", cosSecWorkbench) {
+		t.Error("workbench must stay visible")
+	}
+	if cosNavEntryHidden("TEN-NAV-T", cosSecMembers) {
+		t.Error("members must stay visible")
 	}
 }

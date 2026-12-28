@@ -91,7 +91,14 @@ func cosAvailHiddenHint(sec string) string {
 	if sec == cosSecMentions {
 		return "「提及我」仅对租户成员可见——当前账号不是该租户成员，此分区已隐藏"
 	}
-	return "该分区是「盛包」专属数据源，当前租户不可用，已隐藏 —— 顶栏「换租户」可切回盛包"
+	switch sec {
+	case cosSecVehicles, cosSecReconcile, cosSecPlan, cosSecBilling, cosSecVehicleOps:
+		return "该分区是「无人车」专属数据源，当前租户不可用，已隐藏 —— 顶栏「换租户」可切到无人车租户"
+	case cosSecBrief, cosSecKPI, cosSecOrders, cosSecFollow, cosSecAlerts, cosSecBoard, cosSecRules, cosSecOrderMonitor:
+		return "该分区是「盛包」专属数据源，当前租户不可用，已隐藏 —— 顶栏「换租户」可切回盛包"
+	default:
+		return "该分区对当前租户不可用，已隐藏 —— 顶栏「换租户」可切换租户"
+	}
 }
 
 // cosAvailEnsure 确保当前租户的可用性探测已发起（幂等；已探完/探中立即返回）。
@@ -175,6 +182,11 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 			cosAvailByTenant[id] = &cosAvailEntry{hidden: hidden}
 			delete(cosAvailProbing, id)
 			cosAvailMu.Unlock()
+			// 探针完成时若当前分区恰好被隐藏（探针前点中/命令面板进入/残留分区），
+			// 回退到工作台，避免停在「该分区不可用」死胡同/误导提示。
+			if s.section != "" && cosNavEntryHidden(id, s.section) && s.section != cosSecWorkbench {
+				s.section = cosSecWorkbench
+			}
 		})
 	}()
 }

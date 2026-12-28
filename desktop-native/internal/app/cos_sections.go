@@ -259,6 +259,9 @@ func cosRoleCanManageConsole(s *cosPanel) bool {
 }
 
 func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if s.section == "" {
+		s.section = cosSecWorkbench
+	}
 	a.cosAvailEnsure(s) // 每租户首次进入探一次数据源可用性（cos_avail.go；幂等）
 	a.cosPaletteKey(c)  // ⌘K 命令面板（cos_palette.go）
 	ui.Column(c).Fill().Children(func() {
@@ -519,24 +522,28 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		// （与报警通知同数据源，无人车 404 被可用性裁掉）。
 		{sec: cosSecBoard, label: "流程看板", group: "分析"},
 	}
-	// 按租户数据源可用性裁剪（cos_avail.go）：盛包专属 4 项在无人车租户不出现；
-	// 提及我 403 隐藏（导航已不列提及我——工作台并入）。未探完前全显示。
-	hidden := map[string]bool{}
-	for _, e := range entries {
-		if cosAvailHiddenFor(mt, e.sec) {
-			hidden[e.sec] = true
-		}
+	// 导航项始终返回完整列表：可用性探针结果只改变行的可用态（禁用灰行），不再中途抽行，
+	// 避免探针完成引起列表高度/点击坐标变化（2026-12-29 竞态修复）。
+	_ = mt
+	return entries
+}
+
+// cosNavEntryHidden 导航项是否应对当前租户禁用（与 cosNavList 的裁剪口径一致）。
+func cosNavEntryHidden(tenant, sec string) bool {
+	if cosAvailHiddenFor(tenant, sec) {
+		return true
 	}
-	if cosAvailHiddenFor(mt, cosSecOrders) {
-		hidden[cosSecFollow] = true
+	if sec == cosSecFollow && cosAvailHiddenFor(tenant, cosSecOrders) {
+		return true
 	}
-	return cosNavFilter(entries, hidden)
+	return false
 }
 
 // cosNavListRows 两消费者（左工作区菜单与 herdr 视图内导航）共用的渲染：
 // 折叠组头「分析 ▸/▾」点按开合，子项缩进；其余平铺。
 func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	groupHeader := false
+	curT, _ := s.client.tenantInfo()
 	for _, e := range cosNavList(s) {
 		if e.group == "分析" {
 			if !groupHeader {
@@ -557,11 +564,33 @@ func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				continue
 			}
 			row := ui.Column(c).FillWidth().Margin(0, 0, 0, 10)
-			row.Children(func() { a.cosNavRow(c, s, p, e.sec, e.label, e.badge) })
+			row.Children(func() {
+				if cosNavEntryHidden(curT, e.sec) {
+					a.cosNavDisabledRow(c, p, e.sec, e.label)
+				} else {
+					a.cosNavRow(c, s, p, e.sec, e.label, e.badge)
+				}
+			})
+			continue
+		}
+		if cosNavEntryHidden(curT, e.sec) {
+			a.cosNavDisabledRow(c, p, e.sec, e.label)
 			continue
 		}
 		a.cosNavRow(c, s, p, e.sec, e.label, e.badge)
 	}
+}
+
+// cosNavDisabledRow 不可用分区占位：保留行高/位置稳定（不可点），避免探针完成后抽行导致误点。
+func (a *App) cosNavDisabledRow(c *ui.Context, p *theme.Palette, sec, label string) {
+	b := ui.ButtonBase(c.Key("cos-nav-disabled-"+sec)).FillWidth().Shrink(0).Height(30).Radius(6).
+		Padding(0, 8).Gap(6).AlignItems(ui.Center).Label(label).Margin(0, 0, 2, 0)
+	fg := p.MutedForeground.Alpha(0.55)
+	b.Children(func() {
+		ui.Icon(c, cosSectionIcon(sec)).Size(14, 14).Shrink(0).TextColor(fg)
+		ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).TextColor(fg).MaxLines(1)
+		ui.Text(c, "不可用").FontSize(textXs).TextColor(fg).Shrink(0).MaxLines(1)
+	})
 }
 
 // cosSidebarNav 左工作区分区菜单（创始人 2026-12-27「这个功能菜单是不是放在左面工作区？
