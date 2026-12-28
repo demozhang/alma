@@ -139,6 +139,11 @@ func (a *App) cosApprDetail(c *ui.Context, s *cosPanel, p *theme.Palette, ap cos
 			a.cosApprGroupSwapDetail(c, p, ap)
 			return
 		}
+		// 盛包清理待审批（shengbao.purge_objects）：对象类型/数量/申请人/理由/影响范围/关联单号。
+		if ap.Action == "shengbao.purge_objects" {
+			a.cosApprPurgeDetail(c, s, p, ap)
+			return
+		}
 		// 对账补漏（reconcile.backfill_missing 实测 payload）：白话分区
 		// 「29 单 · 合计 ¥647.93 · 跳过 1 单」+ 候选明细前 10 条 + 展开全部。
 		if strings.Contains(ap.Action, "reconcile") || strings.Contains(ap.Action, "backfill") {
@@ -479,6 +484,17 @@ func (a *App) cosApprMoreMenu(c *ui.Context, s *cosPanel, p *theme.Palette, ap c
 func cosApprovalFacts(ap cosApproval) string {
 	if pl := cosApprPlateLine(ap); pl != "" {
 		return pl
+	}
+	if ap.Action == "shengbao.purge_objects" {
+		// 2026-12-28 创始人「显示待审批的详细内容」：待清对象类型/条数/申请人/理由（完整清单见详情）。
+		parts := []string{fmt.Sprintf("%d 条", cosPurgeCount(ap)), "订单快照 order · 清理候选"}
+		if who := cosMemberLabel(cosPurgeRequester(ap)); who != "" {
+			parts = append(parts, "申请人 "+who)
+		}
+		if r := cosPurgeReason(ap); r != "" {
+			parts = append(parts, "理由 "+r)
+		}
+		return strings.Join(parts, " · ")
 	}
 	sum, _ := ap.Payload["summary"].(map[string]any)
 	if strings.Contains(ap.Action, "backfill") || strings.Contains(ap.Action, "reconcile") {

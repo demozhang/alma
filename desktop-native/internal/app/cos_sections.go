@@ -826,6 +826,9 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 
 // cosApprListRow 双栏左列一行：action+风险徽标（语义色）+可读摘要；选中 Muted 底高亮。
 func (a *App) cosApprListRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *cosApproval, selID string) {
+	if cosIsPurgeApproval(*ap) {
+		a.cosMembersEnsure(s)
+	}
 	b := ui.ButtonBase(c.Key(s.key("appr-row-"+ap.ID))).FillWidth().Shrink(0).Radius(radiusMd).
 		Padding(8).AlignItems(ui.Start).Margin(0, 0, 4, 0)
 	if ap.ID == selID {
@@ -864,7 +867,11 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 	expired := cosApprExpired(*ap, time.Now())
 	ui.Column(c).Grow(1).FillWidth().Padding(12).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, ap.Action).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			title := firstLine(ap.describe())
+			if title == "" {
+				title = ap.Action
+			}
+			ui.Text(c, title).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 			if r := ap.risk(); r != "" {
 				g2Badge(c, "风险 "+riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
 			}
@@ -876,7 +883,12 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 		if cents := ap.amountCents(); cents > 0 {
 			ui.Text(c, fmt.Sprintf("金额 ¥%.2f", float64(cents)/100)).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0)
 		}
-		ui.Text(c, ap.describe()).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		if ap.Action != "" && ap.Action != firstLine(ap.describe()) {
+			ui.Text(c, ap.Action).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1).Ellipsis("…")
+		}
+		if d := strings.TrimSpace(ap.describe()); d != "" && d != firstLine(ap.describe()) {
+			ui.Text(c, d).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
 		// 内容摘要（对账补漏等非换车审批：条数/金额/业务日/首条候选——真值来自 payload）。
 		if facts := cosApprovalFacts(*ap); facts != "" && cosApprPlateLine(*ap) == "" {
 			ui.Text(c, facts).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
@@ -888,24 +900,33 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 			}
 			ui.Text(c, "过期 "+cosApprTime(ts)+suffix).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 		}
-		// 详情：默认折叠，「详情」小文字就地开合（payload 已带详情，零二次请求）。
-		detKey := "appr-det-full-" + ap.ID
-		detFull := cosapprUI().expanded[detKey]
-		detBtn := ui.ButtonBase(c.Key(s.key(detKey))).Shrink(0).Margin(4, 0, 0, 0)
-		detBtn.Children(func() {
-			ui.Text(c, map[bool]string{true: "收起详情 ▾", false: "详情 ▸"}[detFull]).
-				FontSize(textXs).TextColor(p.MutedForeground)
-		})
-		if detBtn.Clicked() {
-			ast := cosapprUI()
-			if ast.expanded[detKey] {
-				delete(ast.expanded, detKey)
-			} else {
-				ast.expanded[detKey] = true
+		// 清理待审批：明细直接展开（对象类型/数量/申请人/理由/影响范围/关联单号）——
+		// 2026-12-28 创始人「显示待审批的详细内容」+ 评审「没有清单/条数/申请人/理由无法判断」。
+		if ap.Action == "shengbao.purge_objects" {
+			ui.Column(c).FillWidth().Margin(6, 0, 0, 0).Padding(8).Radius(radiusMd).
+				Background(p.Muted.Alpha(0.35)).Children(func() {
+				a.cosApprPurgeDetail(c, s, p, *ap)
+			})
+		} else {
+			// 详情：默认折叠，「详情」小文字就地开合（payload 已带详情，零二次请求）。
+			detKey := "appr-det-full-" + ap.ID
+			detFull := cosapprUI().expanded[detKey]
+			detBtn := ui.ButtonBase(c.Key(s.key(detKey))).Shrink(0).Margin(4, 0, 0, 0)
+			detBtn.Children(func() {
+				ui.Text(c, map[bool]string{true: "收起详情 ▾", false: "详情 ▸"}[detFull]).
+					FontSize(textXs).TextColor(p.MutedForeground)
+			})
+			if detBtn.Clicked() {
+				ast := cosapprUI()
+				if ast.expanded[detKey] {
+					delete(ast.expanded, detKey)
+				} else {
+					ast.expanded[detKey] = true
+				}
 			}
-		}
-		if detFull {
-			a.cosApprDetail(c, s, p, *ap) // 下钻（payload 已带详情，零二次请求）
+			if detFull {
+				a.cosApprDetail(c, s, p, *ap) // 下钻（payload 已带详情，零二次请求）
+			}
 		}
 		// 会签展示位（Quorum 式多模型合议，诚实版）：后端未就绪，如实空态+预留结构。
 		// 预留数据形：[]struct{ Model, Stance string; Reason string }（stance: agree/disagree/silent）。
@@ -1076,6 +1097,7 @@ func (a *App) cosInboxDoAction(s *cosPanel, act cosInboxAction) {
 		a.cosMutateState(s, func() { s.note = "当前账号是只读(viewer)，不能执行：" + act.Label })
 		return
 	}
+	want, _ := s.client.tenantInfo()
 	a.cosMutateState(s, func() { s.note = act.Label + " 执行中…" })
 	go func() {
 		err := s.client.doAction(act.Method, act.Endpoint, act.Body)
@@ -1092,6 +1114,9 @@ func (a *App) cosInboxDoAction(s *cosPanel, act cosInboxAction) {
 			go func() {
 				in, e := s.client.inbox()
 				a.cosMutateState(s, func() {
+					if cur, _ := s.client.tenantInfo(); !cosPollApplyAllowed(cur, want) {
+						return // 租户守卫：切走后旧回写丢弃
+					}
 					if e == nil {
 						s.inbox = in
 					}

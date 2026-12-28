@@ -336,6 +336,9 @@ func cosWbRowBase(c *ui.Context, key string, p *theme.Palette) ui.Element {
 // cosWbApprovalRow 审批队列行：单行=[审批] 标题 + 风险徽标 + 计时；hover 出动作；
 // 已诊断 → 诊断行常显。
 func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *cosApproval, now time.Time) {
+	if cosIsPurgeApproval(*ap) {
+		a.cosMembersEnsure(s)
+	}
 	expired := cosApprExpired(*ap, now)
 	age := cosApprAgeMinutes(*ap, now)
 	row := cosWbRowBase(c, "wb-ap-"+ap.ID, p)
@@ -654,6 +657,9 @@ func (a *App) cosWbFocusView(c *ui.Context, s *cosPanel, p *theme.Palette, now t
 
 // cosWbFocusApproval 逐条处理的审批大卡：大标题 + 摘要 + 大按钮 + 诊断。
 func (a *App) cosWbFocusApproval(c *ui.Context, s *cosPanel, p *theme.Palette, ap *cosApproval, now time.Time) {
+	if cosIsPurgeApproval(*ap) {
+		a.cosMembersEnsure(s)
+	}
 	expired := cosApprExpired(*ap, now)
 	ui.Column(c).FillWidth().Padding(16).Radius(radiusMd).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
@@ -706,6 +712,12 @@ func (a *App) cosWbFocusApproval(c *ui.Context, s *cosPanel, p *theme.Palette, a
 			}
 		}
 		a.cosDiagLine(c, s, p, cosSecWorkbench, diagKey, prompt, dLabel, dAccept)
+		if cosIsPurgeApproval(*ap) {
+			ui.Column(c).FillWidth().Margin(8, 0, 0, 0).Padding(8).Radius(radiusMd).
+				Background(p.Muted.Alpha(0.35)).Children(func() {
+				a.cosApprPurgeDetail(c, s, p, *ap)
+			})
+		}
 	})
 }
 

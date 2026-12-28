@@ -20,6 +20,7 @@ var cosApprovalActionLabels = map[string]string{
 	"platform.plan_tune":         "计划调整",
 	"platform.retire_vehicle":    "车辆退役",
 	"platform.change_vehicle":    "车辆变更",
+	"shengbao.purge_objects":     "清理待删除快照",
 }
 
 func cosApprovalStr(m map[string]any, keys ...string) string {
@@ -204,6 +205,8 @@ func (a cosApproval) title() string {
 			parts = append(parts, fmt.Sprintf("¥%.2f", float64(cents)/100))
 		}
 		return strings.Join(parts, " · ")
+	case "shengbao.purge_objects":
+		return cosPurgeTitles(a)
 	case "platform.align_day":
 		sm := a.summary()
 		parts := []string{"对账对齐"}
@@ -230,6 +233,23 @@ func (a cosApproval) title() string {
 func (a cosApproval) facts() []string {
 	var out []string
 	switch a.Action {
+	case "shengbao.purge_objects":
+		out = append(out, fmt.Sprintf("%d 条订单快照（order · 清理候选 delete_candidate）", cosPurgeCount(a)))
+		if r := cosPurgeReason(a); r != "" {
+			out = append(out, "理由："+r)
+		}
+		if who := cosMemberLabel(cosPurgeRequester(a)); who != "" {
+			out = append(out, "申请人："+who)
+		}
+		if ids := cosPurgeIDs(a); len(ids) > 0 {
+			shown, tail := ids, ""
+			if len(shown) > 3 {
+				tail = fmt.Sprintf(" 等 %d 条", len(shown))
+				shown = shown[:3]
+			}
+			out = append(out, "关联单号："+strings.Join(shown, "、")+tail)
+		}
+		return out
 	case "platform.group_swap":
 		sm := a.summary()
 		var bits []string
