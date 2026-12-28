@@ -47,6 +47,7 @@ type cosMyWorkData struct {
 	WorkflowsMine   *cosBoardResp
 	WorkflowsGlobal *cosBoardResp
 	OrderDiff       *cosOrderSnapshotDiff
+	DeliveryPlan    *cosDeliveryPlan
 	UnmannedTasks   *cosPlatformTasks
 	UnmannedVeh     *cosVehicleSummary
 	UnmannedScreen  *cosScreenBrief
@@ -119,6 +120,84 @@ type cosOrderSnapshotDiff struct {
 	TotalItems    int                `json:"total_items"`
 	Items         []cosOrderDiffItem `json:"items"`
 	Caveats       []string           `json:"caveats"`
+}
+
+type cosDeliveryPlanMode struct {
+	Mode  string `json:"mode"`
+	Label string `json:"label"`
+	Pick  int    `json:"pick"`
+	Ship  int    `json:"ship"`
+}
+
+type cosDeliveryPlanSample struct {
+	ExternalID        string `json:"external_id"`
+	OrderNo           string `json:"order_no"`
+	Customer          string `json:"customer"`
+	Goods             string `json:"goods"`
+	FulfillmentStatus string `json:"fulfillment_status"`
+	WarehouseMode     string `json:"warehouse_mode"`
+	PlannedPickDate   string `json:"planned_picking_date"`
+	PlannedShipDate   string `json:"planned_ship_date"`
+	Via               string `json:"via"`
+}
+
+type cosDeliveryPlanDay struct {
+	Day       string                  `json:"day"`
+	PickTotal int                     `json:"pick_total"`
+	ShipTotal int                     `json:"ship_total"`
+	ByMode    []cosDeliveryPlanMode   `json:"by_mode"`
+	Samples   []cosDeliveryPlanSample `json:"samples"`
+}
+
+type cosDeliveryPlan struct {
+	FromDay    string `json:"from_day"`
+	ToDay      string `json:"to_day"`
+	Days       int    `json:"days"`
+	OpenOrders int    `json:"open_orders"`
+	NoPickDate int    `json:"no_pick_date"`
+	NoShipDate int    `json:"no_ship_date"`
+	Overdue    struct {
+		PickCount int                     `json:"pick_count"`
+		ShipCount int                     `json:"ship_count"`
+		Samples   []cosDeliveryPlanSample `json:"samples"`
+	} `json:"overdue"`
+	Plan   []cosDeliveryPlanDay `json:"plan"`
+	Totals struct {
+		Pick int `json:"pick"`
+		Ship int `json:"ship"`
+	} `json:"totals"`
+	Caveats []string `json:"caveats"`
+}
+
+// orderDeliveryPlan 取 7 日交付计划（按计划拣货/发货日 + 仓模式 + 超期）。
+func (c *cosClient) orderDeliveryPlan(days int) (*cosDeliveryPlan, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	if days <= 0 || days > 14 {
+		days = 7
+	}
+	path := fmt.Sprintf("/v1/tenants/%s/app-plugins/%s/orders/delivery-plan?days=%d", tenant, cosAlertsPlugin, days)
+	resp, err := c.do(http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, cosErrf(resp.StatusCode, "交付计划拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosDeliveryPlan
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 type cosOrderTimelineDay struct {
@@ -410,6 +489,9 @@ func (a *App) cosMyWorkFetch(s *cosPanel, sig string) (*cosMyWorkData, error) {
 	}
 	if diff, e := c.orderSnapshotDiff(20); e == nil {
 		d.OrderDiff = diff
+	}
+	if plan, e := c.orderDeliveryPlan(7); e == nil {
+		d.DeliveryPlan = plan
 	}
 	if lerr != nil && aerr != nil && d.WorkflowsMine == nil && d.WorkflowsGlobal == nil {
 		return nil, fmt.Errorf("当前租户没有盛包运营数据源")
@@ -1042,6 +1124,73 @@ func (a *App) cosMyWorkDiffSection(c *ui.Context, s *cosPanel, p *theme.Palette,
 	})
 }
 
+func (a *App) cosMyWorkPlanSection(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosMyWorkData) {
+	plan := d.DeliveryPlan
+	if plan == nil {
+		return
+	}
+	a.cosMyWorkSection(c, p, "7 日交付计划", plan.FromDay+" → "+plan.ToDay+" · 未终态 "+itoa(plan.OpenOrders)+" 单")
+	a.cosMyWorkCard(c, p, func() {
+		ui.Text(c, fmt.Sprintf("7 天计划：拣货 %d · 发货 %d 单（按计划日；不含终态）", plan.Totals.Pick, plan.Totals.Ship)).
+			FontSize(textXs).TextColor(p.Foreground).Wrap()
+		if plan.Overdue.PickCount > 0 || plan.Overdue.ShipCount > 0 {
+			ui.Text(c, fmt.Sprintf("已过计划日仍未终态：拣货超期 %d · 发货超期 %d", plan.Overdue.PickCount, plan.Overdue.ShipCount)).
+				FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		}
+		for _, day := range plan.Plan {
+			if day.PickTotal == 0 && day.ShipTotal == 0 {
+				continue
+			}
+			short := day.Day
+			if len(short) >= 10 {
+				short = short[5:]
+			}
+			modeParts := make([]string, 0, len(day.ByMode))
+			for _, m := range day.ByMode {
+				if m.Pick == 0 && m.Ship == 0 {
+					continue
+				}
+				label := m.Label
+				if m.Mode != "" {
+					label = m.Mode + " " + m.Label
+				}
+				modeParts = append(modeParts, fmt.Sprintf("%s 拣%d/发%d", label, m.Pick, m.Ship))
+			}
+			ui.Text(c, fmt.Sprintf("· %s：拣货 %d · 发货 %d%s", short, day.PickTotal, day.ShipTotal,
+				func() string {
+					if len(modeParts) == 0 {
+						return ""
+					}
+					return "（" + strings.Join(modeParts, " · ") + "）"
+				}())).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			if len(day.Samples) > 0 {
+				smp := day.Samples[0]
+				line := "  " + orDash(smp.OrderNo)
+				if line == "  —" {
+					line = "  " + smp.ExternalID
+				}
+				if smp.Customer != "" {
+					line += " · " + smp.Customer
+				}
+				line += " · " + smp.FulfillmentStatus
+				if smp.Via == "pick" {
+					line += " · 计划拣货"
+				} else if smp.Via == "ship" {
+					line += " · 计划发货"
+				}
+				ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 0).MaxLines(1).Ellipsis("…")
+			}
+		}
+		if plan.NoPickDate > 0 || plan.NoShipDate > 0 {
+			ui.Text(c, fmt.Sprintf("计划日缺失：无计划拣货日 %d · 无计划发货日 %d（不计入上面日期）", plan.NoPickDate, plan.NoShipDate)).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
+		ui.Row(c).Margin(4, 0, 0, 0).Children(func() {
+			ui.Button(c.Key(s.key("mywork-plan-orders")), "打开订单监控").Shrink(0).OnClick(func() { a.cosEnterSection(s, cosSecOrders) })
+		})
+	})
+}
+
 func (a *App) cosMyWorkPersonal(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosMyWorkData) {
 	sa := cosWorkAlertsFor(d)
 	// 今日进展指标带。
@@ -1071,6 +1220,7 @@ func (a *App) cosMyWorkPersonal(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 	}
 	a.cosMetricStrip(c, p, metrics)
 	a.cosMyWorkDiffSection(c, s, p, d)
+	a.cosMyWorkPlanSection(c, s, p, d)
 
 	// 我的今日进展明细（任务/审批列表前几项）。
 	a.cosMyWorkSection(c, p, "我的今日进展", d.TenantName+" · "+d.RoleLabel+" · "+d.Day)
@@ -1175,6 +1325,7 @@ func (a *App) cosMyWorkOwner(c *ui.Context, s *cosPanel, p *theme.Palette, d *co
 	}
 	a.cosMetricStrip(c, p, metrics)
 	a.cosMyWorkDiffSection(c, s, p, d)
+	a.cosMyWorkPlanSection(c, s, p, d)
 
 	// 全局环节进度（存量 + 今日）。
 	if lc != nil {
