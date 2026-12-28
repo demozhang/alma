@@ -141,8 +141,14 @@ func TestCosWorkspaceHelpers(t *testing.T) {
 	if _, ok := body["role_overrides"]; ok {
 		t.Fatal("settings PATCH must not carry role_overrides")
 	}
+	// 空名称合法（旧 console 与后端都允许 name 为空；不能因此挡住 ai_enabled/guest_write 等保存）
+	emptyName := cosWorkspaceSettingsEditFrom(cosWorkspaceSettings{Name: "", DisplayNameRule: "display_name", TemplateAuthorization: "everyone", GuestWrite: "off"})
+	bEmpty, err := cosWorkspaceSettingsPayload(emptyName)
+	if err != nil || bEmpty["name"] != "" {
+		t.Fatalf("empty name should be allowed: body=%v err=%v", bEmpty, err)
+	}
 	for _, bad := range []func(*cosWorkspaceSettingsEdit){
-		func(e *cosWorkspaceSettingsEdit) { e.Name = "" },
+		func(e *cosWorkspaceSettingsEdit) { e.Name = strings.Repeat("长", 81) },
 		func(e *cosWorkspaceSettingsEdit) { e.ChannelPrefix = "BAD PREFIX" },
 		func(e *cosWorkspaceSettingsEdit) { e.WelcomeMessage = strings.Repeat("长", 501) },
 		func(e *cosWorkspaceSettingsEdit) { e.DisplayNameRule = "bad" },

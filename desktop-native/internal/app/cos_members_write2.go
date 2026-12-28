@@ -89,8 +89,8 @@ func cosWorkspaceSettingsPayload(ed *cosWorkspaceSettingsEdit) (map[string]any, 
 		return nil, fmt.Errorf("工作区设置尚未加载")
 	}
 	name := strings.TrimSpace(ed.Name)
-	if name == "" || len([]rune(name)) > 80 {
-		return nil, fmt.Errorf("工作区名称必填且不超过 80 字")
+	if len([]rune(name)) > 80 {
+		return nil, fmt.Errorf("工作区名称不能超过 80 字")
 	}
 	icon := strings.TrimSpace(ed.Icon)
 	if len([]rune(icon)) > 16 {
