@@ -1,0 +1,622 @@
+package app
+
+// 工作账本（Work Ledger，2026-12-29 P1 全局入口）：
+//   GET  /work-ledger/summary
+//   GET  /work-ledger/items?view=&status=&q=&limit=&offset=
+//   GET  /work-ledger/items/{id}
+//   POST /work-ledger/items（owner/ops）
+//   POST /work-ledger/items/{id}/results|acceptances|deliveries|wait-conditions|handoff|waive-obligations|close
+// 写门槛由服务端兜底：结果/验收/投递/等待/交接/关单 require_card_writer；
+// 豁免未履行责任（waive-obligations）与契约修订 require_owner，UI 仅 owner 显示豁免。
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const cosSecWorkLedger = "work-ledger"
+
+type cosWLItem struct {
+	ID                      string         `json:"id"`
+	Title                   string         `json:"title"`
+	DisplayTitle            string         `json:"display_title"`
+	Status                  string         `json:"status"`
+	ServiceKey              string         `json:"service_key"`
+	PluginID                string         `json:"plugin_id"`
+	SourceType              string         `json:"source_type"`
+	SourceID                string         `json:"source_id"`
+	ObjectType              string         `json:"object_type"`
+	ObjectID                string         `json:"object_id"`
+	ParentID                string         `json:"parent_id"`
+	Relation                string         `json:"relation"`
+	Kind                    string         `json:"kind"`
+	RuleID                  string         `json:"rule_id"`
+	RuleTitle               string         `json:"rule_title"`
+	RuleShort               string         `json:"rule_short"`
+	WorkflowID              string         `json:"workflow_id"`
+	StageName               string         `json:"stage_name"`
+	NextStageName           string         `json:"next_stage_name"`
+	OwnerRole               string         `json:"owner_role"`
+	OwnerUserID             string         `json:"owner_user_id"`
+	OwnerAccount            map[string]any `json:"owner_account"`
+	ResponsibleAgentID      string         `json:"responsible_agent_id"`
+	ProgressSummary         string         `json:"progress_summary"`
+	CurrentStage            string         `json:"current_stage"`
+	StagesTotal             int            `json:"stages_total"`
+	StagesDone              int            `json:"stages_done"`
+	BlockerCode             string         `json:"blocker_code"`
+	BlockerReason           string         `json:"blocker_reason"`
+	WaitingSince            string         `json:"waiting_since"`
+	DueAt                   string         `json:"due_at"`
+	RemainingObligations    []any          `json:"remaining_obligations"`
+	ObligationsWaivedBy     string         `json:"obligations_waived_by"`
+	ObligationsWaivedReason string         `json:"obligations_waived_reason"`
+	NeedsManual             bool           `json:"needs_manual"`
+	CreatedAt               string         `json:"created_at"`
+	UpdatedAt               string         `json:"updated_at"`
+}
+
+func (it cosWLItem) title() string {
+	if s := strings.TrimSpace(it.DisplayTitle); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(it.Title); s != "" {
+		return s
+	}
+	return it.ID
+}
+
+func (it cosWLItem) ownerLabel() string {
+	if s := strings.TrimSpace(it.OwnerRole); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(it.OwnerUserID); s != "" {
+		return s
+	}
+	if len(it.OwnerAccount) > 0 {
+		if s := strings.TrimSpace(fmt.Sprint(it.OwnerAccount["display_name"])); s != "" && s != "<nil>" {
+			return s
+		}
+		if s := strings.TrimSpace(fmt.Sprint(it.OwnerAccount["email"])); s != "" && s != "<nil>" {
+			return s
+		}
+	}
+	return "未指定"
+}
+
+type cosWLListResp struct {
+	Items  []cosWLItem `json:"items"`
+	View   string      `json:"view"`
+	Limit  int         `json:"limit"`
+	Offset int         `json:"offset"`
+	Count  int         `json:"count"`
+	Total  int         `json:"total"`
+}
+
+type cosWLSummary struct {
+	GeneratedAt string `json:"generated_at"`
+	Counts      struct {
+		Active             int `json:"active"`
+		Mine               int `json:"mine"`
+		Delegated          int `json:"delegated"`
+		Waiting            int `json:"waiting"`
+		Blocked            int `json:"blocked"`
+		Overdue            int `json:"overdue"`
+		PendingObligations int `json:"pending_obligations"`
+	} `json:"counts"`
+	ByRule      []map[string]any `json:"by_rule"`
+	ByOwner     []map[string]any `json:"by_owner"`
+	HandoffText string           `json:"handoff_text"`
+}
+
+type cosWLResult struct {
+	ID           string `json:"id"`
+	Summary      string `json:"summary"`
+	Status       string `json:"status"`
+	ExecutorKind string `json:"executor_kind"`
+	ExecutorID   string `json:"executor_id"`
+	CreatedAt    string `json:"created_at"`
+}
+
+type cosWLAcceptance struct {
+	ID        string `json:"id"`
+	ResultID  string `json:"result_id"`
+	Verdict   string `json:"verdict"`
+	Notes     string `json:"notes"`
+	DecidedAt string `json:"decided_at"`
+}
+
+type cosWLDelivery struct {
+	ID           string `json:"id"`
+	AcceptanceID string `json:"acceptance_id"`
+	Channel      string `json:"channel"`
+	ChannelRef   string `json:"channel_ref"`
+	Status       string `json:"status"`
+	DeliveredAt  string `json:"delivered_at"`
+}
+
+type cosWLWait struct {
+	ID           string         `json:"id"`
+	Kind         string         `json:"kind"`
+	ObjectType   string         `json:"object_type"`
+	ObjectID     string         `json:"object_id"`
+	Condition    map[string]any `json:"condition"`
+	Status       string         `json:"status"`
+	RegisteredAt string         `json:"registered_at"`
+	ExpiresAt    string         `json:"expires_at"`
+}
+
+type cosWLCloseGate struct {
+	OK       bool  `json:"ok"`
+	Blockers []any `json:"blockers"`
+}
+
+type cosWLDetail struct {
+	cosWLItem
+	SevenFields    map[string]any    `json:"seven_fields"`
+	Contract       map[string]any    `json:"contract"`
+	Results        []cosWLResult     `json:"results"`
+	Acceptances    []cosWLAcceptance `json:"acceptances"`
+	Deliveries     []cosWLDelivery   `json:"deliveries"`
+	WaitConditions []cosWLWait       `json:"wait_conditions"`
+	CloseGate      cosWLCloseGate    `json:"close_gate"`
+}
+
+// ---- 客户端 ----
+
+func (c *cosClient) cosWLListFor(tenant, view, status, q string) (*cosWLListResp, error) {
+	qm := url.Values{}
+	if strings.TrimSpace(view) != "" {
+		qm.Set("view", strings.TrimSpace(view))
+	}
+	if strings.TrimSpace(status) != "" {
+		qm.Set("status", strings.TrimSpace(status))
+	}
+	if strings.TrimSpace(q) != "" {
+		qm.Set("q", strings.TrimSpace(q))
+	}
+	qm.Set("limit", "100")
+	b, err := c.cosTenantGetBytesFor(tenant, "/work-ledger/items?"+qm.Encode())
+	if err != nil {
+		return nil, err
+	}
+	r, err := cosDecodeSource[cosWLListResp](b)
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+func (c *cosClient) cosWLSummaryFor(tenant string) (*cosWLSummary, error) {
+	b, err := c.cosTenantGetBytesFor(tenant, "/work-ledger/summary")
+	if err != nil {
+		return nil, err
+	}
+	r, err := cosDecodeSource[cosWLSummary](b)
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+func (c *cosClient) cosWLDetailFor(tenant, itemID string) (*cosWLDetail, error) {
+	b, err := c.cosTenantGetBytesFor(tenant, "/work-ledger/items/"+url.PathEscape(itemID))
+	if err != nil {
+		return nil, err
+	}
+	r, err := cosDecodeSource[cosWLDetail](b)
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+func (c *cosClient) cosWLPostFor(tenant, path string, body map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if err := c.cosPluginPostJSONFor(tenant, "/work-ledger"+path, body, &out, 60*time.Second); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ---- 纯函数 ----
+
+func cosWLStatusLabel(st string) string {
+	switch strings.TrimSpace(st) {
+	case "open", "pending", "todo", "ready":
+		return "待处理"
+	case "in_progress", "running", "active":
+		return "进行中"
+	case "waiting":
+		return "等待中"
+	case "blocked":
+		return "阻塞"
+	case "delivered":
+		return "已交付"
+	case "accepted":
+		return "已验收"
+	case "done", "completed", "closed":
+		return "已完成"
+	case "cancelled", "canceled":
+		return "已取消"
+	case "rejected":
+		return "已驳回"
+	case "rework":
+		return "返工中"
+	default:
+		return strings.TrimSpace(st)
+	}
+}
+
+func cosWLVerdictLabel(v string) string {
+	switch strings.TrimSpace(v) {
+	case "accepted":
+		return "通过（accepted）"
+	case "rejected":
+		return "驳回（rejected）"
+	default:
+		return strings.TrimSpace(v)
+	}
+}
+
+func cosWLCompact(v any) string {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	s := string(raw)
+	if len([]rune(s)) > 300 {
+		s = string([]rune(s)[:300]) + "…"
+	}
+	return s
+}
+
+func cosWLGateText(g cosWLCloseGate) string {
+	if g.OK {
+		return "关单闸：可关单"
+	}
+	if len(g.Blockers) == 0 {
+		return "关单闸：存在阻塞"
+	}
+	parts := make([]string, 0, len(g.Blockers))
+	for _, b := range g.Blockers {
+		switch x := b.(type) {
+		case string:
+			parts = append(parts, x)
+		default:
+			parts = append(parts, cosWLCompact(x))
+		}
+	}
+	return "关单闸阻塞：" + strings.Join(parts, "；")
+}
+
+// ---- 状态 ----
+
+type cosWLState struct {
+	tenant        string
+	fetching      bool
+	err           string
+	view          string
+	status        string
+	q             string
+	list          *cosWLListResp
+	summary       *cosWLSummary
+	listErr       string
+	detailID      string
+	detail        *cosWLDetail
+	detailLoading bool
+	detailErr     string
+	busy          string
+	confirm       string
+	form          string // create | result | accept | deliver | wait | handoff | waive
+	note          string
+	actErr        string
+	// create
+	cTitle, cObjType, cObjID, cOwnerUser, cOwnerRole, cRuleID, cServiceKey string
+	// action inputs
+	resSummary      string
+	accVerdict      string
+	accResultID     string
+	accNotes        string
+	delChannel      string
+	delChannelRef   string
+	delAcceptanceID string
+	waitKind        string
+	waitObjType     string
+	waitObjID       string
+	waitIDToCancel  string
+	hoOwnerUser     string
+	hoOwnerRole     string
+	hoAgentID       string
+	hoReason        string
+	waiveReason     string
+}
+
+var cosWLSt *cosWLState
+
+func cosWLGetState() *cosWLState {
+	if cosWLSt == nil {
+		cosWLSt = &cosWLState{view: "all", status: "active", accVerdict: "accepted", cObjType: "order", cServiceKey: "shengbao-manual", waitKind: "object_state", waitObjType: "order_item"}
+	}
+	return cosWLSt
+}
+
+func (a *App) cosWLEnsure(s *cosPanel) {
+	st := cosWLGetState()
+	cur, _ := s.client.tenantInfo()
+	if st.fetching {
+		return
+	}
+	if st.list != nil && st.tenant == cur && st.err == "" {
+		return
+	}
+	a.cosWLFetch(s)
+}
+
+func (a *App) cosWLFetch(s *cosPanel) {
+	st := cosWLGetState()
+	if st.fetching {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if strings.TrimSpace(cur) == "" {
+		st.err = "未登录或没有可用租户"
+		return
+	}
+	st.fetching, st.err, st.listErr = true, "", ""
+	view, status, q := st.view, st.status, st.q
+	go func() {
+		type res struct {
+			list   *cosWLListResp
+			sum    *cosWLSummary
+			le, se error
+		}
+		ch := make(chan res, 1)
+		go func() {
+			list, le := cosFetchRetry2(func() (*cosWLListResp, error) { return s.client.cosWLListFor(cur, view, status, q) })
+			sum, se := cosFetchRetry2(func() (*cosWLSummary, error) { return s.client.cosWLSummaryFor(cur) })
+			ch <- res{list, sum, le, se}
+		}()
+		r := <-ch
+		if r.le != nil && a.cosAuthGone(s, r.le) {
+			a.cosMutateState(s, func() { st.fetching = false })
+			return
+		}
+		a.cosMutateState(s, func() {
+			st.fetching = false
+			if st.tenant != cur {
+				st.detailID, st.detail, st.form, st.busy, st.confirm = "", nil, "", "", ""
+				st.note, st.actErr, st.detailErr = "", "", ""
+				st.view, st.status, st.q = "all", "active", ""
+				st.cTitle, st.cObjID, st.cOwnerUser, st.cOwnerRole, st.cRuleID = "", "", "", "", ""
+				st.cObjType, st.cServiceKey = "order", "shengbao-manual"
+				st.resSummary, st.accNotes, st.accResultID, st.accVerdict = "", "", "", "accepted"
+				st.delChannel, st.delChannelRef, st.delAcceptanceID = "", "", ""
+				st.waitKind, st.waitObjType, st.waitObjID, st.hoOwnerUser, st.hoOwnerRole, st.hoAgentID, st.hoReason, st.waiveReason = "object_state", "order_item", "", "", "", "", "", ""
+				st.waitIDToCancel = ""
+			}
+			st.tenant = cur
+			if r.le != nil {
+				st.listErr = r.le.Error()
+				st.list = nil
+			} else {
+				st.list = r.list
+				st.listErr = ""
+			}
+			if r.se != nil {
+				st.summary = nil
+			} else {
+				st.summary = r.sum
+			}
+		})
+	}()
+}
+
+func (a *App) cosWLFetchDetail(s *cosPanel) {
+	st := cosWLGetState()
+	id := st.detailID
+	if strings.TrimSpace(id) == "" {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	st.detailLoading, st.detailErr = true, ""
+	go func() {
+		d, err := cosFetchRetry2(func() (*cosWLDetail, error) { return s.client.cosWLDetailFor(cur, id) })
+		if err != nil && a.cosAuthGone(s, err) {
+			a.cosMutateState(s, func() { st.detailLoading = false })
+			return
+		}
+		a.cosMutateState(s, func() {
+			if st.detailID != id {
+				return
+			}
+			st.detailLoading = false
+			if err != nil {
+				st.detailErr = err.Error()
+				return
+			}
+			st.detail, st.detailErr = d, ""
+		})
+	}()
+}
+
+func (a *App) cosWLOpenDetail(s *cosPanel, id string) {
+	st := cosWLGetState()
+	st.detailID, st.detail, st.detailErr, st.form, st.confirm, st.busy, st.note, st.actErr = id, nil, "", "", "", "", "", ""
+	// 初始化验收默认结果 id（若有最近结果）
+	a.cosWLFetchDetail(s)
+}
+
+func (a *App) cosWLPost(s *cosPanel, action, path string, body map[string]any) {
+	st := cosWLGetState()
+	if st.busy != "" {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	st.busy, st.confirm, st.note, st.actErr = action, "", "", ""
+	go func() {
+		_, err := s.client.cosWLPostFor(cur, path, body)
+		if err != nil && a.cosAuthGone(s, err) {
+			a.cosMutateState(s, func() { st.busy = "" })
+			return
+		}
+		a.cosMutateState(s, func() {
+			st.busy = ""
+			if st.tenant != cur {
+				return
+			}
+			if err != nil {
+				st.actErr = cosWLWriteErrorText(action, err)
+				return
+			}
+			switch action {
+			case "create":
+				st.form = ""
+				st.cTitle, st.cObjID, st.cOwnerUser, st.cOwnerRole, st.cRuleID = "", "", "", "", ""
+				st.note = "已新建手工工作项（写审计）"
+			case "result":
+				st.form, st.resSummary = "", ""
+				st.note = "已提交结果（写审计）"
+			case "accept":
+				st.form, st.accNotes = "", ""
+				st.note = "已记录验收（写审计）"
+			case "deliver":
+				st.form, st.delChannelRef, st.delAcceptanceID = "", "", ""
+				st.note = "已记录投递（写审计）"
+			case "wait":
+				st.form, st.waitObjID = "", ""
+				st.note = "已注册等待条件（写审计）"
+			case "wait-cancel":
+				st.note, st.waitIDToCancel = "已取消等待条件（写审计）", ""
+			case "handoff":
+				st.form, st.hoReason = "", ""
+				st.note = "已交接工作项（写审计）"
+			case "waive":
+				st.form, st.waiveReason = "", ""
+				st.note = "已豁免未履行责任（owner-only，写审计）"
+			case "close":
+				st.note = "已关单（写审计）"
+			}
+		})
+		a.update(func() {
+			if st.detailID != "" {
+				a.cosWLFetchDetail(s)
+			}
+			a.cosWLFetch(s)
+		})
+	}()
+}
+
+func cosWLWriteErrorText(action string, err error) string {
+	p := map[string]string{"create": "新建失败：", "result": "提交结果失败：", "accept": "验收失败：", "deliver": "投递失败：", "wait": "注册等待失败：", "wait-cancel": "取消失败：", "handoff": "交接失败：", "waive": "豁免失败：", "close": "关单失败："}[action]
+	if p == "" {
+		p = "操作失败："
+	}
+	return p + err.Error()
+}
+
+func (a *App) cosWLCreateSubmit(s *cosPanel) {
+	st := cosWLGetState()
+	title := strings.TrimSpace(st.cTitle)
+	if title == "" {
+		st.actErr, st.note = "新建失败：标题必填", ""
+		return
+	}
+	if len([]rune(title)) > 200 {
+		st.actErr, st.note = "新建失败：标题不超过 200 字", ""
+		return
+	}
+	svc := strings.TrimSpace(st.cServiceKey)
+	if svc == "" {
+		svc = "shengbao-manual"
+	}
+	objt := strings.TrimSpace(st.cObjType)
+	if objt == "" {
+		objt = "order"
+	}
+	st.form = ""
+	body := map[string]any{
+		"title": title, "service_key": svc, "object_type": objt, "object_id": strings.TrimSpace(st.cObjID),
+		"owner_user_id": strings.TrimSpace(st.cOwnerUser), "owner_role": strings.TrimSpace(st.cOwnerRole),
+		"rule_id": strings.TrimSpace(st.cRuleID), "source_type": "manual",
+	}
+	a.cosWLPost(s, "create", "/items", body)
+}
+
+func (a *App) cosWLDetailActionSubmit(s *cosPanel, action string) {
+	st := cosWLGetState()
+	d := st.detail
+	if d == nil {
+		return
+	}
+	id := d.ID
+	base := "/items/" + url.PathEscape(id)
+	switch action {
+	case "result":
+		sm := strings.TrimSpace(st.resSummary)
+		if sm == "" || len([]rune(sm)) > 1000 {
+			st.actErr, st.note = "提交结果失败：summary 必填且不超过 1000 字", ""
+			return
+		}
+		a.cosWLPost(s, "result", base+"/results", map[string]any{"summary": sm})
+	case "accept":
+		v := strings.TrimSpace(st.accVerdict)
+		if v == "" {
+			v = "accepted"
+		}
+		if v != "accepted" && v != "rejected" {
+			st.actErr, st.note = "验收失败：verdict 只能是 accepted/rejected", ""
+			return
+		}
+		note := strings.TrimSpace(st.accNotes)
+		if len([]rune(note)) > 1000 {
+			st.actErr, st.note = "验收失败：备注不超过 1000 字", ""
+			return
+		}
+		a.cosWLPost(s, "accept", base+"/acceptances", map[string]any{"verdict": v, "result_id": strings.TrimSpace(st.accResultID), "notes": note})
+	case "deliver":
+		ch := strings.TrimSpace(st.delChannel)
+		if ch == "" {
+			st.actErr, st.note = "投递失败：channel 必填", ""
+			return
+		}
+		a.cosWLPost(s, "deliver", base+"/deliveries", map[string]any{"channel": ch, "channel_ref": strings.TrimSpace(st.delChannelRef), "acceptance_id": strings.TrimSpace(st.delAcceptanceID)})
+	case "wait":
+		kind := strings.TrimSpace(st.waitKind)
+		if kind == "" {
+			kind = "object_state"
+		}
+		ot := strings.TrimSpace(st.waitObjType)
+		if ot == "" {
+			ot = "order_item"
+		}
+		a.cosWLPost(s, "wait", base+"/wait-conditions", map[string]any{"kind": kind, "object_type": ot, "object_id": strings.TrimSpace(st.waitObjID)})
+	case "wait-cancel":
+		if st.waitIDToCancel == "" {
+			return
+		}
+		a.cosWLPost(s, "wait-cancel", base+"/wait-conditions/"+url.PathEscape(st.waitIDToCancel)+"/cancel", map[string]any{})
+	case "handoff":
+		body := map[string]any{
+			"owner_user_id": strings.TrimSpace(st.hoOwnerUser), "owner_role": strings.TrimSpace(st.hoOwnerRole),
+			"responsible_agent_id": strings.TrimSpace(st.hoAgentID), "reason": strings.TrimSpace(st.hoReason),
+		}
+		if strings.TrimSpace(st.hoOwnerUser) == "" && strings.TrimSpace(st.hoOwnerRole) == "" && strings.TrimSpace(st.hoAgentID) == "" {
+			st.actErr, st.note = "交接失败：至少填写 owner_user_id / owner_role / responsible_agent_id 之一", ""
+			return
+		}
+		a.cosWLPost(s, "handoff", base+"/handoff", body)
+	case "waive":
+		r := strings.TrimSpace(st.waiveReason)
+		if r == "" || len([]rune(r)) > 300 {
+			st.actErr, st.note = "豁免失败：原因必填且不超过 300 字", ""
+			return
+		}
+		a.cosWLPost(s, "waive", base+"/waive-obligations", map[string]any{"reason": r})
+	case "close":
+		a.cosWLPost(s, "close", base+"/close", map[string]any{})
+	}
+}
