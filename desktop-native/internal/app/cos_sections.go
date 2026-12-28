@@ -2027,4 +2027,5 @@ func cosClearSections(s *cosPanel) {
 	cosOrderMonitorSt = nil
 	cosConfigCenterSt = nil
 	cosGroupSwapSt = nil
+	cosReconOpsSt = nil
 }

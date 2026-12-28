@@ -275,12 +275,8 @@ func (a *App) cosreconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 			head := fmt.Sprintf("对账 · 平台账 vs 系统账 · 运营对账 %d 天", len(oc.Days))
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			if cosRoleCanManageConsole(s) {
-				ui.Button(c, "控制台管理").Key(s.key("reconcile-console")).Shrink(0).
-					OnClick(func() { a.OpenCosConsoleWindow() })
-			}
 		})
-		ui.Text(c, "只读：对账处置/补漏/补录/导出/改账请到旧控制台「对账」办理；本页只展示核对结果，不改任何账。").
+		ui.Text(c, "原生对账：已支持差异处置、漏单补账预览→待审批、追价催办（fare-claims）、申诉草案、月结对账单；写操作 owner/ops 并写审计，只读核对不改账。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
@@ -305,6 +301,8 @@ func (a *App) cosreconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 				}
 				// 三、漏单补账预览 → 提交待审批（fix-preview / fix-submit）
 				a.cosReconcileFixSection(c, s, p, st)
+				// 四、处置 / 追价催办 / 申诉草案 / 月结对账单
+				a.cosReconOpsSection(c, s, p)
 			})
 		})
 	})
