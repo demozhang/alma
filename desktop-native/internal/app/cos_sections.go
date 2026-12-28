@@ -310,7 +310,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				// 按租户数据源自动裁剪（cos_avail.go）：当前分区对本租户不可用 → 一行小字提示
 				// （不再铺满屏「换到盛包」大空态）。
 				curT, _ := s.client.tenantInfo()
-				if cosAvailHiddenFor(curT, s.section) {
+				if cosSectionHiddenForMain(curT, s.section) {
 					cosEmptyLine(c, p, cosAvailHiddenHint(s.section))
 				} else {
 					switch s.section {
@@ -338,6 +338,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosapprovalcenterContent(c, s, p)
 					case cosSecSources:
 						a.cossourcesContent(c, s, p)
+					case cosSecConnectors:
+						a.cosconnectorsContent(c, s, p)
 					case cosSecVehicles:
 						a.cosvehiclesContent(c, s, p)
 					case cosSecReconcile:
@@ -435,6 +437,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecApprovalCenter, label: "审批分工"},
 		// 数据源与同步状态（2026-12-29）：只读展示插件/对象同步/批次/调度健康；写操作回旧控制台。
 		{sec: cosSecSources, label: "数据源"},
+		// 连接器与渠道（2026-12-29）：连接器状态 + 渠道原生配置/测试（owner/ops）。
+		{sec: cosSecConnectors, label: "连接器"},
 		// 车辆管理（2026-12-29）：无人车租户专属只读；盛包按可用性裁剪（platform 403）。
 		{sec: cosSecVehicles, label: "车辆"},
 		// 对账（2026-12-29）：无人车租户专属只读（平台账 vs 系统账 + 运营对账逐日）。
@@ -646,6 +650,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cosapprovalcenterEnsure(s)
 	case cosSecSources:
 		a.cossourcesEnsure(s)
+	case cosSecConnectors:
+		a.cosconnectorsEnsure(s)
 	case cosSecVehicles:
 		a.cosvehiclesEnsure(s)
 	case cosSecReconcile:
@@ -727,6 +733,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cosapprovalcenterFetch(s)
 	case cosSecSources:
 		a.cossourcesFetch(s)
+	case cosSecConnectors:
+		a.cosconnectorsFetch(s)
 	case cosSecVehicles:
 		a.cosvehiclesFetch(s)
 	case cosSecReconcile:
@@ -1900,4 +1908,5 @@ func cosClearSections(s *cosPanel) {
 	cosreconcileSt = nil
 	cosplanSt = nil
 	cosbillingSt = nil
+	cosconnectorsSt = nil
 }

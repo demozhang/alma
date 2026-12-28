@@ -77,6 +77,15 @@ func cosAvailHiddenFor(tenant, sec string) bool {
 	return av.hidden[sec]
 }
 
+// cosSectionHiddenForMain 主栏分区隐藏判定：成员与角色页永远不按“盛包专属数据源”
+// 裁剪（viewer 也可见权限矩阵；成员清单 403 在页内分段提示，不能误报租户不可用）。
+func cosSectionHiddenForMain(tenant, sec string) bool {
+	if sec == cosSecMembers {
+		return false
+	}
+	return cosAvailHiddenFor(tenant, sec)
+}
+
 // cosAvailHiddenHint 被裁后的小字提示（一行）。纯函数，测试靶。
 func cosAvailHiddenHint(sec string) string {
 	if sec == cosSecMentions {

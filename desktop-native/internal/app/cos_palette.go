@@ -42,6 +42,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		{"alerts", "异常（报警通知）", func() { a.cosEnterSection(s, cosSecAlerts) }},
 		{"rules", "业务规则（只读清单/详情）", func() { a.cosEnterRules(s, "") }},
 		{"approval-center", "审批分工与动作规则（只读）", func() { a.cosEnterSection(s, cosSecApprovalCenter) }},
+		{"connectors", "连接器与渠道（状态/配置/测试）", func() { a.cosEnterSection(s, cosSecConnectors) }},
 		{"vehicles", "车辆管理（只读）", func() { a.cosEnterSection(s, cosSecVehicles) }},
 		{"reconcile", "对账（平台账/运营对账·只读）", func() { a.cosEnterSection(s, cosSecReconcile) }},
 		{"plan", "排布表（无人车·只读）", func() { a.cosEnterSection(s, cosSecPlan) }},

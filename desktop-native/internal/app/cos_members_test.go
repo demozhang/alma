@@ -173,3 +173,25 @@ func TestCosMemberFormatters(t *testing.T) {
 		t.Errorf("empty badge = %q/%v", sl, active)
 	}
 }
+
+func TestCosMembersNeverHiddenAsTenantCapability(t *testing.T) {
+	cosAvailMu.Lock()
+	prev, had := cosAvailByTenant["TEN-MEM-TEST"]
+	cosAvailByTenant["TEN-MEM-TEST"] = &cosAvailEntry{hidden: map[string]bool{cosSecMembers: true, cosSecAlerts: true}}
+	cosAvailMu.Unlock()
+	defer func() {
+		cosAvailMu.Lock()
+		if had {
+			cosAvailByTenant["TEN-MEM-TEST"] = prev
+		} else {
+			delete(cosAvailByTenant, "TEN-MEM-TEST")
+		}
+		cosAvailMu.Unlock()
+	}()
+	if cosSectionHiddenForMain("TEN-MEM-TEST", cosSecMembers) {
+		t.Fatal("members section must never be hidden by tenant capability probe")
+	}
+	if !cosSectionHiddenForMain("TEN-MEM-TEST", cosSecAlerts) {
+		t.Fatal("other sections should still honor hidden map")
+	}
+}
