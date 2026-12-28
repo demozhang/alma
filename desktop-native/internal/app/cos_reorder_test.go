@@ -1,6 +1,9 @@
 package app
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCosReorderSentence(t *testing.T) {
 	// 与 Web 控制台「生成下单语句」同格式（slack.html openRightShengbaoOrderDraft）。
@@ -50,5 +53,19 @@ func TestCosBoardMineMatch(t *testing.T) {
 	}
 	if cosBoardMineMatch(cosBoardInstance{}, "USR-1", "x@y") {
 		t.Fatal("missing owner_account must not match (don't guess)")
+	}
+}
+
+func TestCosAlertMention(t *testing.T) {
+	got := cosAlertMentionRole("仓管/运营履约")
+	if len(got) != 2 || got[0] != "盛包仓管" || got[1] != "盛包运营履约" {
+		t.Fatalf("role map wrong: %v", got)
+	}
+	d := cosAlertMentionDraft(cosAlertRule{Rule: "R4", Title: "发货后长期未签收", Count: 3241, Owner: "运营履约"})
+	if !strings.HasPrefix(d, "@盛包运营履约 请跟进：R4 发货后长期未签收 · 命中 3241 条") {
+		t.Fatalf("draft = %q", d)
+	}
+	if d := cosAlertMentionDraft(cosAlertRule{Rule: "R6", Title: "x", Count: 1, Owner: ""}); strings.HasPrefix(d, "@") {
+		t.Fatalf("no owner must not @ anyone: %q", d)
 	}
 }
