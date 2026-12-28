@@ -209,7 +209,7 @@ func (a *App) cosBoardSyncEnsure(s *cosPanel, force bool) {
 	if s == nil || s.client == nil {
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, tname := s.client.tenantInfo()
 	if cur == "" {
 		return
 	}
@@ -240,19 +240,10 @@ func (a *App) cosBoardSyncEnsure(s *cosPanel, force bool) {
 		return
 	}
 	go func() {
-		var list struct {
-			Boards []bdBoard `json:"boards"`
-		}
-		if err := a.bdCall(bd, http.MethodGet, bdPath(), nil, &list); err != nil {
+		board, err := a.cosBoardFindTenantBoard(bd, cur, tname)
+		if err != nil {
 			a.cosBoardSyncReplace(cur, nil, err)
 			return
-		}
-		var board *bdBoard
-		for i := range list.Boards {
-			if strings.TrimSpace(list.Boards[i].Name) == cosBoardName {
-				board = &list.Boards[i]
-				break
-			}
 		}
 		if board == nil {
 			a.cosBoardSyncReplace(cur, map[string]cosBoardLinkInfo{}, nil)
@@ -346,31 +337,14 @@ func (a *App) cosSendToBoardRef(s *cosPanel, title, detail, link string, ref cos
 		body += "\n\n" + marker
 	}
 	go func() {
-		var list struct {
-			Boards []bdBoard `json:"boards"`
-		}
-		if err := a.bdCall(bd, http.MethodGet, bdPath(), nil, &list); err != nil {
+		board, err := a.cosBoardEnsureTenantBoard(bd, tenant, tname)
+		if err != nil {
 			a.cosMutateState(s, func() { s.note = "交看板失败：" + err.Error() })
 			return
 		}
-		var board *bdBoard
-		for i := range list.Boards {
-			if strings.TrimSpace(list.Boards[i].Name) == cosBoardName {
-				board = &list.Boards[i]
-				break
-			}
-		}
-		if board == nil {
-			var created struct {
-				Board bdBoard `json:"board"`
-			}
-			if err := a.bdCall(bd, http.MethodPost, bdPath(), map[string]any{
-				"name": cosBoardName, "parallel": 0,
-			}, &created); err != nil {
-				a.cosMutateState(s, func() { s.note = "建看板失败：" + err.Error() })
-				return
-			}
-			board = &created.Board
+		if board == nil || board.ID == "" {
+			a.cosMutateState(s, func() { s.note = "交看板失败：未找到/创建租户看板" })
+			return
 		}
 		// 同关联已有卡片：不重复建；把当前看板状态回写本地缓存并提示。
 		var detailOut struct {
@@ -386,7 +360,7 @@ func (a *App) cosSendToBoardRef(s *cosPanel, title, detail, link string, ref cos
 					}
 					a.cosBoardSyncSetOne(tenant, ref, info)
 					a.cosMutateState(s, func() {
-						s.note = "已在看板「" + cosBoardName + "」：" + info.Status + " · " + cd.Title
+						s.note = "已在看板「" + board.Name + "」：" + info.Status + " · " + cd.Title
 					})
 					return
 				}
@@ -425,7 +399,7 @@ func (a *App) cosSendToBoardRef(s *cosPanel, title, detail, link string, ref cos
 			label = "（" + label + "）"
 		}
 		a.cosMutateState(s, func() {
-			s.note = "已放到看板「" + cosBoardName + "」待跟进" + label + "：" + title
+			s.note = "已放到看板「" + board.Name + "」待跟进" + label + "：" + title
 		})
 	}()
 }

@@ -296,6 +296,8 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 		return
 	}
 	t, v := st.tasks, st.veh
+	// 低电量/任务延误报警（有告警才显红；无告警显示绿色正常；数据只读）。
+	a.cosOpsAlertsBanner(c, s, p)
 	// 顶部指标带（三段等高：值/副行；缺数据「—」不编）
 	vehOnline, vehCharging, vehOffline := 0, 0, 0
 	if v != nil {

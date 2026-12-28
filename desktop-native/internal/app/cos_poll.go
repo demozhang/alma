@@ -66,6 +66,17 @@ func (a *App) cosPollStart(s *cosPanel) {
 			time.Sleep(cosPollInterval)
 		}
 	}()
+	// 无人车低电量/任务延误报警：60s 一轮（比审批/待办 5 分钟更及时；
+	// 非无人车租户当轮直接跳过，不产生请求/不打扰）。
+	go func() {
+		time.Sleep(12 * time.Second)
+		for {
+			if s != nil {
+				a.cosPollOpsAlerts(s)
+			}
+			time.Sleep(60 * time.Second)
+		}
+	}()
 }
 
 // cosPollTick 一轮低频拉取：角标数据 + L2 基线对比。未登录/无租户当轮不拉。

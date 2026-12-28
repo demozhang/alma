@@ -21,9 +21,46 @@ const (
 )
 
 func (a *App) cosOpenBoardPage() {
+	s := cosMainSt
 	a.update(func() {
 		a.updRestoreMarkExplicit()
+		if s == nil || s.client == nil {
+			a.navigate(bdRoute)
+			return
+		}
+		tenant, tname := s.client.tenantInfo()
+		if tenant == "" {
+			a.navigate(bdRoute)
+			return
+		}
+		bd := a.bdSt()
+		if bd.be == nil {
+			bd.be = a.bdBackend(bd)
+		}
 		a.navigate(bdRoute)
+		if bd.be == nil {
+			s.note = "看板服务未连接（Herdr 未就绪）"
+			return
+		}
+		// 按租户选板：盛包沿用改名后的旧板；无人车/其他租户各自独立的看板，不串盛包数据。
+		go func() {
+			board, err := a.cosBoardEnsureTenantBoard(bd, tenant, tname)
+			a.update(func() {
+				if err != nil || board == nil || board.ID == "" {
+					if s != nil {
+						msg := "打开看板失败"
+						if err != nil {
+							msg += "：" + err.Error()
+						}
+						s.note = msg
+					}
+					return
+				}
+				a.bdSelectOf(bd, board.ID)
+				a.bdRefreshListOf(bd)
+				a.cosBoardSyncEnsure(s, true)
+			})
+		}()
 	})
 }
 
@@ -64,9 +101,9 @@ func (a *App) cosSendToBoard(s *cosPanel, title, detail, link string) {
 		a.cosMutateState(s, func() { s.note = "看板服务未连接（Herdr 未就绪）" })
 		return
 	}
-	tname := ""
+	tenant, tname := "", ""
 	if s.client != nil {
-		_, tname = s.client.tenantInfo()
+		tenant, tname = s.client.tenantInfo()
 	}
 	who, role := "", ""
 	if s.client != nil {
@@ -79,31 +116,14 @@ func (a *App) cosSendToBoard(s *cosPanel, title, detail, link string) {
 	}
 	body := cosBoardCardText(tname, who, role, detail, link)
 	go func() {
-		var list struct {
-			Boards []bdBoard `json:"boards"`
-		}
-		if err := a.bdCall(st, http.MethodGet, bdPath(), nil, &list); err != nil {
+		board, err := a.cosBoardEnsureTenantBoard(st, tenant, tname)
+		if err != nil {
 			a.cosMutateState(s, func() { s.note = "交看板失败：" + err.Error() })
 			return
 		}
-		var board *bdBoard
-		for i := range list.Boards {
-			if strings.TrimSpace(list.Boards[i].Name) == cosBoardName {
-				board = &list.Boards[i]
-				break
-			}
-		}
-		if board == nil {
-			var created struct {
-				Board bdBoard `json:"board"`
-			}
-			if err := a.bdCall(st, http.MethodPost, bdPath(), map[string]any{
-				"name": cosBoardName, "parallel": 0,
-			}, &created); err != nil {
-				a.cosMutateState(s, func() { s.note = "建看板失败：" + err.Error() })
-				return
-			}
-			board = &created.Board
+		if board == nil || board.ID == "" {
+			a.cosMutateState(s, func() { s.note = "交看板失败：未找到/创建租户看板" })
+			return
 		}
 		var out struct {
 			Card  *bdCard `json:"card"`
@@ -122,7 +142,7 @@ func (a *App) cosSendToBoard(s *cosPanel, title, detail, link string) {
 		a.update(func() {
 			a.bdFetchBoardOf(st)
 			a.bdRefreshListOf(st)
-			s.note = "已放到看板「" + cosBoardName + "」待办：" + title
+			s.note = "已放到看板「" + board.Name + "」待办：" + title
 		})
 	}()
 }

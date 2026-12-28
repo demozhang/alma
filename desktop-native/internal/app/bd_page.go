@@ -177,6 +177,7 @@ func (a *App) bdPage(c *ui.Context, p *theme.Palette) {
 	if g3Mounted(root) && st.probed { // entered: catch up with what changed while away
 		a.bdRefreshList()
 		a.bdFetchBoard()
+		a.cosBoardAutoSelectForTenant(st)
 		a.bdSyncIssues(st, false) // and with its issues and project
 	}
 	if !st.probed {

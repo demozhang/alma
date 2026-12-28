@@ -1496,6 +1496,7 @@ func (a *App) cosMyWorkOwner(c *ui.Context, s *cosPanel, p *theme.Palette, d *co
 
 func (a *App) cosMyWorkUnmanned(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosMyWorkData) {
 	st := cosUnmannedDailyStats(d.UnmannedTasks, d.UnmannedVeh)
+	a.cosOpsAlertsBanner(c, s, p)
 	metrics := []cosMetric{
 		{Label: "今日任务", Value: itoa(st.Total), Delta: fmt.Sprintf("完成 %d · 取消 %d", st.Completed, st.Cancelled), Hint: "今日运营 ›", OnClick: func() { a.cosEnterSection(s, cosSecBrief) }},
 		{Label: "任务完成率", Value: fmt.Sprintf("%.1f%%", st.CompletionRate), Delta: "已完成 /（总-取消）"},

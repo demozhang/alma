@@ -398,7 +398,7 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecFollow, label: "跟单"},
 		// 小诺 AI 助手中心（2026-12-28）：平台业务助手目录 + 岗位白名单只读对话 + 我的助手安装。
 		{sec: cosSecAI, label: "AI 助手"},
-		{sec: cosSecBrief, label: "今日运营"},
+		{sec: cosSecBrief, label: "今日运营", badge: cosOpsAlertsBadgeCount(s)},
 		{sec: cosSecAlerts, label: "异常", badge: ab},
 		{sec: cosSecOrders, label: "订单"},
 		{sec: cosSecKPI, label: "运营 KPI", group: "分析"},
