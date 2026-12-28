@@ -373,19 +373,7 @@ var cosNavAnalyticsOpen bool
 // 进审批双栏、2'6 去审批闭环照旧。角标口径：工作台=需要你办总数（待批+待办去重
 // 角标+未读提及）；异常=失败巡检；其余无。
 func cosNavList(s *cosPanel) []cosNavEntry {
-	todoBadge := 0
-	if s.inbox != nil {
-		todoBadge = cosTodoBadgeCount(s.inbox.Levels, s.inbox.Items)
-	}
 	mt, _ := s.client.tenantInfo()
-	unread := 0
-	if mst := cosmentionsGetState(); mst.data != nil && mst.tenant == mt {
-		ids := make([]string, 0, len(mst.data.Items))
-		for _, it := range mst.data.Items {
-			ids = append(ids, it.ID)
-		}
-		unread = cosUnreadCount(cosReadsGet().readsFor(mt), ids)
-	}
 	ab := 0
 	if st := cosalertsSt; st != nil && st.data != nil {
 		for _, n := range st.data.Wf.Notifications {
@@ -397,7 +385,7 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 	entries := []cosNavEntry{
 		// 工作台角标 = 当前账号真能批的待批 + 待办 + 未读提及（与工作台「要你办」口径一致；
 		// 不在审批分工的其他人待批不进角标，去「审批」分区看）。
-		{sec: cosSecWorkbench, label: "工作台", badge: cosWbVisibleApprovalCount(s, time.Now()) + todoBadge + unread},
+		{sec: cosSecWorkbench, label: "工作台", badge: cosWorkbenchBadgeTotal(s)},
 		{sec: cosSecBrief, label: "今日运营"},
 		{sec: cosSecAlerts, label: "异常", badge: ab},
 		{sec: cosSecOrders, label: "订单"},
@@ -460,14 +448,28 @@ func (a *App) cosSidebarNav(c *ui.Context, p *theme.Palette) {
 	if s == nil {
 		return
 	}
-	ui.Row(c).FillWidth().Shrink(0).Padding(10, 12, 4, 12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "承诺 OS").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1)
-		ui.Button(c, "返回对话").Key("cos-sb-back").Shrink(0).
+	// 上面那行 cosEntry 已经是「承诺 OS」入口（高亮），这里不再重复标题，只放分区导航头。
+	ui.Row(c).FillWidth().Shrink(0).Padding(8, 12, 2, 12).AlignItems(ui.Center).Gap(6).Children(func() {
+		ui.Text(c, "分区导航").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		ui.Button(c, "Alma 对话").Key("cos-sb-back").Shrink(0).
 			OnClick(func() { a.navigate("") })
 	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().Padding(4, 8, 10, 8).Children(func() {
 			a.cosNavListRows(c, s, p)
+			// 融合 Alma 原生能力：机器人线程 + 协作房间，直接在 COS 侧栏可达。
+			ui.Box(c).FillWidth().Height(1).Shrink(0).Background(p.Border).Margin(8, 4, 8, 4)
+			ui.Text(c, "Alma 助理").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 4, 4, 4)
+			a.cosAlmaLinkRow(c, s, p, "ask", "COS 助手", "打开本分区 COS 助手对话（Alma 线程）", cosIAsk, func() {
+				a.cosOpenCurrentAskInAlma(s)
+			})
+			a.cosAlmaLinkRow(c, s, p, "duty", "COS 值班", "打开 COS 值班机器人（Alma 会话）", cosIDuty, func() {
+				a.cosOpenDutyInAlma(s)
+			})
+			a.cosAlmaLinkRow(c, s, p, "digest", "深挖今天", "开 Alma 协作房间深挖今日摘要与 Top 报警", cosIDigest, func() {
+				a.cosEnterSection(s, cosSecWorkbench)
+				a.cosDigestStart(s)
+			})
 		})
 	})
 }
@@ -475,7 +477,7 @@ func (a *App) cosSidebarNav(c *ui.Context, p *theme.Palette) {
 func (a *App) cosNavRow(c *ui.Context, s *cosPanel, p *theme.Palette, sec, label string, badge int) {
 	active := s.section == sec
 	b := ui.ButtonBase(c.Key("cos-nav-"+sec)).FillWidth().Shrink(0).Height(30).Radius(6).Padding(0, 8).
-		AlignItems(ui.Center).Label(label).Margin(0, 0, 2, 0)
+		Gap(6).AlignItems(ui.Center).Label(label).Margin(0, 0, 2, 0)
 	fg := p.Foreground.Alpha(0.78)
 	if active {
 		fg = p.Foreground
@@ -483,13 +485,13 @@ func (a *App) cosNavRow(c *ui.Context, s *cosPanel, p *theme.Palette, sec, label
 		b.Background(rowHover(p))
 	}
 	b.Children(func() {
+		// 图标与 Alma 侧栏同一套 lucide 描边（融合 Alma 视觉语言）。
+		ui.Icon(c, cosSectionIcon(sec)).Size(14, 14).Shrink(0).TextColor(fg)
 		// Slack 式未读加粗（取经 P1）：有角标（需要你处理）的分区名加粗。
 		w := ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).TextColor(fg).MaxLines(1)
 		if badge > 0 {
 			w.FontWeight(600)
-		}
-		if badge > 0 {
-			ui.Text(c, itoa(badge)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			sbCountBadge(c, p, itoa(badge), p.MutedForeground)
 		}
 	})
 	if b.Clicked() {

@@ -86,6 +86,11 @@ func (a *App) cosEntry(c *ui.Context, p *theme.Palette) {
 		}
 		ui.Icon(c, cosIShield).Size(14, 14).Shrink(0).TextColor(fg)
 		ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+		if cosMainSt != nil {
+			if n := cosWorkbenchBadgeTotal(cosMainSt); n > 0 {
+				sbCountBadge(c, p, itoa(n), p.MutedForeground)
+			}
+		}
 	})
 	if b.Clicked() {
 		a.navigate(cosRoute)
