@@ -902,7 +902,15 @@ func (a *App) cosSystemRetentionTab(c *ui.Context, s *cosPanel, p *theme.Palette
 		if len(ex.Summary) > 0 {
 			line += " · " + cosWLCompact(ex.Summary)
 		}
-		ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+			ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+			if ex.Status == "done" {
+				ui.Button(c, "下载 zip").Key(s.key("sys-exp-dl-" + ex.ID)).Shrink(0).OnClick(func() {
+					cur, _ := s.client.tenantInfo()
+					openExternalWeb(cosBaseURL() + "/v1/tenants/" + cur + "/slack/data/exports/" + ex.ID + "/download")
+				})
+			}
+		})
 	}
 }
 

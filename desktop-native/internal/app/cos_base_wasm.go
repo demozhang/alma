@@ -18,19 +18,3 @@ func cosDefaultBaseURL() string {
 	}
 	return "http://127.0.0.1:8010"
 }
-
-// cosWebConsoleBaseURL 在 Web 构建里控制台走同一入口的同源全页（8011 /console → 8010），
-// 不再开 WebView/iframe；统一壳只有这一种跳转方式。
-func cosWebConsoleBaseURL() string {
-	return strings.TrimRight(cosDefaultBaseURL(), "/") + "/console/slack.html"
-}
-
-// cosOpenSameTabURL 在当前标签页跳转（不弹新标签、不依赖 WebView）。
-func cosOpenSameTabURL(target string) {
-	if target == "" {
-		return
-	}
-	if loc := js.Global().Get("location"); loc.Truthy() {
-		loc.Call("assign", target)
-	}
-}

@@ -49,22 +49,6 @@ func TestCosWebURLTargetMapping(t *testing.T) {
 	}
 }
 
-func TestCosConsoleDeepURL(t *testing.T) {
-	base := "http://127.0.0.1:8010/console/slack.html"
-	if got := cosConsoleDeepURL(base, "approval=APV-1", "TEN-1"); got != base+"?tenant=TEN-1#approval=APV-1" {
-		t.Fatalf("approval deep url: %q", got)
-	}
-	if got := cosConsoleDeepURL(base+"?x=1", "rule=R4", "TEN-1"); got != base+"?x=1&tenant=TEN-1#rule=R4" {
-		t.Fatalf("existing query: %q", got)
-	}
-	if got := cosConsoleDeepURL(base+"?tenant=OLD&x=1", "rule=R4", "NEW"); got != base+"?x=1&tenant=NEW#rule=R4" {
-		t.Fatalf("replace tenant: %q", got)
-	}
-	if got := cosConsoleDeepURL(base, "", ""); got != base {
-		t.Fatalf("empty: %q", got)
-	}
-}
-
 func TestCosAlmaSkillForRule(t *testing.T) {
 	if sk, ok := cosAlmaSkillForRule("R4"); !ok || sk.ID != "sop-r4-overdue-sign" {
 		t.Fatalf("R4 skill: %+v %v", sk, ok)

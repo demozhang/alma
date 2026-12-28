@@ -371,6 +371,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosSsoGroupsContent(c, s, p)
 					case cosSecOpsIntel:
 						a.cosOpsIntelContent(c, s, p)
+					case cosSecMy2FA:
+						a.cosMy2FAContent(c, s, p)
 					case cosSecVehicles:
 						a.cosvehiclesContent(c, s, p)
 					case cosSecReconcile:
@@ -504,6 +506,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecSsoGroups, label: "SSO 与用户组"},
 		// 运维与智能（2026-12-29 P3）：可观测案例、主动智能体（仅无人车）、健康度/模型用量。
 		{sec: cosSecOpsIntel, label: "运维与智能"},
+		// 我的 2FA（2026-12-29 P3）：TOTP 个人双重认证设置（所有登录用户）。
+		{sec: cosSecMy2FA, label: "我的 2FA"},
 		// 车辆管理（2026-12-29）：无人车租户专属只读；盛包按可用性裁剪（platform 403）。
 		{sec: cosSecVehicles, label: "车辆"},
 		// 对账（2026-12-29）：无人车租户专属只读（平台账 vs 系统账 + 运营对账逐日）。
@@ -777,6 +781,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		// SSO 与用户组：内容首帧按 tab 懒加载
 	case cosSecOpsIntel:
 		// 运维与智能：内容首帧按 tab 懒加载
+	case cosSecMy2FA:
+		// 我的 2FA：内容首帧加载
 	case cosSecVehicles:
 		a.cosvehiclesEnsure(s)
 	case cosSecReconcile:
@@ -894,6 +900,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		// SSO 与用户组：内容首帧按 tab 懒加载
 	case cosSecOpsIntel:
 		// 运维与智能：内容首帧按 tab 懒加载
+	case cosSecMy2FA:
+		// 我的 2FA：内容首帧加载
 	case cosSecVehicles:
 		a.cosvehiclesFetch(s)
 	case cosSecReconcile:
@@ -2089,4 +2097,5 @@ func cosClearSections(s *cosPanel) {
 	cosSysExtraSt = nil
 	cosSsoGroupsSt = nil
 	cosOpsIntelSt = nil
+	cosMy2FASt = nil
 }

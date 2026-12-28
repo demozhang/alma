@@ -260,7 +260,7 @@ func (a *App) cosProactiveDetail(c *ui.Context, s *cosPanel, p *theme.Palette, i
 				}
 			}
 		} else {
-			ui.Text(c, "该 run 仅给计数，逐条告警看控制台 / proactive run").FontSize(textXs).
+			ui.Text(c, "该 run 仅给计数，逐条告警可在原生「运维与智能」页或 proactive run 查看").FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
 	})
