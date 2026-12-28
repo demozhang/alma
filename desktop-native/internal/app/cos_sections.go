@@ -334,6 +334,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosalertsContent(c, s, p)
 					case cosSecRules:
 						a.cosrulesContent(c, s, p)
+					case cosSecApprovalCenter:
+						a.cosapprovalcenterContent(c, s, p)
 					case cosSecSources:
 						a.cossourcesContent(c, s, p)
 					case cosSecMembers:
@@ -421,6 +423,8 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecAlerts, label: "异常", badge: ab},
 		// 业务规则（2026-12-29）：审批规则只读清单+详情；写操作/完整管理深链旧控制台。
 		{sec: cosSecRules, label: "业务规则"},
+		// 审批分工（2026-12-29）：默认审批人 + 动作目录 + 分工指定人只读；改设置回旧控制台。
+		{sec: cosSecApprovalCenter, label: "审批分工"},
 		// 数据源与同步状态（2026-12-29）：只读展示插件/对象同步/批次/调度健康；写操作回旧控制台。
 		{sec: cosSecSources, label: "数据源"},
 		// 成员与角色（2026-12-29）：只读清单+权限矩阵；改角色/停用/邀请回旧控制台。
@@ -622,6 +626,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cosalertsEnsure(s)
 	case cosSecRules:
 		a.cosrulesEnsure(s)
+	case cosSecApprovalCenter:
+		a.cosapprovalcenterEnsure(s)
 	case cosSecSources:
 		a.cossourcesEnsure(s)
 	case cosSecMembers:
@@ -693,6 +699,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cosalertsFetch(s)
 	case cosSecRules:
 		a.cosrulesFetch(s)
+	case cosSecApprovalCenter:
+		a.cosapprovalcenterFetch(s)
 	case cosSecSources:
 		a.cossourcesFetch(s)
 	case cosSecMembers:
@@ -1855,4 +1863,5 @@ func cosClearSections(s *cosPanel) {
 	cosrulesSt = nil
 	cossourceSt = nil
 	cosmembersSt = nil
+	cosapprovalcenterSt = nil
 }
