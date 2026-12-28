@@ -6,3 +6,7 @@ package app
 func cosDefaultBaseURL() string {
 	return "http://127.0.0.1:8010"
 }
+
+// cosWebConsoleBaseURL / cosOpenSameTabURL 只在 Web 构建（webBuild）使用；桌面端不会走这里。
+func cosWebConsoleBaseURL() string { return cosConsoleURL() }
+func cosOpenSameTabURL(string)     {}

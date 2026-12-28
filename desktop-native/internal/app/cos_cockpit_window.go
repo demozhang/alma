@@ -75,12 +75,30 @@ func cosConsoleDeepURL(base, fragment, tenant string) string {
 }
 
 // OpenCosConsoleWindow 打开（或前置）完整 COS 控制台窗口（无上下文）。
-func (a *App) OpenCosConsoleWindow() { a.OpenCosConsoleAt("", "") }
+func (a *App) OpenCosConsoleWindow() {
+	if cosMainSt != nil && cosMainSt.client != nil {
+		if tid, _ := cosMainSt.client.tenantInfo(); tid != "" {
+			a.OpenCosConsoleAt("", tid)
+			return
+		}
+	}
+	a.OpenCosConsoleAt("", "")
+}
 
 // OpenCosConsoleAt 打开（或前置）完整 COS 控制台并定位到上下文：
 // fragment 例 "approval=APV-…" / "rule=R4"；tenant 非空会拼 ?tenant= 让控制台选对租户。
+// Web 构建（8011 统一入口）不能开 WebView 独立窗：改为同标签全页跳转
+// /console/slack.html?tenant=<tid>#<fragment>（一个入口、两个模式，不用 iframe）。
 func (a *App) OpenCosConsoleAt(fragment, tenant string) {
-	target := cosConsoleDeepURL(cosConsoleURL(), fragment, tenant)
+	base := cosConsoleURL()
+	if webBuild {
+		base = cosWebConsoleBaseURL()
+	}
+	target := cosConsoleDeepURL(base, fragment, tenant)
+	if webBuild {
+		cosOpenSameTabURL(target)
+		return
+	}
 	if cosConsoleWin != nil && cosConsoleView != nil {
 		cosConsoleWin.Show()
 		cosConsoleWin.Focus()
