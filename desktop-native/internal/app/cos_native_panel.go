@@ -124,13 +124,15 @@ type cosClient struct {
 	// tenantSaved/tenantFallbk（切片 2'4 任务 A 租户持久化）：启动时从会话文件
 	// 读到的上次租户，whoami 复核后仍在可访问列表里就用它（不再回第一个）；
 	// 不在就如实回落第一个并由调用方提示一次，不静默。
-	tenantSaved  string
-	tenantFallbk bool
-	userID       string // /auth/me user.id（「我的任务」按 owner_account 对账号）
-	userName     string // display_name
-	role         string // owner / ops / viewer
-	roleLabel    string // 角色中文名（自定义系统角色优先：财务经理/运营经理…；后端 /auth/me role_label）
-	platform     bool   // tenant_id 为空 = 平台管理员（上帝视角）
+	tenantSaved   string
+	tenantFallbk  bool
+	userID        string               // /auth/me user.id（「我的任务」按 owner_account 对账号）
+	userName      string               // display_name
+	role          string               // owner / ops / viewer
+	roleLabel     string               // 角色中文名（自定义系统角色优先：财务经理/运营经理…；后端 /auth/me role_label）
+	platform      bool                 // tenant_id 为空 = 平台管理员（上帝视角）
+	apprCfg       *cosApprovalSettings // 审批设置缓存（按租户；见 cos_approval_policy.go）
+	apprCfgTenant string
 }
 
 func cosBaseURL() string {
@@ -732,6 +734,10 @@ func (a *App) cosApprovalCard(c *ui.Context, s *cosPanel, ap cosApproval, p *the
 			ui.Text(c, "只读账号 · 仅查看").FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
 			return
 		}
+		if s.client != nil && !s.client.cosCanDecideApproval(ap) {
+			ui.Text(c, "不在你的审批分工 · 仅查看").FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
+			return
+		}
 		// 理由可编辑：默认回落 s.origin+批准/驳回，空=默认；Key 构造前设。
 		if !expired {
 			ui.TextInput(c.Key(s.key("appr-reason-"+ap.ID)), cosApprReason(s, ap)).FillWidth().
@@ -810,6 +816,7 @@ func (a *App) cosRefresh(s *cosPanel) {
 // cosFetchInto 拉待批列表写进状态（调用方已置 loading，在主线程回调里清）。
 func (a *App) cosFetchInto(s *cosPanel) {
 	want, _ := s.client.tenantInfo() // 租户守卫：切走后旧结果不回写
+	s.client.fetchApprovalSettings()
 	list, err := s.client.pending()
 	a.cosMutateState(s, func() {
 		if cur, _ := s.client.tenantInfo(); cur != want {

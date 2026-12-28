@@ -578,6 +578,7 @@ func (a *App) cosRefreshMain(s *cosPanel) {
 	a.cosRefreshSectionData(s)
 	go func() {
 		want, _ := s.client.tenantInfo() // 租户守卫：切走后旧结果不回写
+		s.client.fetchApprovalSettings()
 		list, err1 := s.client.pending()
 		in, err2 := s.client.inbox()
 		var bf *cosBrief
@@ -990,6 +991,10 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 		}
 		if s.client != nil && !s.client.cosCanDecide() {
 			ui.Text(c, "只读账号 · 仅查看").FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
+			return
+		}
+		if s.client != nil && !s.client.cosCanDecideApproval(*ap) {
+			ui.Text(c, "不在你的审批分工 · 仅查看").FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
 			return
 		}
 		// 理由可编辑（默认回落 s.origin+批准/驳回；空=默认）；Key 构造前设。

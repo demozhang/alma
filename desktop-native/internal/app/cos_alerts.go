@@ -56,6 +56,20 @@ type cosAlertRule struct {
 	Count    int    `json:"count"`
 	Owner    string `json:"owner"`
 	Action   string `json:"action"`
+	// Samples 只有非订单级规则（R6/R12/R14/R15）在客户端展示用；订单级规则仍走「看订单」。
+	Samples []cosAlertSample `json:"samples"`
+}
+
+// cosAlertSample 是 alert.samples 的最小投影（R12 应收 / R14 客户档案 / R15 对账行）。
+type cosAlertSample struct {
+	ExternalID  string `json:"external_id"`
+	ObjectType  string `json:"object_type"`
+	Customer    string `json:"customer"`
+	Goods       string `json:"goods"`
+	Status      string `json:"status"`
+	Reason      string `json:"reason"`
+	OrderNo     string `json:"order_no"`
+	BusinessDay string `json:"business_date"`
 }
 
 // cosAlertsResp 是 alerts 端点响应（本分区只用 alerts/counts/generated_at）。
@@ -405,6 +419,33 @@ func (a *App) cosAlertsSectionHead(c *ui.Context, p *theme.Palette, label string
 		Margin(8, 0, 4, 0)
 }
 
+// cosRuleHasOrderRows 规则命中是否能落到「看订单」下钻（按 order-progress 的 rule_hits）。
+// R6（同步健康）/ R12（应收）/ R13（售后）/ R14（客户档案）/ R15（对账行）不是订单级命中，
+// 不看订单，改展示 samples 只读样例（不硬塞 0 行空表）。
+func cosRuleHasOrderRows(rule string) bool {
+	switch strings.TrimSpace(rule) {
+	case "R1", "R2", "R3", "R4", "R5", "R7", "R8", "R9", "R10", "R11":
+		return true
+	}
+	return false
+}
+
+// cosAlertSampleLine 把一条 sample 拼成一行可读摘要（短截断，不编缺字段）。
+func cosAlertSampleLine(sp cosAlertSample) string {
+	parts := make([]string, 0, 5)
+	for _, v := range []string{sp.ExternalID, sp.Customer, sp.Goods, sp.Status, sp.Reason} {
+		if s := strings.TrimSpace(v); s != "" {
+			parts = append(parts, s)
+		}
+	}
+	line := strings.Join(parts, " · ")
+	rs := []rune(line)
+	if len(rs) > 120 {
+		return string(rs[:120]) + "…"
+	}
+	return line
+}
+
 func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r cosAlertRule) {
 	// 严重度语义色徽标（词汇表：error=红 / warn=琥珀 / 其余灰）。
 	label, ink := "提示", p.MutedForeground
@@ -451,11 +492,30 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 				}
 			}
 		}
+		// 非订单级规则（R6/R12/R14/R15）：直接列前 4 条只读样例，不画「看订单」（订单命中为空）。
+		if !cosRuleHasOrderRows(r.Rule) {
+			shown := 0
+			for _, sp := range r.Samples {
+				if line := cosAlertSampleLine(sp); line != "" {
+					ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+					shown++
+					if shown >= 4 {
+						break
+					}
+				}
+			}
+			if r.Count > shown && shown > 0 {
+				ui.Text(c, fmt.Sprintf("… 另 %d 条（共 %d 条）", r.Count-shown, r.Count)).
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+			}
+		}
 		// 行4：右下小钮（常显）：看订单 ▾（命中该规则的订单下钻，前端筛）+ 建议调整
 		// （规则提案，走既有审批线）+ 去处理（R4/R5 跳订单）。
 		ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Justify(ui.End).Children(func() {
 			a.cosAlertMentionBtn(c, s, p, r)
-			a.cosRuleOrdersBtn(c, s, p, r.Rule)
+			if cosRuleHasOrderRows(r.Rule) {
+				a.cosRuleOrdersBtn(c, s, p, r.Rule)
+			}
 			a.cosSuggestBtn(c, s, p, "alert-"+r.Rule, r.Rule, r.Rule+" "+r.Title)
 			if jump := cosAskRuleJump(r.Rule); jump != "" {
 				jb := ui.ButtonBase(c.Key(s.key("alerts-jump-" + r.Rule))).Shrink(0).Label("去处理")
