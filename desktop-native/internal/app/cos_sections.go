@@ -474,6 +474,12 @@ func (a *App) cosSidebarNav(c *ui.Context, p *theme.Palette) {
 				a.cosEnterSection(s, cosSecWorkbench)
 				a.cosDigestStart(s)
 			})
+			a.cosAlmaLinkRow(c, s, p, "board", "看板", "打开看板（把事项交给 Agent 长期跟踪）", cosIBoard, func() {
+				a.cosOpenBoardPage()
+			})
+			a.cosAlmaLinkRow(c, s, p, "legion", "军团", "打开军团（项目工作区里多 Agent 并行）", cosILegion, func() {
+				a.cosOpenLegionPage()
+			})
 		})
 	})
 }

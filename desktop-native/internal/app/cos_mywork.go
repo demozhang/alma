@@ -755,22 +755,7 @@ func (a *App) cosMyWorkPersonal(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 			ui.Text(c, "暂无重点订单（报警样例为空）。").FontSize(textXs).TextColor(p.MutedForeground)
 		} else {
 			for _, o := range orders {
-				parts := []string{}
-				if o.OrderNo != "" {
-					parts = append(parts, o.OrderNo)
-				}
-				if o.Customer != "" {
-					parts = append(parts, o.Customer)
-				}
-				if o.Rule != "" {
-					parts = append(parts, o.Rule)
-				}
-				if o.Reason != "" {
-					parts = append(parts, o.Reason)
-				} else if o.Status != "" {
-					parts = append(parts, o.Status)
-				}
-				ui.Text(c, "· "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				a.cosFocusOrderRow(c, s, p, o)
 			}
 			custs := cosWorkFocusCustomers(orders, 5)
 			if len(custs) > 0 {
@@ -925,22 +910,7 @@ func (a *App) cosMyWorkOwner(c *ui.Context, s *cosPanel, p *theme.Palette, d *co
 			ui.Text(c, "暂无重点订单样例（报警/任务样例为空）。").FontSize(textXs).TextColor(p.MutedForeground)
 		} else {
 			for _, o := range orders {
-				parts := []string{}
-				if o.OrderNo != "" {
-					parts = append(parts, o.OrderNo)
-				}
-				if o.Customer != "" {
-					parts = append(parts, o.Customer)
-				}
-				if o.Rule != "" {
-					parts = append(parts, o.Rule)
-				}
-				if o.Reason != "" {
-					parts = append(parts, o.Reason)
-				} else if o.Stage != "" {
-					parts = append(parts, o.Stage)
-				}
-				ui.Text(c, "· "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				a.cosFocusOrderRow(c, s, p, o)
 			}
 			if custs := cosWorkFocusCustomers(orders, 6); len(custs) > 0 {
 				names := make([]string, 0, len(custs))
