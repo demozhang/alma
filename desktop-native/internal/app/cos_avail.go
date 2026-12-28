@@ -119,63 +119,93 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 		return
 	}
 	go func() {
+		// 并发探测（9 组并行；原串行 12~17s → 缩短到最慢单请求级别），
+		// 每组返回需要隐藏的 key，主 goroutine 汇总后处理依赖关系。
+		ch := make(chan []string, 9)
+		probe := func(fn func() []string) {
+			go func() { ch <- fn() }()
+		}
+		probe(func() []string {
+			out := []string{}
+			if _, err := s.client.brief(); cosAvailHiddenByErr(err) {
+				// 今日运营两态（无人车版）：盛包专属 brief 404 但 platform/tasks 可用 → 不裁。
+				if _, uerr := s.client.platformTasks(); cosAvailHiddenByErr(uerr) {
+					out = append(out, cosSecBrief)
+				}
+			}
+			return out
+		})
+		probe(func() []string {
+			if _, err := s.client.kpi(); cosAvailHiddenByErr(err) {
+				return []string{cosSecKPI}
+			}
+			return nil
+		})
+		probe(func() []string {
+			if _, err := s.client.orderLifecycle(); cosAvailHiddenByErr(err) {
+				return []string{cosSecOrders}
+			}
+			return nil
+		})
+		probe(func() []string {
+			if _, err := s.client.cosAlerts(); cosAvailHiddenByErr(err) {
+				return []string{cosSecAlerts}
+			}
+			return nil
+		})
+		probe(func() []string {
+			if _, err := s.client.mentions(100); cosAvailHiddenByErr(err) {
+				return []string{cosSecMentions}
+			}
+			return nil
+		})
+		probe(func() []string {
+			if _, err := s.client.intentUnloadPreview(cosUnloadProbePlate); cosAvailUnloadHidden(err) {
+				return []string{cosAvailKeyUnload}
+			}
+			return nil
+		})
+		probe(func() []string {
+			if err := s.client.platformVehiclesAvailableProbe(); cosAvailHiddenByErr(err) {
+				return []string{cosSecVehicles}
+			}
+			return nil
+		})
+		probe(func() []string {
+			if err := s.client.cosReconcileAvailableProbe(); cosAvailHiddenByErr(err) {
+				return []string{cosSecReconcile}
+			}
+			return nil
+		})
+		probe(func() []string {
+			if err := s.client.platformPlanTasksAvailableProbe(); cosAvailHiddenByErr(err) {
+				return []string{cosSecPlan}
+			}
+			return nil
+		})
 		hidden := map[string]bool{}
-		if _, err := s.client.brief(); cosAvailHiddenByErr(err) {
-			// 今日运营两态（无人车版，cos_unmanned_brief.go）：盛包专属 brief 404 但
-			// platform/tasks 可用（无人车租户）→ 不裁，显示无人车版；两者都不可用才裁。
-			if _, uerr := s.client.platformTasks(); cosAvailHiddenByErr(uerr) {
-				hidden[cosSecBrief] = true
+		for i := 0; i < 9; i++ {
+			for _, k := range <-ch {
+				hidden[k] = true
 			}
 		}
-		if _, err := s.client.kpi(); cosAvailHiddenByErr(err) {
-			hidden[cosSecKPI] = true
-		}
-		// 订单监控与运营 KPI 同属盛包 waylink 插件：KPI 不可用则一并隐藏，不再额外发探针。
+		// 依赖关系（不再发重复探针）
 		if hidden[cosSecKPI] {
 			hidden[cosSecOrderMonitor] = true
 		}
-		if _, err := s.client.orderLifecycle(); cosAvailHiddenByErr(err) {
-			hidden[cosSecOrders] = true
-		}
-		if _, err := s.client.cosAlerts(); cosAvailHiddenByErr(err) {
-			hidden[cosSecAlerts] = true
-		}
-		// 流程看板与报警通知同数据源（app-plugins/shengbao-waylink/workflows）：
-		// alerts 被裁则看板同裁，不再重复探一次。
 		if hidden[cosSecAlerts] {
 			hidden[cosSecBoard] = true
-			hidden[cosSecRules] = true // 业务规则与报警同数据源（盛包插件专属）
+			hidden[cosSecRules] = true
 		}
-		if _, err := s.client.mentions(100); cosAvailHiddenByErr(err) {
-			hidden[cosSecMentions] = true
+		if hidden[cosSecReconcile] {
+			hidden[cosSecBilling] = true
 		}
-		// 卸货确认（trip.unload）：盛包 403 FEATURE_NOT_AVAILABLE → 隐藏入口按钮；
-		// 无人车 200 → 显示（cosAvailUnloadHidden 走同一三态规则）。
-		if _, err := s.client.intentUnloadPreview(cosUnloadProbePlate); cosAvailUnloadHidden(err) {
-			hidden[cosAvailKeyUnload] = true
-		}
-		// 车辆管理（platform/vehicles）：只无人车租户有；盛包 403 隐藏导航。
-		if err := s.client.platformVehiclesAvailableProbe(); cosAvailHiddenByErr(err) {
-			hidden[cosSecVehicles] = true
-		}
-		// 对账（reconcile/platform-compare）：只无人车租户有；盛包 403 隐藏导航。
-		if err := s.client.cosReconcileAvailableProbe(); cosAvailHiddenByErr(err) {
-			hidden[cosSecReconcile] = true
-		}
-		// 线路车效（platform/vehicle-ops-report）：只无人车租户有；与车辆管理同一租户闸，
-		// 车辆管理已隐藏时直接跟随隐藏，不再对盛包多发一次 403 探针。
+		// 线路车效与车辆管理同一租户闸：车辆隐藏则跟随隐藏（盛包不再发 403 探针）；
+		// 仅无人车租户需补一次 vehicle-ops-report 探针。
 		if hidden[cosSecVehicles] {
 			hidden[cosSecVehicleOps] = true
 		} else if err := s.client.cosVehicleOpsAvailableProbe(); cosAvailHiddenByErr(err) {
 			hidden[cosSecVehicleOps] = true
-		}
-		// 排布表（platform/plan-tasks）：只无人车租户有；盛包 403 隐藏导航。
-		if err := s.client.platformPlanTasksAvailableProbe(); cosAvailHiddenByErr(err) {
-			hidden[cosSecPlan] = true
-		}
-		// 计费随对账/无人车数据源裁剪（盛包无平台对账数据源，不显示计费页）。
-		if hidden[cosSecReconcile] {
-			hidden[cosSecBilling] = true
 		}
 		a.cosMutateState(s, func() {
 			cosAvailMu.Lock()
