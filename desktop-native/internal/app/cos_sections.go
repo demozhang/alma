@@ -300,7 +300,17 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 							it := m.Item(t.Name).Checked(t.ID == curID)
 							if it.Chosen() {
 								picked := t
+								if cosWebMode() && s.client.platform {
+									cosWebWriteCookie(cosAlmaTenantCookie, picked.ID, 28800)
+									cosWebNavigate("/")
+									return
+								}
 								a.cosSetTenant(s, picked)
+							}
+						}
+						if cosWebMode() && s.client.platform {
+							if m.Item("全部租户…").Chosen() {
+								cosWebNavigate("/alma-tenant-select")
 							}
 						}
 					})

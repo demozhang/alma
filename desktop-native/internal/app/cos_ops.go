@@ -827,22 +827,37 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 // ① 到站待卸 · 确认卸货
 func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPlatformTasks) {
 	st := cosOpsGet()
-	ui.Text(c, "① 装卸确认 · 到站待卸").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(8, 0, 0, 0)
 	if t == nil {
 		ui.Text(c, "任务数据未加载").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		return
 	}
 	ts := cosOpsUnloadTargets(t.Items)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(10, 0, 4, 0).Children(func() {
+		ui.Text(c, "① 装卸确认 · 到站待卸").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
+		ui.Text(c, fmt.Sprintf("%d 条", len(ts))).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).
+			Padding(2, 8).Radius(999).Border(1, p.Border.Alpha(0.75)).Background(p.Muted.Alpha(0.3))
+	})
 	if len(ts) == 0 {
-		ui.Text(c, "当前没有到站待卸任务（arrived 且未卸货 = 0）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
-	} else {
-		for _, tk := range ts[:min(len(ts), 12)] {
-			tk := tk
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-				ui.Text(c, orDash(tk.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-				ui.Text(c, orDash(tk.PlateNo)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-				ui.Text(c, orDash(tk.Origin)+" → "+orDash(tk.Dest)).FontSize(textXs).TextColor(p.MutedForeground).
-					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		ui.Text(c, "当前没有到站待卸任务（arrived 且未卸货 = 0）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		return
+	}
+	for _, tk := range ts[:min(len(ts), 12)] {
+		tk := tk
+		ui.Column(c.Key(s.key(fmt.Sprintf("ops-unload-row-%d", tk.TaskID)))).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).
+			Radius(radiusSm).Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+						ui.Text(c, orDash(tk.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+						ui.Text(c, orDash(tk.PlateNo)).FontSize(textXs).TextColor(p.MutedForeground).
+							Padding(1, 6).Radius(999).Border(1, p.Border.Alpha(0.7)).Shrink(0).MaxLines(1)
+					})
+					route := orDash(tk.Origin) + " → " + orDash(tk.Dest)
+					if tk.ArrivedAt != "" {
+						route += " · 到站 " + cosalertsTime(tk.ArrivedAt)
+					}
+					ui.Text(c, route).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+				})
 				if st.unloadBusy == tk.TaskID {
 					ui.Spinner(c).FontSize(textXs)
 					return
@@ -851,7 +866,7 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				if st.unloadConfirmID == tk.TaskID {
 					label = "再点确认"
 				}
-				b := ui.PrimaryButton(c, label).Key(s.key(fmt.Sprintf("ops-unload-%d", tk.TaskID))).Shrink(0)
+				b := ui.PrimaryButton(c, label).Key(s.key(fmt.Sprintf("ops-unload-%d", tk.TaskID))).Shrink(0).Height(28).Radius(6).Padding(0, 10)
 				if b.Clicked() {
 					st.msg = ""
 					if st.unloadConfirmID == tk.TaskID {
@@ -861,17 +876,16 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					}
 				}
 			})
-		}
-		if len(ts) > 12 {
-			ui.Text(c, fmt.Sprintf("（仅列前 12 条，共 %d 条待卸）", len(ts))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
-		}
+		})
+	}
+	if len(ts) > 12 {
+		ui.Text(c, fmt.Sprintf("（仅列前 12 条，共 %d 条待卸）", len(ts))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 	}
 }
 
 // ② 排车 / 派车（今日排班）
 func (a *App) cosOpsBoardSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosOpsGet()
-	ui.Text(c, "② 排车 / 派车 · 今日排班").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 0, 0)
 	if st.loading {
 		ui.Spinner(c).FontSize(textXs)
 		ui.Text(c, "读取今日排班…").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
@@ -898,15 +912,18 @@ func (a *App) cosOpsBoardSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if v := cosOpsCountInt(bd.Counts, "total"); v > 0 {
 		total = v
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
-		ui.Text(c, fmt.Sprintf("今日排班 %d 趟 · 未派车 %d · 有车 %d 台", total, unassigned, len(groups)-boolInt(unassignedGroup >= 0))).
-			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 2, 0).Children(func() {
+		ui.Text(c, "② 排车 / 派车 · 今日排班").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
 		lbl := "只看待派"
 		if st.filter == "unassigned" {
 			lbl = "看全部"
 		}
-		fb := ui.ButtonBase(c.Key(s.key("ops-filter"))).Shrink(0).Label(lbl)
-		fb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
+		fb := ui.ButtonBase(c.Key(s.key("ops-filter"))).Shrink(0).Height(26).Radius(6).Padding(0, 9).
+			Border(1, p.Border.Alpha(0.7)).Label(lbl)
+		if fb.Hovered() {
+			fb.Background(rowHover(p))
+		}
+		fb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
 		if fb.Clicked() {
 			if st.filter == "unassigned" {
 				st.filter = "all"
@@ -915,6 +932,16 @@ func (a *App) cosOpsBoardSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 			st.showAllGroups = false
 		}
+	})
+	ui.Row(c).FillWidth().Wrap().Gap(8).Margin(0, 0, 4, 0).Children(func() {
+		cosStatTile(c, p, "今日排班", fmt.Sprintf("%d 趟", total), ui.Color{})
+		cosStatTile(c, p, "未派车", fmt.Sprintf("%d 趟", unassigned), func() ui.Color {
+			if unassigned > 0 {
+				return cvIndAmber(p)
+			}
+			return ui.Color{}
+		}())
+		cosStatTile(c, p, "有车", fmt.Sprintf("%d 台", len(groups)-boolInt(unassignedGroup >= 0)), ui.Color{})
 	})
 	if st.day == "" && bd.Day != "" {
 		st.day = bd.Day
@@ -956,68 +983,89 @@ func boolInt(b bool) int {
 }
 
 func (a *App) cosOpsGroupBlock(c *ui.Context, s *cosPanel, p *theme.Palette, g cosOpsGroup) {
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
-		name := g.VehiclePlate
-		if name == "" {
-			name = g.VehicleCode
-		}
-		if g.Unassigned || name == "" {
-			name = "待派（未排车）"
-		}
-		ui.Text(c, "🚚 "+name).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-		meta := fmt.Sprintf("%d 趟", len(g.Tasks))
-		if g.BatteryPct != nil {
-			meta += " · 电量 " + cosOpsPct(g.BatteryPct)
-		}
-		if g.VehicleStatus != "" {
-			meta += " · " + g.VehicleStatus
-		}
-		ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		if !g.Unassigned && g.VehicleCode != "" {
-			sb := ui.ButtonBase(c.Key(s.key("ops-swap-start-" + g.VehicleCode))).Shrink(0).Label("整组换车")
-			sb.Children(func() { ui.Text(c, "整组换车").FontSize(textXs).TextColor(p.Primary) })
-			if sb.Clicked() {
-				a.cosOpsStartSwap(s, g)
+	plate := g.VehiclePlate
+	if plate == "" {
+		plate = g.VehicleCode
+	}
+	unassigned := g.Unassigned || plate == ""
+	if unassigned {
+		plate = "待派（未排车）"
+	}
+	ui.Column(c.Key(s.key("ops-group-"+g.VehicleCode+plate))).FillWidth().Padding(10).Margin(0, 0, 8, 0).
+		Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, "🚚 "+plate).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+			ui.Text(c, fmt.Sprintf("%d 趟", len(g.Tasks))).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).
+				Padding(1, 7).Radius(999).Border(1, p.Border.Alpha(0.7)).Shrink(0)
+			if g.BatteryPct != nil {
+				ink := p.MutedForeground
+				if *g.BatteryPct < 20 {
+					ink = p.Destructive
+				}
+				ui.Text(c, "电量 "+cosOpsPct(g.BatteryPct)).FontSize(textXs).TextColor(ink).Shrink(0)
 			}
-		}
-	})
-	for _, r := range g.Tasks {
-		r := r
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
-			ui.Text(c, orDash(r.TaskNo)).FontSize(textXs).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-			line := orDash(r.OriginName)
-			if line == "—" {
-				line = orDash(r.Origin)
+			if g.VehicleStatus != "" {
+				g2Badge(c, g.VehicleStatus, p.MutedForeground, ui.Color{}, p.Border)
 			}
-			dest := orDash(r.DestName)
-			if dest == "—" {
-				dest = orDash(r.Dest)
-			}
-			ui.Text(c, line+" → "+dest).FontSize(textXs).TextColor(p.MutedForeground).
-				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			if r.PlannedDepartAt != "" {
-				ui.Text(c, cosalertsTime(r.PlannedDepartAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-			}
-			lbl := "派车"
-			if strings.TrimSpace(r.VehicleCode) != "" {
-				lbl = "改车"
-			}
-			pb := ui.ButtonBase(c.Key(s.key(fmt.Sprintf("ops-pick-%d", r.TaskID)))).Shrink(0).Label(lbl)
-			pb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
-			if pb.Clicked() {
-				st := cosOpsGet()
-				if st.pickTaskID == r.TaskID {
-					st.pickTaskID, st.pickTaskNo, st.pickCand, st.cands = 0, "", nil, nil
-				} else {
-					curPlate := r.VehiclePlate
-					if curPlate == "" {
-						curPlate = r.VehicleCode
-					}
-					a.cosOpsOpenPicker(s, r.TaskID, r.TaskNo, curPlate)
+			ui.Box(c).Grow(1)
+			if !unassigned && g.VehicleCode != "" {
+				sb := ui.ButtonBase(c.Key(s.key("ops-swap-start-"+g.VehicleCode))).Shrink(0).Height(26).Radius(6).
+					Padding(0, 9).Border(1, p.Border.Alpha(0.7)).Label("整组换车")
+				if sb.Hovered() {
+					sb.Background(rowHover(p))
+				}
+				sb.Children(func() { ui.Text(c, "整组换车").FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+				if sb.Clicked() {
+					a.cosOpsStartSwap(s, g)
 				}
 			}
 		})
-	}
+		for _, r := range g.Tasks {
+			r := r
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(5, 0, 0, 0).Padding(6, 8).
+				Radius(radiusSm).Background(p.Muted.Alpha(0.28)).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+					ui.Text(c, orDash(r.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+					line := orDash(r.OriginName)
+					if line == "—" {
+						line = orDash(r.Origin)
+					}
+					dest := orDash(r.DestName)
+					if dest == "—" {
+						dest = orDash(r.Dest)
+					}
+					if r.PlannedDepartAt != "" {
+						ui.Text(c, line+" → "+dest+" · "+cosalertsTime(r.PlannedDepartAt)).FontSize(textXs).TextColor(p.MutedForeground).
+							MaxLines(1).Ellipsis("…")
+					} else {
+						ui.Text(c, line+" → "+dest).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+					}
+				})
+				lbl := "派车"
+				if strings.TrimSpace(r.VehicleCode) != "" {
+					lbl = "改车"
+				}
+				pb := ui.ButtonBase(c.Key(s.key(fmt.Sprintf("ops-pick-%d", r.TaskID)))).Shrink(0).Height(26).Radius(6).
+					Padding(0, 9).Border(1, p.Border.Alpha(0.7)).Label(lbl)
+				if pb.Hovered() {
+					pb.Background(rowHover(p))
+				}
+				pb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+				if pb.Clicked() {
+					st := cosOpsGet()
+					if st.pickTaskID == r.TaskID {
+						st.pickTaskID, st.pickTaskNo, st.pickCand, st.cands = 0, "", nil, nil
+					} else {
+						curPlate := r.VehiclePlate
+						if curPlate == "" {
+							curPlate = r.VehicleCode
+						}
+						a.cosOpsOpenPicker(s, r.TaskID, r.TaskNo, curPlate)
+					}
+				}
+			})
+		}
+	})
 }
 
 // 派车 / 改车候选车选择块（内联在排班区上方）
@@ -1265,16 +1313,22 @@ func (a *App) cosOpsSwapSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 // ④ 实时单 · 装货确认
 func (a *App) cosOpsRealtimeSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosOpsGet()
-	ui.Text(c, "④ 装卸确认 · 实时单装货确认").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 0, 0)
 	if st.rtErr != "" {
 		ui.Text(c, "实时单读取失败："+st.rtErr).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
 		return
 	}
+	ms := cosOpsMatchedRealtime(st.rtOrders)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(10, 0, 4, 0).Children(func() {
+		ui.Text(c, "③ 装卸确认 · 实时单装货确认").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
+		if st.rtLoaded {
+			ui.Text(c, fmt.Sprintf("%d 条", len(ms))).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).
+				Padding(2, 8).Radius(999).Border(1, p.Border.Alpha(0.75)).Background(p.Muted.Alpha(0.3))
+		}
+	})
 	if !st.rtLoaded {
 		ui.Text(c, "（未读取到实时单）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		return
 	}
-	ms := cosOpsMatchedRealtime(st.rtOrders)
 	if len(ms) == 0 {
 		ui.Text(c, fmt.Sprintf("当前没有待装货的实时单（最近 %d 单里 matched = 0）", len(st.rtOrders))).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
@@ -1282,28 +1336,36 @@ func (a *App) cosOpsRealtimeSection(c *ui.Context, s *cosPanel, p *theme.Palette
 	}
 	for _, o := range ms[:min(len(ms), 8)] {
 		o := o
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-			ui.Text(c, orDash(o.OrderNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-			ui.Text(c, orDash(o.MatchedPlate)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-			ui.Text(c, orDash(o.PickupName)+" → "+orDash(o.DropoffName)).FontSize(textXs).TextColor(p.MutedForeground).
-				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			if st.rtBusy == o.ID {
-				ui.Spinner(c).FontSize(textXs)
-				return
-			}
-			lbl := "确认装货"
-			if st.rtConfirmID == o.ID {
-				lbl = "再点确认"
-			}
-			b := ui.PrimaryButton(c, lbl).Key(s.key(fmt.Sprintf("ops-load-%d", o.ID))).Shrink(0)
-			if b.Clicked() {
-				st.msg = ""
-				if st.rtConfirmID == o.ID {
-					a.cosOpsConfirmLoad(s, o.ID, o.OrderNo)
-				} else {
-					st.rtConfirmID = o.ID
+		ui.Column(c.Key(s.key(fmt.Sprintf("ops-load-row-%d", o.ID)))).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).
+			Radius(radiusSm).Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+						ui.Text(c, orDash(o.OrderNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+						ui.Text(c, orDash(o.MatchedPlate)).FontSize(textXs).TextColor(p.MutedForeground).
+							Padding(1, 6).Radius(999).Border(1, p.Border.Alpha(0.7)).Shrink(0).MaxLines(1)
+					})
+					ui.Text(c, orDash(o.PickupName)+" → "+orDash(o.DropoffName)).FontSize(textXs).TextColor(p.MutedForeground).
+						MaxLines(1).Ellipsis("…")
+				})
+				if st.rtBusy == o.ID {
+					ui.Spinner(c).FontSize(textXs)
+					return
 				}
-			}
+				lbl := "确认装货"
+				if st.rtConfirmID == o.ID {
+					lbl = "再点确认"
+				}
+				b := ui.PrimaryButton(c, lbl).Key(s.key(fmt.Sprintf("ops-load-%d", o.ID))).Shrink(0).Height(28).Radius(6).Padding(0, 10)
+				if b.Clicked() {
+					st.msg = ""
+					if st.rtConfirmID == o.ID {
+						a.cosOpsConfirmLoad(s, o.ID, o.OrderNo)
+					} else {
+						st.rtConfirmID = o.ID
+					}
+				}
+			})
 		})
 	}
 }

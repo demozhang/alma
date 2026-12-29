@@ -456,7 +456,9 @@ func (a *App) cosMyWorkFetch(s *cosPanel, sig string) (*cosMyWorkData, error) {
 		d.Inbox = in
 	}
 
-	// 无人车：按租户名识别（无人车运营台账 / 旧演示）；每日运营指标。
+	// 无人车：按租户名识别（无人车运营台账 / 旧演示）；名称缺失/改名时再以
+	// platform/tasks 可用性兜底（uvd 200 / 盛包 403），避免顶栏租户名没加载到就误报
+	// 「当前租户没有盛包运营数据源」。
 	if strings.Contains(tname, "无人车") {
 		d.Scope = "unmanned"
 		t, errT := c.platformTasks()
@@ -466,6 +468,13 @@ func (a *App) cosMyWorkFetch(s *cosPanel, sig string) (*cosMyWorkData, error) {
 			return nil, fmt.Errorf("当前租户没有无人车平台数据（旧演示租户请切到「无人车运营台账」）")
 		}
 		d.UnmannedTasks, d.UnmannedVeh, d.UnmannedScreen = t, v, sb
+		return d, nil
+	}
+	if t, errT := c.platformTasks(); errT == nil {
+		d.Scope = "unmanned"
+		d.UnmannedTasks = t
+		d.UnmannedVeh, _ = c.vehicleSummary()
+		d.UnmannedScreen, _ = c.screenBrief()
 		return d, nil
 	}
 

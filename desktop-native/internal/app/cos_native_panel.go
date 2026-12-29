@@ -268,23 +268,35 @@ func (c *cosClient) whoami() error {
 		if len(tenants) == 0 {
 			return fmt.Errorf("没有可用租户")
 		}
-		// 任务 A.2/A.3：优先上次持久化的租户（仍在列表就用）；不可访问就如实
-		// 回落第一个并置标记，调用方提示一次，不静默。
-		c.mu.Lock()
-		pref := c.tenantSaved
-		c.tenantSaved, c.tenantFallbk = "", false
-		c.mu.Unlock()
-		if pref != "" {
+		// Web 平台管理员：优先读网关契约 cookie cos_alma_tenant（在可访问列表内才用），
+		// 否则走原有 tenantSaved → 第一个租户 回退（桌面端 cookie 读为空，不受影响）。
+		if ct := strings.TrimSpace(cosWebReadCookie(cosAlmaTenantCookie)); ct != "" {
 			for _, t := range tenants {
-				if t.ID == pref {
+				if t.ID == ct {
 					tenantID, tenantName = t.ID, t.Name
 					break
 				}
 			}
-			if tenantID == "" {
-				c.mu.Lock()
-				c.tenantFallbk = true
-				c.mu.Unlock()
+		}
+		// 任务 A.2/A.3：优先上次持久化的租户（仍在列表就用）；不可访问就如实
+		// 回落第一个并置标记，调用方提示一次，不静默。
+		if tenantID == "" {
+			c.mu.Lock()
+			pref := c.tenantSaved
+			c.tenantSaved, c.tenantFallbk = "", false
+			c.mu.Unlock()
+			if pref != "" {
+				for _, t := range tenants {
+					if t.ID == pref {
+						tenantID, tenantName = t.ID, t.Name
+						break
+					}
+				}
+				if tenantID == "" {
+					c.mu.Lock()
+					c.tenantFallbk = true
+					c.mu.Unlock()
+				}
 			}
 		}
 		if tenantID == "" {
@@ -923,6 +935,14 @@ func (a *App) cosDecide(s *cosPanel, id string, approve bool) {
 var cosWebModeOverride bool
 var cosWebGoLoginHook func()
 
+// 平台管理员进 Alma 的租户 cookie（网关契约，2026-12-29）：cos_alma_tenant=<tenant_id>。
+// 普通租户账号不使用该 cookie（路由按 session.tenant_id）；Web 下写 cookie 后整页回 / 让网关换 Alma 实例。
+var cosWebReadCookieHook func(string) string
+var cosWebWriteCookieHook func(string, string, int)
+var cosWebNavigateHook func(string)
+
+const cosAlmaTenantCookie = "cos_alma_tenant"
+
 func cosWebMode() bool { return webBuild || cosWebModeOverride }
 
 func (a *App) cosLogout(s *cosPanel) {
@@ -936,6 +956,7 @@ func (a *App) cosLogout(s *cosPanel) {
 			s.client.mu.Unlock()
 		}
 		_ = os.Remove(cosSessionFile())
+		cosWebWriteCookie(cosAlmaTenantCookie, "", 0)
 		client := s.client
 		if client == nil {
 			client = newCosClient()

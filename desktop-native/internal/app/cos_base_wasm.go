@@ -3,6 +3,7 @@
 package app
 
 import (
+	"net/url"
 	"strings"
 	"syscall/js"
 )
@@ -27,5 +28,51 @@ func cosWebGoLogin() {
 	}
 	if loc := js.Global().Get("location"); loc.Truthy() {
 		loc.Call("replace", "/console/login.html")
+	}
+}
+
+// 平台管理员租户 cookie（Web 构建）：读 document.cookie（contract 不加 HttpOnly，WASM 可读）。
+func cosWebReadCookie(name string) string {
+	if cosWebReadCookieHook != nil {
+		return cosWebReadCookieHook(name)
+	}
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		return ""
+	}
+	raw := doc.Get("cookie").String()
+	prefix := name + "="
+	for _, part := range strings.Split(raw, ";") {
+		kv := strings.TrimSpace(part)
+		if strings.HasPrefix(kv, prefix) {
+			v, err := url.QueryUnescape(strings.TrimPrefix(kv, prefix))
+			if err == nil {
+				return v
+			}
+			return strings.TrimPrefix(kv, prefix)
+		}
+	}
+	return ""
+}
+
+func cosWebWriteCookie(name, value string, maxAge int) {
+	if cosWebWriteCookieHook != nil {
+		cosWebWriteCookieHook(name, value, maxAge)
+		return
+	}
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		return
+	}
+	doc.Set("cookie", name+"="+value+"; Path=/; SameSite=Lax; Max-Age="+itoa(maxAge))
+}
+
+func cosWebNavigate(path string) {
+	if cosWebNavigateHook != nil {
+		cosWebNavigateHook(path)
+		return
+	}
+	if loc := js.Global().Get("location"); loc.Truthy() {
+		loc.Call("assign", path)
 	}
 }

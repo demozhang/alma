@@ -13,3 +13,23 @@ func cosWebGoLogin() {
 		cosWebGoLoginHook()
 	}
 }
+
+// 平台管理员租户 cookie：桌面端无浏览器 cookie，直接空/no-op（测试可用 hook）。
+func cosWebReadCookie(name string) string {
+	if cosWebReadCookieHook != nil {
+		return cosWebReadCookieHook(name)
+	}
+	return ""
+}
+
+func cosWebWriteCookie(name, value string, maxAge int) {
+	if cosWebWriteCookieHook != nil {
+		cosWebWriteCookieHook(name, value, maxAge)
+	}
+}
+
+func cosWebNavigate(path string) {
+	if cosWebNavigateHook != nil {
+		cosWebNavigateHook(path)
+	}
+}
