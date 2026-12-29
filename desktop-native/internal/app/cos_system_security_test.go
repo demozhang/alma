@@ -158,3 +158,10 @@ func TestCosSystemHelpers(t *testing.T) {
 		t.Error("methods")
 	}
 }
+
+func TestCosExportDownloadURL(t *testing.T) {
+	got := cosExportDownloadURL("http://127.0.0.1:8011/", "TEN-X", "EXP-1")
+	if got != "http://127.0.0.1:8011/v1/tenants/TEN-X/slack/data/exports/EXP-1/download" {
+		t.Fatalf("download url = %q", got)
+	}
+}

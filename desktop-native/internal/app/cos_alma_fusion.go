@@ -38,6 +38,26 @@ func (a *App) cosAlmaBotIDBySlug(slug string) (string, error) {
 			return b.ID, nil
 		}
 	}
+	// 兜底（2026-12-29）：部分租户（如 uvd）Alma 里尚未配 slug=cos 的机器人，
+	// 若租户已有启用机器人则回退到默认/第一个启用 bot，避免整个 COS 助手/深挖完全不可用；
+	// 一个启用 bot 都没有时仍明确报「尚未配置」。
+	if strings.TrimSpace(slug) == "cos" {
+		fallback := ""
+		for _, b := range list.Bots {
+			if !b.Enabled {
+				continue
+			}
+			if b.IsDefault {
+				return b.ID, nil
+			}
+			if fallback == "" {
+				fallback = b.ID
+			}
+		}
+		if fallback != "" {
+			return fallback, nil
+		}
+	}
 	return "", errAlmaBotMissing(slug)
 }
 

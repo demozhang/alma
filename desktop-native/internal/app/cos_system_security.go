@@ -907,7 +907,7 @@ func (a *App) cosSystemRetentionTab(c *ui.Context, s *cosPanel, p *theme.Palette
 			if ex.Status == "done" {
 				ui.Button(c, "下载 zip").Key(s.key("sys-exp-dl-" + ex.ID)).Shrink(0).OnClick(func() {
 					cur, _ := s.client.tenantInfo()
-					openExternalWeb(cosBaseURL() + "/v1/tenants/" + cur + "/slack/data/exports/" + ex.ID + "/download")
+					openExternalWeb(cosExportDownloadURL(cosBaseURL(), cur, ex.ID))
 				})
 			}
 		})
@@ -956,4 +956,9 @@ func (a *App) cosSystemDlpTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 		ui.Text(c, fmt.Sprintf("· %s · %s · 命中：%s · 发送人 %s", orDash(ev.Channel), cosalertsTime(ev.CreatedAt), strings.Join(ev.Labels, "、"), orDash(ev.Sender))).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
+}
+
+// cosExportDownloadURL 拼导出 zip 下载地址（Web 同源可直接带会话 cookie；桌面端由系统浏览器打开）。
+func cosExportDownloadURL(base, tenant, exportID string) string {
+	return strings.TrimRight(base, "/") + "/v1/tenants/" + tenant + "/slack/data/exports/" + exportID + "/download"
 }
