@@ -956,15 +956,21 @@ func cosAskSectionLabel(section string) string {
 	case cosSecTodo:
 		return "待办"
 	case cosSecBrief:
-		return "今日运营"
+		return "总览"
 	case cosSecKPI:
 		return "运营 KPI"
 	case cosSecOrders:
 		return "订单监控"
 	case cosSecAlerts:
-		return "报警通知"
+		return "全部任务 · 按规则"
 	case cosSecMentions:
-		return "提及我"
+		return "通知归档"
+	case cosSecBoard:
+		return "全部任务"
+	case cosSecAnalysis:
+		return "分析"
+	case cosSecWorkspaceFiles:
+		return "资料与规则"
 	case cosSecLearning:
 		return "学习闭环"
 	case cosSecLedger:

@@ -179,10 +179,16 @@ func cosSectionIcon(sec string) *ui.SVG {
 		return cosINavOrders
 	case cosSecKPI:
 		return cosINavKPI
+	case cosSecAnalysis:
+		// 新 IA「分析」单入口（内部 tabs 复用 KPI/账本/学习/决策/专有）沿用 KPI 图标。
+		return cosINavKPI
 	case cosSecBoard:
 		return cosINavBoard
 	case cosSecMentions:
 		return cosINavMentions
+	case cosSecWorkspaceFiles:
+		// 新 IA「资料与规则」沿用今日运营的文档/看板类图标（不新增资源）。
+		return cosINavBrief
 	case cosSecSettings:
 		return cosISettings
 	}

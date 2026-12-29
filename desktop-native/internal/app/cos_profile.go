@@ -89,83 +89,43 @@ type cosProfileNavEntry struct {
 // cosProfileNavSpec 一个岗位的导航表：Top=左栏顶层（按序）；More=「更多」折叠组（默认收起）。
 // 不在 Top/More 里的现有导航 section 一律隐藏（ProfileHides）。owner / platform 不在表里
 // = 不裁剪（沿用现有全量导航）。
+//
+// 2026-12-30 订单任务闭环台原型 v1（创始人 12-30 确认）：盛包等非无人车租户的导航收口为
+// 我的工作 / 全部任务 / 订单 / 总览 / 分析 / 资料与规则 / 通知归档（AI 助手收进「资料」组，
+// 保留可达）。旧入口不再单独列导航，功能归位到这些页里的 tabs（见 cos_ia_pages.go）；
+// 无人车租户在 cosNavList 层率先走旧全量导航（含 报警/通知/车辆组，二期再改），不套本表。
+//
+// 各租户岗位（ops/finance/supply/warehouse/sales）统一这套入口：原型是岗位共用的
+// 「订单任务闭环台」，财务/供应/仓管都需要 我的工作/全部任务/订单/总览/分析/资料/通知归档。
+// 角色收口仍走 ProfileAllows/ProfileHides（导航 + ⌘K 共用），写口仍由 cosCanOperate /
+// cosRoleCanManageConsole 等既有门禁拦截；sales（viewer）看到的是只读页面。
 type cosProfileNavSpec struct {
 	Top  []cosProfileNavEntry
 	More []cosProfileNavEntry
 }
 
+// cosRoleNavEntries 非无人车租户各岗位的新导航（原型口径）。
+// 注意：cosSecBoard=全部任务、cosSecBrief=总览、cosSecWorkspaceFiles=资料与规则、
+// cosSecMentions=通知归档（section 字符串不变，深链/旧路由兼容）。
+func cosRoleNavEntries() []cosProfileNavEntry {
+	return []cosProfileNavEntry{
+		{cosSecWorkbench, "我的工作"},
+		{cosSecBoard, "全部任务"},
+		{cosSecOrders, "订单"},
+		{cosSecBrief, "总览"},
+		{cosSecAnalysis, "分析"},
+		{cosSecWorkspaceFiles, "资料与规则"},
+		{cosSecMentions, "通知归档"},
+		{cosSecAI, "AI 助手"},
+	}
+}
+
 var cosProfileNavSpecs = map[cosRoleProfile]cosProfileNavSpec{
-	cosProfileOps: {
-		Top: []cosProfileNavEntry{
-			{cosSecWorkbench, "我的工作"},
-			{cosSecBrief, "今日运营"},
-			{cosSecAlerts, "异常"},
-			{cosSecOrders, "订单"},
-			{cosSecBoard, "流程看板"},
-		},
-		More: []cosProfileNavEntry{
-			{cosSecFollow, "跟单"},
-			{cosSecOrderMonitor, "订单监控"},
-			{cosSecKPI, "运营 KPI"},
-			{cosSecWorkLedger, "工作账本"},
-			{cosSecLearning, "学习闭环"},
-			{cosSecLedger, "决策账"},
-			{cosSecProprietary, "专有智能账"},
-			{cosSecWorkspaceFiles, "工作区文件"},
-			{cosSecAI, "AI 助手"},
-			{cosSecWork, "今日工作"},
-		},
-	},
-	cosProfileFinance: {
-		Top: []cosProfileNavEntry{
-			{cosSecWorkbench, "我的工作"},
-			{cosSecAlerts, "异常"},
-			{cosSecApprovals, "审批"},
-			{cosSecKPI, "运营 KPI（只读）"},
-		},
-		More: []cosProfileNavEntry{
-			{cosSecOrders, "订单"},
-			{cosSecBoard, "流程看板"},
-			{cosSecWorkLedger, "工作账本"},
-			{cosSecWorkspaceFiles, "工作区文件"},
-			{cosSecAI, "AI 助手"},
-			{cosSecWork, "今日工作"},
-		},
-	},
-	cosProfileSupply: {
-		Top: []cosProfileNavEntry{
-			{cosSecWorkbench, "我的工作"},
-			{cosSecAlerts, "异常"},
-			{cosSecBoard, "流程看板"},
-			{cosSecApprovals, "审批"},
-		},
-		More: []cosProfileNavEntry{
-			{cosSecOrders, "订单"},
-			{cosSecKPI, "运营 KPI"},
-			{cosSecWorkspaceFiles, "工作区文件"},
-			{cosSecAI, "AI 助手"},
-			{cosSecWork, "今日工作"},
-		},
-	},
-	cosProfileWarehouse: {
-		Top: []cosProfileNavEntry{
-			{cosSecWorkbench, "我的工作"},
-			{cosSecAlerts, "异常"},
-			{cosSecBoard, "流程看板"},
-		},
-		More: []cosProfileNavEntry{
-			{cosSecOrders, "订单"},
-			{cosSecWorkspaceFiles, "工作区文件"},
-			{cosSecAI, "AI 助手"},
-		},
-	},
-	cosProfileSales: {
-		Top: []cosProfileNavEntry{
-			{cosSecWorkbench, "我的工作"},
-			{cosSecAlerts, "异常"},
-			{cosSecOrders, "订单查询"},
-		},
-	},
+	cosProfileOps:       {Top: cosRoleNavEntries()},
+	cosProfileFinance:   {Top: cosRoleNavEntries()},
+	cosProfileSupply:    {Top: cosRoleNavEntries()},
+	cosProfileWarehouse: {Top: cosRoleNavEntries()},
+	cosProfileSales:     {Top: cosRoleNavEntries()},
 }
 
 // cosProfileAllSections 导航/命令面板会碰到的全部 section（含不在左栏但参与「隐藏」判定
@@ -174,6 +134,7 @@ var cosProfileAllSections = []string{
 	cosSecWorkbench, cosSecWork, cosSecBrief,
 	cosSecAlerts, cosSecOrders, cosSecWorkLedger, cosSecAI, cosSecWorkspaceFiles,
 	cosSecFollow, cosSecOrderMonitor, cosSecBoard, cosSecKPI, cosSecLearning, cosSecLedger, cosSecProprietary,
+	cosSecAnalysis, // 2026-12-30 新 IA 的「分析」单入口（内部 tabs 复用 KPI/账本/学习/决策/专有）
 	cosSecVehicles, cosSecPlan, cosSecReconcile, cosSecBilling, cosSecVehicleOps,
 	cosSecApprovals, cosSecTodo, cosSecMentions,
 	cosSecOpsAlerts, cosSecNotify,

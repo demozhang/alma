@@ -57,12 +57,14 @@ func TestCosRoleProfileOfPanel(t *testing.T) {
 }
 
 func TestCosProfileNavTables(t *testing.T) {
+	// 2026-12-30 订单任务闭环台原型 v1：五个租户岗位统一新导航（原型 7 入口 + 资料组 AI 助手）。
+	newTop := []string{cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI}
 	wantTop := map[cosRoleProfile][]string{
-		cosProfileOps:       {cosSecWorkbench, cosSecBrief, cosSecAlerts, cosSecOrders, cosSecBoard},
-		cosProfileFinance:   {cosSecWorkbench, cosSecAlerts, cosSecApprovals, cosSecKPI},
-		cosProfileSupply:    {cosSecWorkbench, cosSecAlerts, cosSecBoard, cosSecApprovals},
-		cosProfileWarehouse: {cosSecWorkbench, cosSecAlerts, cosSecBoard},
-		cosProfileSales:     {cosSecWorkbench, cosSecAlerts, cosSecOrders},
+		cosProfileOps:       newTop,
+		cosProfileFinance:   newTop,
+		cosProfileSupply:    newTop,
+		cosProfileWarehouse: newTop,
+		cosProfileSales:     newTop,
 	}
 	for p, want := range wantTop {
 		nav := ProfileNav(p)
@@ -141,48 +143,56 @@ func TestCosProfileRoleGuards(t *testing.T) {
 		return out
 	}
 
-	// 运营：看不到车辆运营/平台管理/审批/审批分工类入口；工作账本/决策账/专有智能账/学习闭环进「更多」。
+	// 运营：新导航只放原型 8 项（含资料组的 AI 助手）；车辆/平台管理/审批/待办/旧分析分区
+	// 不在导航/⌘K，功能归位到全部任务/总览/分析/资料与规则 tabs（路由仍可达，见下方 reachable 测试）。
 	opsHides := ProfileHides(cosProfileOps)
-	for _, sec := range []string{cosSecVehicles, cosSecPlan, cosSecReconcile, cosSecBilling, cosSecVehicleOps, cosSecPlatformAdmin, cosSecApprovals, cosSecTodo, cosSecMentions} {
+	for _, sec := range []string{cosSecVehicles, cosSecPlan, cosSecReconcile, cosSecBilling, cosSecVehicleOps, cosSecPlatformAdmin, cosSecApprovals, cosSecTodo,
+		cosSecAlerts, cosSecWork, cosSecFollow, cosSecOrderMonitor, cosSecKPI, cosSecWorkLedger, cosSecLearning, cosSecLedger, cosSecProprietary} {
 		if !has(opsHides, sec) {
 			t.Errorf("ops should hide %s", sec)
 		}
 	}
-	opsMore := moreSecs(cosProfileOps)
-	for _, sec := range []string{cosSecWorkLedger, cosSecLedger, cosSecProprietary, cosSecLearning} {
-		if !has(opsMore, sec) {
-			t.Errorf("ops 更多 missing %s", sec)
+	for _, sec := range []string{cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI} {
+		if !ProfileAllows(cosProfileOps, sec) {
+			t.Errorf("ops should allow %s (新导航入口)", sec)
 		}
 	}
+	if len(moreSecs(cosProfileOps)) != 0 {
+		t.Errorf("ops More = %v, want empty（新结构不做「更多」折叠组）", moreSecs(cosProfileOps))
+	}
 
-	// 财务：审批 与 运营 KPI 在顶层；车辆/工作账本/学习闭环/决策账/专有智能账 不进顶层。
+	// 财务：按原型需要 我的工作/全部任务/订单/总览/分析/资料/通知归档（+AI）。
 	finTop := ProfileNav(cosProfileFinance)
-	if finTop[2].Label != "审批" || finTop[3].Label != "运营 KPI（只读）" {
+	if finTop[0].Label != "我的工作" || finTop[1].Label != "全部任务" || finTop[2].Label != "订单" || finTop[3].Label != "总览" || finTop[4].Label != "分析" || finTop[5].Label != "资料与规则" || finTop[6].Label != "通知归档" {
 		t.Errorf("finance top labels = %+v", finTop)
 	}
-	if !ProfileAllows(cosProfileFinance, cosSecKPI) {
-		t.Error("finance should see 运营 KPI")
+	if !ProfileAllows(cosProfileFinance, cosSecAnalysis) || !ProfileAllows(cosProfileFinance, cosSecWorkspaceFiles) || !ProfileAllows(cosProfileFinance, cosSecMentions) {
+		t.Error("finance should see 分析/资料与规则/通知归档")
 	}
-	for _, sec := range []string{cosSecLedger, cosSecProprietary, cosSecLearning, cosSecVehicles} {
+	for _, sec := range []string{cosSecLedger, cosSecProprietary, cosSecLearning, cosSecVehicles, cosSecKPI, cosSecWorkLedger, cosSecApprovals} {
 		if ProfileAllows(cosProfileFinance, sec) {
 			t.Errorf("finance should not allow %s", sec)
 		}
 	}
 
-	// 仓管：不出现审批（顶层/更多都没有）。
+	// 仓管/供应：同样能进新导航 8 项；不出现审批/车辆等旧入口。
 	if ProfileAllows(cosProfileWarehouse, cosSecApprovals) {
 		t.Error("warehouse must not see 审批")
 	}
+	if !ProfileAllows(cosProfileWarehouse, cosSecAnalysis) || !ProfileAllows(cosProfileSupply, cosSecBoard) || !ProfileAllows(cosProfileSupply, cosSecWorkspaceFiles) {
+		t.Error("warehouse/supply should see 分析/全部任务/资料与规则")
+	}
 
-	// 销售：只读三入口，没有「更多」；办理类入口全部隐藏。
+	// 销售（viewer 只读）：新导航 8 项按原型可见；办理类/管理类旧入口仍隐藏，
+	// 写口由 cosCanOperate / cosRoleCanManageConsole 等既有门禁拦截。
 	if len(ProfileMore(cosProfileSales)) != 0 {
 		t.Errorf("sales more = %+v, want empty", ProfileMore(cosProfileSales))
 	}
 	salesTop := ProfileNav(cosProfileSales)
-	if salesTop[2].Label != "订单查询" {
-		t.Errorf("sales orders label = %q, want 订单查询", salesTop[2].Label)
+	if salesTop[2].Label != "订单" {
+		t.Errorf("sales orders label = %q, want 订单（原型口径）", salesTop[2].Label)
 	}
-	for _, sec := range []string{cosSecApprovals, cosSecBoard, cosSecWorkLedger, cosSecLearning, cosSecProprietary} {
+	for _, sec := range []string{cosSecApprovals, cosSecTodo, cosSecWorkLedger, cosSecKPI, cosSecVehicles, cosSecPlatformAdmin} {
 		if ProfileAllows(cosProfileSales, sec) {
 			t.Errorf("sales should not allow %s", sec)
 		}
