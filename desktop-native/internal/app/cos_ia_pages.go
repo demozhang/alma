@@ -9,7 +9,8 @@ package app
 //   右上角设置不变；今日工作/异常/跟单/订单监控/流程看板/运营 KPI/工作账本/学习闭环/
 //   决策账/专有智能账/工作区文件 这些分散入口不再单列，功能归位到下面这些 wrapper 页的
 //   tabs（复用现有 *Content 函数，不改它们的内容/写口）：
-//     - 全部任务（section=cosSecBoard）→ tabs 任务(流程看板) / 按规则(异常) / 跟单
+//     - 全部任务（section=cosSecBoard）→ tabs 任务(任务中心 cosTasksCenterContent) /
+//       流程看板(旧看板 cosboardContent) / 按规则(异常) / 跟单
 //     - 总览（section=cosSecBrief）→ tabs 经营总览(今日运营) / 订单监控 / 今日工作（暂留）
 //     - 分析（section=cosSecAnalysis，新增）→ tabs 运营 KPI / 工作账本 / 学习闭环 / 决策账 / 专有智能账
 //     - 资料与规则（section=cosSecWorkspaceFiles）→ tabs 工作区文件 / 规则口径（只读）
@@ -106,6 +107,9 @@ func cosIAOnSectionEnter(sec string) {
 	switch sec {
 	case cosSecBoard:
 		st.tasksTab = "tasks"
+		// 深链 cosboardOpenRule / 财务日报「看 R2 任务」仍设 cosboardSt.rule；任务中心
+		// 是默认页签，进入分区时把规则过滤带过去（旧看板页签仍保留同一规则过滤）。
+		cosTasksAdoptBoardRule()
 	case cosSecBrief:
 		st.overviewTab = "brief"
 	case cosSecAnalysis:
@@ -254,9 +258,10 @@ func cosIATabBar(c *ui.Context, s *cosPanel, p *theme.Palette, key, active strin
 
 // ---- 全部任务（原 流程看板 / 异常 / 跟单）----
 
-// cosIATasksContent 全部任务页：任务(流程看板) / 按规则(异常页) / 跟单(暂留) 三个 tab。
+// cosIATasksContent 全部任务页：任务(任务中心) / 流程看板(旧看板) / 按规则(异常页) / 跟单(暂留)。
 // 取舍：原型二轮才把跟单并入「只看我关注的」；本轮先保留跟单 tab，避免功能丢失；
-// 异常页与流程看板原样复用（含各自刷新/权限/写口），仅在页头挂统一标题与 tabs。
+// 旧流程看板/异常页/跟单原样复用（含各自刷新/权限/写口），仅在页头挂统一标题与 tabs；
+// 任务中心见 cos_tasks_center.go（同一 /workflows 数据 + 既有推进/催办写口）。
 func (a *App) cosIATasksContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosIAGetState()
 	cosIASyncTenant(st, s)
@@ -266,21 +271,31 @@ func (a *App) cosIATasksContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if st.tasksTab == "follow" && !canOperate {
 		st.tasksTab = "tasks"
 	}
-	cosIATabBar(c, s, p, "ia-alltasks", st.tasksTab, cosIATaskTabs(canOperate), func(id string) { st.tasksTab = id })
+	cosIATabBar(c, s, p, "ia-alltasks", st.tasksTab, cosIATaskTabs(canOperate), func(id string) {
+		switch id {
+		case "tasks":
+			cosTasksAdoptBoardRule()
+		case "board":
+			cosTasksPushRuleToBoard()
+		}
+		st.tasksTab = id
+	})
 	switch st.tasksTab {
+	case "board":
+		a.cosboardContent(c, s, p)
 	case "rules":
 		a.cosalertsContent(c, s, p)
 	case "follow":
 		a.cosFollowContent(c, s, p)
 	default:
-		a.cosboardContent(c, s, p)
+		a.cosTasksCenterContent(c, s, p)
 	}
 }
 
-// cosIATaskTabs 全部任务的页签：跟单页当前仍带写入口（新建/编辑/保存），只对有操作权限的
-// 角色出现；只读角色不展示不可用的写页签。
+// cosIATaskTabs 全部任务的页签：任务(任务中心新建) + 流程看板(旧看板保留) + 按规则；
+// 跟单页当前仍带写入口（新建/编辑/保存），只对有操作权限的角色出现；只读角色不展示不可用的写页签。
 func cosIATaskTabs(canOperate bool) []cosIATab {
-	tabs := []cosIATab{{"tasks", "任务"}, {"rules", "按规则"}}
+	tabs := []cosIATab{{"tasks", "任务"}, {"board", "流程看板"}, {"rules", "按规则"}}
 	if canOperate {
 		tabs = append(tabs, cosIATab{"follow", "跟单"})
 	}
