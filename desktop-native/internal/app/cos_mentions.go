@@ -176,6 +176,11 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
 			for _, it := range items {
+				// 财务日报归档：有结构化 digest 时用紧凑日报卡（与工作台同源），不再铺整篇底稿。
+				if it.Digest != nil {
+					a.cosFinanceDigestCard(c, s, p, "mention-"+it.ID, it.Digest)
+					continue
+				}
 				a.cosMentionCard(c, s, p, it)
 			}
 		})
