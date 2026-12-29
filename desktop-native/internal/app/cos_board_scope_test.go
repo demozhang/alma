@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -31,12 +33,13 @@ func TestCosBoardNameForTenant(t *testing.T) {
 }
 
 type fakeBoardsServer struct {
-	mu       sync.Mutex
-	boards   []bdBoard
-	cards    map[string][]bdCard
-	nextID   int
-	patchLog []string
-	postCard []string
+	mu         sync.Mutex
+	boards     []bdBoard
+	cards      map[string][]bdCard
+	nextID     int
+	patchCount int
+	patchLog   []string
+	postCard   []string
 }
 
 func (f *fakeBoardsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +78,7 @@ func (f *fakeBoardsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPatch {
 		var req map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		f.patchCount++
 		name := stringVal(req, "name")
 		for i := range f.boards {
 			if f.boards[i].ID == id {
@@ -205,6 +209,154 @@ func TestCosBoardEnsureTenantBoardInheritsAndRepairsRunContext(t *testing.T) {
 	if nb.Cwd != "/Users/zhanglei/commitment-os" || nb.Agent != "pi" {
 		t.Fatalf("new tenant board missing inherited run context: %+v", nb)
 	}
+}
+
+// stubCosBoardRunCtx 注入默认运行位置解析依赖，测试不依赖真实 home / 仓库目录。
+func stubCosBoardRunCtx(t *testing.T, wd string, gitCommon func(string) (string, error), home string, isDir func(string) bool) {
+	t.Helper()
+	oldGetwd, oldHome, oldGit, oldDir := cosBoardGetwd, cosBoardUserHomeDir, cosBoardGitCommonDir, cosBoardDirExists
+	t.Cleanup(func() {
+		cosBoardGetwd, cosBoardUserHomeDir, cosBoardGitCommonDir, cosBoardDirExists = oldGetwd, oldHome, oldGit, oldDir
+	})
+	cosBoardGetwd = func() (string, error) { return wd, nil }
+	cosBoardUserHomeDir = func() (string, error) { return home, nil }
+	if gitCommon == nil {
+		cosBoardGitCommonDir = func(string) (string, error) { return "", fmt.Errorf("not a git repo") }
+	} else {
+		cosBoardGitCommonDir = gitCommon
+	}
+	if isDir == nil {
+		cosBoardDirExists = func(string) bool { return false }
+	} else {
+		cosBoardDirExists = isDir
+	}
+}
+
+func TestCosBoardEnsureTenantBoardPatchesDefaultRunCtxWhenStoreHasNone(t *testing.T) {
+	stubCosBoardRunCtx(t, "/tmp/wt", func(string) (string, error) { return "/tmp/alma-main/.git", nil }, "/tmp/home", nil)
+	f := &fakeBoardsServer{cards: map[string][]bdCard{}}
+	f.boards = []bdBoard{
+		{ID: "b_tenant", Name: "承诺 OS 跟进 · 盛包"},
+		{ID: "b_blank", Name: "我的看板"},
+	}
+	a, st := newFakeBoardState(t, f)
+	b, err := a.cosBoardEnsureTenantBoard(st, "TEN-39A1D2B883C44122", "盛包")
+	if err != nil {
+		t.Fatalf("ensure err: %v", err)
+	}
+	if b.ID != "b_tenant" || b.Cwd != "/tmp/alma-main" || b.Agent != "pi" {
+		t.Fatalf("tenant board not repaired with default run context: %+v", b)
+	}
+	if f.patchCount != 1 || len(f.boards) != 2 {
+		t.Fatalf("want 1 PATCH and no new board, got patchCount=%d boards=%d", f.patchCount, len(f.boards))
+	}
+	if f.boards[0].Cwd != "/tmp/alma-main" || f.boards[0].Agent != "pi" {
+		t.Fatalf("store board missing default run context: %+v", f.boards[0])
+	}
+	if f.boards[1].Cwd != "" || f.boards[1].Agent != "" {
+		t.Fatalf("unrelated board must not be touched: %+v", f.boards[1])
+	}
+}
+
+func TestCosBoardEnsureTenantBoardCreatesWithDefaultRunCtxWithoutInheritance(t *testing.T) {
+	stubCosBoardRunCtx(t, "/tmp/wt", func(string) (string, error) { return "/tmp/alma-main/.git", nil }, "/tmp/home", nil)
+	f := &fakeBoardsServer{cards: map[string][]bdCard{}}
+	f.boards = []bdBoard{{ID: "b_blank", Name: "空白看板"}}
+	a, st := newFakeBoardState(t, f)
+	b, err := a.cosBoardEnsureTenantBoard(st, "TEN-2304A003CD164EDC", "无人车运营台账")
+	if err != nil {
+		t.Fatalf("create err: %v", err)
+	}
+	if b.Name != "承诺 OS 跟进 · 无人车" || b.ID == "b_blank" {
+		t.Fatalf("want new tenant board, got %+v", b)
+	}
+	if b.Cwd != "/tmp/alma-main" || b.Agent != "pi" {
+		t.Fatalf("new tenant board missing default run context: %+v", b)
+	}
+	if len(f.boards) != 2 || f.boards[1].Cwd != "/tmp/alma-main" || f.boards[1].Agent != "pi" {
+		t.Fatalf("create request missing default run context: %+v", f.boards)
+	}
+}
+
+func TestCosBoardEnsureTenantBoardKeepsExistingRunCtx(t *testing.T) {
+	stubCosBoardRunCtx(t, "/tmp/wt", func(string) (string, error) { return "/tmp/alma-main/.git", nil }, "/tmp/home", nil)
+	f := &fakeBoardsServer{cards: map[string][]bdCard{}}
+	f.boards = []bdBoard{{ID: "b_tenant", Name: "承诺 OS 跟进 · 盛包", Cwd: "/keep/me", Agent: "codex"}}
+	a, st := newFakeBoardState(t, f)
+	b, err := a.cosBoardEnsureTenantBoard(st, "TEN-39A1D2B883C44122", "盛包")
+	if err != nil {
+		t.Fatalf("ensure err: %v", err)
+	}
+	if b.Cwd != "/keep/me" || b.Agent != "codex" {
+		t.Fatalf("existing run context overwritten: %+v", b)
+	}
+	if f.patchCount != 0 || f.boards[0].Cwd != "/keep/me" || f.boards[0].Agent != "codex" {
+		t.Fatalf("existing run context should not be PATCHed: patchCount=%d board=%+v", f.patchCount, f.boards[0])
+	}
+}
+
+func TestCosBoardEnsureTenantBoardErrorsWhenNoRunCtxResolvable(t *testing.T) {
+	stubCosBoardRunCtx(t, "", nil, "/tmp/home", func(string) bool { return false })
+	f := &fakeBoardsServer{cards: map[string][]bdCard{}}
+	f.boards = []bdBoard{{ID: "b_tenant", Name: "承诺 OS 跟进 · 盛包"}}
+	a, st := newFakeBoardState(t, f)
+	if _, err := a.cosBoardEnsureTenantBoard(st, "TEN-39A1D2B883C44122", "盛包"); err == nil {
+		t.Fatal("want error when no run context can be resolved")
+	}
+	if f.patchCount != 0 || f.boards[0].Cwd != "" || f.boards[0].Agent != "" {
+		t.Fatalf("board must not be written with empty ctx: patchCount=%d board=%+v", f.patchCount, f.boards[0])
+	}
+}
+
+func TestCosBoardDefaultRunCtx(t *testing.T) {
+	t.Run("worktree uses main repo root from absolute common dir", func(t *testing.T) {
+		gitCommon := func(dir string) (string, error) {
+			if dir != "/tmp/wt" {
+				t.Fatalf("git -C dir = %q, want /tmp/wt", dir)
+			}
+			return "/tmp/alma-main/.git", nil
+		}
+		stubCosBoardRunCtx(t, "/tmp/wt", gitCommon, "/tmp/home", nil)
+		cwd, agent := cosBoardDefaultRunCtx()
+		if cwd != "/tmp/alma-main" || agent != "pi" {
+			t.Fatalf("default run ctx = (%q, %q), want (/tmp/alma-main, pi)", cwd, agent)
+		}
+	})
+
+	t.Run("relative common dir joined with cwd", func(t *testing.T) {
+		stubCosBoardRunCtx(t, "/tmp/alma-poc/desktop-native/internal/app",
+			func(string) (string, error) { return "../../../.git", nil }, "/tmp/home", nil)
+		cwd, agent := cosBoardDefaultRunCtx()
+		if cwd != "/tmp/alma-poc" || agent != "pi" {
+			t.Fatalf("default run ctx = (%q, %q), want (/tmp/alma-poc, pi)", cwd, agent)
+		}
+	})
+
+	t.Run("git failure falls back to process cwd", func(t *testing.T) {
+		stubCosBoardRunCtx(t, "/tmp/plainwd", nil, "/tmp/home", func(p string) bool { return p == "/tmp/plainwd" })
+		cwd, agent := cosBoardDefaultRunCtx()
+		if cwd != "/tmp/plainwd" || agent != "pi" {
+			t.Fatalf("default run ctx = (%q, %q), want (/tmp/plainwd, pi)", cwd, agent)
+		}
+	})
+
+	t.Run("home commitment-os fallback when cwd unavailable", func(t *testing.T) {
+		home := "/tmp/fakehome"
+		want := filepath.Join(home, "commitment-os")
+		stubCosBoardRunCtx(t, "/tmp/gone", nil, home, func(p string) bool { return p == want })
+		cwd, agent := cosBoardDefaultRunCtx()
+		if cwd != want || agent != "pi" {
+			t.Fatalf("default run ctx = (%q, %q), want (%q, pi)", cwd, agent, want)
+		}
+	})
+
+	t.Run("empty when nothing resolves", func(t *testing.T) {
+		stubCosBoardRunCtx(t, "", nil, "/tmp/fakehome", func(string) bool { return false })
+		cwd, agent := cosBoardDefaultRunCtx()
+		if cwd != "" || agent != "" {
+			t.Fatalf("default run ctx = (%q, %q), want empty", cwd, agent)
+		}
+	})
 }
 
 func TestCosRoleMenuConsoleGate(t *testing.T) {
