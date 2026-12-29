@@ -75,7 +75,17 @@ type cosReconcileData struct {
 // ---- 拉取 ----
 
 func (c *cosClient) cosReconcileDataFor(tenant string) (*cosReconcileData, error) {
-	pb, err := c.cosTenantGetBytesFor(tenant, "/reconcile/platform-compare")
+	return c.cosReconcileDataForDay(tenant, "")
+}
+
+// cosReconcileDataForDay 平台账 vs 系统账 + 逐日对比（后端真值：两个端点都支持 day 参数，
+// 空 = 后端默认今天）。
+func (c *cosClient) cosReconcileDataForDay(tenant, day string) (*cosReconcileData, error) {
+	dayQ := ""
+	if d := strings.TrimSpace(day); d != "" {
+		dayQ = "?day=" + urlQueryEscape(d)
+	}
+	pb, err := c.cosTenantGetBytesFor(tenant, "/reconcile/platform-compare"+dayQ)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +93,7 @@ func (c *cosClient) cosReconcileDataFor(tenant string) (*cosReconcileData, error
 	if err != nil {
 		return nil, err
 	}
-	ob, err := c.cosTenantGetBytesFor(tenant, "/reconcile/ops-compare")
+	ob, err := c.cosTenantGetBytesFor(tenant, "/reconcile/ops-compare"+dayQ)
 	if err != nil {
 		return nil, err
 	}
@@ -189,6 +199,8 @@ type cosreconcileState struct {
 	loading    bool
 	err        string
 	data       *cosReconcileData
+	day        cosListFilterState // 对账业务日（后端 day 真参数）
+	fetchedDay string             // 已按此日拉过（""=默认今天）
 	fixDay     string
 	fixPreview *cosReconcileFixPreview
 	fixErr     string
@@ -215,7 +227,7 @@ func (a *App) cosreconcileEnsure(s *cosPanel) {
 	if st.fetching || st.loading {
 		return
 	}
-	if st.data != nil && st.err == "" && st.tenant == cur {
+	if st.data != nil && st.err == "" && st.tenant == cur && st.fetchedDay == st.day.cosListFilterDay() {
 		return
 	}
 	a.cosreconcileFetch(s)
@@ -231,9 +243,10 @@ func (a *App) cosreconcileFetch(s *cosPanel) {
 		st.err = "未登录或没有可用租户"
 		return
 	}
+	day := st.day.cosListFilterDay()
 	st.fetching, st.loading, st.err = true, true, ""
 	go func() {
-		data, err := cosFetchRetry2(func() (*cosReconcileData, error) { return s.client.cosReconcileDataFor(cur) })
+		data, err := cosFetchRetry2(func() (*cosReconcileData, error) { return s.client.cosReconcileDataForDay(cur, day) })
 		if err != nil && a.cosAuthGone(s, err) {
 			a.cosMutateState(s, func() { st.fetching, st.loading = false, false })
 			return
@@ -241,10 +254,10 @@ func (a *App) cosreconcileFetch(s *cosPanel) {
 		a.cosMutateState(s, func() {
 			st.fetching, st.loading = false, false
 			if err != nil {
-				st.tenant, st.err, st.data = cur, cosHumanError(err), nil
+				st.tenant, st.err, st.data, st.fetchedDay = cur, cosHumanError(err), nil, ""
 				return
 			}
-			st.tenant, st.data, st.err = cur, data, ""
+			st.tenant, st.data, st.err, st.fetchedDay = cur, data, "", day
 		})
 	}()
 }
@@ -254,7 +267,7 @@ func (a *App) cosreconcileFetch(s *cosPanel) {
 func (a *App) cosreconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosreconcileGetState()
 	cur, _ := s.client.tenantInfo()
-	if !st.fetching && (st.tenant != cur || (st.data == nil && st.err == "")) {
+	if !st.fetching && (st.tenant != cur || st.fetchedDay != st.day.cosListFilterDay() || (st.data == nil && st.err == "")) {
 		a.cosreconcileFetch(s)
 	}
 	if st.tenant == cur && st.err != "" {
@@ -276,6 +289,14 @@ func (a *App) cosreconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			head := fmt.Sprintf("对账 · 平台账对比系统账 · 运营对账 %d 天", len(oc.Days))
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
+		// 业务日筛选（后端 day 真参数；平台账/运营账都按该日口径）
+		ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Center).Padding(0, 12, 4, 4).Children(func() {
+			cosDateRangeBar(c, p, s.key("reconcile"), &st.day, cosDayPresets(), nil)
+			cosClearFiltersLink(c, p, s.key("reconcile-day-clear"), &st.day, nil)
+		})
+		if st.day.cosListActive() {
+			cosLocalFilterNote(c, p, "对账日走后端参数（平台账与运营账都按该业务日口径）。")
+		}
 		ui.Text(c, "原生对账：支持差异处置、漏单补账预览→待审批、追价催办、申诉草案、月结对账单；写操作仅所有者/运营可用并写审计，只读核对不改账。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {

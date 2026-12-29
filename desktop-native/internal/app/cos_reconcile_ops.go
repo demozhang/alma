@@ -12,6 +12,8 @@ package app
 
 import (
 	"fmt"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -116,6 +118,11 @@ type cosReconOpsState struct {
 	claimNote                                                           string
 	claimActErr                                                         string
 	claimReceiptID, claimResult, claimReceiptNote, claimReceiptOperator string
+	// claims 多维筛选（后端真参数 status/duty/owner_side/aging/offset）
+	claimStatus, claimDuty, claimOwner, claimAging string
+	claimOffset                                    int
+	claimMoreEnded                                 bool
+	claimSig                                       string
 	// appeals
 	appeals       *cosAppealsResp
 	appealsErr    string
@@ -167,7 +174,30 @@ func (c *cosClient) cosReconDispositionPostFor(tenant string, body map[string]an
 }
 
 func (c *cosClient) cosReconFareClaimsFor(tenant string) (*cosFareClaimsResp, error) {
-	b, err := c.cosTenantGetBytesFor(tenant, "/reconcile/fare-claims?limit=50")
+	return c.cosReconFareClaimsFilteredFor(tenant, "", "", "", "", 0)
+}
+
+// cosReconFareClaimsFilteredFor 催办单列表（后端真值：fare-claims 支持 status/duty/
+// owner_side/aging/limit/offset 多维筛选）。
+func (c *cosClient) cosReconFareClaimsFilteredFor(tenant, status, duty, ownerSide, aging string, offset int) (*cosFareClaimsResp, error) {
+	qm := url.Values{}
+	if strings.TrimSpace(status) != "" {
+		qm.Set("status", strings.TrimSpace(status))
+	}
+	if strings.TrimSpace(duty) != "" {
+		qm.Set("duty", strings.TrimSpace(duty))
+	}
+	if strings.TrimSpace(ownerSide) != "" {
+		qm.Set("owner_side", strings.TrimSpace(ownerSide))
+	}
+	if strings.TrimSpace(aging) != "" {
+		qm.Set("aging", strings.TrimSpace(aging))
+	}
+	if offset > 0 {
+		qm.Set("offset", strconv.Itoa(offset))
+	}
+	qm.Set("limit", "50")
+	b, err := c.cosTenantGetBytesFor(tenant, "/reconcile/fare-claims?"+qm.Encode())
 	if err != nil {
 		return nil, err
 	}
@@ -327,6 +357,43 @@ func cosReconDispositionRecordLabel(d cosReconDisposition) string {
 		return cosDispositionLabel(l)
 	}
 	return "其他处置"
+}
+
+// ---- 催办多维筛选选项（后端真值：status/duty/owner_side/aging 枚举） ----
+
+func cosReconClaimStatusOpts() [][2]string {
+	return [][2]string{{"", "全部"}, {"open", "待催办"}, {"closed", "已关闭"}, {"resolved", "已处理"}}
+}
+
+func cosReconClaimDutyOpts() [][2]string {
+	return [][2]string{
+		{"", "全部"}, {"carrier_unmetered", "承运方未计费"}, {"platform_unmetered", "平台方未计费"},
+		{"ops_unmetered", "运营方未计费"}, {"unmanned", "无人车"},
+	}
+}
+
+func cosReconClaimOwnerOpts() [][2]string {
+	return [][2]string{{"", "全部"}, {"carrier", "承运方"}, {"platform", "平台方"}, {"ops", "运营方"}, {"unmanned", "无人车"}}
+}
+
+func cosReconClaimAgingOpts() [][2]string {
+	return [][2]string{{"", "全部"}, {"recent", "近期"}, {"stale", "超期"}, {"aging", "长期未结"}, {"old", "历史"}}
+}
+
+// cosReconClaimMenuLabel 筛选菜单当前选中项的中文标签（未知值中文兜底「其他」）。
+func cosReconClaimMenuLabel(prefix, cur string, opts [][2]string) string {
+	if cur == "" {
+		return prefix + "：全部"
+	}
+	for _, o := range opts {
+		if o[0] == cur {
+			return prefix + "：" + o[1]
+		}
+	}
+	if cosHumanHasHan(cur) {
+		return prefix + "：" + cur
+	}
+	return prefix + "：其他"
 }
 
 func cosFareClaimStatusLabel(st string) string {
@@ -518,17 +585,26 @@ func (a *App) cosReconOpsLoadTab(s *cosPanel, tab string) {
 			return
 		}
 		st.claimBusy = "load"
+		st.claimOffset, st.claimMoreEnded = 0, false
+		sig := cosReconClaimSig(st)
 		go func() {
-			r, err := cosFetchRetry2(func() (*cosFareClaimsResp, error) { return s.client.cosReconFareClaimsFor(cur) })
+			r, err := cosFetchRetry2(func() (*cosFareClaimsResp, error) {
+				return s.client.cosReconFareClaimsFilteredFor(cur, st.claimStatus, st.claimDuty, st.claimOwner, st.claimAging, 0)
+			})
 			a.cosMutateState(s, func() {
 				st.claimBusy = ""
 				st.claimsLoaded = true
+				st.claimSig = sig
 				if err != nil {
 					st.claimsErr = err.Error()
 					st.claims = nil
 					return
 				}
 				st.claims, st.claimsErr = r, ""
+				st.claimOffset = len(r.Items)
+				if len(r.Items) == 0 {
+					st.claimMoreEnded = true
+				}
 			})
 		}()
 	case "appeals":
@@ -670,6 +746,63 @@ func (a *App) cosReconClaimReceipt(s *cosPanel, claimID string) {
 	}()
 }
 
+// cosReconClaimSig 催办多维筛选签名（状态/责任/归属/账龄）；变化→重拉。
+func cosReconClaimSig(st *cosReconOpsState) string {
+	return strings.TrimSpace(st.claimStatus) + "|" + strings.TrimSpace(st.claimDuty) +
+		"|" + strings.TrimSpace(st.claimOwner) + "|" + strings.TrimSpace(st.claimAging)
+}
+
+// cosReconClaimsReload 筛选变化后重拉（清缓存重入 load）。
+func (a *App) cosReconClaimsReload(s *cosPanel) {
+	st := cosReconOpsGetState()
+	st.claimsLoaded, st.claims, st.claimsErr = false, nil, ""
+	st.claimReceiptID, st.claimConfirm = "", ""
+	a.cosReconOpsLoadTab(s, "claims")
+}
+
+// cosReconClaimsMore 加载更多（offset 续拉）。
+func (a *App) cosReconClaimsMore(s *cosPanel) {
+	st := cosReconOpsGetState()
+	if st.claimBusy != "" || st.claims == nil || st.claimMoreEnded {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	st.claimBusy = "more"
+	off := st.claimOffset
+	go func() {
+		more, err := cosFetchRetry2(func() (*cosFareClaimsResp, error) {
+			return s.client.cosReconFareClaimsFilteredFor(cur, st.claimStatus, st.claimDuty, st.claimOwner, st.claimAging, off)
+		})
+		a.cosMutateState(s, func() {
+			st.claimBusy = ""
+			if err != nil {
+				st.claimsErr = err.Error()
+				return
+			}
+			if len(more.Items) == 0 {
+				st.claimMoreEnded = true
+				return
+			}
+			st.claims.Items = append(st.claims.Items, more.Items...)
+			st.claimOffset += len(more.Items)
+		})
+	}()
+}
+
+// cosReconClaimMenu 多维筛选菜单（状态/责任/归属/账龄；选中即重拉）。
+func (a *App) cosReconClaimMenu(c *ui.Context, s *cosPanel, p *theme.Palette, label string, cur *string, opts [][2]string) {
+	_ = p
+	ui.PopoverMenuButton(c, label, func(m *ui.Menu) {
+		for _, o := range opts {
+			it := m.Item(o[1]).Checked(*cur == o[0])
+			if it.Chosen() && *cur != o[0] {
+				*cur = o[0]
+				a.cosReconClaimsReload(s)
+			}
+		}
+	})
+}
+
 func (a *App) cosReconOpsSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosReconOpsGetState()
 	if st.tenant != "" { /* tenant switch cleared via cosClearSections */
@@ -800,6 +933,24 @@ func (a *App) cosReconOpsClaimsTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 	}
 	ui.Text(c, "给无价趟次建催办单并登记回执（回执结果：已补价 / 人工定价 / 核销不计费 / 其它，选「其它」必须附说明；登记后该催办单关闭）。").
 		FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).Wrap()
+	// 多维筛选（后端真参数：状态/责任类型/归属方/账龄；选中即重拉）
+	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(2, 0, 4, 0).Children(func() {
+		a.cosReconClaimMenu(c, s, p, cosReconClaimMenuLabel("状态", st.claimStatus, cosReconClaimStatusOpts()), &st.claimStatus, cosReconClaimStatusOpts())
+		a.cosReconClaimMenu(c, s, p, cosReconClaimMenuLabel("责任", st.claimDuty, cosReconClaimDutyOpts()), &st.claimDuty, cosReconClaimDutyOpts())
+		a.cosReconClaimMenu(c, s, p, cosReconClaimMenuLabel("归属", st.claimOwner, cosReconClaimOwnerOpts()), &st.claimOwner, cosReconClaimOwnerOpts())
+		a.cosReconClaimMenu(c, s, p, cosReconClaimMenuLabel("账龄", st.claimAging, cosReconClaimAgingOpts()), &st.claimAging, cosReconClaimAgingOpts())
+		if cosReconClaimSig(st) != "|||" {
+			cb := ui.ButtonBase(c.Key(s.key("ro-claims-filter-clear"))).Shrink(0).Label("清空筛选")
+			cb.Children(func() { ui.Text(c, "清空筛选").FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+			if cb.Clicked() {
+				st.claimStatus, st.claimDuty, st.claimOwner, st.claimAging = "", "", "", ""
+				a.cosReconClaimsReload(s)
+			}
+		}
+	})
+	if cosReconClaimSig(st) != "|||" {
+		cosLocalFilterNote(c, p, "催办多维筛选走后端参数，不是本地过滤。")
+	}
 	if canWrite {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.TextInput(c.Key(s.key("ro-c-task")), &st.claimTask).Grow(1).MinWidth(0).Placeholder("任务编号（建催办单）")
@@ -909,6 +1060,20 @@ func (a *App) cosReconOpsClaimsTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 				}
 			})
 		}
+		// 加载更多（offset 续拉）
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			if st.claimBusy == "more" {
+				ui.Text(c, "加载中…").FontSize(textXs).TextColor(p.MutedForeground)
+			} else if !st.claimMoreEnded && len(st.claims.Items) > 0 {
+				mb := ui.ButtonBase(c.Key(s.key("ro-claims-more"))).Shrink(0).Label("加载更多")
+				mb.Children(func() { ui.Text(c, "加载更多").FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+				if mb.Clicked() {
+					a.cosReconClaimsMore(s)
+				}
+			} else if st.claimMoreEnded {
+				ui.Text(c, "已加载全部催办单").FontSize(textXs).TextColor(p.MutedForeground)
+			}
+		})
 	}
 }
 
