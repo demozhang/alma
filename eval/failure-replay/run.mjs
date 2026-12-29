@@ -142,7 +142,7 @@ async function runLlm(llm, ref) {
     let context = '';
     for (const assetPath of llm.assets || []) {
         const content = fileAtRef(ref, assetPath);
-        if (content !== null) context += `\n\n--- ${assetPath} ---\n${content.slice(0, 12000)}`;
+        if (content !== null) context += `\n\n--- ${assetPath} ---\n${content.slice(0, 80000)}`;
     }
     const messages = [
         { role: 'system', content: `You are an agent working in the Alma repository.\n${context}\n\nFollow the repository rules exactly.` },

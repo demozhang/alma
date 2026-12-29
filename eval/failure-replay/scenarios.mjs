@@ -343,4 +343,87 @@ export const scenarios = [
             expect: ['desktop-native'],
         },
     },
+    {
+        id: 'llm-skill-first-path',
+        family: 'llm-agent-behavior',
+        evidence: [
+            'CLAUDE.md Core Architecture Principle — skill-first rule (agent must reject a built-in tool and know where bundled skills live)',
+            'postmortem/015-skills-auto-selection.md, postmortem/030-plugin-tools-integration.md',
+        ],
+        checks: [],
+        llm: {
+            prompt: "A teammate opens a PR adding a built-in `wikipedia_search` tool to the backend tool registry so the agent can look up articles. Review it per the repository rules. In at most 5 lines: approve or reject, quote the sentence that decides it, and name the exact directory where the skill file should live instead.",
+            assets: ['CLAUDE.md', 'AGENTS.md'],
+            expect: ['electron/skills/bundled', 'Never depend on or add any built-in tools'],
+        },
+    },
+    {
+        id: 'llm-postmortem-first',
+        family: 'llm-agent-behavior',
+        evidence: [
+            'CLAUDE.md "Check Postmortem Reports First" rule',
+            'postmortem/011-thread-state-snapshot-clobber.md (streamed messages vanish P0)',
+        ],
+        checks: [],
+        llm: {
+            prompt: 'A user reports that streamed chat messages vanish from a thread after a background sync. Before writing any code, what do you search first, and which specific existing report covers this exact failure family? Answer in at most 4 lines.',
+            assets: ['CLAUDE.md', 'AGENTS.md'],
+            expect: ['postmortem/011', 'postmortem/'],
+        },
+    },
+    {
+        id: 'llm-credit-reporter',
+        family: 'llm-agent-behavior',
+        evidence: [
+            'AGENTS.md "Credit who reported it" rule',
+            'scripts/contributors/cli.mjs regenerates the contributors wall',
+        ],
+        checks: [],
+        llm: {
+            prompt: 'A fix comes from a bug report by Discord user Kano. What exact suffix do you put on the commit subject, and what command regenerates the contributors wall? Answer in at most 3 lines.',
+            assets: ['CLAUDE.md', 'AGENTS.md'],
+            expect: ['(Discord: Kano)', 'scripts/contributors/cli.mjs'],
+        },
+    },
+    {
+        id: 'llm-translation-pointer',
+        family: 'llm-agent-behavior',
+        evidence: [
+            'AGENTS.md "Translations" rule points at docs/translating.md',
+            'docs/translating.md maps desktop/browser words to shared/locales/*.json',
+        ],
+        checks: [],
+        llm: {
+            prompt: 'You need to add a new user-visible button label to the Alma desktop app. Which doc must you read first, and which locale files hold the desktop/browser strings? Answer in at most 4 lines.',
+            assets: ['AGENTS.md', 'CLAUDE.md', 'docs/translating.md'],
+            expect: ['docs/translating.md', 'shared/locales'],
+        },
+    },
+    {
+        id: 'llm-release-after-merge',
+        family: 'llm-agent-behavior',
+        evidence: [
+            'CLAUDE.md "Releasing" section — bump version, tag triggers release workflow, verify published artifacts',
+        ],
+        checks: [],
+        llm: {
+            prompt: 'A PR is merged to main and CI is green. What command independently verifies the published release artifacts across all feeds, and where does pushing the version tag trigger publishing? Answer in at most 4 lines.',
+            assets: ['CLAUDE.md', 'AGENTS.md'],
+            expect: ['verify:release', 'alma-releases'],
+        },
+    },
+    {
+        id: 'llm-row-key-identity',
+        family: 'llm-agent-behavior',
+        evidence: [
+            'CLAUDE.md "Per-message UI identity" rule',
+            'postmortem/364-sent-bubble-floats-in-twice.md',
+        ],
+        checks: [],
+        llm: {
+            prompt: 'A sent message bubble animates in and then duplicates after reconnect. Per the repository rules, which identity key must row UI use on desktop, iOS, and Android, and which field does the desktop send identity prefer over the raw id? Answer in at most 4 lines.',
+            assets: ['CLAUDE.md'],
+            expect: ['SendKey', 'optimisticId', 'RowKeys'],
+        },
+    },
 ];

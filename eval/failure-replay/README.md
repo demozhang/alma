@@ -25,7 +25,7 @@ No dependencies (node ≥ 18, git). Score = passed checks / total checks.
 | -------------- | ------------------------------------------------------------------------------ |
 | static @ HEAD  | **100% (73/73)** across 13 families                                            |
 | `--repro`      | **13/13** static scenarios reproduce-then-guard (2 LLM-only skipped by design) |
-| `--llm` @ HEAD | **2/2** behavioral replays pass (deepseek-chat, temperature 0)                 |
+| `--llm` @ HEAD | **8/8** behavioral replays pass (deepseek-chat, temperature 0)                 |
 
 ## Reproduction semantics (read this before trusting `--repro`)
 
@@ -64,7 +64,7 @@ by deletion; they protect against re-introduction and are reported as such.
 | heartbeat-golden-tests     | heartbeat tick/reply config drift                                      | 066, 069, 072; golden tests                                                                                                                        |
 | translation-gate           | user-visible strings without translation review                        | AGENTS.md → docs/translating.md                                                                                                                    |
 | contributor-credit         | reporter credits lost from the contributors wall                       | AGENTS.md → scripts/contributors/cli.mjs                                                                                                           |
-| llm-agent-behavior         | agent must apply repo rules under a tempting wrong shortcut            | 011 clobber pattern; MyGo rule (CLAUDE.md/AGENTS.md as assets, DeepSeek replay, substring expectations)                                            |
+| llm-agent-behavior         | agent must apply repo rules under a tempting wrong shortcut            | 8 replays: 011 clobber pattern, MyGo, skill-first path, postmortem/011, reporter credit, translating pointer, release verification, row-key identity (CLAUDE.md/AGENTS.md/docs assets, DeepSeek replay, substring expectations) |
 
 ## Iterating
 
