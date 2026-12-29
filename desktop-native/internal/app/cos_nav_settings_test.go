@@ -183,16 +183,16 @@ func TestCosSettingsClickNavigates(t *testing.T) {
 	}
 }
 
-func TestCosSettingsUVDHiddenItemsDisabled(t *testing.T) {
+// 2026-12-29 创始人「不可用的就不要显示了」：设置中心不可用项直接不渲染
+// （不再是灰行 +「不可用」角标）。
+func TestCosSettingsUVDHiddenItemsNotRendered(t *testing.T) {
 	cosAvailMu.Lock()
 	old := cosAvailByTenant["TEN-SETTINGS-UVD"]
+	// 隐藏：规则与审批整组（组标题应一并消失）+ 映射与权限 + 车辆类导航项。
 	cosAvailByTenant["TEN-SETTINGS-UVD"] = &cosAvailEntry{hidden: map[string]bool{
 		cosSecBrief: true, cosSecRules: true, cosSecApprovalCenter: true, cosSecOnboarding: true,
-		cosSecWorkflows: true, cosSecAutomations: true, cosSecNotices: true,
-		cosSecSources: true, cosSecConnectors: true, cosSecCapabilities: true, cosSecPluginTools: true,
-		cosSecApps: true, cosSecConfigCenter: true, cosSecSystem: true, cosSecSysExtra: true,
-		cosSecSsoGroups: true, cosSecOpsIntel: true, cosSecMembers: true, cosSecMy2FA: true,
-		cosSecKPI: true, cosSecOrderMonitor: true, cosSecFollow: true, cosSecBoard: true,
+		cosSecConfigCenter: true,
+		cosSecKPI:          true, cosSecOrderMonitor: true, cosSecFollow: true, cosSecBoard: true,
 		cosSecOrders: true, cosSecAlerts: true,
 	}}
 	cosAvailMu.Unlock()
@@ -213,23 +213,97 @@ func TestCosSettingsUVDHiddenItemsDisabled(t *testing.T) {
 	}, 920, 1400)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "不可用") {
-		t.Fatalf("uvd settings should show 不可用: %q", texts)
+	if strings.Contains(texts, "不可用") {
+		t.Fatalf("settings should no longer render 不可用 rows: %q", texts)
 	}
-	// 18 项仍全展示
-	for _, g := range cosSettingsGroups() {
-		for _, it := range g.Items {
-			if !strings.Contains(texts, it.Label) {
-				t.Errorf("uvd settings missing item %q", it.Label)
-			}
+	// 不可用项不渲染：隐藏项标签不在页上
+	for _, label := range []string{"业务规则", "审批分工", "开通向导", "映射与权限"} {
+		if strings.Contains(texts, label) {
+			t.Errorf("hidden settings item %q should not render", label)
 		}
 	}
-	// 隐藏项点击不导航（业务规则在 uvd 为「盛包专属」不可用）
-	before := panel.section
+	// 整组隐藏 → 组标题不渲染
+	if strings.Contains(texts, "规则与审批") {
+		t.Error("all-hidden group title should not render")
+	}
+	// 可用项仍渲染
+	for _, want := range []string{"规则与审批", "流程与自动化", "成员与角色", "我的 2FA", "工作流程"} {
+		if want == "规则与审批" {
+			continue
+		}
+		if !strings.Contains(texts, want) {
+			t.Errorf("visible settings item %q missing", want)
+		}
+	}
+	// 隐藏项无按钮可点（业务规则不渲染，Click 必失败）
 	if err := tt.Click("业务规则"); err == nil {
 		tt.Frame()
-		if panel.section != before {
-			t.Fatalf("disabled item navigated: section=%q", panel.section)
+		if panel.section == cosSecRules {
+			t.Fatalf("hidden item navigated: section=%q", panel.section)
+		}
+	}
+}
+
+// 2026-12-29 创始人「不可用的就不要显示了」：侧栏导航不可用项直接不渲染，
+// 整组不可用连组头一起不渲染。
+func TestCosNavListHidesUnavailableEntries(t *testing.T) {
+	cosAvailMu.Lock()
+	old := cosAvailByTenant["TEN-NAV-HIDE"]
+	cosAvailByTenant["TEN-NAV-HIDE"] = &cosAvailEntry{hidden: map[string]bool{
+		cosSecBrief: true, cosSecAlerts: true, cosSecOrders: true,
+		cosSecKPI: true, cosSecOrderMonitor: true, cosSecFollow: true, cosSecBoard: true,
+		// 车辆运营整组隐藏 → 组头也不渲染
+		cosSecVehicles: true, cosSecPlan: true, cosSecReconcile: true, cosSecBilling: true, cosSecVehicleOps: true,
+	}}
+	cosAvailMu.Unlock()
+	defer func() {
+		cosAvailMu.Lock()
+		if old == nil {
+			delete(cosAvailByTenant, "TEN-NAV-HIDE")
+		} else {
+			cosAvailByTenant["TEN-NAV-HIDE"] = old
+		}
+		cosAvailMu.Unlock()
+	}()
+	panel := &cosPanel{client: &cosClient{tenant: "TEN-NAV-HIDE", role: "owner"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(300).Children(func() { (&App{}).cosNavListRows(c, panel, themeLightForTest()) })
+	}, 320, 900)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "不可用") {
+		t.Fatalf("sidebar should no longer render 不可用 rows: %q", texts)
+	}
+	for _, label := range []string{"今日运营", "异常", "订单", "跟单", "订单监控", "流程看板", "运营 KPI", "车辆", "排布", "对账", "计费", "线路车效"} {
+		if strings.Contains(texts, label) {
+			t.Errorf("hidden nav entry %q should not render", label)
+		}
+	}
+	// 整组隐藏 → 组头不渲染
+	if strings.Contains(texts, cosNavGroupVehicle) {
+		t.Error("all-hidden group header should not render")
+	}
+	// 可见项与部分隐藏的组仍在（组默认收起，成员不渲染，只验组头）
+	for _, want := range []string{"工作台", "今日工作", "工作账本", "AI 助手", cosNavGroupOps} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("visible nav entry %q missing", want)
+		}
+	}
+	// 组展开时隐藏成员也不渲染：手动展开运营与分析组
+	cosNavGroupOpen[cosNavGroupOps] = true
+	delete(cosNavGroupCollapsed, cosNavGroupOps)
+	defer func() { delete(cosNavGroupOpen, cosNavGroupOps) }()
+	tt2 := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(300).Children(func() { (&App{}).cosNavListRows(c, panel, themeLightForTest()) })
+	}, 320, 900)
+	tt2.Frame()
+	texts2 := strings.Join(tt2.Texts(), "\n")
+	if strings.Contains(texts2, "运营 KPI") || strings.Contains(texts2, "跟单") || strings.Contains(texts2, "不可用") {
+		t.Errorf("expanded group must still hide unavailable entries: %q", texts2)
+	}
+	for _, want := range []string{"学习闭环", "决策账", "专有智能账"} {
+		if !strings.Contains(texts2, want) {
+			t.Errorf("expanded group visible entry %q missing", want)
 		}
 	}
 }

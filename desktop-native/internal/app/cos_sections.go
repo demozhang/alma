@@ -589,17 +589,9 @@ func cosNavEntryHidden(tenant, sec string) bool {
 	return false
 }
 
-// cosNavGroupHeader 折叠组头（26px 行高，沿用旧「分析」组头样式）；全隐藏组显示禁用灰行。
-func (a *App) cosNavGroupHeader(c *ui.Context, s *cosPanel, p *theme.Palette, group string, allHidden bool) {
-	if allHidden {
-		b := ui.ButtonBase(c.Key("cos-nav-group-disabled-"+group)).FillWidth().Shrink(0).
-			Height(26).Radius(6).Padding(0, 8).AlignItems(ui.Center).Label(group+" · 不可用").Margin(0, 0, 2, 0)
-		fg := p.MutedForeground.Alpha(0.45)
-		b.Children(func() {
-			ui.Text(c, group+" · 不可用").Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textXs).TextColor(fg).MaxLines(1)
-		})
-		return
-	}
+// cosNavGroupHeader 折叠组头（26px 行高，沿用旧「分析」组头样式）。
+// 2026-12-29 创始人「不可用的就不要显示了」：全隐藏组连组头一起不渲染（调用方跳过）。
+func (a *App) cosNavGroupHeader(c *ui.Context, s *cosPanel, p *theme.Palette, group string) {
 	expanded := cosNavGroupExpanded(group, s.section)
 	hdr := ui.ButtonBase(c.Key("cos-nav-group-"+group)).FillWidth().Shrink(0).
 		Height(26).Radius(6).Padding(0, 8).AlignItems(ui.Center).Label(group).Margin(0, 2, 2, 0)
@@ -628,7 +620,8 @@ func (a *App) cosNavGroupHeader(c *ui.Context, s *cosPanel, p *theme.Palette, gr
 }
 
 // cosNavListRows 侧栏导航行：顶层 8 项 + 两个折叠组（默认收起；激活组自动展开）。
-// 隐藏项保留为稳定高度禁用灰行（不抽行，竞态修复不回退）。
+// 2026-12-29 创始人「不可用的就不要显示了」：不可用项直接不渲染（原灰色禁用行撤销）；
+// 组内全部不可用时连组头一起不渲染。可用性判定（cosNavEntryHidden）与探针/回退逻辑不变。
 func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	curT, _ := s.client.tenantInfo()
 	for _, e := range cosNavList(s) {
@@ -636,15 +629,16 @@ func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			continue
 		}
 		if cosNavEntryHidden(curT, e.sec) {
-			a.cosNavDisabledRow(c, p, e.sec, e.label)
 			continue
 		}
 		a.cosNavRow(c, s, p, e.sec, e.label, e.badge)
 	}
 	for _, group := range []string{cosNavGroupOps, cosNavGroupVehicle} {
-		allHidden := cosNavGroupAllHidden(curT, group)
-		a.cosNavGroupHeader(c, s, p, group, allHidden)
-		if allHidden || !cosNavGroupExpanded(group, s.section) {
+		if cosNavGroupAllHidden(curT, group) {
+			continue
+		}
+		a.cosNavGroupHeader(c, s, p, group)
+		if !cosNavGroupExpanded(group, s.section) {
 			continue
 		}
 		row := ui.Column(c).FillWidth().Margin(0, 4, 4, 10).
@@ -652,10 +646,9 @@ func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		row.Children(func() {
 			for _, e := range cosNavGroupEntries(group) {
 				if cosNavEntryHidden(curT, e.sec) {
-					a.cosNavDisabledRow(c, p, e.sec, e.label)
-				} else {
-					a.cosNavRow(c, s, p, e.sec, e.label, e.badge)
+					continue
 				}
+				a.cosNavRow(c, s, p, e.sec, e.label, e.badge)
 			}
 		})
 	}
@@ -703,18 +696,6 @@ func (a *App) cosNavBottomRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			})
 		}
 	}
-}
-
-func (a *App) cosNavDisabledRow(c *ui.Context, p *theme.Palette, sec, label string) {
-	b := ui.ButtonBase(c.Key("cos-nav-disabled-"+sec)).FillWidth().Shrink(0).Height(30).Radius(6).
-		Padding(0, 8).Gap(6).AlignItems(ui.Center).Label(label).Margin(0, 0, 2, 0).
-		BorderWidth(2, 0, 0, 0).BorderColor(p.Border.Alpha(0))
-	fg := p.MutedForeground.Alpha(0.42)
-	b.Children(func() {
-		ui.Icon(c, cosSectionIcon(sec)).Size(14, 14).Shrink(0).TextColor(fg)
-		ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).TextColor(fg).MaxLines(1)
-		ui.Text(c, "不可用").FontSize(textXs).TextColor(p.MutedForeground.Alpha(0.38)).Shrink(0).MaxLines(1)
-	})
 }
 
 // cosSidebarNav 左工作区分区菜单（COS 视图活跃时左栏显示分区列表）。
