@@ -1468,12 +1468,13 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 						}
 					}
 				})
+				// 按钮文案带「账号」二字：与状态徽章（启用/停用）区分，避免同词误点。
 				if statusOn {
-					ui.Button(c, "停用").Key(s.key("plat-user-dis-" + u.ID)).Shrink(0).OnClick(func() {
+					ui.Button(c, "停用账号").Key(s.key("plat-user-dis-" + u.ID)).Shrink(0).OnClick(func() {
 						st.confirm, st.actErr, st.note = statusAct, "", ""
 					})
 				} else {
-					ui.Button(c, "启用").Key(s.key("plat-user-en-" + u.ID)).Shrink(0).OnClick(func() {
+					ui.Button(c, "启用账号").Key(s.key("plat-user-en-" + u.ID)).Shrink(0).OnClick(func() {
 						st.confirm, st.actErr, st.note = statusAct, "", ""
 					})
 				}

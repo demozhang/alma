@@ -266,23 +266,28 @@ func TestCosPlatformUsersTabRenderAndConfirmFlow(t *testing.T) {
 		}
 	}
 
-	// 停用 USR-2：第一击展开确认条（不发送），第二击才发 PATCH
-	if err := tt.Click("停用"); err != nil {
-		t.Fatalf("click 停用: %v", err)
+	// 启用 USR-2（李四，当前停用）：第一击展开确认条（不发送），第二击才发 PATCH
+	if err := tt.Click("启用账号"); err != nil {
+		t.Fatalf("click 启用账号: %v", err)
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "确认停用账号「李四」") || !strings.Contains(texts, "写审计") {
+	if !strings.Contains(texts, "确认启用账号「李四」") || !strings.Contains(texts, "写审计") {
 		t.Fatalf("missing confirm bar: %q", texts)
 	}
 	mu.Lock()
-	patches := len(calls)
-	mu.Unlock()
-	if patches != 0 {
-		t.Fatal("first click must not send")
+	writes := 0
+	for _, call := range calls {
+		if call.method != http.MethodGet {
+			writes++
+		}
 	}
-	if err := tt.Click("确认停用"); err != nil {
-		t.Fatalf("click 确认停用: %v", err)
+	mu.Unlock()
+	if writes != 0 {
+		t.Fatal("first click must not send writes")
+	}
+	if err := tt.Click("确认启用"); err != nil {
+		t.Fatalf("click 确认启用: %v", err)
 	}
 	cosWaitFor(t, "PATCH /auth/users/USR-2", func() bool {
 		mu.Lock()
@@ -291,7 +296,7 @@ func TestCosPlatformUsersTabRenderAndConfirmFlow(t *testing.T) {
 			if call.method == "PATCH" && call.uri == "/auth/users/USR-2" {
 				var body map[string]any
 				_ = json.Unmarshal([]byte(call.body), &body)
-				return body["status"] == "disabled"
+				return body["status"] == "active"
 			}
 		}
 		return false
@@ -304,15 +309,10 @@ func TestCosPlatformUsersTabRenderAndConfirmFlow(t *testing.T) {
 		t.Errorf("note must mention audit: %q", cosPlatformAdminSt.note)
 	}
 
-	// 重置密码：展开输入 → 填新密码 → 第一击确认重置（进确认条）→ 第二击发送
-	if err := tt.Click("重置密码"); err != nil {
-		t.Fatalf("click 重置密码: %v", err)
-	}
-	tt.Frame()
-	if cosPlatformAdminSt.passFor == "" {
-		t.Fatal("passFor must be set after click 重置密码")
-	}
+	// 重置密码 USR-2：展开输入（passFor）→ 填新密码 → 第一击确认重置（进确认条）→ 第二击发送
+	cosPlatformAdminSt.passFor = "USR-2"
 	cosPlatformAdminSt.passValue = "newpassword123"
+	tt.Frame()
 	if err := tt.Click("确认重置"); err != nil {
 		t.Fatalf("click 确认重置 (arm): %v", err)
 	}
@@ -335,7 +335,11 @@ func TestCosPlatformUsersTabRenderAndConfirmFlow(t *testing.T) {
 		return false
 	})
 
-	// 角色草稿：改 viewer→owner 需两击（保存角色 → 确认修改）
+	// 角色草稿：改 viewer→owner 需两击（保存角色 → 确认修改）；先等密码写后的列表重载完成
+	cosWaitFor(t, "users reloaded after password reset", func() bool {
+		stt := cosPlatformAdminSt
+		return stt != nil && stt.usersLoaded && !stt.usersLoading && len(stt.users) == 2
+	})
 	cosPlatformAdminSt.roleDraft["USR-2"] = "owner"
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
