@@ -412,7 +412,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					case cosSecBoard:
 						a.cosboardContent(c, s, p)
 					case cosSecWorkbench:
-						a.cosWorkbenchContent(c, s, p)
+						a.cosRoleHomeContent(c, s, p)
 					default:
 						// 默认=工作台（运营视角 IA：运营 80% 时间在这）；审批双栏从
 						// 工作台「详情」进入（2'6 闭环照旧可达）。
