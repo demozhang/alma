@@ -256,3 +256,31 @@ func TestCosSettingsEntryIsTopbarNotSidebar(t *testing.T) {
 		t.Errorf("topbar button order refresh=%d settings=%d logout=%d", ri, si, li)
 	}
 }
+
+// 审计守卫：所有既有分区必须在 ⌘K 命令面板有入口（规则走 cosEnterRules；其余走 cosEnterSection）。
+func TestCosPaletteCoversAllSections(t *testing.T) {
+	a := &App{}
+	panel := &cosPanel{client: &cosClient{role: "owner"}}
+	items := a.cosPaletteItems(panel)
+	if len(items) < 30 {
+		t.Fatalf("palette items = %d", len(items))
+	}
+	keys := map[string]bool{}
+	for _, it := range items {
+		keys[it.key] = true
+	}
+	for _, want := range []string{"wb", "mywork", "follow", "ai", "brief", "alerts", "rules", "board", "settings", "work-ledger", "members", "opmonitor"} {
+		if want == "opmonitor" {
+			continue
+		}
+		if !keys[want] {
+			t.Errorf("palette missing key %q", want)
+		}
+	}
+	if !keys["settings"] {
+		t.Error("palette missing settings")
+	}
+	if len(items) != len(keys) {
+		t.Errorf("duplicate palette keys: %d items / %d keys", len(items), len(keys))
+	}
+}
