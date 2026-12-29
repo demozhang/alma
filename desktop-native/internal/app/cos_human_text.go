@@ -724,6 +724,10 @@ func cosHumanErrorText(msg string) string {
 		strings.Contains(low, "timeout") || strings.Contains(low, "timed out") || strings.Contains(low, "deadline exceeded") {
 		return cosHumanWithPrefix(raw, "加载超时，请稍后重试")
 	}
+	if strings.Contains(low, "context canceled") || strings.Contains(low, "operation was canceled") ||
+		strings.Contains(low, "operation canceled") || strings.Contains(low, "use of closed network connection") {
+		return cosHumanWithPrefix(raw, "请求已取消，请重试")
+	}
 	if strings.Contains(low, "connection refused") || strings.Contains(low, "no such host") ||
 		strings.Contains(low, "network is unreachable") || strings.Contains(low, "connection reset") ||
 		strings.Contains(low, "broken pipe") || strings.Contains(low, "unexpected eof") ||
@@ -746,6 +750,21 @@ func cosHumanErrorText(msg string) string {
 	}
 	if status > 0 {
 		return cosHumanWithPrefix(raw, cosHumanHTTPStatusText(status, raw))
+	}
+	// 网关/单 worker 过载与连接半途断开的 Go 原始错误（订单进度页 2026-12-29 真机：
+	// 「操作未完成」兜底就是这些原文没被识别）。放在 HTTP 状态解析之后：
+	// cosErrf 包过的「HTTP 503」等仍走状态映射，不被这里的字面串抢先。
+	if strings.Contains(low, "malformed http") || strings.Contains(low, "transport connection broken") ||
+		strings.Contains(low, "goaway") || strings.Contains(low, "server busy") ||
+		strings.Contains(low, "bad gateway") || strings.Contains(low, "service unavailable") ||
+		strings.Contains(low, "stream error") || strings.Contains(low, "server closed idle connection") ||
+		strings.Contains(low, "server gave http response to https client") ||
+		strings.Contains(low, "connection is shut down") || strings.Contains(low, "connection lost") {
+		return cosHumanWithPrefix(raw, "服务暂时繁忙，请稍后重试")
+	}
+	if strings.Contains(low, "too many requests") || strings.Contains(low, "too many attempts") ||
+		strings.Contains(low, "rate limit") || strings.Contains(low, "ratelimit") {
+		return cosHumanWithPrefix(raw, "请求太频繁，请稍后重试")
 	}
 	code, detail := cosHumanParseRFC7807(raw)
 	if code != "" || detail != "" {
@@ -798,6 +817,8 @@ func cosHumanHTTPStatusText(status int, raw string) string {
 			return c
 		}
 		return "请求的内容已更新，请重试"
+	case status == 429:
+		return "请求太频繁，请稍后重试"
 	case status >= 500:
 		return "服务暂时不可用，请稍后重试"
 	}

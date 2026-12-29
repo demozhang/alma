@@ -59,6 +59,40 @@ func TestCosHumanErrorBranches(t *testing.T) {
 	}
 }
 
+// TestCosHumanErrorTextBusyCancelRate 网关/单 worker 过载、连接半途断、主动取消、限流的
+// Go 原始错误 → 中文人话（订单进度页 2026-12-29 真机：旧版这些原文全部落「操作未完成」兜底）。
+func TestCosHumanErrorTextBusyCancelRate(t *testing.T) {
+	cases := map[string]string{
+		`Get "http://127.0.0.1:8010/v1/tenants/T/x": malformed HTTP response "\x00\x00"`: "服务暂时繁忙，请稍后重试",
+		"net/http: HTTP/1.x transport connection broken: malformed HTTP response":        "服务暂时繁忙，请稍后重试",
+		"http: server gave HTTP response to HTTPS client":                                "服务暂时繁忙，请稍后重试",
+		"http2: server sent GOAWAY and closed the connection; LastStreamID=1999":         "服务暂时繁忙，请稍后重试",
+		"http2: client connection lost":                                                  "服务暂时繁忙，请稍后重试",
+		"context canceled":                                                               "请求已取消，请重试",
+		"use of closed network connection":                                               "请求已取消，请重试",
+		"too many requests":                                                              "请求太频繁，请稍后重试",
+	}
+	for in, want := range cases {
+		if got := cosHumanErrorText(in); got != want {
+			t.Errorf("cosHumanErrorText(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// HTTP 429 走状态映射；cosErrf 类型错误也同文案。
+	if got := cosHumanErrorText("订单进度拉取失败（HTTP 429）"); got != "请求太频繁，请稍后重试" {
+		t.Fatalf("HTTP 429 = %q", got)
+	}
+	if got := cosHumanError(cosErrf(429, "订单进度拉取失败（HTTP 429）")); got != "请求太频繁，请稍后重试" {
+		t.Fatalf("cosErrf 429 = %q", got)
+	}
+	// 既有映射不受新桶影响：超时/断连/503 原样。
+	if got := cosHumanErrorText("Get \"http://x\": context deadline exceeded"); got != "加载超时，请稍后重试" {
+		t.Fatalf("timeout 被新桶抢走 = %q", got)
+	}
+	if got := cosHumanError(cosErrf(503, "Service Unavailable")); got != "服务暂时不可用，请稍后重试" {
+		t.Fatalf("503 被新桶抢走 = %q", got)
+	}
+}
+
 func TestCosHumanCode(t *testing.T) {
 	cases := map[string]string{
 		"result_missing":          "还没有提交处理结果",

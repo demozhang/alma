@@ -462,6 +462,7 @@ func (a *App) cosOrdersTaskBlock(c *ui.Context, s *cosPanel, p *theme.Palette, t
 				// 点单号→下方「订单」列表按单号搜（同一分区内，不新造页面）。
 				lst := cosOrdersListState()
 				lst.q, lst.status, lst.rule = x.OrderNo, "", ""
+				cosListSyncPrev(&lst.q) // 外部直改同步探测基线，避免 q 防抖误报变化再拉一次
 				a.cosOrderListReload(s, lst)
 			}
 			who := orDash(x.Customer)
