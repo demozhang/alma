@@ -786,6 +786,15 @@ func (a *App) cosTopbarTenantMenu(c *ui.Context, s *cosPanel) {
 		}
 		if s.client != nil && s.client.platform {
 			if m.Item("系统管理 · 租户管理").Chosen() {
+				if cosWebMode() {
+					// 创始人 2026-12-29：回全局系统管理台要先清租户 cookie，否则网关按 cookie
+					// 仍路由到租户实例；清完整页回 /，网关（feat/platform-admin-console）
+					// 会把平台管理员带 ?open=platform-admin 引到全局控制台。
+					cosWebWriteCookie(cosAlmaTenantCookie, "", 0)
+					cosWebNavigate("/")
+					return
+				}
+				// 非 Web（桌面端）：无 cookie/网关语义，页内直接切到租户管理 tab。
 				if st := cosPlatformAdminGetState(); st != nil {
 					st.tab = "tenants"
 					st.confirm, st.actErr, st.note = "", "", ""

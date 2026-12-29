@@ -730,11 +730,24 @@ func TestCosSidebarNavNoDuplicateXiaoNuoBack(t *testing.T) {
 
 func TestCosTopbarTenantMenuPlatformAdminEntry(t *testing.T) {
 	oldMode, oldNav, oldSt := cosWebModeOverride, cosWebNavigateHook, cosPlatformAdminSt
+	oldCookieW, oldCookieR := cosWebWriteCookieHook, cosWebReadCookieHook
 	t.Cleanup(func() {
 		cosWebModeOverride, cosWebNavigateHook, cosPlatformAdminSt = oldMode, oldNav, oldSt
+		cosWebWriteCookieHook, cosWebReadCookieHook = oldCookieW, oldCookieR
 	})
 	cosWebModeOverride = true
-	cosWebNavigateHook = func(string) {}
+	var navPath string
+	cosWebNavigateHook = func(p string) { navPath = p }
+	// 已有租户 cookie：验证菜单项会先清掉它再回 /（创始人 2026-12-29 口径）。
+	cookieStore := map[string]string{cosAlmaTenantCookie: "T1"}
+	cosWebWriteCookieHook = func(name, value string, maxAge int) {
+		if maxAge <= 0 {
+			delete(cookieStore, name)
+			return
+		}
+		cookieStore[name] = value
+	}
+	cosWebReadCookieHook = func(name string) string { return cookieStore[name] }
 	cosPlatformAdminSt = &cosPlatformAdminState{loaded: true, tab: "governance"}
 	a := &App{}
 	plat := &cosPanel{
@@ -766,14 +779,16 @@ func TestCosTopbarTenantMenuPlatformAdminEntry(t *testing.T) {
 		t.Fatalf("choose tenant manage: %v", err)
 	}
 	tt.Frame()
-	if plat.section != cosSecPlatformAdmin {
-		t.Fatalf("section = %q, want %q", plat.section, cosSecPlatformAdmin)
+	// 新口径（创始人 2026-12-29）：Web 下点「系统管理」= 清 cos_alma_tenant cookie 后整页回 /，
+	// 由网关把平台管理员引到全局控制台；不再页内切 tab。
+	if navPath != "/" {
+		t.Fatalf("navigate = %q, want /", navPath)
 	}
-	if cosPlatformAdminSt == nil || cosPlatformAdminSt.tab != "tenants" {
-		t.Fatalf("platform tab = %+v, want tenants", cosPlatformAdminSt)
+	if v := cookieStore[cosAlmaTenantCookie]; v != "" {
+		t.Fatalf("tenant cookie must be cleared, still = %q", v)
 	}
-	if cosPlatformAdminSt.loaded && cosPlatformAdminSt.loading {
-		t.Fatal("menu entry should not trigger unexpected fetch when already loaded")
+	if plat.section == cosSecPlatformAdmin {
+		t.Fatal("web path must navigate, not switch section in-page")
 	}
 
 	// 非平台管理员：菜单只有租户列表，没有系统管理入口与全部租户。
@@ -797,6 +812,33 @@ func TestCosTopbarTenantMenuPlatformAdminEntry(t *testing.T) {
 	}
 	if !strings.Contains(joined2, "盛包") || !strings.Contains(joined2, "无人车") {
 		t.Fatalf("non-platform tenant menu missing tenants: %s", joined2)
+	}
+
+	// 非 Web（桌面端）：无 cookie/网关语义，菜单项仍页内切到租户管理 tab（旧行为保留）。
+	cosWebModeOverride = false
+	cosPlatformAdminSt = &cosPlatformAdminState{loaded: true, tab: "governance"}
+	plat2 := &cosPanel{
+		client:  &cosClient{role: "owner", platform: true, tenant: "T1"},
+		tenants: []cosTenant{{ID: "T1", Name: "盛包"}, {ID: "T2", Name: "无人车"}},
+		prefix:  "cosm-",
+	}
+	tt3 := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(500).Height(800).Children(func() { a.cosTopbarTenantMenu(c, plat2) })
+	}, 520, 820)
+	tt3.Frame()
+	if err := tt3.Click("换租户"); err != nil {
+		t.Fatalf("open native tenant menu: %v", err)
+	}
+	tt3.Frame()
+	if err := tt3.Click("系统管理 · 租户管理"); err != nil {
+		t.Fatalf("choose native tenant manage: %v", err)
+	}
+	tt3.Frame()
+	if plat2.section != cosSecPlatformAdmin {
+		t.Fatalf("native section = %q, want %q", plat2.section, cosSecPlatformAdmin)
+	}
+	if cosPlatformAdminSt == nil || cosPlatformAdminSt.tab != "tenants" {
+		t.Fatalf("native platform tab = %+v, want tenants", cosPlatformAdminSt)
 	}
 }
 
