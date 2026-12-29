@@ -212,16 +212,16 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		direct = counts[""]
 	}
 
-	// 头部一句人话（有要办给计数+折叠数+键盘提示，没有给引导）。
+	// 头部一句人话（有要办给计数+折叠数，没有给引导；不露快捷键等操作细节）。
 	head := "这里办找你做的事：审批、待办和 @ 你的消息"
 	if counts[""] > 0 {
 		switch {
 		case nGroups > 0 && direct == 0:
 			head = fmt.Sprintf("当前没有直接要你办的事 · 另有 %d 条低优/同题已折叠为 %d 组 —— 点组展开查看", nFolded, nGroups)
 		case nGroups > 0:
-			head = fmt.Sprintf("要你办 %d 件 · 另有 %d 条已折叠为 %d 组 —— AI 分诊后按结论筛（J/K 选 · Enter 进详情）", direct, nFolded, nGroups)
+			head = fmt.Sprintf("要你办 %d 件 · 另有 %d 条已折叠为 %d 组 —— AI 分诊后按结论筛", direct, nFolded, nGroups)
 		default:
-			head = fmt.Sprintf("要你办 %d 件 —— AI 分诊后按结论筛：可直接批的采纳，其余你来拍板（J/K 选 · Enter 进详情）", direct)
+			head = fmt.Sprintf("要你办 %d 件 —— AI 分诊后按结论筛：可直接批的采纳，其余你来拍板", direct)
 		}
 	}
 	// 工作台键盘（大厂取经 P2·Linear）：J/K 上下条、Enter 进详情、Esc 收起。
@@ -301,6 +301,9 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		}
 		// 卸货确认（照片→审批）入口：工作台头部小按钮（创始人「这个最好能操作，要不来回跳转」）。
 		a.cosUnloadEntryBtn(c, s, p, "unload-entry-wb")
+		// 「深挖今天」降级为头部次级小按钮（2026-12-29 创始人多轮截图：入口不进主流程，
+		// 与逐条处理/业务规则同级小钮；进行中/结论行仍由 cosDigestCard 原位显示）。
+		a.cosDigestEntryBtn(c, s, p)
 		// 被裁掉盛包专属分区（今日运营/订单/KPI/报警）的租户：工作台头一行提示 + inline
 		// 小钮「换到盛包」（cosSwitchToShengbaoBtn 全客户端仅此一处保留）。
 		// 例外：旧空演示租户「无人车运营」没有平台数据 —— 指向真实「无人车运营台账」，
@@ -332,7 +335,8 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 
 	// 卸货确认面板（两段：照片发起 + 客户群最近来料）——open 才画。
 	a.cosUnloadPanel(c, s, p)
-	// ③「深挖今天」协作房间卡（Alma Agent 融合）：入口/进行中/今日结论。
+	// ③「深挖今天」协作房间（Alma Agent 融合）：入口已降级为头部次级小钮，这里只画
+	// 进行中/今日结论/错误行。
 	a.cosDigestCard(c, s, p)
 
 	if counts[""] == 0 {
@@ -537,8 +541,8 @@ func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap 
 	})
 }
 
-// cosWbTodoRow 待办/通知队列行：单行=[徽标] 标题 + 计时；hover 出动作（同待办单源）
-// + 诊断；已诊断 → 诊断行常显。
+// cosWbTodoRow 待办/通知队列行：卡片化（2026-12-29 创始人截图）——标题可折两行、
+// 摘要单列可折两行、分桶标签单列一行；动作行常显 + 诊断；已诊断 → 诊断行常显。
 func (a *App) cosWbTodoRow(c *ui.Context, s *cosPanel, p *theme.Palette, it cosInboxItem, badge string, badgeCol ui.Color) {
 	row := cosWbRowBase(c, "wb-todo-"+it.RefID, p)
 	if cosapprUI().wbSel == "todo-"+it.RefID {
@@ -555,13 +559,18 @@ func (a *App) cosWbTodoRow(c *ui.Context, s *cosPanel, p *theme.Palette, it cosI
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 			g2Badge(c, badge, badgeCol, ui.Color{}, p.Border)
 			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
-				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				Grow(1).MinWidth(0).MaxLines(2).Wrap()
 			ui.Text(c, cosAgeLabel(it.AgeMinutes)+"前").FontSize(textXs).
 				TextColor(cosSLAInk(p, it.AgeMinutes)).Shrink(0).MaxLines(1)
 		})
+		// 分桶标签单列一行（与徽标不同才画，不重复）；摘要单列可折两行（卡片化：
+		// 不再把桶名+摘要挤在一行）。
+		if bkt := cosTodoBucketLabel(it.Bucket); bkt != "" && bkt != badge {
+			ui.Text(c, bkt).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1)
+		}
 		if sum != "" {
-			ui.Text(c, cosTodoBucketLabel(it.Bucket)+" · "+firstLine(sum)).FontSize(textXs).
-				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+			ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).
+				Margin(2, 0, 0, 0).MaxLines(2).Wrap()
 		}
 		if title != rawTitle || sum != rawSum {
 			raw := rawTitle

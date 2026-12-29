@@ -1831,6 +1831,8 @@ func cosTodoBucketLabel(bucket string) string {
 		return l
 	}
 	switch bucket {
+	case "todo":
+		return "待办"
 	case "stuck":
 		return "卡住"
 	case "approval":

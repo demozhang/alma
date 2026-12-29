@@ -43,6 +43,38 @@ func cosWbSeverityInk(p *theme.Palette, sev string) ui.Color {
 	return p.MutedForeground
 }
 
+// cosWbNoteGroup 同标题通知合并组。
+type cosWbNoteGroup struct {
+	Title  string
+	N      int
+	Latest cosWfNote
+	Failed bool // 组内有失败巡检 → 红点（L2 排前判据）
+}
+
+// cosWbNotesGrouped 同类告警合并计数（创始人 2026-12-29 截图：值班 Agent 的
+// 「流程进展」通知刷屏——同标题合并成一行 ×N，取最新一条的摘要/时间；组序沿用
+// 输入序（调用方先 cosalertsSortNotes：失败在前、新→旧）。纯函数，测试靶。
+func cosWbNotesGrouped(notes []cosWfNote) []cosWbNoteGroup {
+	var out []cosWbNoteGroup
+	idx := map[string]int{}
+	for _, n := range notes {
+		t := strings.TrimSpace(n.Title)
+		if t == "" {
+			t = "通知"
+		}
+		if i, ok := idx[t]; ok {
+			out[i].N++
+			if n.Status != "ok" {
+				out[i].Failed = true
+			}
+			continue
+		}
+		idx[t] = len(out)
+		out = append(out, cosWbNoteGroup{Title: t, N: 1, Latest: n, Failed: n.Status != "ok"})
+	}
+	return out
+}
+
 // cosWbAlertsSection 工作台底部异常摘要区：报警前 5 + 通知最近 3；无数据源/无数据不画。
 func (a *App) cosWbAlertsSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	cur, _ := s.client.tenantInfo()
@@ -97,35 +129,36 @@ func (a *App) cosWbAlertsSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 		}
 		if len(notes) > 0 {
-			n := notes
-			if len(n) > 3 {
-				n = n[:3]
-			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(6, 0, 0, 0).Children(func() {
-				ui.Text(c, "最近通知").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+				ui.Text(c, fmt.Sprintf("最近通知（合并同类 %d 条）", len(notes))).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 				jump2 := ui.ButtonBase(c.Key(s.key("wb-alerts-notes-go"))).Shrink(0).Label("去异常 →")
 				jump2.Children(func() { ui.Text(c, "去异常 →").FontSize(textXs).TextColor(p.Primary) })
 				if jump2.Clicked() {
 					a.cosEnterSection(s, cosSecAlerts)
 				}
 			})
-			for _, nt := range n {
+			for _, g := range cosWbNotesGrouped(notes) {
+				g := g
 				ink := p.MutedForeground
-				if nt.Status != "ok" {
+				if g.Failed {
 					ink = p.Destructive // 失败巡检 = 红
+				}
+				ti := ""
+				if g.N > 1 {
+					ti = fmt.Sprintf(" ×%d", g.N)
 				}
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
 					ui.Box(c).Width(6).Height(6).Radius(3).Background(ink)
-					ui.Text(c, orDash(nt.Title)).FontSize(textXs).TextColor(p.Foreground).
+					ui.Text(c, orDash(g.Title)+ti).FontSize(textXs).TextColor(p.Foreground).
 						Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-					ui.Text(c, cosalertsTime(nt.At)).FontSize(textXs).TextColor(p.MutedForeground).
+					ui.Text(c, cosalertsTime(g.Latest.At)).FontSize(textXs).TextColor(p.MutedForeground).
 						Shrink(0).MaxLines(1)
 				})
 				// 通知内容（创始人 2026-12-28「通知内容太简单了」）：标题全是
 				// 「流程进展 · 履约值班 Agent」，真正说什么在 summary 里
-				// （「推进 29（本轮未变 10530）」「已关单 4…」）——补一行如实显示，
-				// 空不发（不编）。
-				if sum := strings.TrimSpace(nt.Summary); sum != "" {
+				// （「推进 29（本轮未变 10530）」「已关单 4…」）——补一行如实显示
+				// （合并组取最新一条），空不发（不编）。
+				if sum := strings.TrimSpace(g.Latest.Summary); sum != "" {
 					ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).
 						Margin(0, -2, 0, 0).Padding(0, 12, 0, 0).MaxLines(2).Wrap()
 				}
