@@ -352,20 +352,57 @@ func cosOpsPlateOf(g cosOpsGroup) string {
 	return g.VehicleCode
 }
 
-// cosOpsUnloadTargets 到站待卸任务：effective_status（或 status）=arrived 且未卸货、有 task_id。
+// cosOpsUnloadTargets 到站待卸/待补卸货确认任务，与后端 pending_unload_candidate 同口径。
+// 2026-12-29 实测：平台 raw status=arrived 的任务 effective_status 可能是 completed/enroute
+// （车已到站但 DP 侧把任务算完成/在途），旧实现先用 effective_status 会把全部待卸滤成 0，
+// 用户看到「到站待卸 0 条」，以为确认卸货没实现。这里以 raw status 为准：
+//   - unloaded_at 非空 / task_id<=0 → 排除；
+//   - can_proxy_unload=true → 候选（有货单代点）；
+//   - unload_target_can_proxy_unload=true 且有 unload_target_task_id → 候选（代点目标）；
+//   - status=arrived → 候选；status=completed 且非「OP- 空车」（task_no 前缀 OP- 且 billing=0）→ 候选。
 func cosOpsUnloadTargets(items []cosPlatformTask) []cosPlatformTask {
 	var out []cosPlatformTask
 	for _, t := range items {
-		st := t.EffectiveStatus
-		if st == "" {
-			st = t.Status
+		if t.UnloadedAt != "" || t.TaskID <= 0 {
+			continue
 		}
-		if st == "arrived" && t.UnloadedAt == "" && t.TaskID > 0 {
-			out = append(out, t)
+		proxy := t.CanProxyUnload != nil && *t.CanProxyUnload
+		targetProxy := t.UnloadTargetCanProxyUnload != nil && *t.UnloadTargetCanProxyUnload && t.UnloadTargetTaskID > 0
+		if !proxy && !targetProxy {
+			switch strings.ToLower(t.Status) {
+			case "arrived":
+			case "completed":
+				if strings.HasPrefix(t.TaskNo, "OP-") && t.Billing == 0 {
+					continue
+				}
+			default:
+				continue
+			}
 		}
+		out = append(out, t)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].PlannedDepartAt < out[j].PlannedDepartAt })
 	return out
+}
+
+// cosOpsUnloadConfirmTarget 待卸任务的确认目标与代点标记（与后端 pending_unload_candidate 同口径）：
+// 有 unload_target_can_proxy_unload 且有目标任务 id → 确认目标任务（proxy=true）；
+// can_proxy_unload → 确认自身（proxy=true）；否则确认自身（proxy=false）。
+// 后端写口对 proxy=false 收到「有货单只认网点小程序确认卸货」400 会自动 proxy=true 重试一次，
+// 这里直接按后端给的标记传，目标 id 不传错才是关键。
+func cosOpsUnloadConfirmTarget(t cosPlatformTask) (taskID int, proxy bool) {
+	if t.UnloadTargetCanProxyUnload != nil && *t.UnloadTargetCanProxyUnload && t.UnloadTargetTaskID > 0 {
+		return t.UnloadTargetTaskID, true
+	}
+	if t.CanProxyUnload != nil && *t.CanProxyUnload {
+		return t.TaskID, true
+	}
+	return t.TaskID, false
+}
+
+// cosOpsShouldAutoOpenCard 有待卸任务且用户从没手动收起过时，卡片默认展开让「确认卸货」一眼可见。
+func cosOpsShouldAutoOpenCard(openSet, open bool, unloadN int) bool {
+	return !openSet && !open && unloadN > 0
 }
 
 // cosOpsMatchedRealtime 待装货的实时单（平台状态 matched：已匹配车、未装货发车）。
@@ -451,7 +488,9 @@ func cosOpsCountInt(counts map[string]any, key string) int {
 type cosOpsState struct {
 	tenant string
 	open   bool
-	day    string
+	// openSet=true 表示用户手动点过「打开/收起」；未点过时若有到站待卸任务则默认展开（自动开一次）。
+	openSet bool
+	day     string
 
 	loading bool
 	err     string
@@ -633,16 +672,23 @@ func (a *App) cosOpsConfirmPick(s *cosPanel, cand cosOpsCandidate, bypass string
 	}()
 }
 
-func (a *App) cosOpsConfirmUnload(s *cosPanel, taskID int, taskNo string) {
+func (a *App) cosOpsConfirmUnload(s *cosPanel, tk cosPlatformTask) {
 	st := cosOpsGet()
 	if st.unloadBusy != 0 || s.client == nil {
 		return
 	}
-	st.unloadBusy = taskID
+	confirmID, proxy := cosOpsUnloadConfirmTarget(tk)
+	if confirmID <= 0 {
+		st.msg = "确认卸货失败：任务编号缺失"
+		return
+	}
+	st.unloadBusy = confirmID
 	c := s.client
 	cur, _ := c.tenantInfo()
 	go func() {
-		err := c.platformConfirmUnloadTask(taskID)
+		// 写口服务端代理：proxy 按后端 pending_unload 给的代点标记；
+		// proxy=false 遇到「有货单只认网点小程序确认卸货」400 时后端自动 proxy=true 重试一次。
+		err := c.platformConfirmUnload(confirmID, proxy)
 		a.cosMutateState(s, func() {
 			if cur2, _ := c.tenantInfo(); cur2 != cur {
 				return
@@ -653,7 +699,7 @@ func (a *App) cosOpsConfirmUnload(s *cosPanel, taskID int, taskNo string) {
 				st.msg = "确认卸货失败：" + err.Error()
 				return
 			}
-			st.msg = "已确认卸货：" + taskNo
+			st.msg = "已确认卸货：" + tk.TaskNo
 			a.cosUnmannedReload(s)
 			a.cosOpsReload(s)
 		})
@@ -787,10 +833,22 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 	if st.open && st.board == nil && !st.loading && st.err == "" {
 		a.cosOpsLoad(s)
 	}
+	unloadN := 0
+	if t != nil {
+		unloadN = len(cosOpsUnloadTargets(t.Items))
+	}
+	// 有待卸任务且用户从没手动收起过 → 默认展开，让「确认卸货」一眼可见（2026-12-29 创始人
+	// 反馈「确认卸货功能没有实现」：卡默认收起且打开后 0 条，看不到入口）。
+	if cosOpsShouldAutoOpenCard(st.openSet, st.open, unloadN) {
+		st.open = true
+	}
 	a.cosBriefCard(c, p, func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, "排车 / 派车 / 换车 / 装卸确认").FontSize(textSm).FontWeight(600).
 				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			if unloadN > 0 {
+				g2Badge(c, fmt.Sprintf("到站待卸 %d 条 · 待确认", unloadN), cvIndAmber(p), ui.Color{}, p.Border)
+			}
 			if st.open {
 				rb := ui.ButtonBase(c.Key(s.key("ops-refresh"))).Shrink(0).Label("刷新")
 				rb.Children(func() { ui.Text(c, "刷新").FontSize(textXs).TextColor(p.Primary) })
@@ -808,12 +866,17 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 			tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
 			if tb.Clicked() {
 				st.open = !st.open
+				st.openSet = true
 				if st.open && st.board == nil && !st.loading && st.err == "" {
 					a.cosOpsLoad(s)
 				}
 			}
 		})
-		ui.Text(c, "排车：今日排班按车分组，待派任务选车派车 · 换车：单任务改车 / 整组换车走审批 · 装卸：到站确认卸货 + 实时单装货确认。写操作都要确认。").
+		sub := "排车：今日排班按车分组，待派任务选车派车 · 换车：单任务改车 / 整组换车走审批 · 装卸：到站确认卸货 + 实时单装货确认。写操作都要确认。"
+		if unloadN > 0 {
+			sub = fmt.Sprintf("有 %d 条到站待卸/待补卸货确认未处理，点下方「确认卸货」完成（两击确认）。写操作都要确认。", unloadN)
+		}
+		ui.Text(c, sub).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		if !st.open {
 			return
@@ -830,7 +893,7 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 	})
 }
 
-// ① 到站待卸 · 确认卸货
+// ① 到站待卸 / 待补卸货确认 · 确认卸货（与后端 pending_unload_candidate 同口径）
 func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPlatformTasks) {
 	st := cosOpsGet()
 	if t == nil {
@@ -838,17 +901,22 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		return
 	}
 	ts := cosOpsUnloadTargets(t.Items)
+	countInk := p.MutedForeground
+	if len(ts) > 0 {
+		countInk = cvIndAmber(p)
+	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(10, 0, 4, 0).Children(func() {
 		ui.Text(c, "① 装卸确认 · 到站待卸").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
-		ui.Text(c, fmt.Sprintf("%d 条", len(ts))).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).
+		ui.Text(c, fmt.Sprintf("%d 条", len(ts))).FontSize(textXs).FontWeight(600).TextColor(countInk).
 			Padding(2, 8).Radius(999).Border(1, p.Border.Alpha(0.75)).Background(p.Muted.Alpha(0.3))
 	})
 	if len(ts) == 0 {
-		ui.Text(c, "当前没有到站待卸任务（arrived 且未卸货 = 0）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		ui.Text(c, "当前没有到站待卸或待补卸货确认的任务（已卸货的不显示）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		return
 	}
 	for _, tk := range ts[:min(len(ts), 12)] {
 		tk := tk
+		confirmID, proxy := cosOpsUnloadConfirmTarget(tk)
 		ui.Column(c.Key(s.key(fmt.Sprintf("ops-unload-row-%d", tk.TaskID)))).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).
 			Radius(radiusSm).Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
@@ -857,6 +925,12 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 						ui.Text(c, orDash(tk.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
 						ui.Text(c, orDash(tk.PlateNo)).FontSize(textXs).TextColor(p.MutedForeground).
 							Padding(1, 6).Radius(999).Border(1, p.Border.Alpha(0.7)).Shrink(0).MaxLines(1)
+						if proxy {
+							g2Badge(c, "有货单代点确认", cvIndAmber(p), ui.Color{}, p.Border)
+						}
+						if strings.EqualFold(tk.Status, "completed") {
+							g2Badge(c, "已完成待补确认", p.MutedForeground, ui.Color{}, p.Border)
+						}
 					})
 					route := orDash(tk.Origin) + " → " + orDash(tk.Dest)
 					if tk.ArrivedAt != "" {
@@ -864,21 +938,21 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					}
 					ui.Text(c, route).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 				})
-				if st.unloadBusy == tk.TaskID {
+				if st.unloadBusy == confirmID {
 					ui.Spinner(c).FontSize(textXs)
 					return
 				}
 				label := "确认卸货"
-				if st.unloadConfirmID == tk.TaskID {
+				if st.unloadConfirmID == confirmID {
 					label = "再点确认"
 				}
-				b := ui.PrimaryButton(c, label).Key(s.key(fmt.Sprintf("ops-unload-%d", tk.TaskID))).Shrink(0).Height(28).Radius(6).Padding(0, 10)
+				b := ui.PrimaryButton(c, label).Key(s.key(fmt.Sprintf("ops-unload-%d", confirmID))).Shrink(0).Height(28).Radius(6).Padding(0, 10)
 				if b.Clicked() {
 					st.msg = ""
-					if st.unloadConfirmID == tk.TaskID {
-						a.cosOpsConfirmUnload(s, tk.TaskID, tk.TaskNo)
+					if st.unloadConfirmID == confirmID {
+						a.cosOpsConfirmUnload(s, tk)
 					} else {
-						st.unloadConfirmID = tk.TaskID
+						st.unloadConfirmID = confirmID
 					}
 				}
 			})

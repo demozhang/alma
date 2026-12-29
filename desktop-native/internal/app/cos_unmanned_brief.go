@@ -43,8 +43,16 @@ type cosPlatformTask struct {
 	TaskID             int    `json:"task_id"`
 	ArrivedAt          string `json:"arrived_at"`
 	UnloadedAt         string `json:"unloaded_at"`
+	Billing            int    `json:"billing"` // OP- 空车判定（billing=0）
 	CanProxyUnload     *bool  `json:"can_proxy_unload"`
+	ProxyUnloadWhy     string `json:"proxy_unload_why"`
 	UnloadTargetTaskID int    `json:"unload_target_task_id"`
+	UnloadTargetTaskNo string `json:"unload_target_task_no"`
+	// 平台行另有 unload_target_can_proxy_unload / unload_target_proxy_unload_why：
+	// 有货单代点目标分支（confirm 目标与自身 task_id 不同），2026-12-29 与后端
+	// pending_unload_candidate 同口径时用到。
+	UnloadTargetCanProxyUnload *bool  `json:"unload_target_can_proxy_unload"`
+	UnloadTargetProxyUnloadWhy string `json:"unload_target_proxy_unload_why"`
 }
 
 type cosPlatformTasks struct {

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func fptr(v float64) *float64 { return &v }
@@ -54,16 +56,116 @@ func TestCosOpsGroupBoard(t *testing.T) {
 }
 
 func TestCosOpsUnloadTargets(t *testing.T) {
+	// 真实数据口径（2026-12-29 本地无人车租户实测）：平台 raw status=arrived 的任务
+	// effective_status 可能是 completed/enroute，旧实现用 effective_status 会把全部待卸滤成 0。
+	trueP := true
+	falseP := false
 	items := []cosPlatformTask{
-		{TaskNo: "A", EffectiveStatus: "arrived", TaskID: 1},
-		{TaskNo: "B", EffectiveStatus: "arrived", TaskID: 2, UnloadedAt: "2026-12-28T08:00:00"},
-		{TaskNo: "C", Status: "arrived", TaskID: 3},
-		{TaskNo: "D", EffectiveStatus: "enroute", TaskID: 4},
-		{TaskNo: "E", EffectiveStatus: "arrived", TaskID: 0},
+		// 到站待卸：raw arrived、effective 各异 → 都应是候选（旧实现会把 C/D 滤掉）
+		{TaskNo: "A", EffectiveStatus: "arrived", Status: "arrived", TaskID: 1, Billing: 1},
+		{TaskNo: "B", EffectiveStatus: "arrived", Status: "arrived", TaskID: 2, Billing: 1, UnloadedAt: "2026-12-28T08:00:00"},
+		{TaskNo: "C", EffectiveStatus: "completed", Status: "arrived", TaskID: 3, Billing: 1},
+		{TaskNo: "D", EffectiveStatus: "enroute", Status: "arrived", TaskID: 4, Billing: 1},
+		// 已完成但缺卸货确认：DP- 带货单 → 候选；OP- 空车（billing=0）→ 排除；OP- 带货单 → 候选
+		{TaskNo: "E", EffectiveStatus: "completed", Status: "completed", TaskID: 5, Billing: 1},
+		{TaskNo: "OP-50068888", EffectiveStatus: "completed", Status: "completed", TaskID: 6, Billing: 0},
+		{TaskNo: "OP-50068889", EffectiveStatus: "completed", Status: "completed", TaskID: 7, Billing: 1},
+		// 代点标记：有货单代点自身 → 候选；代点目标分支 → 候选；其余状态 → 排除
+		{TaskNo: "F", Status: "unloading", TaskID: 8, Billing: 1, CanProxyUnload: &trueP},
+		{TaskNo: "G", Status: "dispatched", TaskID: 9, Billing: 1, UnloadTargetCanProxyUnload: &trueP, UnloadTargetTaskID: 90},
+		{TaskNo: "H", Status: "enroute", TaskID: 10, Billing: 1, UnloadTargetCanProxyUnload: &falseP, UnloadTargetTaskID: 0},
+		// 无 task_id → 排除；unloaded_at 非空 → 排除；cancelled → 排除
+		{TaskNo: "I", EffectiveStatus: "arrived", Status: "arrived", TaskID: 0, Billing: 1},
+		{TaskNo: "J", Status: "completed", TaskID: 11, Billing: 1, UnloadedAt: "2026-12-28T09:00:00"},
+		{TaskNo: "K", Status: "cancelled", TaskID: 12, Billing: 1},
 	}
 	got := cosOpsUnloadTargets(items)
-	if len(got) != 2 || got[0].TaskNo != "A" || got[1].TaskNo != "C" {
-		t.Fatalf("到站待卸筛选不对：%+v", got)
+	want := []string{"A", "C", "D", "E", "OP-50068889", "F", "G"}
+	if len(got) != len(want) {
+		t.Fatalf("到站待卸筛选条数不对：got=%d want=%d (%+v)", len(got), len(want), got)
+	}
+	for i, w := range want {
+		if got[i].TaskNo != w {
+			t.Fatalf("第 %d 条不对：got=%s want=%s", i, got[i].TaskNo, w)
+		}
+	}
+}
+
+func TestCosOpsUnloadConfirmTarget(t *testing.T) {
+	trueP := true
+	falseP := false
+	cases := []struct {
+		name      string
+		tk        cosPlatformTask
+		wantID    int
+		wantProxy bool
+	}{
+		{"代点目标分支", cosPlatformTask{TaskID: 1, UnloadTargetCanProxyUnload: &trueP, UnloadTargetTaskID: 90}, 90, true},
+		{"代点目标标记 false", cosPlatformTask{TaskID: 1, UnloadTargetCanProxyUnload: &falseP, UnloadTargetTaskID: 90}, 1, false},
+		{"代点自身", cosPlatformTask{TaskID: 2, CanProxyUnload: &trueP}, 2, true},
+		{"普通到站", cosPlatformTask{TaskID: 3, Status: "arrived"}, 3, false},
+		{"已完成缺确认", cosPlatformTask{TaskID: 4, Status: "completed", Billing: 1}, 4, false},
+	}
+	for _, tc := range cases {
+		id, proxy := cosOpsUnloadConfirmTarget(tc.tk)
+		if id != tc.wantID || proxy != tc.wantProxy {
+			t.Fatalf("%s: got id=%d proxy=%v want id=%d proxy=%v", tc.name, id, proxy, tc.wantID, tc.wantProxy)
+		}
+	}
+}
+
+func TestCosOpsShouldAutoOpenCard(t *testing.T) {
+	if cosOpsShouldAutoOpenCard(false, false, 5) != true {
+		t.Fatal("未手动收起 + 有待卸 → 应默认展开")
+	}
+	if cosOpsShouldAutoOpenCard(false, true, 5) {
+		t.Fatal("已展开 → 不应重复展开")
+	}
+	if cosOpsShouldAutoOpenCard(true, false, 5) {
+		t.Fatal("用户手动收起过 → 不自动展开")
+	}
+	if cosOpsShouldAutoOpenCard(false, false, 0) {
+		t.Fatal("无待卸 → 不自动展开")
+	}
+}
+
+// TestCosOpsUnloadSectionRender：真实数据形态（raw arrived / effective completed）下确认卸货按钮必须可见，
+// 代点条目显示「有货单代点确认」，OP- 空车不显示（否则又是「0 条」假象）。
+func TestCosOpsUnloadSectionRender(t *testing.T) {
+	trueP := true
+	cosOpsSt = &cosOpsState{}
+	defer func() { cosOpsSt = &cosOpsState{} }()
+	tk := &cosPlatformTasks{Items: []cosPlatformTask{
+		{TaskNo: "DP-261229-170", TaskID: 278499, Status: "arrived", EffectiveStatus: "completed", Billing: 1,
+			PlateNo: "鲁B20130T", Origin: "上马", Dest: "青岛华骏", ArrivedAt: "2026-12-29T21:28:28"},
+		{TaskNo: "DP-261229-173", TaskID: 278502, Status: "arrived", EffectiveStatus: "enroute", Billing: 1,
+			PlateNo: "鲁B80005T", CanProxyUnload: &trueP},
+		{TaskNo: "OP-50068888", TaskID: 6, Status: "completed", EffectiveStatus: "completed", Billing: 0,
+			PlateNo: "鲁B9"},
+	}}
+	panel := &cosPanel{client: &cosClient{role: "owner", tenant: "TEN-X"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1100).Height(900).Children(func() {
+			(&App{}).cosOpsUnloadSection(c, panel, themeLightForTest(), tk)
+		})
+	}, 1120, 920)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, w := range []string{"2 条", "确认卸货", "DP-261229-170", "DP-261229-173", "有货单代点确认"} {
+		if !strings.Contains(texts, w) {
+			t.Fatalf("待卸分区缺 %q\n--- texts ---\n%s", w, texts)
+		}
+	}
+	if strings.Contains(texts, "OP-50068888") {
+		t.Fatalf("OP- 空车不应出现在待卸分区\n--- texts ---\n%s", texts)
+	}
+	// 两击确认：第一击变「再点确认」
+	if err := tt.Click("确认卸货"); err != nil {
+		t.Fatalf("点确认卸货失败：%v", err)
+	}
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "再点确认") {
+		t.Fatal("第一击后应显示「再点确认」")
 	}
 }
 
@@ -96,6 +198,7 @@ func TestCosOpsSwapVehicles(t *testing.T) {
 func TestCosClientOpsRequests(t *testing.T) {
 	var methods, paths []string
 	var lastBody map[string]any
+	var unloadBodies []map[string]any
 	c, done := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		methods = append(methods, r.Method)
 		paths = append(paths, r.URL.Path)
@@ -123,9 +226,7 @@ func TestCosClientOpsRequests(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(`{"ok":true}`))
 		case strings.HasSuffix(r.URL.Path, "/confirm-unload"):
-			if lastBody["proxy"] != false {
-				t.Errorf("confirm-unload 应带 proxy:false，got %v", lastBody)
-			}
+			unloadBodies = append(unloadBodies, lastBody)
 			_, _ = w.Write([]byte(`{"ok":true}`))
 		case strings.HasSuffix(r.URL.Path, "/platform/vehicles"):
 			_, _ = w.Write([]byte(`{"items":[{"code":"VIN1","plate_no":"鲁B001","status":"online"}]}`))
@@ -167,6 +268,12 @@ func TestCosClientOpsRequests(t *testing.T) {
 	}
 	if err := c.platformConfirmUnloadTask(7); err != nil {
 		t.Fatalf("confirm-unload 失败：%v", err)
+	}
+	if err := c.platformConfirmUnload(7, true); err != nil {
+		t.Fatalf("confirm-unload(proxy=true) 失败：%v", err)
+	}
+	if len(unloadBodies) != 2 || unloadBodies[0]["proxy"] != false || unloadBodies[1]["proxy"] != true {
+		t.Fatalf("confirm-unload proxy 标记传错：%+v", unloadBodies)
 	}
 	vs, err := c.platformVehicles()
 	if err != nil || len(vs) != 1 || vs[0].Code != "VIN1" {
