@@ -171,6 +171,12 @@ type cosWLDetail struct {
 // ---- 客户端 ----
 
 func (c *cosClient) cosWLListFor(tenant, view, status, q string) (*cosWLListResp, error) {
+	return c.cosWLListFilteredFor(tenant, view, status, q, "", "", "", "", "", "", "", 0)
+}
+
+// cosWLListFilteredFor 工作账本列表（后端真值：view/status/q/date_field/date_from/date_to/
+// owner/rule_id/category/order_status/limit/offset 全存在，见 local-8010 work_ledger.py 签名）。
+func (c *cosClient) cosWLListFilteredFor(tenant, view, status, q, dateField, dateFrom, dateTo, owner, ruleID, category, orderStatus string, offset int) (*cosWLListResp, error) {
 	qm := url.Values{}
 	if strings.TrimSpace(view) != "" {
 		qm.Set("view", strings.TrimSpace(view))
@@ -180,6 +186,30 @@ func (c *cosClient) cosWLListFor(tenant, view, status, q string) (*cosWLListResp
 	}
 	if strings.TrimSpace(q) != "" {
 		qm.Set("q", strings.TrimSpace(q))
+	}
+	if strings.TrimSpace(dateField) != "" {
+		qm.Set("date_field", strings.TrimSpace(dateField))
+	}
+	if strings.TrimSpace(dateFrom) != "" {
+		qm.Set("date_from", strings.TrimSpace(dateFrom))
+	}
+	if strings.TrimSpace(dateTo) != "" {
+		qm.Set("date_to", strings.TrimSpace(dateTo))
+	}
+	if strings.TrimSpace(owner) != "" {
+		qm.Set("owner", strings.TrimSpace(owner))
+	}
+	if strings.TrimSpace(ruleID) != "" {
+		qm.Set("rule_id", strings.TrimSpace(ruleID))
+	}
+	if strings.TrimSpace(category) != "" {
+		qm.Set("category", strings.TrimSpace(category))
+	}
+	if strings.TrimSpace(orderStatus) != "" {
+		qm.Set("order_status", strings.TrimSpace(orderStatus))
+	}
+	if offset > 0 {
+		qm.Set("offset", strconv.Itoa(offset))
 	}
 	qm.Set("limit", "100")
 	b, err := c.cosTenantGetBytesFor(tenant, "/work-ledger/items?"+qm.Encode())
@@ -226,6 +256,59 @@ func (c *cosClient) cosWLPostFor(tenant, path string, body map[string]any) (map[
 }
 
 // ---- 纯函数 ----
+
+// ---- 筛选标签（纯函数；后端 date_field/category/order_status 真值映射） ----
+
+var cosWLDateFieldOptions = [][2]string{
+	{"updated_at", "按更新时间"},
+	{"created_at", "按创建时间"},
+	{"business_date", "按业务日"},
+	{"planned_ship_date", "按计划发货日"},
+}
+
+func cosWLDateFieldLabel(v string) string {
+	for _, o := range cosWLDateFieldOptions {
+		if o[0] == v {
+			return o[1]
+		}
+	}
+	return "按更新时间"
+}
+
+func cosWLCategoryLabel(v string) string {
+	switch v {
+	case "manual":
+		return "分类：人工"
+	case "auto":
+		return "分类：自动"
+	}
+	return "分类：全部"
+}
+
+// cosWLOrderStatusOptions 订单状态选项（与订单进度页 FS_ZH 真值同源；单值）。
+func cosWLOrderStatusOptions() [][2]string {
+	return [][2]string{
+		{"PENDING", "待处理"}, {"PENDING_PICK", "待拣货"}, {"PICKING", "拣货中"}, {"PICKED", "已拣货"},
+		{"SHIPPED", "已发货"}, {"DELIVERING", "配送中"}, {"DELIVERED", "已送达"}, {"PART_SIGNED", "部分签收"},
+		{"SIGNED", "已签收"}, {"CANCELLED", "已取消"}, {"TRANSFERRED", "已转后续履约"},
+		{"REASSIGNED", "已转派"}, {"CLOSED_MIXED", "混合闭环"},
+	}
+}
+
+func cosWLOrderStatusLabel(v string) string {
+	if v == "" {
+		return "订单状态：全部"
+	}
+	for _, o := range cosWLOrderStatusOptions() {
+		if o[0] == v {
+			return "订单状态：" + o[1]
+		}
+	}
+	if cosHumanHasHan(v) {
+		return "订单状态：" + v
+	}
+	return "订单状态：其他"
+}
 
 func cosWLStatusLabel(st string) string {
 	switch strings.TrimSpace(st) {
@@ -874,6 +957,16 @@ type cosWLState struct {
 	form          string // create | result | accept | deliver | wait | handoff | waive
 	note          string
 	actErr        string
+	// 多维筛选（后端真参数；cosWLListFilteredFor 透传）
+	dates        cosListFilterState // 日期范围（date_from/date_to）
+	dateField    string             // 更新时间/创建时间/业务日/计划发货日
+	ownerIn      string             // 负责人
+	ruleID       string             // 规则编号
+	category     string             // ""|manual|auto
+	orderStatus  string             // 订单状态
+	loadingMore  bool
+	appendedMore bool
+	fetchedSig   string // 已按此筛选签名拉过（变化→重拉）
 	// create
 	cTitle, cObjType, cObjID, cOwnerUser, cOwnerRole, cRuleID, cServiceKey string
 	// contract revise（owner-only）
@@ -914,10 +1007,56 @@ func (a *App) cosWLEnsure(s *cosPanel) {
 	if st.fetching {
 		return
 	}
-	if st.list != nil && st.tenant == cur && st.err == "" {
+	if st.list != nil && st.tenant == cur && st.err == "" && cosWLFilterSig(st) == st.fetchedSig {
 		return
 	}
 	a.cosWLFetch(s)
+}
+
+// cosWLFilterSig 工作账本当前筛选签名（view/状态/关键词/日期/负责人/规则/分类/订单状态）；
+// 无附加筛选时仍包含 view/status（它们就是筛选）。与 fetchedSig 对照触发重拉。
+func cosWLFilterSig(st *cosWLState) string {
+	return strings.Join([]string{
+		st.view, st.status, strings.TrimSpace(st.q), st.dateField,
+		strings.TrimSpace(st.dates.DateFrom), strings.TrimSpace(st.dates.DateTo),
+		strings.TrimSpace(st.ownerIn), strings.TrimSpace(st.ruleID),
+		st.category, strings.TrimSpace(st.orderStatus),
+	}, "|")
+}
+
+func (a *App) cosWLMore(s *cosPanel) {
+	st := cosWLGetState()
+	if st.fetching || st.loadingMore || st.list == nil {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if st.tenant != cur {
+		return
+	}
+	st.loadingMore = true
+	off := len(st.list.Items)
+	view, status, q := st.view, st.status, st.q
+	go func() {
+		more, le := cosFetchRetry2(func() (*cosWLListResp, error) {
+			return s.client.cosWLListFilteredFor(cur, view, status, q, st.dateField, st.dates.DateFrom, st.dates.DateTo, st.ownerIn, st.ruleID, st.category, st.orderStatus, off)
+		})
+		a.cosMutateState(s, func() {
+			st.loadingMore = false
+			if st.tenant != cur {
+				return
+			}
+			if le != nil {
+				st.listErr = le.Error()
+				return
+			}
+			if len(more.Items) == 0 {
+				st.appendedMore = true // 已到底
+				return
+			}
+			st.list.Items = append(st.list.Items, more.Items...)
+			st.list.Total, st.list.Count = more.Total, len(st.list.Items)
+		})
+	}()
 }
 
 func (a *App) cosWLFetch(s *cosPanel) {
@@ -931,20 +1070,30 @@ func (a *App) cosWLFetch(s *cosPanel) {
 		return
 	}
 	st.fetching, st.err, st.listErr = true, "", ""
+	st.appendedMore = false
 	view, status, q := st.view, st.status, st.q
+	sig := cosWLFilterSig(st)
+	dateField, dateFrom, dateTo := st.dateField, st.dates.DateFrom, st.dates.DateTo
+	owner, ruleID, category, orderStatus := st.ownerIn, st.ruleID, st.category, st.orderStatus
 	go func() {
 		// 首屏分段加载：先更新工作项列表，再异步补汇总计数（7117 项时 summary 较慢，不阻塞首屏）。
-		list, le := cosFetchRetry2(func() (*cosWLListResp, error) { return s.client.cosWLListFor(cur, view, status, q) })
+		list, le := cosFetchRetry2(func() (*cosWLListResp, error) {
+			return s.client.cosWLListFilteredFor(cur, view, status, q, dateField, dateFrom, dateTo, owner, ruleID, category, orderStatus, 0)
+		})
 		if le != nil && a.cosAuthGone(s, le) {
 			a.cosMutateState(s, func() { st.fetching = false })
 			return
 		}
 		a.cosMutateState(s, func() {
 			st.fetching = false
+			st.fetchedSig = sig
 			if st.tenant != cur {
 				st.detailID, st.detail, st.form, st.busy, st.confirm = "", nil, "", "", ""
 				st.note, st.actErr, st.detailErr = "", "", ""
 				st.view, st.status, st.q = "all", "active", ""
+				st.dateField = ""
+				st.dates.cosListClear()
+				st.ownerIn, st.ruleID, st.category, st.orderStatus = "", "", "", ""
 				st.cTitle, st.cObjID, st.cOwnerUser, st.cOwnerRole, st.cRuleID = "", "", "", "", ""
 				st.cObjType, st.cServiceKey = "order", "shengbao-manual"
 				st.resSummary, st.accNotes, st.accResultID, st.accVerdict = "", "", "", "accepted"
