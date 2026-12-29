@@ -224,7 +224,13 @@ func (c *cosClient) platformSetVehicle(taskID int, taskNo, vehicleCode, bypassRe
 }
 
 func (c *cosClient) platformConfirmUnloadTask(taskID int) error {
-	return c.opsPost(fmt.Sprintf("/platform/tasks/%d/confirm-unload", taskID), map[string]any{"proxy": false}, nil)
+	return c.platformConfirmUnload(taskID, false)
+}
+
+// platformConfirmUnload 卸货确认（写口服务端代理）：proxy=true 时有货单代点确认
+// （后端 own 判定，400 拒代点不重试）。返回错误已是人话（cosIntentErr）。
+func (c *cosClient) platformConfirmUnload(taskID int, proxy bool) error {
+	return c.opsPost(fmt.Sprintf("/platform/tasks/%d/confirm-unload", taskID), map[string]any{"proxy": proxy}, nil)
 }
 
 func (c *cosClient) platformVehicles() ([]cosOpsVehicle, error) {
