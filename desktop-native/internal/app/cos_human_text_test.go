@@ -361,3 +361,147 @@ func TestCosHumanBatch2B1Mappings(t *testing.T) {
 		t.Errorf("capability raw error = %q", got)
 	}
 }
+
+func TestCosHumanBatch2B2Mappings(t *testing.T) {
+	// 工作台 workflow 混合文案与 WorkflowNotExecutable 中文概述。
+	wfErr := "WorkflowNotExecutable: 步骤 1 需要同步数据，但插件 aichat 没有配置 data_url 或对象定义…"
+	if got := cosHumanWorkbenchText(wfErr); got != "流程暂时无法执行：缺少同步数据配置" {
+		t.Errorf("workflow err summary = %q", got)
+	}
+	if got := cosHumanErrorText("审批：" + wfErr); !strings.Contains(got, "审批：流程暂时无法执行：缺少同步数据配置") {
+		t.Errorf("workflow error text = %q", got)
+	}
+	if got := cosHumanWorkbenchText("Workflow 实例验证 · 🧩 盛包 waylink（只读） · 自动化工作流"); !strings.Contains(got, "流程实例验证") || !strings.Contains(got, "盛包数据源") || strings.Contains(got, "Workflow 实例验证") || strings.Contains(got, "waylink") {
+		t.Errorf("workbench title = %q", got)
+	}
+	if got := cosHumanWorkbenchText("workflow.custom · 提交方 workflow-validator"); !strings.Contains(got, "自定义工作流") || !strings.Contains(got, "提交方：流程校验器") || strings.Contains(got, "workflow.custom") || strings.Contains(got, "workflow-validator") {
+		t.Errorf("workbench summary = %q", got)
+	}
+
+	// 业务规则条件中文化（字段/操作符/枚举）。
+	ruleCases := []struct {
+		in   string
+		want []string
+		bad  []string
+	}{
+		{"row_state ∈ delete_candidate", []string{"行状态", "属于", "待删除候选"}, []string{"row_state", "delete_candidate", "∈"}},
+		{"receivable_amount 有值并 ≤ 0", []string{"应收金额", "有值且", "≤ 0"}, []string{"receivable_amount", "有值并"}},
+		{"fulfillment_status = SHIPPED", []string{"履约状态", "已发货"}, []string{"fulfillment_status", "SHIPPED"}},
+		{"business_date 距业务今天 > 30 天", []string{"业务日期", "大于"}, []string{"business_date"}},
+		{"customer_name 与源端 matched_customer_name 都为空", []string{"客户名称", "匹配客户名称"}, []string{"customer_name", "matched_customer_name"}},
+		{"同步水位 data_fresh=false", []string{"数据是否新鲜", "否"}, []string{"data_fresh", "false"}},
+		{"同步副本状态 row.status ∈ {delete_candidate, stale}", []string{"行状态", "待删除候选", "超期"}, []string{"row.status", "delete_candidate", "stale", "{", "}"}},
+	}
+	for _, tc := range ruleCases {
+		got := cosHumanRuleText(tc.in)
+		for _, w := range tc.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("cosHumanRuleText(%q) = %q missing %q", tc.in, got, w)
+			}
+		}
+		for _, b := range tc.bad {
+			if strings.Contains(got, b) {
+				t.Errorf("cosHumanRuleText(%q) = %q leaked %q", tc.in, got, b)
+			}
+		}
+	}
+
+	// 开通向导：盘点项/阶段/门槛/角色/岗位 key 中文映射。
+	if got := cosHumanOnboardingChecklistLabel("agent_jobs", "Agent 编制（AgentJob）"); got != "Agent 岗位配置" {
+		t.Errorf("checklist agent_jobs = %q", got)
+	}
+	if got := cosHumanOnboardingChecklistLabel("agent_policies", "权限策略（AgentPolicy）"); got != "权限策略" {
+		t.Errorf("checklist policies = %q", got)
+	}
+	if got := cosHumanOnboardingChecklistLabel("skills", "技能库（Skill）"); got != "技能库" {
+		t.Errorf("checklist skills = %q", got)
+	}
+	if got := cosHumanOnboardingChecklistLabel("any_job_execute", "至少一个 job 到达 execute"); got != "至少一个岗位进入执行阶段" {
+		t.Errorf("checklist execute = %q", got)
+	}
+	for in, want := range map[string]string{"observe": "观察", "propose": "建议", "execute": "执行", "autonomous": "自治"} {
+		if got := cosHumanOnboardingStageLabel(in); got != want {
+			t.Errorf("stage %q = %q, want %q", in, got, want)
+		}
+	}
+	if got := cosHumanOnboardingGateText("shadow_match_rate", ">=", 0.9); got != "影子匹配率 ≥ 90%" {
+		t.Errorf("gate propose = %q", got)
+	}
+	if got := cosHumanOnboardingGateText("approval_rate", ">=", 0.8); got != "审批通过率 ≥ 80%" {
+		t.Errorf("gate execute = %q", got)
+	}
+	if got := cosHumanOnboardingGateText("exception_rate", "<=", 0.05); got != "异常率 ≤ 5%" {
+		t.Errorf("gate autonomous = %q", got)
+	}
+	if got := cosHumanOnboardingRoleLabel("operations"); got != "运营" {
+		t.Errorf("role operations = %q", got)
+	}
+	if got := cosHumanJobKeyLabel("reconciliation"); got != "对账岗" {
+		t.Errorf("job key = %q", got)
+	}
+	ev := map[string]any{
+		"day":        "2026-12-15",
+		"diff_count": float64(387),
+		"diff_kinds": map[string]any{"missing_in_source": float64(45), "status_mismatch": float64(5)},
+		"gate":       map[string]any{"propose": "shadow_match_rate >= 0.9", "execute": map[string]any{"approval_rate": 0.8}},
+	}
+	lines := strings.Join(cosHumanOnboardingEvidenceLines(ev), " | ")
+	for _, want := range []string{"日期：2026-12-15", "差异数：387 条", "差异分布：源端缺失 45 条、状态不一致 5 条", "闸门条件（建议）：影子匹配率 ≥ 90%", "闸门条件（执行）：审批通过率 ≥ 80%"} {
+		if !strings.Contains(lines, want) {
+			t.Errorf("evidence lines = %q missing %q", lines, want)
+		}
+	}
+	for _, bad := range []string{"missing_in_source", "status_mismatch", "shadow_match_rate", "approval_rate", "{", "}"} {
+		if strings.Contains(lines, bad) {
+			t.Errorf("evidence lines leaked %q: %q", bad, lines)
+		}
+	}
+
+	// 租户专属功能降噪。
+	for _, raw := range []string{
+		"当前租户没有「报警与通知」数据源（盛包插件专属）",
+		"HTTP 404 PLUGIN_NOT_FOUND：每日应收底稿需要启用 shengbao-waylink 插件。",
+	} {
+		if !cosHumanTenantUnavailable(raw) {
+			t.Errorf("tenant unavailable should be true: %q", raw)
+		}
+	}
+	if cosHumanTenantUnavailable("HTTP 500：boom") {
+		t.Error("real error must not be treated as tenant unavailable")
+	}
+	if got := cosHumanTenantUnavailableNotice("业务规则"); !strings.Contains(got, "盛包专属功能，当前租户未启用") {
+		t.Errorf("unavailable notice = %q", got)
+	}
+
+	// 平台管理应用中文名。
+	for in, want := range map[string]string{"ai": "AI 助手", "wfadmin": "流程管理", "langbot": "LangBot", "github": "GitHub 集成"} {
+		if got := cosHumanAppName(in, "主 Agent"); got != want {
+			t.Errorf("app name %q = %q, want %q", in, got, want)
+		}
+	}
+
+	// 毫秒时间戳 → 本地友好时间。
+	if got := cosHumanEpochMsText(1798186792855); got == "" || strings.Contains(got, "1798186792855") {
+		t.Errorf("epoch ms text = %q", got)
+	}
+	if got := cosHumanKeyValueText("created_at", float64(1798186792855)); got == "" || strings.Contains(got, "1798186792855") {
+		t.Errorf("key created_at epoch = %q", got)
+	}
+	mt := cosHumanMapText(map[string]any{"created_at": float64(1798186792855)})
+	if strings.Contains(mt, "1798186792855") || !strings.Contains(mt, "创建时间：") {
+		t.Errorf("map epoch text = %q", mt)
+	}
+
+	// 运维诊断文案去技术化。
+	ops := cosHumanOpsText("模型 Qwen4-35B-A3B-oQe-mtp 复盘：补 trace_id 并看 evals/harness/failures.jsonl，other 项暂缓", "Qwen4-35B-A3B-oQe-mtp")
+	for _, bad := range []string{"Qwen4-35B", "trace_id", "evals/harness", "other"} {
+		if strings.Contains(ops, bad) {
+			t.Errorf("ops text leaked %q: %q", bad, ops)
+		}
+	}
+	for _, want := range []string{"模型", "链路编号", "评测失败记录", "其他"} {
+		if !strings.Contains(ops, want) {
+			t.Errorf("ops text missing %q: %q", want, ops)
+		}
+	}
+}

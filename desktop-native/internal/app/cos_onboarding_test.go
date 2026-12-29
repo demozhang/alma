@@ -94,7 +94,7 @@ func TestCosOnboardingHelpers(t *testing.T) {
 	if cosOnboardingNextStage("observe") != "propose" || cosOnboardingNextStage("propose") != "execute" || cosOnboardingNextStage("execute") != "autonomous" || cosOnboardingNextStage("autonomous") != "" {
 		t.Error("next stage chain mismatch")
 	}
-	if cosOnboardingStageLabel("propose") != "建议（propose）" {
+	if cosOnboardingStageLabel("propose") != "建议" {
 		t.Error("label mismatch")
 	}
 	k, th, op, ok := cosOnboardingGate("autonomous")

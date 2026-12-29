@@ -674,7 +674,7 @@ func TestCosPlatformAdminBatch2HumanizedRender(t *testing.T) {
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "platform governance", texts, []string{
 			"内置", "安装需审批：是", "申请需原因：否", "可授权权限：读取工作区、发送消息",
-			"APRQ-1 · ai · 安装申请", "授权范围：读取工作区", "申请人：老板", "查看技术详情（JSON）",
+			"APRQ-1 · AI 助手 · 安装申请", "授权范围：读取工作区", "申请人：老板", "查看技术详情（JSON）",
 		})
 		cosBatch2NoLeak(t, "platform governance", texts, []string{
 			"workspace:read", "chat:write", "install", "internal", "scopes：", "{", "}",

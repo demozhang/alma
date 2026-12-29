@@ -560,7 +560,7 @@ func TestCosPlatformAdminGovernanceDoubleConfirm(t *testing.T) {
 	}, 1120, 2400)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"平台治理（按租户）", "主 Agent (ai)", "待审批治理申请（2）", "APRQ-1", "APRQ-2", "安装需审批：是", "申请需原因：否"} {
+	for _, want := range []string{"平台治理（按租户）", "AI 助手", "待审批治理申请（2）", "APRQ-1", "APRQ-2", "安装需审批：是", "申请需原因：否"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("governance render missing %q; texts=%q", want, texts)
 		}
@@ -587,7 +587,7 @@ func TestCosPlatformAdminGovernanceDoubleConfirm(t *testing.T) {
 	}
 	cosWaitFor(t, "install request + reload", func() bool {
 		st := cosPlatformAdminSt
-		return st != nil && st.busy == "" && !st.govLoading && strings.Contains(st.note, "安装内置应用 ai")
+		return st != nil && st.busy == "" && !st.govLoading && strings.Contains(st.note, "安装内置应用 AI 助手")
 	})
 	calls := callsNow()
 	if len(calls) == 0 || calls[0].method != "POST" || calls[0].uri != "/v1/tenants/TEN-X/slack/apps/ai/install" {
@@ -621,7 +621,7 @@ func TestCosPlatformAdminGovernanceDoubleConfirm(t *testing.T) {
 	}
 	cosWaitFor(t, "revoke request + reload", func() bool {
 		st := cosPlatformAdminSt
-		return st != nil && st.busy == "" && !st.govLoading && strings.Contains(st.note, "撤销内置应用 ai")
+		return st != nil && st.busy == "" && !st.govLoading && strings.Contains(st.note, "撤销内置应用 AI 助手")
 	})
 	calls = callsNow()
 	if calls[base].method != "POST" || calls[base].uri != "/v1/tenants/TEN-X/slack/apps/ai/revoke" || strings.TrimSpace(calls[base].body) != "{}" {
@@ -655,7 +655,7 @@ func TestCosPlatformAdminGovernanceDoubleConfirm(t *testing.T) {
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if strings.Contains(texts, "APRQ-1 · ai") || !strings.Contains(texts, "APRQ-2 · ai") {
+	if strings.Contains(texts, "APRQ-1 · AI 助手") || !strings.Contains(texts, "APRQ-2 · AI 助手") {
 		t.Fatalf("after approve reload texts = %q", texts)
 	}
 

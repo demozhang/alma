@@ -12,7 +12,7 @@ func TestCosWbGroupKey(t *testing.T) {
 		{"孤儿行程规则 · 532W → 532EM · 建议不收费 · 孤儿行程归类", "learning|孤儿行程规则|建议不收费", "孤儿行程规则 · 建议不收费"},
 		{"孤儿行程规则 · 532W → 532EM · 建议收费 · 孤儿行程归类", "learning|孤儿行程规则|建议收费", "孤儿行程规则 · 建议收费"},
 		{"整组换车：鲁B20130T → 鲁B20109T（1 趟待发车）", "approval|整组换车", "整组换车"},
-		{"Workflow 实例验证 · 🧩 盛包 waylink（只读） · 自动化工作流", "review|Workflow 实例验证", "Workflow 实例验证"},
+		{"Workflow 实例验证 · 🧩 盛包 waylink（只读） · 自动化工作流", "review|流程实例验证", "流程实例验证"},
 		{"无分隔的标题", "todo|无分隔的标题", "无分隔的标题"},
 	}
 	for _, tc := range cases {
