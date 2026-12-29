@@ -492,6 +492,8 @@ type cosQuickOrderState struct {
 	fields [7]string // customer/goods/qty/date/recv/phone/addr
 	err    string
 	busy   bool
+	pickC  *cosQuickPickState // 客户候选（cos_quick_pick.go）
+	pickP  *cosQuickPickState // 商品候选
 }
 
 var cosQuickOrderSt *cosQuickOrderState
@@ -500,6 +502,8 @@ func cosQuickOrder() *cosQuickOrderState {
 	if cosQuickOrderSt == nil {
 		cosQuickOrderSt = &cosQuickOrderState{}
 		cosQuickOrderSt.fields[2] = "1"
+		cosQuickOrderSt.pickC = &cosQuickPickState{}
+		cosQuickOrderSt.pickP = &cosQuickPickState{}
 	}
 	return cosQuickOrderSt
 }
@@ -535,7 +539,14 @@ func (a *App) cosQuickOrderPanel(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				i := i
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
 					ui.Text(c, labels[i]).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(56)
-					ui.TextInput(c.Key(s.key("qo-f"+itoa(i))), &q.fields[i]).Grow(1).MinWidth(0).Placeholder(phs[i])
+					switch i {
+					case 0: // 客户：模糊查询下拉（点候选另补空的收货人/电话/地址）
+						a.cosQuickPickField(c, s, p, i, phs[i], q.pickC)
+					case 1: // 商品：模糊查询下拉
+						a.cosQuickPickField(c, s, p, i, phs[i], q.pickP)
+					default:
+						ui.TextInput(c.Key(s.key("qo-f"+itoa(i))), &q.fields[i]).Grow(1).MinWidth(0).Placeholder(phs[i])
+					}
 				})
 			}
 		})
@@ -556,6 +567,8 @@ func (a *App) cosQuickOrderPanel(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			if cb.Clicked() {
 				q.open = false
 				q.err = ""
+				q.pickC.cosQuickPickReset()
+				q.pickP.cosQuickPickReset()
 			}
 		})
 		if q.err != "" {
@@ -586,6 +599,8 @@ func (a *App) cosQuickOrderSend(s *cosPanel, sent string) {
 				q.fields[i] = ""
 			}
 			q.fields[2] = "1"
+			q.pickC.cosQuickPickReset()
+			q.pickP.cosQuickPickReset()
 			s.note = "已发到 #上线·下单（下单语句）——下一步：人去 waylink 录单"
 		})
 	}()
