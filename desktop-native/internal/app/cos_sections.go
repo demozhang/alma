@@ -262,8 +262,11 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s.section == "" {
 		s.section = cosSecWorkbench
 	}
-	a.cosAvailEnsure(s) // 每租户首次进入探一次数据源可用性（cos_avail.go；幂等）
-	a.cosPaletteKey(c)  // ⌘K 命令面板（cos_palette.go）
+	// 每租户首次进入探一次数据源可用性（cos_avail.go；幂等）；控制台模式不探租户业务数据源。
+	if !cosConsoleMode(s) {
+		a.cosAvailEnsure(s)
+	}
+	a.cosPaletteKey(c) // ⌘K 命令面板（cos_palette.go）
 	ui.Column(c).Fill().Children(func() {
 		// 顶栏对齐 Alma 标题带（度量参考 mainpane.go topBar/topBarH，不搬它的结构）：
 		// 同高、垂直居中，文字走标题带字阶（textSm/500/Foreground）。
@@ -624,6 +627,11 @@ func (a *App) cosNavGroupHeader(c *ui.Context, s *cosPanel, p *theme.Palette, gr
 // 组内全部不可用时连组头一起不渲染。可用性判定（cosNavEntryHidden）与探针/回退逻辑不变。
 func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	curT, _ := s.client.tenantInfo()
+	// 平台控制台模式（cos_console.go）：只渲染系统级导航，不渲染租户业务分区。
+	if cosConsoleMode(s) {
+		a.cosConsoleNavRows(c, s, p)
+		return
+	}
 	for _, e := range cosNavList(s) {
 		if e.group != "" {
 			continue
@@ -705,8 +713,12 @@ func (a *App) cosSidebarNav(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	// 只保留左侧标题；外层 Orvia 是唯一返回入口（避免与顶部头像重复的返回按钮）。
+	sbTitle := "分区导航"
+	if cosConsoleMode(cosMainSt) {
+		sbTitle = "系统导航"
+	}
 	ui.Row(c).FillWidth().Shrink(0).Padding(10, 12, 6, 12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "分区导航").FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground.Alpha(0.85)).Grow(1).MinWidth(0).MaxLines(1)
+		ui.Text(c, sbTitle).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground.Alpha(0.85)).Grow(1).MinWidth(0).MaxLines(1)
 	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().Padding(4, 8, 10, 8).Children(func() {

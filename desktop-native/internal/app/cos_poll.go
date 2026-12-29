@@ -53,6 +53,19 @@ func cosPollApplyAllowed(current, want string) bool {
 	return want != "" && current == want
 }
 
+// cosPollSkip 本轮是否跳过（纯函数，测试靶）：平台控制台模式不启动租户业务轮询
+// （创始人 2026-12-29 方案 B）；未登录/无租户照旧不拉。
+func cosPollSkip(s *cosPanel) bool {
+	if s == nil || s.client == nil {
+		return true
+	}
+	if cosConsoleMode(s) {
+		return true
+	}
+	id, _ := s.client.tenantInfo()
+	return id == "" || !s.authed
+}
+
 // cosPollStart COS 主界面首次出现后启动低频轮询（幂等）。
 func (a *App) cosPollStart(s *cosPanel) {
 	if cosPollStarted {
@@ -67,11 +80,11 @@ func (a *App) cosPollStart(s *cosPanel) {
 		}
 	}()
 	// 无人车低电量/任务延误报警：60s 一轮（比审批/待办 5 分钟更及时；
-	// 非无人车租户当轮直接跳过，不产生请求/不打扰）。
+	// 非无人车租户当轮直接跳过，不产生请求/不打扰；控制台模式同轮跳过）。
 	go func() {
 		time.Sleep(12 * time.Second)
 		for {
-			if s != nil {
+			if s != nil && !cosConsoleMode(s) {
 				a.cosPollOpsAlerts(s)
 			}
 			time.Sleep(60 * time.Second)
@@ -79,12 +92,12 @@ func (a *App) cosPollStart(s *cosPanel) {
 	}()
 }
 
-// cosPollTick 一轮低频拉取：角标数据 + L2 基线对比。未登录/无租户当轮不拉。
+// cosPollTick 一轮低频拉取：角标数据 + L2 基线对比。未登录/无租户/控制台模式当轮不拉。
 func (a *App) cosPollTick(s *cosPanel) {
-	id, _ := s.client.tenantInfo()
-	if id == "" || !s.authed {
+	if cosPollSkip(s) {
 		return
 	}
+	id, _ := s.client.tenantInfo()
 	list, err := s.client.pending()
 	if err != nil {
 		a.cosAuthGone(s, err) // 阶段三：会话过期自愈（其余错误静默跳过，不打扰）
