@@ -220,12 +220,12 @@ func (a *App) cosApprPurgeDetail(c *ui.Context, s *cosPanel, p *theme.Palette, a
 	ids := cosPurgeIDs(ap)
 	reason := cosPurgeReason(ap)
 	req := cosPurgeRequester(ap)
-	cosApprLine(c, p, "对象类型", "订单快照（order · 清理候选 delete_candidate）· 数据源 "+orDash(cosPurgePlugin(ap)))
+	cosApprLine(c, p, "对象类型", "订单快照（清理候选）· 数据源 "+orDash(cosPurgePlugin(ap)))
 	cosApprLine(c, p, "数量", fmt.Sprintf("%d 条（明细单号 %d 个）", cosPurgeCount(ap), len(ids)))
 	cosApprLine(c, p, "申请人", orDash(cosMemberLabel(req)))
 	cosApprLine(c, p, "理由", orDash(reason))
 	cosApprLine(c, p, "影响范围", fmt.Sprintf(
-		"批准后物理删除这 %d 条 delete_candidate 快照；删前整行快照写 event_log（可按留痕恢复）；任一单号不存在/非删除候选 → 整单 409 拒绝、不删。", len(ids)))
+		"批准后会删除这 %d 条清理候选快照；删除前会把整行快照写入操作记录（可按留痕恢复）；任一单号不存在或已不是清理候选时，整单会被拒绝且不删除。", len(ids)))
 	cosApprLine(c, p, "提出 / 过期", orDash(cosApprTime(ap.RequestedAt))+" / "+orDash(cosApprTime(ap.ExpiresAt)))
 	if req != "" {
 		cosApprLine(c, p, "申请人 ID", req)
@@ -238,7 +238,7 @@ func (a *App) cosApprPurgeDetail(c *ui.Context, s *cosPanel, p *theme.Palette, a
 		ui.Text(c, "实时校验中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 12)
 	} else if chk.err != "" {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 12).Children(func() {
-			ui.Text(c, "实时校验失败："+chk.err).FontSize(textXs).TextColor(p.Destructive).Grow(1).MinWidth(0).Wrap()
+			ui.Text(c, "实时校验失败："+cosHumanErrorText(chk.err)).FontSize(textXs).TextColor(p.Destructive).Grow(1).MinWidth(0).Wrap()
 			rb := ui.ButtonBase(c.Key(s.key("purge-chk-retry-" + ap.ID))).Shrink(0).Label("重试")
 			rb.Children(func() { ui.Text(c, "重试").FontSize(textXs).TextColor(p.Primary) })
 			if rb.Clicked() {
@@ -247,7 +247,7 @@ func (a *App) cosApprPurgeDetail(c *ui.Context, s *cosPanel, p *theme.Palette, a
 		})
 	} else if chk.data != nil {
 		chkData = chk.data
-		cosApprLine(c, p, "实时校验", chk.data.Summary)
+		cosApprLine(c, p, "实时校验", cosHumanRuleText(chk.data.Summary))
 		if len(chk.data.MissingSample) > 0 {
 			ui.Text(c, "缺失样例："+strings.Join(chk.data.MissingSample, "、")).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 12).Wrap()
 		}
@@ -266,7 +266,7 @@ func (a *App) cosApprPurgeDetail(c *ui.Context, s *cosPanel, p *theme.Palette, a
 		ui.Text(c, "含全部关联单号，可直接贴给评审").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 6, 0, 0)
 	})
 	if len(ids) == 0 {
-		ui.Text(c, "关联单号：无（payload 缺 external_ids）").FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 12).Wrap()
+		ui.Text(c, "关联单号：暂无（明细未提供单号）").FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 12).Wrap()
 		return
 	}
 	allKey := "purge-all-" + ap.ID

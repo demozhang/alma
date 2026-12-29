@@ -464,12 +464,12 @@ func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap 
 		// 没有 facts 至少给 action。
 		if facts := cosApprovalFacts(*ap); facts != "" {
 			if cosApprPlateLine(*ap) != "" {
-				facts += " · " + ap.Action
+				facts += " · " + cosApprovalActionText(*ap)
 			}
 			ui.Text(c, facts).FontSize(textXs).TextColor(p.MutedForeground).
 				Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
-		} else if ap.Action != "" {
-			ui.Text(c, ap.Action).FontSize(textXs).TextColor(p.MutedForeground).
+		} else if act := cosApprovalActionText(*ap); act != "" {
+			ui.Text(c, act).FontSize(textXs).TextColor(p.MutedForeground).
 				Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 		}
 		// hover 才出动作（Linear）：批准 / 驳回（两步确认+可填理由）/ 诊断 / 详情。
@@ -775,7 +775,7 @@ func (a *App) cosWbFocusApproval(c *ui.Context, s *cosPanel, p *theme.Palette, a
 		if d := strings.TrimSpace(ap.describe()); d != "" && d != title {
 			ui.Text(c, d).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
-		why := ap.Action
+		why := cosApprovalActionText(*ap)
 		if f := cosApprovalFacts(*ap); f != "" {
 			why = f + " · " + why
 		}

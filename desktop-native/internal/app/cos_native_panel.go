@@ -366,20 +366,22 @@ func (c *cosClient) cosRoleDisplay() string {
 	return cosRoleLabel(role, false)
 }
 
-// cosRoleLabel 角色中文：owner 负责人 / ops 运营 / viewer 只读。
+// cosRoleLabel 角色中文：owner 所有者 / ops 运营 / viewer 只读 / guest 访客。
 func cosRoleLabel(role string, platform bool) string {
-	switch role {
+	switch strings.ToLower(strings.TrimSpace(role)) {
 	case "owner":
 		if platform {
-			return "平台管理员·owner"
+			return "平台管理员（所有者）"
 		}
-		return "owner"
+		return "所有者"
 	case "ops":
-		return "ops"
+		return "运营"
 	case "viewer":
-		return "只读 viewer"
+		return "只读"
+	case "guest":
+		return "访客"
 	}
-	return role
+	return cosHumanRole(role)
 }
 
 type cosTenant struct {
@@ -674,7 +676,7 @@ func (a *App) cosLoginView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Text(c, "密码").FontSize(textSm).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
 		ui.TextInput(c.Key(s.key("pass")), &s.passIn).FillWidth()
 		if s.err != "" {
-			ui.Text(c, s.err).FontSize(textSm).TextColor(p.Foreground).Margin(8, 0, 0, 0)
+			ui.Text(c, cosHumanErrorText(s.err)).FontSize(textSm).TextColor(p.Foreground).Margin(8, 0, 0, 0)
 		}
 		ui.PrimaryButton(c, "登录").Key(s.key("login")).Margin(14, 0, 0, 0).OnClick(func() { a.cosDoLogin(s) })
 	})
@@ -697,7 +699,7 @@ func (a *App) cosListView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Button(c, "退出").Key(s.key("logout")).Margin(6, 0, 0, 0).OnClick(func() { a.cosLogout(s) })
 		})
 		if s.err != "" {
-			ui.Text(c, s.err).FontSize(textSm).TextColor(p.Foreground).Padding(12).Key(s.key("err"))
+			ui.Text(c, cosHumanErrorText(s.err)).FontSize(textSm).TextColor(p.Foreground).Padding(12).Key(s.key("err"))
 		}
 		if s.loading {
 			cosLoadingLine(c, p)
@@ -723,7 +725,7 @@ func (a *App) cosApprovalCard(c *ui.Context, s *cosPanel, ap cosApproval, p *the
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		// 标题用可读摘要（车辆/日期/趟数），不再是 8 张一样的原始 action 名。
 		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, ap.title()).FontSize(textBody).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+			ui.Text(c, cosApprovalDisplayTitle(ap)).FontSize(textBody).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 			if r := ap.risk(); r != "" {
 				// 风险级语义色（单 Y）：高红/中橙/低绿。
 				g2Badge(c, "风险 "+riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)

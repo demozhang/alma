@@ -360,7 +360,7 @@ func (a *App) cosrulesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, st.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 4, 4).Wrap()
 		}
 		if st.submitErr != "" && st.submitErrRule == "" {
-			ui.Text(c, st.submitErr).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 4, 4).Wrap()
+			ui.Text(c, cosHumanErrorText(st.submitErr)).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 4, 4).Wrap()
 		}
 		// 从异常卡跳来：提示当前聚焦的规则 + 一键看全部。
 		if st.focus != "" {
@@ -518,7 +518,7 @@ func (a *App) cosRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, br *cosB
 		// 折叠时预览一行状态条件；展开后看完整只读详情。
 		if !open {
 			if cond := strings.TrimSpace(r.StatusCondition); cond != "" {
-				ui.Text(c, cond).FontSize(textXs).TextColor(p.MutedForeground).
+				ui.Text(c, "命中条件："+cosHumanRuleText(cond)).FontSize(textXs).TextColor(p.MutedForeground).
 					Margin(3, 0, 0, 0).MaxLines(1).Ellipsis("…")
 			}
 		}
@@ -546,9 +546,10 @@ func (a *App) cosRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, br *cosB
 			for _, kv := range cosRuleDetailRows(r) {
 				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8).Margin(4, 0, 0, 0).Children(func() {
 					ui.Text(c, kv.Label).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(64)
-					ui.Text(c, kv.Value).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+					ui.Text(c, cosHumanRuleText(kv.Value)).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 				})
 			}
+			cosHumanTechFold(c, p, "rule-"+r.ID, cosHumanJSON(r))
 			if br.CanManage {
 				a.cosRuleEditForm(c, s, p, r)
 			}

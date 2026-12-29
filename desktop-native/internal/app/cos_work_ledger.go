@@ -13,6 +13,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -71,7 +74,7 @@ func (it cosWLItem) title() string {
 
 func (it cosWLItem) ownerLabel() string {
 	if s := strings.TrimSpace(it.OwnerRole); s != "" {
-		return s
+		return cosHumanRole(s)
 	}
 	if s := strings.TrimSpace(it.OwnerUserID); s != "" {
 		return s
@@ -234,8 +237,10 @@ func cosWLStatusLabel(st string) string {
 		return "等待中"
 	case "blocked":
 		return "阻塞"
+	case "submitted":
+		return "已提交"
 	case "delivered":
-		return "已交付"
+		return "已投递"
 	case "accepted":
 		return "已验收"
 	case "done", "completed", "closed":
@@ -246,19 +251,511 @@ func cosWLStatusLabel(st string) string {
 		return "已驳回"
 	case "rework":
 		return "返工中"
-	default:
-		return strings.TrimSpace(st)
 	}
+	s := strings.TrimSpace(st)
+	if s == "" {
+		return "待处理"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanStatus(s); t != "" && t != "未知状态" {
+		return t
+	}
+	return "其他状态"
 }
 
 func cosWLVerdictLabel(v string) string {
 	switch strings.TrimSpace(v) {
 	case "accepted":
-		return "通过（accepted）"
+		return "通过"
 	case "rejected":
-		return "驳回（rejected）"
+		return "驳回"
+	}
+	s := strings.TrimSpace(v)
+	if s == "" {
+		return "待验收"
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "待验收"
+}
+
+func cosWLWaitStatusLabel(st string) string {
+	switch strings.TrimSpace(st) {
+	case "waiting":
+		return "等待中"
+	case "active":
+		return "生效中"
+	case "cancelled", "canceled":
+		return "已取消"
+	case "satisfied", "met":
+		return "已满足"
+	case "triggered":
+		return "已触发"
+	case "expired":
+		return "已过期"
+	}
+	s := strings.TrimSpace(st)
+	if s == "" {
+		return "等待中"
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "其他状态"
+}
+
+// cosWLGateBlockerLines 关单闸阻塞 → 每项一行中文（code 映射优先，其次清理 detail 英文术语）。
+func cosWLGateBlockerLines(g cosWLCloseGate) []string {
+	out := make([]string, 0, len(g.Blockers))
+	for _, b := range g.Blockers {
+		if line := cosWLBlockerLine(b); line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func cosWLBlockerLine(b any) string {
+	switch x := b.(type) {
+	case map[string]any:
+		return cosWLBlockerMapLine(x)
+	case string:
+		s := strings.TrimSpace(x)
+		if s == "" {
+			return ""
+		}
+		if strings.HasPrefix(s, "{") {
+			var m map[string]any
+			if json.Unmarshal([]byte(s), &m) == nil {
+				return cosWLBlockerMapLine(m)
+			}
+		}
+		if c := cosHumanKnownCode(s); c != "" {
+			return c
+		}
+		if d := cosHumanCleanDetail(s); d != "" {
+			return d
+		}
+		if cosHumanHasHan(s) {
+			return s
+		}
+		return "还有条件未满足，请先处理后重试"
 	default:
-		return strings.TrimSpace(v)
+		if cosHumanBlank(x) {
+			return ""
+		}
+		return "还有条件未满足，请先处理后重试"
+	}
+}
+
+func cosWLBlockerMapLine(m map[string]any) string {
+	code := cosWLAnyStr(m["code"])
+	detail := cosWLAnyStr(m["detail"])
+	if c := cosHumanKnownCode(code); c != "" {
+		if code == "open_wait_conditions" {
+			if n := cosWLWaitCount(detail); n > 0 {
+				return fmt.Sprintf("还有 %d 个等待条件未满足", n)
+			}
+		}
+		return c
+	}
+	if d := cosHumanCleanDetail(detail); d != "" {
+		return d
+	}
+	if code != "" {
+		return cosHumanCode(code)
+	}
+	return "还有条件未满足，请先处理后重试"
+}
+
+func cosWLWaitCount(detail string) int {
+	re := regexp.MustCompile("(\\d+)\\s*个等待条件")
+	if m := re.FindStringSubmatch(detail); len(m) > 1 {
+		if n, err := strconv.Atoi(m[1]); err == nil {
+			return n
+		}
+	}
+	return 0
+}
+
+func cosWLAnyStr(v any) string {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x)
+	case fmt.Stringer:
+		return strings.TrimSpace(x.String())
+	}
+	return ""
+}
+
+// cosWLBlockerReasonText 工作项阻塞原因：code 中文优先，其次清理后的中文原因。
+func cosWLBlockerReasonText(code, reason string) string {
+	if c := cosHumanKnownCode(code); c != "" {
+		return c
+	}
+	if d := cosHumanCleanDetail(reason); d != "" {
+		return d
+	}
+	if s := strings.TrimSpace(reason); s != "" && cosHumanHasHan(s) {
+		return s
+	}
+	if s := strings.TrimSpace(code); s != "" {
+		return cosHumanCode(s)
+	}
+	return "需要先处理阻塞事项"
+}
+
+// cosWLWaitLine 等待条件一行中文（不露 WWC- 编号与 order_item/object_state 原文）。
+func cosWLWaitLine(w cosWLWait) string {
+	parts := []string{"等待条件"}
+	if obj := cosHumanObjectLabel(w.ObjectType, w.ObjectID); obj != "" {
+		parts = append(parts, obj)
+	}
+	kind := cosHumanTerm(w.Kind)
+	if kind == "" {
+		if cosHumanHasHan(w.Kind) {
+			kind = w.Kind
+		} else if strings.TrimSpace(w.Kind) != "" {
+			kind = "等待项"
+		}
+	}
+	status := cosWLWaitStatusLabel(w.Status)
+	if kind != "" {
+		if status != "" {
+			parts = append(parts, kind+"："+status)
+		} else {
+			parts = append(parts, kind)
+		}
+	} else if status != "" {
+		parts = append(parts, "状态："+status)
+	}
+	if w.ExpiresAt != "" {
+		parts = append(parts, "到期 "+cosalertsTime(w.ExpiresAt))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cosWLContractLines 交付契约 → 结构化中文说明（不含原始 JSON 与英文 key）。
+func cosWLContractLines(contract map[string]any) []string {
+	if len(contract) == 0 {
+		return []string{"交付契约：尚未设置"}
+	}
+	out := make([]string, 0, 16)
+	used := map[string]bool{}
+	addSection := func(field, title string) {
+		v, ok := contract[field]
+		if !ok {
+			return
+		}
+		used[field] = true
+		list := cosWLAnyList(v)
+		if len(list) == 0 {
+			out = append(out, title+"：暂无")
+			return
+		}
+		out = append(out, title+"：")
+		for _, it := range list {
+			if line := cosWLContractItemLine(it); line != "" {
+				out = append(out, "· "+line)
+			}
+		}
+	}
+	addSection("c01_expected_artifacts", "期望产出物")
+	addSection("c02_acceptance_criteria", "验收标准")
+	addSection("c03_delivery_targets", "投递目标")
+	addSection("c04_delivery_channels", "投递渠道")
+	if v, ok := contract["policy"]; ok {
+		used["policy"] = true
+		s := cosWLAnyStr(v)
+		if s == "" {
+			out = append(out, "证据来源：未设置")
+		} else if t := cosHumanTerm(s); t != "" {
+			out = append(out, "证据来源："+t)
+		} else if cosHumanHasHan(s) {
+			out = append(out, "证据来源："+s)
+		} else {
+			out = append(out, "证据来源：其他方式")
+		}
+	}
+	if v, ok := contract["approved_by"]; ok {
+		used["approved_by"] = true
+		if cosHumanBlank(v) {
+			out = append(out, "确认人：尚未确认")
+		} else {
+			s := cosWLAnyStr(v)
+			if s == "" {
+				s = cosHumanValue(v)
+			}
+			out = append(out, "确认人："+s)
+		}
+	}
+	if v, ok := contract["required"]; ok {
+		used["required"] = true
+		switch b := v.(type) {
+		case bool:
+			out = append(out, "是否必需："+cosHumanBool(b))
+		case string:
+			switch strings.ToLower(strings.TrimSpace(b)) {
+			case "true", "1", "yes":
+				out = append(out, "是否必需：是")
+			case "false", "0", "no":
+				out = append(out, "是否必需：否")
+			}
+		}
+	}
+	keys := make([]string, 0, len(contract))
+	for k := range contract {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	others := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if used[k] {
+			continue
+		}
+		v := contract[k]
+		if cosHumanBlank(v) {
+			continue
+		}
+		val := cosHumanValue(v)
+		if val == "" || val == "暂无" {
+			continue
+		}
+		if label := cosHumanKeyLabel(k); label != "" {
+			others = append(others, label+"："+val)
+		} else {
+			others = append(others, val)
+		}
+	}
+	if len(others) > 0 {
+		out = append(out, "其他条款："+strings.Join(others, "；"))
+	}
+	if len(out) == 0 {
+		return []string{"交付契约：尚未设置"}
+	}
+	return out
+}
+
+func cosWLAnyList(v any) []any {
+	switch x := v.(type) {
+	case []any:
+		return x
+	case nil:
+		return nil
+	}
+	if cosHumanBlank(v) {
+		return nil
+	}
+	return nil
+}
+
+func cosWLContractItemLine(v any) string {
+	switch x := v.(type) {
+	case map[string]any:
+		title := cosWLAnyStr(x["label"])
+		if title == "" {
+			title = cosWLAnyStr(x["title"])
+		}
+		if title == "" {
+			title = cosWLAnyStr(x["name"])
+		}
+		if title == "" {
+			if k := cosWLAnyStr(x["key"]); k != "" {
+				if l := cosHumanKeyLabel(k); l != "" {
+					title = l
+				}
+			}
+		}
+		if title == "" {
+			title = "未命名条款"
+		}
+		title = cosHumanLabelText(title)
+		if title == "" {
+			title = "未命名条款"
+		}
+		line := title
+		switch r := x["required"].(type) {
+		case bool:
+			if r {
+				line += "（必需）"
+			} else {
+				line += "（可选）"
+			}
+		case string:
+			switch strings.ToLower(strings.TrimSpace(r)) {
+			case "true", "1", "yes":
+				line += "（必需）"
+			case "false", "0", "no":
+				line += "（可选）"
+			}
+		}
+		used := map[string]bool{"label": true, "title": true, "name": true, "required": true, "key": true}
+		if kv := cosWLAnyStr(x["kind"]); kv != "" {
+			used["kind"] = true
+			kl := cosHumanTerm(kv)
+			if kl == "" {
+				if cosHumanHasHan(kv) {
+					kl = kv
+				} else {
+					kl = "其他"
+				}
+			}
+			line += " · 类型：" + kl
+		}
+		if params, ok := x["params"].(map[string]any); ok && len(params) > 0 {
+			used["params"] = true
+			if c := cosWLConditionText(params); c != "" {
+				line += " · " + c
+			}
+		}
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		extra := make([]string, 0, len(keys))
+		for _, k := range keys {
+			if used[k] {
+				continue
+			}
+			val := cosHumanValue(x[k])
+			if val == "" || val == "暂无" {
+				continue
+			}
+			extra = append(extra, val)
+		}
+		if len(extra) > 0 {
+			line += " · 其他说明：" + strings.Join(extra, "、")
+		}
+		return line
+	case string:
+		s := cosHumanLabelText(strings.TrimSpace(x))
+		if s == "" {
+			return "暂无"
+		}
+		return s
+	default:
+		return cosHumanValue(v)
+	}
+}
+
+func cosWLConditionText(params map[string]any) string {
+	ct := cosWLAnyStr(params["condition_type"])
+	vals := cosWLHumanValues(params["values"])
+	head := ""
+	if ct != "" {
+		if t := cosHumanTerm(ct); t != "" {
+			head = t
+		} else if cosHumanHasHan(ct) {
+			head = ct
+		} else {
+			head = "条件"
+		}
+	}
+	if head != "" {
+		if len(vals) > 0 {
+			return head + "：" + strings.Join(vals, "、")
+		}
+		return head
+	}
+	if len(vals) > 0 {
+		return "取值：" + strings.Join(vals, "、")
+	}
+	return ""
+}
+
+func cosWLHumanValues(v any) []string {
+	switch x := v.(type) {
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, e := range x {
+			s := cosHumanValue(e)
+			if s != "" && s != "暂无" {
+				out = append(out, s)
+			}
+		}
+		return out
+	case []string:
+		out := make([]string, 0, len(x))
+		for _, e := range x {
+			if t := cosHumanTerm(e); t != "" {
+				out = append(out, t)
+			} else if strings.TrimSpace(e) != "" {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	if s := cosHumanValue(v); s != "" && s != "暂无" {
+		return []string{s}
+	}
+	return nil
+}
+
+// cosWLRemainingObligationsText 未履行责任 → 中文概述（不露 JSON）。
+func cosWLRemainingObligationsText(list []any) string {
+	lines := make([]string, 0, len(list))
+	for _, it := range list {
+		if line := cosWLAnyItemLine(it); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "；")
+}
+
+func cosWLAnyItemLine(v any) string {
+	switch x := v.(type) {
+	case string:
+		s := strings.TrimSpace(x)
+		if s == "" {
+			return ""
+		}
+		if c := cosHumanKnownCode(s); c != "" {
+			return c
+		}
+		if d := cosHumanCleanDetail(s); d != "" {
+			return d
+		}
+		if cosHumanHasHan(s) {
+			return s
+		}
+		return "待处理事项"
+	case map[string]any:
+		for _, k := range []string{"label", "title", "name", "reason", "detail", "description", "message"} {
+			if s := cosWLAnyStr(x[k]); s != "" {
+				if d := cosHumanCleanDetail(s); d != "" {
+					return d
+				}
+				return cosHumanLabelText(s)
+			}
+		}
+		if c := cosWLAnyStr(x["code"]); c != "" {
+			return cosHumanCode(c)
+		}
+		if done, ok := x["done"].(bool); ok {
+			if done {
+				return "已完成"
+			}
+			return "尚未完成"
+		}
+		return "待处理事项"
+	default:
+		if cosHumanBlank(v) {
+			return ""
+		}
+		return "待处理事项"
 	}
 }
 
@@ -278,19 +775,11 @@ func cosWLGateText(g cosWLCloseGate) string {
 	if g.OK {
 		return "关单闸：可关单"
 	}
-	if len(g.Blockers) == 0 {
-		return "关单闸：存在阻塞"
+	lines := cosWLGateBlockerLines(g)
+	if len(lines) == 0 {
+		return "关单闸：存在未满足条件"
 	}
-	parts := make([]string, 0, len(g.Blockers))
-	for _, b := range g.Blockers {
-		switch x := b.(type) {
-		case string:
-			parts = append(parts, x)
-		default:
-			parts = append(parts, cosWLCompact(x))
-		}
-	}
-	return "关单闸阻塞：" + strings.Join(parts, "；")
+	return "关单闸阻塞：" + strings.Join(lines, "；")
 }
 
 // ---- 状态 ----
@@ -525,7 +1014,7 @@ func cosWLWriteErrorText(action string, err error) string {
 	if p == "" {
 		p = "操作失败："
 	}
-	return p + err.Error()
+	return p + cosHumanError(err)
 }
 
 func (a *App) cosWLCreateSubmit(s *cosPanel) {
@@ -568,7 +1057,7 @@ func (a *App) cosWLDetailActionSubmit(s *cosPanel, action string) {
 	case "result":
 		sm := strings.TrimSpace(st.resSummary)
 		if sm == "" || len([]rune(sm)) > 1000 {
-			st.actErr, st.note = "提交结果失败：summary 必填且不超过 1000 字", ""
+			st.actErr, st.note = "提交结果失败：处理结果摘要必填，且不超过 1000 字", ""
 			return
 		}
 		a.cosWLPost(s, "result", base+"/results", map[string]any{"summary": sm})
@@ -578,7 +1067,7 @@ func (a *App) cosWLDetailActionSubmit(s *cosPanel, action string) {
 			v = "accepted"
 		}
 		if v != "accepted" && v != "rejected" {
-			st.actErr, st.note = "验收失败：verdict 只能是 accepted/rejected", ""
+			st.actErr, st.note = "验收失败：验收结论只能选择「通过」或「驳回」", ""
 			return
 		}
 		note := strings.TrimSpace(st.accNotes)
@@ -590,7 +1079,7 @@ func (a *App) cosWLDetailActionSubmit(s *cosPanel, action string) {
 	case "deliver":
 		ch := strings.TrimSpace(st.delChannel)
 		if ch == "" {
-			st.actErr, st.note = "投递失败：channel 必填", ""
+			st.actErr, st.note = "投递失败：投递渠道必填", ""
 			return
 		}
 		a.cosWLPost(s, "deliver", base+"/deliveries", map[string]any{"channel": ch, "channel_ref": strings.TrimSpace(st.delChannelRef), "acceptance_id": strings.TrimSpace(st.delAcceptanceID)})
@@ -615,7 +1104,7 @@ func (a *App) cosWLDetailActionSubmit(s *cosPanel, action string) {
 			"responsible_agent_id": strings.TrimSpace(st.hoAgentID), "reason": strings.TrimSpace(st.hoReason),
 		}
 		if strings.TrimSpace(st.hoOwnerUser) == "" && strings.TrimSpace(st.hoOwnerRole) == "" && strings.TrimSpace(st.hoAgentID) == "" {
-			st.actErr, st.note = "交接失败：至少填写 owner_user_id / owner_role / responsible_agent_id 之一", ""
+			st.actErr, st.note = "交接失败：负责人账号、负责人角色或负责智能体至少填写一项", ""
 			return
 		}
 		a.cosWLPost(s, "handoff", base+"/handoff", body)
@@ -629,7 +1118,7 @@ func (a *App) cosWLDetailActionSubmit(s *cosPanel, action string) {
 	case "contract":
 		reason := strings.TrimSpace(st.ctReason)
 		if reason == "" || len([]rune(reason)) > 300 {
-			st.actErr, st.note = "契约修订失败：change_reason 必填且不超过 300 字", ""
+			st.actErr, st.note = "契约修订失败：修订原因必填，且不超过 300 字", ""
 			return
 		}
 		c01, err := cosWLParseContractList(st.ctC01, "c01_expected_artifacts")
@@ -670,7 +1159,11 @@ func cosWLParseContractList(text, field string) ([]any, error) {
 	}
 	var out []any
 	if err := json.Unmarshal([]byte(t), &out); err != nil {
-		return nil, fmt.Errorf("%s 不是合法 JSON 数组：%v", field, err)
+		label := cosHumanKeyLabel(field)
+		if label == "" {
+			label = "该条款"
+		}
+		return nil, fmt.Errorf("%s不是合法的列表格式，请检查方括号、引号与逗号", label)
 	}
 	if out == nil {
 		out = []any{}

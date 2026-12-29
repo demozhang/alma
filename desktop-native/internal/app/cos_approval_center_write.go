@@ -305,11 +305,13 @@ func (a *App) cosApprovalEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
 		for i, asg := range ed.Assignments {
 			i, asg := i, asg
-			actLabel := strings.TrimSpace(asg.ActionKey)
+			actLabel := "其他动作"
 			for _, act := range cfg.Actions {
 				if strings.TrimSpace(act.Key) == strings.TrimSpace(asg.ActionKey) {
 					if l := strings.TrimSpace(act.Label); l != "" {
 						actLabel = l
+					} else {
+						actLabel = "未命名动作"
 					}
 					break
 				}
@@ -330,7 +332,7 @@ func (a *App) cosApprovalEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				if a.Key == ed.NewAction {
 					actLabel = strings.TrimSpace(a.Label)
 					if actLabel == "" {
-						actLabel = a.Key
+						actLabel = "未命名动作"
 					}
 					break
 				}
@@ -339,7 +341,7 @@ func (a *App) cosApprovalEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				for _, a := range cfg.Actions {
 					label := strings.TrimSpace(a.Label)
 					if label == "" {
-						label = a.Key
+						label = "未命名动作"
 					}
 					it := m.Item(label).Checked(ed.NewAction == a.Key)
 					if it.Chosen() {
@@ -405,7 +407,7 @@ func (a *App) cosApprovalEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			}
 		})
 		if ed.Err != "" {
-			ui.Text(c, ed.Err).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
+			ui.Text(c, cosHumanErrorText(ed.Err)).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
 		}
 		if ed.Note != "" {
 			ui.Text(c, ed.Note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(4, 0, 0, 0).Wrap()

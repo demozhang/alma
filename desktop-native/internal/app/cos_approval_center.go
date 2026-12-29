@@ -94,7 +94,13 @@ func cosApprovalRoleLabel(roles []cosApprovalPolicyRole, role string) string {
 			}
 		}
 	}
-	return r
+	if cosHumanHasHan(r) {
+		return r
+	}
+	if l := cosHumanRole(r); l != "" && l != "成员" {
+		return l
+	}
+	return "未知角色"
 }
 
 func cosApprovalMemberLabel(members []cosApprovalPolicyMember, userID string) string {
@@ -132,10 +138,20 @@ func cosApprovalExecutionText(a cosApprovalPolicyAction) string {
 	if s := strings.TrimSpace(a.ExecutionLabel); s != "" {
 		return s
 	}
-	if s := strings.TrimSpace(a.ExecutionMode); s != "" {
-		return s
+	switch strings.TrimSpace(a.ExecutionMode) {
+	case "auto_apply_readback":
+		return "批准后自动应用并回读"
+	case "manual_receipt":
+		return "批准后只记人工执行回执"
+	case "manual":
+		return "批准后人工执行"
+	case "":
+		return "—"
 	}
-	return "—"
+	if cosHumanHasHan(a.ExecutionMode) {
+		return a.ExecutionMode
+	}
+	return "按固定流程执行"
 }
 
 func cosApprovalRequireText(a cosApprovalPolicyAction) string {
@@ -278,7 +294,7 @@ func (a *App) cosapprovalcenterContent(c *ui.Context, s *cosPanel, p *theme.Pale
 		ui.Text(c, "某动作有分工行时只由指定人审批（覆盖默认审批人）；角色名称仅用于显示，实际审批权只认指定人账号。动作是否必须审批与批准后执行方式是固定安全边界。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		if !cfg.CanManage {
-			ui.Text(c, "当前角色只读：只有所有者(owner)可以修改审批分工与默认审批人；ops/viewer 只查看。").
+			ui.Text(c, "当前角色只读：只有所有者可以修改审批分工与默认审批人；运营与只读角色只能查看。").
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 6).Wrap()
 		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
@@ -339,7 +355,7 @@ func (a *App) cosApprovalActionCard(c *ui.Context, p *theme.Palette, cfg *cosApp
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			title := strings.TrimSpace(act.Label)
 			if title == "" {
-				title = strings.TrimSpace(act.Key)
+				title = "未命名动作"
 			}
 			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
@@ -357,7 +373,13 @@ func (a *App) cosApprovalActionCard(c *ui.Context, p *theme.Palette, cfg *cosApp
 			}
 		})
 		if k := strings.TrimSpace(act.Key); k != "" {
-			ui.Text(c, "动作键 "+k).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			tech := map[string]any{"key": k}
+			if m := strings.TrimSpace(act.ExecutionMode); m != "" {
+				tech["execution_mode"] = m
+			}
+			tech["require_approval"] = act.RequireApproval
+			tech["locked_required"] = act.LockedRequired
+			cosHumanTechFold(c, p, "appr-act-"+k, cosHumanJSON(tech))
 		}
 		if s := strings.TrimSpace(act.Scope); s != "" {
 			ui.Text(c, "范围："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()

@@ -145,34 +145,35 @@ func cosWorkflowMetaLines(m map[string]any) []string {
 		switch x := v.(type) {
 		case string:
 			text = strings.TrimSpace(x)
-		case bool:
-			if x {
-				text = "true"
+			if t := cosHumanTerm(text); t != "" {
+				text = t
 			} else {
-				text = "false"
+				text = cosHumanLabelText(text)
 			}
+		case bool:
+			text = cosHumanBool(x)
 		default:
-			text = cosWLCompact(v)
+			text = cosHumanValue(v)
 		}
-		if text == "" || text == "<nil>" {
+		if text == "" || text == "<nil>" || text == "暂无" {
 			return
 		}
 		if max > 0 && len([]rune(text)) > max {
 			text = string([]rune(text)[:max]) + "…"
 		}
-		out = append(out, label+"="+text)
+		out = append(out, label+"："+text)
 	}
 	add("描述", m["description"], 80)
-	add("trigger", m["trigger"], 120)
-	add("trigger_type", m["trigger_type"], 60)
-	add("enabled", m["enabled"], 0)
-	add("status", m["status"], 0)
-	add("validation", m["validation"], 120)
+	add("触发方式", m["trigger"], 120)
+	add("触发类型", m["trigger_type"], 60)
+	add("是否启用", m["enabled"], 0)
+	add("状态", m["status"], 0)
+	add("校验结果", m["validation"], 120)
 	if v, ok := m["valid"]; ok {
-		add("valid", v, 0)
+		add("是否有效", v, 0)
 	}
 	if v, ok := m["nodes"].([]any); ok {
-		out = append(out, fmt.Sprintf("nodes=%d", len(v)))
+		out = append(out, fmt.Sprintf("节点数量：%d", len(v)))
 	}
 	return out
 }
@@ -180,15 +181,15 @@ func cosWorkflowMetaLines(m map[string]any) []string {
 func cosWorkflowSummaryLine(m map[string]any) string {
 	parts := make([]string, 0, 5)
 	if id := strings.TrimSpace(fmt.Sprint(m["id"])); id != "" && id != "<nil>" {
-		parts = append(parts, "id="+id)
+		parts = append(parts, "编号 "+id)
 	}
 	if v, ok := m["steps"]; ok {
 		if arr, ok := v.([]any); ok {
-			parts = append(parts, fmt.Sprintf("steps=%d", len(arr)))
+			parts = append(parts, fmt.Sprintf("步骤 %d 个", len(arr)))
 		}
 	}
 	if s := strings.TrimSpace(fmt.Sprint(m["description"])); s != "" && s != "<nil>" {
-		parts = append(parts, s)
+		parts = append(parts, cosHumanLabelText(s))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -291,11 +292,11 @@ func (a *App) cosWorkflowsSubmit(s *cosPanel) {
 				return
 			}
 			if err != nil {
-				st.actErr = "提交工作流程变更审批失败：" + err.Error()
+				st.actErr = "提交工作流程变更审批失败：" + cosHumanError(err)
 				return
 			}
 			st.change = resp
-			st.note = "已提交工作流程变更审批（pending；批准前不生效）"
+			st.note = "已提交工作流程变更审批（待审批；批准前不生效）"
 			st.editing = false
 			st.draft = cosWorkflowsPretty(items)
 		})
@@ -331,32 +332,32 @@ func (a *App) cosWorkflowsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 				ui.Button(c, "编辑 JSON（Builder）").Key(s.key("wf-edit")).Shrink(0).OnClick(func() { a.cosWorkflowsOpenEditor(s) })
 			}
 		})
-		ui.Text(c, "保存必须经审批（POST /slack/workflows/change-requests，最多 100 条/≤200KB）；viewer 只读；在审批中心批准后生效并回读。").
+		ui.Text(c, "保存必须经审批（最多 100 条、单份不超过 200KB）；只读角色仅查看；在审批中心批准后生效并自动回读。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 12, 4, 6).Wrap()
 		if st.actErr != "" {
-			ui.Text(c, st.actErr).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 0, 0).Wrap()
+			ui.Text(c, cosHumanErrorText(st.actErr)).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 0, 0).Wrap()
 		}
 		if st.note != "" && st.actErr == "" {
 			ui.Text(c, st.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 0, 0).Wrap()
 		}
 		if st.change != nil {
 			ui.Column(c.Key("cos-wf-change")).FillWidth().Padding(8).Margin(0, 12, 8, 12).Radius(radiusSm).Border(1, p.Border).Children(func() {
-				ui.Text(c, "变更审批："+st.change.ApprovalID+" · 状态 "+st.change.Status).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+				ui.Text(c, "变更审批："+st.change.ApprovalID+" · 状态 "+cosHumanStatus(st.change.Status)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 				if st.change.Title != "" {
-					ui.Text(c, st.change.Title).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+					ui.Text(c, cosHumanLabelText(st.change.Title)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 				}
 				if st.change.Message != "" {
-					ui.Text(c, st.change.Message).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+					ui.Text(c, cosHumanLabelText(st.change.Message)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 				}
 				if st.change.BaselineSeq > 0 {
-					ui.Text(c, fmt.Sprintf("baseline_seq=%d", st.change.BaselineSeq)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+					ui.Text(c, fmt.Sprintf("变更基线版本 %d", st.change.BaselineSeq)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 				}
 			})
 		}
 		if canWrite && st.editing {
 			ui.Column(c.Key("cos-wf-editor")).FillWidth().Padding(9).Margin(0, 12, 8, 12).Radius(radiusSm).Border(1, p.Border).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "工作流程 JSON 数组（Builder-lite；保存前需审批）").FontSize(textXs).FontWeight(600).
+					ui.Text(c, "工作流程列表（高级编辑；保存前需审批）").FontSize(textXs).FontWeight(600).
 						TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 					ui.Button(c, "＋空白工作流").Key(s.key("wf-add-blank")).Shrink(0).OnClick(func() { a.cosWorkflowsAddTemplate(s) })
 					ui.Button(c, "收起").Key(s.key("wf-edit-close")).Shrink(0).OnClick(func() { st.editing, st.confirm = false, false; st.actErr = "" })
@@ -366,7 +367,7 @@ func (a *App) cosWorkflowsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 					if st.busy == "submit" {
 						ui.Text(c, "提交审批中…").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
 					} else if st.confirm {
-						ui.Text(c, "确认提交工作流程变更审批？批准前不生效；若期间有人改动会 409 拒绝。").
+						ui.Text(c, "确认提交工作流程变更审批？批准前不生效；若期间有人改动，会提示冲突并拒绝。").
 							FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 						ui.Button(c, "取消").Key(s.key("wf-submit-cancel")).Shrink(0).OnClick(func() { st.confirm = false })
 						ui.Button(c, "确认提交审批").Key(s.key("wf-submit-ok")).Shrink(0).OnClick(func() { a.cosWorkflowsSubmit(s) })
@@ -399,7 +400,7 @@ func (a *App) cosWorkflowsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
 				if len(st.data.Items) == 0 {
-					cosEmptyLine(c, p, "还没有配置工作流程（可在编辑 JSON 中点「＋空白工作流」后提交审批）。")
+					cosEmptyLine(c, p, "还没有配置工作流程（可点「＋空白工作流」后提交审批）。")
 					return
 				}
 				for i, wf := range st.data.Items {

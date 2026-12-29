@@ -162,7 +162,7 @@ func (a *App) cosWLItemCard(c *ui.Context, s *cosPanel, p *theme.Palette, it cos
 		meta = append(meta, it.ownerLabel())
 	}
 	if it.ObjectID != "" {
-		meta = append(meta, it.ObjectType+"/"+it.ObjectID)
+		meta = append(meta, cosHumanObjectLabel(it.ObjectType, it.ObjectID))
 	}
 	if it.RuleTitle != "" {
 		meta = append(meta, it.RuleTitle)
@@ -178,8 +178,8 @@ func (a *App) cosWLItemCard(c *ui.Context, s *cosPanel, p *theme.Palette, it cos
 	if it.DueAt != "" {
 		meta = append(meta, "截止 "+cosalertsTime(it.DueAt))
 	}
-	if it.BlockerReason != "" {
-		meta = append(meta, "阻塞 "+it.BlockerReason)
+	if it.BlockerReason != "" || it.BlockerCode != "" {
+		meta = append(meta, "阻塞 "+cosWLBlockerReasonText(it.BlockerCode, it.BlockerReason))
 	}
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
@@ -202,18 +202,18 @@ func (a *App) cosWLItemCard(c *ui.Context, s *cosPanel, p *theme.Palette, it cos
 
 func (a *App) cosWLCreateForm(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosWLState) {
 	ui.Column(c.Key("cos-wl-create")).FillWidth().Padding(9).Margin(0, 12, 8, 12).Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Text(c, "新建手工工作项（POST /work-ledger/items；source_type=manual，写审计）").
+		ui.Text(c, "新建手工工作项（手工来源，创建后写入操作记录）").
 			FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
-		ui.TextInput(c.Key(s.key("wl-c-title")), &st.cTitle).FillWidth().Margin(4, 0, 0, 0).Placeholder("标题（必填 ≤200）")
+		ui.TextInput(c.Key(s.key("wl-c-title")), &st.cTitle).FillWidth().Margin(4, 0, 0, 0).Placeholder("标题（必填，最多 200 字）")
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("wl-c-objtype")), &st.cObjType).Width(96).Placeholder("object_type")
-			ui.TextInput(c.Key(s.key("wl-c-objid")), &st.cObjID).Grow(1).MinWidth(0).Placeholder("object_id（可空）")
-			ui.TextInput(c.Key(s.key("wl-c-rule")), &st.cRuleID).Width(80).Placeholder("rule_id")
+			ui.TextInput(c.Key(s.key("wl-c-objtype")), &st.cObjType).Width(96).Placeholder("对象类型")
+			ui.TextInput(c.Key(s.key("wl-c-objid")), &st.cObjID).Grow(1).MinWidth(0).Placeholder("对象编号（可空）")
+			ui.TextInput(c.Key(s.key("wl-c-rule")), &st.cRuleID).Width(80).Placeholder("规则编号")
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("wl-c-owneruser")), &st.cOwnerUser).Grow(1).MinWidth(0).Placeholder("owner_user_id（可空）")
-			ui.TextInput(c.Key(s.key("wl-c-ownerrole")), &st.cOwnerRole).Grow(1).MinWidth(0).Placeholder("owner_role（可空）")
-			ui.TextInput(c.Key(s.key("wl-c-service")), &st.cServiceKey).Width(130).Placeholder("service_key")
+			ui.TextInput(c.Key(s.key("wl-c-owneruser")), &st.cOwnerUser).Grow(1).MinWidth(0).Placeholder("负责人账号（可空）")
+			ui.TextInput(c.Key(s.key("wl-c-ownerrole")), &st.cOwnerRole).Grow(1).MinWidth(0).Placeholder("负责人角色（可空）")
+			ui.TextInput(c.Key(s.key("wl-c-service")), &st.cServiceKey).Width(130).Placeholder("服务标识（可空）")
 		})
 		ui.Row(c).FillWidth().Margin(5, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Box(c).Grow(1)
@@ -221,7 +221,7 @@ func (a *App) cosWLCreateForm(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 			if st.busy == "create" {
 				ui.Text(c, "创建中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if st.confirm == "create" {
-				ui.Text(c, "确认新建并写审计？").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+				ui.Text(c, "确认新建并写入操作记录？").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
 				ui.Button(c, "确认创建").Key(s.key("wl-c-confirm")).Shrink(0).OnClick(func() { a.cosWLCreateSubmit(s) })
 			} else {
 				ui.Button(c, "创建").Key(s.key("wl-c-save")).Shrink(0).OnClick(func() {
@@ -264,8 +264,8 @@ func (a *App) cosWLDetailView(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 				g2Badge(c, cosWLStatusLabel(d.Status), p.MutedForeground, ui.Color{}, p.Border)
 			})
 			meta := []string{d.ID}
-			if d.ObjectID != "" {
-				meta = append(meta, d.ObjectType+"/"+d.ObjectID)
+			if d.ObjectID != "" || d.ObjectType != "" {
+				meta = append(meta, cosHumanObjectLabel(d.ObjectType, d.ObjectID))
 			}
 			if d.OwnerRole != "" || d.OwnerUserID != "" {
 				meta = append(meta, "负责 "+d.ownerLabel())
@@ -280,7 +280,7 @@ func (a *App) cosWLDetailView(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 				meta = append(meta, "下一环节 "+d.NextStageName)
 			}
 			if d.WorkflowID != "" {
-				meta = append(meta, "流程 "+d.WorkflowID)
+				meta = append(meta, "流程："+cosHumanFlowLabel(d.WorkflowID))
 			}
 			if d.UpdatedAt != "" {
 				meta = append(meta, "更新 "+cosalertsTime(d.UpdatedAt))
@@ -303,28 +303,53 @@ func (a *App) cosWLDetailView(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 				extra = append(extra, "截止 "+cosalertsTime(d.DueAt))
 			}
 			if d.BlockerReason != "" || d.BlockerCode != "" {
-				extra = append(extra, "阻塞："+strings.TrimSpace(d.BlockerCode+" "+d.BlockerReason))
+				extra = append(extra, "阻塞："+cosWLBlockerReasonText(d.BlockerCode, d.BlockerReason))
 			}
 			if d.ObligationsWaivedBy != "" {
-				extra = append(extra, "责任已豁免 by "+d.ObligationsWaivedBy+"："+d.ObligationsWaivedReason)
+				line := "责任已豁免：" + d.ObligationsWaivedBy
+				if r := strings.TrimSpace(d.ObligationsWaivedReason); r != "" {
+					line += "（" + r + "）"
+				}
+				extra = append(extra, line)
 			}
 			if len(extra) > 0 {
 				ui.Text(c, strings.Join(extra, " · ")).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
 			}
-			ui.Text(c, cosWLGateText(d.CloseGate)).FontSize(textXs).
-				TextColor(func() ui.Color {
-					if d.CloseGate.OK {
-						return cosIndGreen(p)
-					}
-					return cvIndAmber(p)
-				}()).
-				Margin(3, 0, 0, 0).Wrap()
+			if d.CloseGate.OK {
+				ui.Text(c, "关单闸：可关单").FontSize(textXs).TextColor(cosIndGreen(p)).Margin(3, 0, 0, 0).Wrap()
+			} else {
+				ui.Text(c, "关单闸：暂不可关单").FontSize(textXs).FontWeight(600).TextColor(cvIndAmber(p)).Margin(3, 0, 0, 0).Wrap()
+				lines := cosWLGateBlockerLines(d.CloseGate)
+				if len(lines) == 0 {
+					lines = []string{"还有未满足的关单条件，请先处理后重试"}
+				}
+				for _, line := range lines {
+					ui.Text(c, "⚠ "+line).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
+				}
+			}
 			if len(d.RemainingObligations) > 0 {
-				ui.Text(c, "未履行责任："+cosWLCompact(d.RemainingObligations)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				txt := cosWLRemainingObligationsText(d.RemainingObligations)
+				if txt == "" {
+					txt = "有待处理事项"
+				}
+				ui.Text(c, fmt.Sprintf("未履行责任（%d 项）：%s", len(d.RemainingObligations), txt)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			}
 			if len(d.Contract) > 0 {
-				ui.Text(c, "契约："+cosWLCompact(d.Contract)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				ui.Text(c, "交付契约").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(8, 0, 2, 0)
+				for _, line := range cosWLContractLines(d.Contract) {
+					ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				}
+			} else {
+				ui.Text(c, "交付契约：尚未设置").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			}
+			tech := map[string]any{"close_gate": d.CloseGate, "contract": d.Contract, "wait_conditions": d.WaitConditions}
+			if d.WorkflowID != "" {
+				tech["workflow_id"] = d.WorkflowID
+			}
+			if d.BlockerCode != "" || d.BlockerReason != "" {
+				tech["blocker"] = map[string]any{"code": d.BlockerCode, "reason": d.BlockerReason}
+			}
+			cosHumanTechFold(c, p, "wl-detail-"+d.ID, cosHumanJSON(tech))
 
 			// 操作区
 			if canWrite {
@@ -367,14 +392,14 @@ func (a *App) cosWLDetailView(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 func (a *App) cosWLDetailActionForm(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosWLState, d *cosWLDetail, owner bool) {
 	ui.Column(c.Key("cos-wl-action-form")).FillWidth().Padding(9).Margin(6, 0, 0, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			label := map[string]string{"result": "提交结果", "accept": "记录验收", "deliver": "记录投递", "wait": "注册等待条件", "handoff": "交接", "waive": "豁免未履行责任（owner-only）", "contract": "修订交付契约（owner-only）", "close": "关单"}[st.form]
+			label := map[string]string{"result": "提交结果", "accept": "记录验收", "deliver": "记录投递", "wait": "注册等待条件", "handoff": "交接", "waive": "豁免未履行责任（仅所有者）", "contract": "修订交付契约（仅所有者）", "close": "关单"}[st.form]
 			ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MaxLines(1)
 			ui.Button(c, "收起").Key(s.key("wl-form-close")).Shrink(0).OnClick(func() { st.form = ""; st.confirm, st.actErr = "", "" })
 		})
 		switch st.form {
 		case "result":
-			ui.TextInput(c.Key(s.key("wl-res-summary")), &st.resSummary).FillWidth().Margin(4, 0, 0, 0).Placeholder("结果摘要（必填，1..1000）")
-			a.cosWLConfirmRow(c, s, p, st, "result", "提交结果并写审计？", d.ID)
+			ui.TextInput(c.Key(s.key("wl-res-summary")), &st.resSummary).FillWidth().Margin(4, 0, 0, 0).Placeholder("处理结果摘要（必填，最多 1000 字）")
+			a.cosWLConfirmRow(c, s, p, st, "result", "提交处理结果并写入操作记录？", d.ID)
 		case "accept":
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 				ui.PopoverMenuButton(c, cosWLVerdictLabel(st.accVerdict), func(m *ui.Menu) {
@@ -385,59 +410,58 @@ func (a *App) cosWLDetailActionForm(c *ui.Context, s *cosPanel, p *theme.Palette
 						}
 					}
 				})
-				ui.TextInput(c.Key(s.key("wl-acc-result")), &st.accResultID).Grow(1).MinWidth(0).Placeholder("result_id（可空=最新结果）")
+				ui.TextInput(c.Key(s.key("wl-acc-result")), &st.accResultID).Grow(1).MinWidth(0).Placeholder("处理结果编号（可空=最新结果）")
 			})
 			ui.TextInput(c.Key(s.key("wl-acc-notes")), &st.accNotes).FillWidth().Margin(4, 0, 0, 0).Placeholder("验收备注（可空 ≤1000）")
-			a.cosWLConfirmRow(c, s, p, st, "accept", "记录验收并写审计？驳回会触发返工子项。", d.ID)
+			a.cosWLConfirmRow(c, s, p, st, "accept", "记录验收并写入操作记录？驳回会触发返工子项。", d.ID)
 		case "deliver":
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				ui.TextInput(c.Key(s.key("wl-del-channel")), &st.delChannel).Width(120).Placeholder("channel（必填）")
-				ui.TextInput(c.Key(s.key("wl-del-ref")), &st.delChannelRef).Grow(1).MinWidth(0).Placeholder("channel_ref（可空）")
+				ui.TextInput(c.Key(s.key("wl-del-channel")), &st.delChannel).Width(120).Placeholder("投递渠道（必填）")
+				ui.TextInput(c.Key(s.key("wl-del-ref")), &st.delChannelRef).Grow(1).MinWidth(0).Placeholder("渠道单号（可空）")
 			})
-			ui.TextInput(c.Key(s.key("wl-del-acc")), &st.delAcceptanceID).FillWidth().Margin(4, 0, 0, 0).Placeholder("acceptance_id（可空）")
-			a.cosWLConfirmRow(c, s, p, st, "deliver", "记录投递并写审计？", d.ID)
+			ui.TextInput(c.Key(s.key("wl-del-acc")), &st.delAcceptanceID).FillWidth().Margin(4, 0, 0, 0).Placeholder("验收编号（可空）")
+			a.cosWLConfirmRow(c, s, p, st, "deliver", "记录投递并写入操作记录？", d.ID)
 		case "wait":
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				ui.TextInput(c.Key(s.key("wl-wait-kind")), &st.waitKind).Width(110).Placeholder("kind")
-				ui.TextInput(c.Key(s.key("wl-wait-objtype")), &st.waitObjType).Width(110).Placeholder("object_type")
-				ui.TextInput(c.Key(s.key("wl-wait-objid")), &st.waitObjID).Grow(1).MinWidth(0).Placeholder("object_id")
+				ui.TextInput(c.Key(s.key("wl-wait-kind")), &st.waitKind).Width(110).Placeholder("条件类型")
+				ui.TextInput(c.Key(s.key("wl-wait-objtype")), &st.waitObjType).Width(110).Placeholder("对象类型")
+				ui.TextInput(c.Key(s.key("wl-wait-objid")), &st.waitObjID).Grow(1).MinWidth(0).Placeholder("对象编号")
 			})
 			a.cosWLConfirmRow(c, s, p, st, "wait", "注册等待条件并把工作项置为等待？", d.ID)
 		case "handoff":
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				ui.TextInput(c.Key(s.key("wl-ho-user")), &st.hoOwnerUser).Grow(1).MinWidth(0).Placeholder("owner_user_id")
-				ui.TextInput(c.Key(s.key("wl-ho-role")), &st.hoOwnerRole).Grow(1).MinWidth(0).Placeholder("owner_role")
-				ui.TextInput(c.Key(s.key("wl-ho-agent")), &st.hoAgentID).Grow(1).MinWidth(0).Placeholder("responsible_agent_id")
+				ui.TextInput(c.Key(s.key("wl-ho-user")), &st.hoOwnerUser).Grow(1).MinWidth(0).Placeholder("负责人账号")
+				ui.TextInput(c.Key(s.key("wl-ho-role")), &st.hoOwnerRole).Grow(1).MinWidth(0).Placeholder("负责人角色")
+				ui.TextInput(c.Key(s.key("wl-ho-agent")), &st.hoAgentID).Grow(1).MinWidth(0).Placeholder("负责智能体")
 			})
-			ui.TextInput(c.Key(s.key("wl-ho-reason")), &st.hoReason).FillWidth().Margin(4, 0, 0, 0).Placeholder("交接原因（可空 ≤300）")
-			a.cosWLConfirmRow(c, s, p, st, "handoff", "确认交接并写审计？", d.ID)
+			ui.TextInput(c.Key(s.key("wl-ho-reason")), &st.hoReason).FillWidth().Margin(4, 0, 0, 0).Placeholder("交接原因（可空，最多 300 字）")
+			a.cosWLConfirmRow(c, s, p, st, "handoff", "确认交接并写入操作记录？", d.ID)
 		case "waive":
 			if !owner {
-				ui.Text(c, "仅 owner 可豁免未履行责任。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+				ui.Text(c, "仅所有者可豁免未履行责任。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				return
 			}
-			ui.TextInput(c.Key(s.key("wl-waive-reason")), &st.waiveReason).FillWidth().Margin(4, 0, 0, 0).Placeholder("豁免原因（必填 ≤300）")
-			a.cosWLConfirmRow(c, s, p, st, "waive", "确认豁免未履行责任？owner-only，写审计，不可静默抹掉。", d.ID)
+			ui.TextInput(c.Key(s.key("wl-waive-reason")), &st.waiveReason).FillWidth().Margin(4, 0, 0, 0).Placeholder("豁免原因（必填，最多 300 字）")
+			a.cosWLConfirmRow(c, s, p, st, "waive", "确认豁免未履行责任？仅所有者可操作，会写入操作记录且不可静默抹掉。", d.ID)
 		case "contract":
 			if !owner {
-				ui.Text(c, "仅 owner 可修订交付契约。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+				ui.Text(c, "仅所有者可修订交付契约。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				return
 			}
-			ui.Text(c, "契约修订（owner-only）：c01–c04 为 JSON 数组；空=[]；required 默认 true；写审计且保留历史版本。").
+			ui.Text(c, "修订交付契约（仅所有者）：下面四项是可选的条款列表（高级列表格式，可留空表示「暂无」）；默认每项为「必需」；提交后写入操作记录并保留历史版本。").
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				ui.TextInput(c.Key(s.key("wl-ct-reason")), &st.ctReason).Grow(1).MinWidth(0).Placeholder("change_reason（必填 ≤300）")
-				ui.TextInput(c.Key(s.key("wl-ct-approved")), &st.ctApprovedBy).Width(140).Placeholder("approved_by（可空）")
-				ui.PopoverMenuButton(c, func() string {
-					if st.ctRequired {
-						return "required=true"
-					}
-					return "required=false"
-				}(), func(m *ui.Menu) {
-					if m.Item("required=true").Checked(st.ctRequired).Chosen() {
+				ui.TextInput(c.Key(s.key("wl-ct-reason")), &st.ctReason).Grow(1).MinWidth(0).Placeholder("修订原因（必填，最多 300 字）")
+				ui.TextInput(c.Key(s.key("wl-ct-approved")), &st.ctApprovedBy).Width(140).Placeholder("确认人（可空）")
+				reqLabel := "必需：是"
+				if !st.ctRequired {
+					reqLabel = "必需：否"
+				}
+				ui.PopoverMenuButton(c, reqLabel, func(m *ui.Menu) {
+					if m.Item("必需：是").Checked(st.ctRequired).Chosen() {
 						st.ctRequired = true
 					}
-					if m.Item("required=false").Checked(!st.ctRequired).Chosen() {
+					if m.Item("必需：否").Checked(!st.ctRequired).Chosen() {
 						st.ctRequired = false
 					}
 				})
@@ -446,19 +470,19 @@ func (a *App) cosWLDetailActionForm(c *ui.Context, s *cosPanel, p *theme.Palette
 				key, label string
 				v          *string
 			}{
-				{"c01", "c01_expected_artifacts", &st.ctC01},
-				{"c02", "c02_acceptance_criteria", &st.ctC02},
-				{"c03", "c03_delivery_targets", &st.ctC03},
-				{"c04", "c04_delivery_channels", &st.ctC04},
+				{"c01", "期望产出物（列表格式）", &st.ctC01},
+				{"c02", "验收标准（列表格式）", &st.ctC02},
+				{"c03", "投递目标（列表格式）", &st.ctC03},
+				{"c04", "投递渠道（列表格式）", &st.ctC04},
 			} {
 				ui.Text(c, fld.label).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				ui.TextAreaBase(c.Key(s.key("wl-ct-"+fld.key)), fld.v).Lines(2, 5).MinHeight(52).FillWidth().Margin(2, 0, 0, 0)
 			}
-			a.cosWLConfirmRow(c, s, p, st, "contract", "确认修订契约？owner-only，写审计并生成新契约版本。", d.ID)
+			a.cosWLConfirmRow(c, s, p, st, "contract", "确认修订契约？仅所有者可操作，写入操作记录并生成新契约版本。", d.ID)
 		case "close":
 			if st.confirm == "close" {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
-					ui.Text(c, "确认关单？先看关单闸；有阻塞会被服务端拒绝。").
+					ui.Text(c, "确认关单？先看关单闸；有阻塞时会被拒绝。").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 					ui.Button(c, "取消").Key(s.key("wl-close-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
 					ui.Button(c, "确认关单").Key(s.key("wl-close-confirm")).Shrink(0).OnClick(func() {
@@ -467,7 +491,7 @@ func (a *App) cosWLDetailActionForm(c *ui.Context, s *cosPanel, p *theme.Palette
 				})
 			} else {
 				ui.Row(c).FillWidth().Margin(5, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "关单前服务端会检查契约/结果/验收/投递/等待条件/未履行责任。").
+					ui.Text(c, "关单前会检查契约、处理结果、验收、投递、等待条件与未履行责任。").
 						FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 					ui.Button(c, "检查并关单").Key(s.key("wl-close-prep")).Shrink(0).OnClick(func() { st.confirm = "close" })
 				})
@@ -501,10 +525,7 @@ func (a *App) cosWLDetailSections(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		ui.Text(c, "等待条件").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 4, 0)
 		for _, w := range d.WaitConditions {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
-				line := fmt.Sprintf("%s · %s/%s · %s · %s", w.ID, w.ObjectType, w.ObjectID, w.Kind, w.Status)
-				if w.ExpiresAt != "" {
-					line += " · 到期 " + cosalertsTime(w.ExpiresAt)
-				}
+				line := cosWLWaitLine(w)
 				ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 				if canWrite && w.Status == "active" && st.busy == "" {
 					if st.confirm == "wait-cancel:"+w.ID {
@@ -522,12 +543,16 @@ func (a *App) cosWLDetailSections(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			})
 		}
 	}
-	ui.Text(c, fmt.Sprintf("结果（%d）", len(d.Results))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 4, 0)
+	ui.Text(c, fmt.Sprintf("处理结果（%d）", len(d.Results))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 4, 0)
 	if len(d.Results) == 0 {
-		ui.Text(c, "暂无结果。").FontSize(textXs).TextColor(p.MutedForeground)
+		ui.Text(c, "暂无处理结果。").FontSize(textXs).TextColor(p.MutedForeground)
 	}
 	for _, r := range d.Results {
-		line := r.ID + " · " + cosWLStatusLabel(r.Status) + " · " + r.Summary
+		summary := strings.TrimSpace(r.Summary)
+		if summary == "" {
+			summary = "暂无摘要"
+		}
+		line := r.ID + " · " + cosWLStatusLabel(r.Status) + " · " + summary
 		if r.ExecutorID != "" {
 			line += " · " + r.ExecutorID
 		}
@@ -543,7 +568,7 @@ func (a *App) cosWLDetailSections(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	for _, ac := range d.Acceptances {
 		line := ac.ID + " · " + cosWLVerdictLabel(ac.Verdict)
 		if ac.ResultID != "" {
-			line += " · 结果 " + ac.ResultID
+			line += " · 处理结果 " + ac.ResultID
 		}
 		if ac.Notes != "" {
 			line += " · " + ac.Notes
@@ -558,7 +583,17 @@ func (a *App) cosWLDetailSections(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		ui.Text(c, "暂无投递。").FontSize(textXs).TextColor(p.MutedForeground)
 	}
 	for _, dl := range d.Deliveries {
-		line := dl.ID + " · 渠道 " + dl.Channel + " · " + dl.Status
+		ch := cosHumanTerm(dl.Channel)
+		if ch == "" {
+			if cosHumanHasHan(dl.Channel) {
+				ch = dl.Channel
+			} else if strings.TrimSpace(dl.Channel) != "" {
+				ch = "其他渠道"
+			} else {
+				ch = "未填写"
+			}
+		}
+		line := dl.ID + " · 渠道 " + ch + " · " + cosWLStatusLabel(dl.Status)
 		if dl.ChannelRef != "" {
 			line += " · " + dl.ChannelRef
 		}

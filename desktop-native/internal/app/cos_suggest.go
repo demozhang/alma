@@ -179,7 +179,7 @@ func (a *App) cosSuggestSubmit(s *cosPanel, scope, ruleID string) {
 	st := cosSuggestGet()
 	sc := st.scope(scope)
 	if s.client != nil && !s.client.cosCanApprove() {
-		sc.err = "当前账号角色（" + cosRoleLabel(s.client.role, false) + "）不能提交规则提案——需 owner"
+		sc.err = "当前账号角色（" + cosRoleLabel(s.client.role, false) + "）不能提交规则提案——仅所有者可提交"
 		return
 	}
 	if sc.busy {
@@ -272,7 +272,7 @@ func (a *App) cosSuggestForm(c *ui.Context, s *cosPanel, p *theme.Palette, scope
 				TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
 		if e := sc.err; e != "" {
-			ui.Text(c, e).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
+			ui.Text(c, cosHumanErrorText(e)).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
 		}
 		if res := sc.res; res != nil {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {

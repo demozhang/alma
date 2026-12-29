@@ -14,13 +14,18 @@ import (
 
 // cosApprovalActionLabels 与后端/旧控制台同口径的动作中文名；未登记的动作如实回落原始 code。
 var cosApprovalActionLabels = map[string]string{
-	"platform.group_swap":        "整组换车",
-	"platform.align_day":         "对账对齐",
-	"reconcile.backfill_missing": "对账补漏",
-	"platform.plan_tune":         "计划调整",
-	"platform.retire_vehicle":    "车辆退役",
-	"platform.change_vehicle":    "车辆变更",
-	"shengbao.purge_objects":     "清理待删除快照",
+	"platform.group_swap":                        "整组换车",
+	"platform.align_day":                         "对账对齐",
+	"reconcile.backfill_missing":                 "对账补漏",
+	"platform.plan_tune":                         "计划调整",
+	"platform.retire_vehicle":                    "车辆退役",
+	"platform.change_vehicle":                    "车辆变更",
+	"shengbao.purge_objects":                     "清理待删除快照",
+	"shengbao.rule_settings":                     "规则参数变更",
+	"shengbao.business_action":                   "业务操作",
+	"shengbao.business_action.receivable_adjust": "补应收/改账",
+	"shengbao.business_action.external_followup": "对外发送/跟进",
+	"slack.workflows.update":                     "工作流程变更",
 }
 
 func cosApprovalStr(m map[string]any, keys ...string) string {
@@ -153,7 +158,48 @@ func (a cosApproval) taskCount() (int, bool) {
 	return 0, false
 }
 
-// actionLabel 动作的中文名；未登记时如实回落原始 action。
+// cosApprovalActionText 审批动作的界面中文名：已知动作映射中文，业务动作按 kind 细化，
+// 未知动作给中性中文（原始 action 只进技术详情/助手上下文）。
+func cosApprovalActionText(ap cosApproval) string {
+	if l, ok := cosApprovalActionLabels[strings.TrimSpace(ap.Action)]; ok {
+		return l
+	}
+	if ap.Action == "shengbao.business_action" {
+		switch strings.TrimSpace(cosApprovalStr(ap.params(), "kind")) {
+		case "receivable_adjust":
+			return "补应收/改账"
+		case "external_followup":
+			return "对外发送/跟进"
+		case "":
+			return "业务操作"
+		default:
+			return "业务操作"
+		}
+	}
+	switch {
+	case strings.Contains(ap.Action, "receivable_adjust"):
+		return "补应收/改账"
+	case strings.Contains(ap.Action, "external_followup"):
+		return "对外发送/跟进"
+	case strings.Contains(ap.Action, "workflow"):
+		return "工作流程变更"
+	}
+	return "其他审批事项"
+}
+
+// cosApprovalDisplayTitle 界面标题：优先可读摘要/title，未知动作回落中性中文而不是裸 code。
+func cosApprovalDisplayTitle(ap cosApproval) string {
+	t := firstLine(ap.describe())
+	if t == "" || t == ap.Action {
+		t = ap.title()
+	}
+	if t == "" || t == ap.Action || t == "待批审批" {
+		t = cosApprovalActionText(ap)
+	}
+	return t
+}
+
+// actionLabel 动作的中文名；未登记时如实回落原始 action（仅技术/助手上下文用）。
 func (a cosApproval) actionLabel() string {
 	if l, ok := cosApprovalActionLabels[a.Action]; ok {
 		return l
@@ -234,7 +280,7 @@ func (a cosApproval) facts() []string {
 	var out []string
 	switch a.Action {
 	case "shengbao.purge_objects":
-		out = append(out, fmt.Sprintf("%d 条订单快照（order · 清理候选 delete_candidate）", cosPurgeCount(a)))
+		out = append(out, fmt.Sprintf("%d 条订单快照（清理候选）", cosPurgeCount(a)))
 		if r := cosPurgeReason(a); r != "" {
 			out = append(out, "理由："+r)
 		}
@@ -257,13 +303,26 @@ func (a cosApproval) facts() []string {
 			bits = append(bits, fmt.Sprintf("新车电量 %d%%", int(b)))
 		}
 		if st := cosApprovalStr(sm, "new_vehicle_status"); st != "" {
-			bits = append(bits, "新车状态 "+st)
+			lbl := cosHumanTerm(st)
+			if lbl == "" {
+				if cosHumanHasHan(st) {
+					lbl = st
+				} else {
+					lbl = "其他状态"
+				}
+			}
+			bits = append(bits, "新车状态 "+lbl)
 		}
 		if cc, ok := cosApprovalNum(sm, "conflict_count"); ok && cc > 0 {
 			bits = append(bits, fmt.Sprintf("冲突任务 %d 个", int(cc)))
 		}
-		if strings.TrimSpace(cosApprovalStr(a.Payload, "assign_gate")) != "" {
-			bits = append(bits, "派车闸："+cosApprovalStr(a.Payload, "assign_gate"))
+		if gate := strings.TrimSpace(cosApprovalStr(a.Payload, "assign_gate")); gate != "" {
+			if t := cosHumanTerm(gate); t != "" {
+				gate = t
+			} else if !cosHumanHasHan(gate) {
+				gate = "已检查"
+			}
+			bits = append(bits, "派车闸："+gate)
 		}
 		if warn, ok := sm["billing_warn"].(bool); ok && warn {
 			bits = append(bits, "有计费告警")
@@ -293,7 +352,7 @@ func (a cosApproval) facts() []string {
 			out = append(out, fmt.Sprintf("未计费/无价跳过 %d 条", int(n)))
 		}
 		if list, ok := a.params()["task_nos"].([]any); ok && len(list) > 0 {
-			out = append(out, fmt.Sprintf("本批范围 %d 个 task_no", len(list)))
+			out = append(out, fmt.Sprintf("本批范围 %d 个任务编号", len(list)))
 		}
 	case "platform.align_day":
 		sm := a.summary()
@@ -310,7 +369,7 @@ func (a cosApproval) facts() []string {
 			out = append(out, "本批要改："+strings.Join(bits, " · "))
 		}
 		if list, ok := a.params()["task_nos"].([]any); ok && len(list) > 0 {
-			out = append(out, fmt.Sprintf("本批范围 %d 个 task_no", len(list)))
+			out = append(out, fmt.Sprintf("本批范围 %d 个任务编号", len(list)))
 		}
 	}
 	return out

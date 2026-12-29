@@ -364,7 +364,7 @@ func (a *App) cosRuleEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, r co
 			ui.Text(c, "绑定本租户在用账号：保存时同步已有待办负责人，并在频道日报 @ 出；没有合适账号先去「成员与角色」邀请。").
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 96, 0, 0).Wrap()
 		} else if st.accountsErr != "" {
-			ui.Text(c, "账号列表读取失败，保留原绑定："+cosRuleAccountLabel(nil, ed.OwnerUserID)+"（"+st.accountsErr+"）").
+			ui.Text(c, "账号列表读取失败，保留原绑定："+cosRuleAccountLabel(nil, ed.OwnerUserID)+"（"+cosHumanErrorText(st.accountsErr)+"）").
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
 		// 阈值天数（仅阈值规则）
@@ -421,7 +421,7 @@ func (a *App) cosRuleEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, r co
 			}
 		})
 		if st.submitErr != "" && st.submitErrRule == r.ID {
-			ui.Text(c, st.submitErr).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
+			ui.Text(c, cosHumanErrorText(st.submitErr)).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
 		}
 	})
 }

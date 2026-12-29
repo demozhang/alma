@@ -150,10 +150,10 @@ func (a *App) cosApprDetail(c *ui.Context, s *cosPanel, p *theme.Palette, ap cos
 			a.cosApprReconcileDetail(c, s, p, ap)
 			return
 		}
-		// 其余 action（未知）：payload.summary 键值对原样，不猜语义；缺就如实说无。
+		// 其余 action（未知）：payload.summary 用中文字段标签展示，不露英文 key；缺就如实说无。
 		sum, _ := ap.Payload["summary"].(map[string]any)
 		if len(sum) == 0 {
-			ui.Text(c, "无详情（payload 无 summary）").FontSize(textXs).LineHeight(lhXs).
+			ui.Text(c, "暂无更多详情").FontSize(textXs).LineHeight(lhXs).
 				TextColor(p.MutedForeground)
 			return
 		}
@@ -163,7 +163,11 @@ func (a *App) cosApprDetail(c *ui.Context, s *cosPanel, p *theme.Palette, ap cos
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			cosApprLine(c, p, k, cosApprVal(sum[k]))
+			label := cosHumanKeyLabel(k)
+			if label == "" {
+				label = "其他信息"
+			}
+			cosApprLine(c, p, label, cosHumanValue(sum[k]))
 		}
 	})
 }
@@ -174,7 +178,7 @@ func (a *App) cosApprGroupSwapDetail(c *ui.Context, p *theme.Palette, ap cosAppr
 	sum, _ := ap.Payload["summary"].(map[string]any)
 	params, _ := ap.Payload["params"].(map[string]any)
 	if len(sum) == 0 {
-		ui.Text(c, "无详情（payload 无 summary）").FontSize(textXs).LineHeight(lhXs).
+		ui.Text(c, "暂无更多详情").FontSize(textXs).LineHeight(lhXs).
 			TextColor(p.MutedForeground)
 		return
 	}
@@ -190,7 +194,11 @@ func (a *App) cosApprGroupSwapDetail(c *ui.Context, p *theme.Palette, ap cosAppr
 	cosApprLine(c, p, "换车对", pair)
 	var tail []string
 	if v := str(sum, "new_vehicle_status"); v != "" {
-		tail = append(tail, "状态 "+v)
+		st := cosHumanTerm(v)
+		if st == "" {
+			st = "其他状态"
+		}
+		tail = append(tail, "状态 "+st)
 	}
 	if b, ok := sum["battery_pct"].(float64); ok {
 		tail = append(tail, fmt.Sprintf("电量 %.0f%%", b))
@@ -215,7 +223,11 @@ func (a *App) cosApprGroupSwapDetail(c *ui.Context, p *theme.Palette, ap cosAppr
 		cosApprLine(c, p, "冲突", d)
 	}
 	if risk, ok := sum["risk"].(map[string]any); ok {
-		cosApprLine(c, p, "风险", "等级 "+orDash(str(risk, "level")))
+		lv := str(risk, "level")
+		if lv != "" {
+			lv = riskLabel(lv)
+		}
+		cosApprLine(c, p, "风险", "等级 "+orDash(lv))
 		if reasons, ok := risk["reasons"].([]any); ok {
 			for _, r := range reasons {
 				if s, ok := r.(string); ok && strings.TrimSpace(s) != "" {
@@ -235,9 +247,24 @@ func (a *App) cosApprGroupSwapDetail(c *ui.Context, p *theme.Palette, ap cosAppr
 		cosApprLine(c, p, "日", v)
 	}
 	if src := str(params, "source"); src != "" {
-		d := src
+		d := cosHumanTerm(src)
+		if d == "" {
+			if cosHumanHasHan(src) {
+				d = src
+			} else {
+				d = "其他来源"
+			}
+		}
 		if ar := str(ap.Payload, "autopilot_reason"); ar != "" {
-			d += " · 提案原因 " + ar
+			reason := cosHumanTerm(ar)
+			if reason == "" {
+				if cosHumanHasHan(ar) {
+					reason = ar
+				} else {
+					reason = "系统触发"
+				}
+			}
+			d += " · 提案原因 " + reason
 		}
 		cosApprLine(c, p, "来源", d)
 	}
@@ -262,12 +289,16 @@ func (a *App) cosApprGroupSwapDetail(c *ui.Context, p *theme.Palette, ap cosAppr
 				d += fmt.Sprintf(" · 电量 %.0f%%", b)
 			}
 			if v := str(m, "vehicle_status"); v != "" {
-				d += " · " + v
+				st := cosHumanTerm(v)
+				if st == "" {
+					st = "其他状态"
+				}
+				d += " · " + st
 			}
 			if km, ok := m["distance_km"].(float64); ok {
-				d += fmt.Sprintf(" · %.1fkm", km)
+				d += fmt.Sprintf(" · %.1f 公里", km)
 			}
-			cosApprLine(c, p, fmt.Sprintf("候选#%d", rank), d)
+			cosApprLine(c, p, fmt.Sprintf("候选 %d", rank), d)
 		}
 	}
 }
@@ -418,7 +449,7 @@ func (a *App) cosapprProcessedCard(c *ui.Context, p *theme.Palette, ap cosApprov
 	ui.Column(c.Key("ap-done-"+ap.ID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, ap.Action).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+			ui.Text(c, cosApprovalDisplayTitle(ap)).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 			ui.Badge(c, verb)
 		})
 		reason := strings.TrimSpace(ap.Reason)
@@ -484,7 +515,7 @@ func cosApprovalFacts(ap cosApproval) string {
 	}
 	if ap.Action == "shengbao.purge_objects" {
 		// 2026-12-28 创始人「显示待审批的详细内容」：待清对象类型/条数/申请人/理由（完整清单见详情）。
-		parts := []string{fmt.Sprintf("%d 条", cosPurgeCount(ap)), "订单快照 order · 清理候选"}
+		parts := []string{fmt.Sprintf("%d 条", cosPurgeCount(ap)), "订单快照（清理候选）"}
 		if who := cosMemberLabel(cosPurgeRequester(ap)); who != "" {
 			parts = append(parts, "申请人 "+who)
 		}
@@ -513,7 +544,7 @@ func cosApprovalFacts(ap cosApproval) string {
 		}
 		return strings.Join(parts, " · ")
 	}
-	// 其它 action：payload.summary 的字符串值（键值对，排序稳定）
+	// 其它 action：payload.summary 的字符串值用中文标签展示（不吐英文 key）。
 	if len(sum) > 0 {
 		keys := make([]string, 0, len(sum))
 		for k := range sum {
@@ -523,7 +554,15 @@ func cosApprovalFacts(ap cosApproval) string {
 		var parts []string
 		for _, k := range keys {
 			if v, ok := sum[k].(string); ok && strings.TrimSpace(v) != "" {
-				parts = append(parts, k+"="+v)
+				label := cosHumanKeyLabel(k)
+				if label == "" {
+					label = "其他信息"
+				}
+				val := cosHumanValue(v)
+				if val == "" || val == "暂无" {
+					val = v
+				}
+				parts = append(parts, label+"："+val)
 			}
 		}
 		return strings.Join(parts, " · ")
@@ -615,11 +654,11 @@ func (a *App) cosApprReconcileDetail(c *ui.Context, s *cosPanel, p *theme.Palett
 	if len(cs) == 0 {
 		// 没有 candidates 就如实说无（有 task_nos 就报条数，不编明细）。
 		if tn, ok := ap.Payload["task_nos"].([]any); ok && len(tn) > 0 {
-			ui.Text(c, fmt.Sprintf("无候选明细（payload 无 candidates；task_nos %d 个）", len(tn))).
+			ui.Text(c, fmt.Sprintf("暂无候选明细（任务编号 %d 个）", len(tn))).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 			return
 		}
-		ui.Text(c, "无详情（payload 无 candidates）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		ui.Text(c, "暂无更多详情").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		return
 	}
 	key := "appr-rc-all-" + ap.ID

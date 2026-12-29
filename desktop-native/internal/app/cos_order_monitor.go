@@ -356,7 +356,7 @@ func (a *App) cosOrderMonitorContent(c *ui.Context, s *cosPanel, p *theme.Palett
 
 func (a *App) cosOMSectionErr(c *ui.Context, p *theme.Palette, msg string) {
 	if msg != "" {
-		ui.Text(c, "读取失败："+msg).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		ui.Text(c, "读取失败："+cosHumanErrorText(msg)).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
 	}
 }
 
@@ -368,7 +368,14 @@ func (a *App) cosOMOverview(c *ui.Context, p *theme.Palette, st *cosOrderMonitor
 	if st.brief != nil {
 		b := st.brief
 		if b.BusinessDay != "" || b.GeneratedAt != "" {
-			ui.Text(c, fmt.Sprintf("业务日 %s · 生成于 %s · verdict=%s（%s）", b.BusinessDay, cosalertsTime(b.GeneratedAt), b.Overall.Verdict, b.Overall.VerdictLabel)).
+			verdict := strings.TrimSpace(b.Overall.VerdictLabel)
+			if verdict == "" {
+				verdict = cosHumanTerm(b.Overall.Verdict)
+			}
+			if verdict == "" {
+				verdict = "已生成"
+			}
+			ui.Text(c, fmt.Sprintf("业务日 %s · 生成于 %s · 结论：%s", b.BusinessDay, cosalertsTime(b.GeneratedAt), verdict)).
 				FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 		}
 		if b.Overall.Headline != "" {
@@ -422,10 +429,14 @@ func (a *App) cosOMFocus(c *ui.Context, p *theme.Palette, st *cosOrderMonitorSta
 			}
 			line := al.Rule + " " + al.Title
 			if al.Owner != "" {
-				line += " · owner=" + al.Owner
+				line += " · 负责人 " + al.Owner
 			}
 			if al.Severity != "" {
-				line += " · " + al.Severity
+				sev := cosHumanTerm(al.Severity)
+				if sev == "" {
+					sev = "提示"
+				}
+				line += " · " + sev
 			}
 			ui.Text(c, "报警 "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
@@ -436,7 +447,7 @@ func (a *App) cosOMFocus(c *ui.Context, p *theme.Palette, st *cosOrderMonitorSta
 			if i >= 5 {
 				break
 			}
-			line := "待审批 " + ap.ID + " · " + ap.Action
+			line := "待审批 " + ap.ID + " · " + cosApprovalActionText(ap)
 			if ap.AgentID != "" {
 				line += " · " + ap.AgentID
 			}

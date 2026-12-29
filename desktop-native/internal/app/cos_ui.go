@@ -30,9 +30,9 @@ func cosEmptyLine(c *ui.Context, p *theme.Palette, text string) {
 	ui.Text(c, text).FontSize(textBody).TextColor(p.MutedForeground).Padding(14).Wrap()
 }
 
-// cosErrLine 错误行：错误原文前台色展示（如实示错，不吞原因）。
+// cosErrLine 错误行：主文案统一走中文人话（cosHumanErrorText），原始错误留在状态/日志/技术详情。
 func cosErrLine(c *ui.Context, p *theme.Palette, text string) {
-	ui.Text(c, text).FontSize(textBody).TextColor(p.Destructive).Padding(10, 12).
+	ui.Text(c, cosHumanErrorText(text)).FontSize(textBody).TextColor(p.Destructive).Padding(10, 12).
 		Radius(radiusSm).Background(p.Destructive.Alpha(0.06)).BorderWidth(1, 0, 0, 0).
 		BorderColor(p.Destructive.Alpha(0.45)).Wrap()
 }

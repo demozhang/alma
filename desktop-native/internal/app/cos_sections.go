@@ -1191,7 +1191,7 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		if st.tab == "pending" {
 			// 过滤框（纯前端子串）；TextInput 有状态：Key 构造前设。
 			ui.TextInput(c.Key(s.key("appr-filter")), &st.filter).Grow(1).MinWidth(0).
-				Margin(8, 0, 0, 0).Placeholder("过滤：action / 车牌 / 理由")
+				Margin(8, 0, 0, 0).Placeholder("过滤：动作 / 车牌 / 理由")
 		}
 		// 「问 Agent」头部按钮已删（单 E 跟单 X）：入口唯一=底部常驻对话框。
 	})
@@ -1242,12 +1242,12 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	if narrow {
 		label := "选择审批"
 		if sel != nil {
-			label = sel.Action
+			label = cosApprovalDisplayTitle(*sel)
 		}
 		ui.PopoverMenuButton(c, label, func(m *ui.Menu) {
 			for i := range list {
 				ap := &list[i]
-				t := ap.Action
+				t := cosApprovalActionText(*ap)
 				if d := ap.describe(); d != "" {
 					if r := []rune(d); len(r) > 28 {
 						d = string(r[:28]) + "…"
@@ -1304,8 +1304,8 @@ func (a *App) cosApprListRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *c
 	b.Children(func() {
 		// 运营 IA 紧凑（值班 ⑧）：标题 1 行 600 + 风险徽标 + 车牌小字。
 		title := firstLine(ap.describe())
-		if title == "" {
-			title = ap.Action
+		if title == "" || title == ap.Action {
+			title = cosApprovalDisplayTitle(*ap)
 		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
@@ -1317,8 +1317,8 @@ func (a *App) cosApprListRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *c
 				g2Badge(c, riskLabel(r), cosRiskColor(p, r), ui.Color{}, p.Border)
 			}
 		})
-		// 小字：车牌（有就显示）· action（中文域不明时保留原值，基准 raw 仅作辅助行）。
-		sub := ap.Action
+		// 小字：车牌（有就显示）· 动作中文名（原始 action 只进技术详情）。
+		sub := cosApprovalActionText(*ap)
 		if f := cosApprovalFacts(*ap); f != "" {
 			sub = f + " · " + sub
 		}
@@ -1333,13 +1333,13 @@ func (a *App) cosApprListRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap *c
 // 原卡片里的详情下钻/理由编辑/批准驳回都移到这里（Quorum detail 移植）。
 func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap *cosApproval) {
 	expired := cosApprExpired(*ap, time.Now())
+	paneTitle := firstLine(ap.describe())
+	if paneTitle == "" || paneTitle == ap.Action {
+		paneTitle = cosApprovalDisplayTitle(*ap)
+	}
 	ui.Column(c).Grow(1).FillWidth().Padding(12).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			title := firstLine(ap.describe())
-			if title == "" {
-				title = ap.Action
-			}
-			ui.Text(c, title).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			ui.Text(c, paneTitle).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 			if !expired && s.client != nil && s.client.cosCanDecideApproval(*ap) {
 				g2Badge(c, "待我批", p.Primary, ui.Color{}, p.Border)
 			}
@@ -1354,8 +1354,8 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 		if cents := ap.amountCents(); cents > 0 {
 			ui.Text(c, fmt.Sprintf("金额 ¥%.2f", float64(cents)/100)).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0)
 		}
-		if ap.Action != "" && ap.Action != firstLine(ap.describe()) {
-			ui.Text(c, ap.Action).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1).Ellipsis("…")
+		if actText := cosApprovalActionText(*ap); actText != "" && actText != paneTitle {
+			ui.Text(c, actText).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1).Ellipsis("…")
 		}
 		if d := strings.TrimSpace(ap.describe()); d != "" && d != firstLine(ap.describe()) {
 			ui.Text(c, d).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
@@ -1430,16 +1430,24 @@ func (a *App) cosApprDetailPane(c *ui.Context, s *cosPanel, p *theme.Palette, ap
 			cosApprLine(c, p, "审批号", ap.ID)
 			if params, ok := ap.Payload["params"].(map[string]any); ok {
 				if src, ok := params["source"].(string); ok && src != "" {
-					cosApprLine(c, p, "来源", src)
+					cosApprLine(c, p, "来源", cosHumanValue(src))
 				}
 			}
 			if ar, ok := ap.Payload["autopilot_reason"].(string); ok && ar != "" {
-				cosApprLine(c, p, "提案原因", ar)
+				cosApprLine(c, p, "提案原因", cosHumanValue(ar))
 			}
 			if rb, ok := ap.Payload["requested_by"].(string); ok && strings.TrimSpace(rb) != "" {
 				cosApprLine(c, p, "提出人", rb)
 			}
 		}
+		tech := map[string]any{"action": ap.Action, "status": ap.Status, "id": ap.ID, "payload": ap.Payload}
+		if strings.TrimSpace(ap.RequestedAt) != "" {
+			tech["requested_at"] = ap.RequestedAt
+		}
+		if strings.TrimSpace(ap.DecidedAt) != "" {
+			tech["decided_at"] = ap.DecidedAt
+		}
+		cosHumanTechFold(c, p, "appr-"+ap.ID, cosHumanJSON(tech))
 		// AI 诊断（①）：带对象的一次诊断——结论落审批右列（AI 辅助位）；未诊断给「诊断」钮。
 		diagKey := "ap-" + ap.ID
 		prompt := cosDiagPromptApproval(*ap)
@@ -1836,7 +1844,7 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			return
 		}
 		ui.Column(c).Padding(12).Children(func() {
-			ui.Text(c, s.briefErr).FontSize(textBody).TextColor(p.MutedForeground)
+			ui.Text(c, cosHumanErrorText(s.briefErr)).FontSize(textBody).TextColor(p.MutedForeground)
 		})
 		return
 	}
