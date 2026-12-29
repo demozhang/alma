@@ -134,6 +134,7 @@ type cosUnmannedState struct {
 	tasks   *cosPlatformTasks
 	veh     *cosVehicleSummary
 	screen  *cosScreenBrief
+	search  string // 任务本地搜索（后端 platform/tasks 只有 day 参数，无关键词）
 }
 
 var cosUnmannedSt *cosUnmannedState
@@ -225,6 +226,13 @@ func cosPlatformTaskStatusInk(p *theme.Palette, st string) ui.Color {
 		return cvIndAmber(p)
 	}
 	return p.Primary
+}
+
+// cosPlatformTaskMatchesSearch 任务本地搜索：任务号/车牌/车辆编号/起终点/状态。
+// 后端 platform/tasks 没有关键词参数 → 仅当前页本地过滤（UI 如实标注）。纯函数，测试靶。
+func cosPlatformTaskMatchesSearch(t cosPlatformTask, q string) bool {
+	hay := []string{t.TaskNo, t.PlateNo, t.VehicleCode, t.Origin, t.Dest, cosPlatformTaskStatusLabel(t.Status), cosPlatformTaskStatusLabel(t.EffectiveStatus)}
+	return cosMatchText(q, hay...)
 }
 
 // cosActiveTasks 从平台任务里挑「进行中/待发」（enroute 在前、planned 次之），
@@ -338,6 +346,22 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 			}
 			// 整体任务进行情况：进行中/待发任务（enroute 在前、计划发车升序；最多 10 条）
 			act := cosActiveTasks(t.Items, 10)
+			// 本地搜索（后端没有关键词参数 → 仅当前页本地过滤）
+			ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Margin(8, 0, 0, 0).Children(func() {
+				cosListSearchInput(c, p, s.key("unmanned"), "搜索", "搜任务号 / 车牌 / 起终点", &st.search, nil)
+				if strings.TrimSpace(st.search) != "" {
+					cosLocalFilterNote(c, p, "后端任务接口没有关键词参数——仅当前页本地过滤。")
+				}
+			})
+			if q := strings.TrimSpace(st.search); q != "" {
+				kept := act[:0]
+				for _, tk := range act {
+					if cosPlatformTaskMatchesSearch(tk, q) {
+						kept = append(kept, tk)
+					}
+				}
+				act = kept
+			}
 			a.cosBriefCard(c, p, func() {
 				ui.Text(c, fmt.Sprintf("进行中与待发任务 · %d 条（今日共 %d）", len(act), t.Total)).
 					FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
