@@ -21,7 +21,7 @@ import { withReadableToolError } from './acp-tool-error';
 import { agentTree, backgroundProcesses, formatBackgroundProcesses, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
 import { installAcpSystemPrompt } from './acp-system-prompt';
 import { acpCompactCommand, acpCompactDue, acpCompactWindowFor, acpCompactWindowOf, acpUsedOf } from './acp-compact-guard';
-import { guardAcpModel, noteAcpSessionUpdate, softCancelAcpPrompt } from './acp-turn-guard';
+import { guardAcpModel, noteAcpSessionUpdate, getAcpTurnContextUsed, softCancelAcpPrompt } from './acp-turn-guard';
 import {
     buildElicitationResponseContent,
     buildPermissionOutcomeMeta,
@@ -30,8 +30,8 @@ import {
     type AskUserQuestionParsed,
 } from './acp-ask-user-question';
 import { AgySubagentFolder } from './acp-agy-subagents';
-import { buildAcpEnv, codexAcpAuthMethodId, isAgyCommand } from './acp-launch';
-import { pinAgentSpawnCwd, remoteAcpAgentScript, remoteAcpExitHint, remoteAcpSshCommand } from './acp-remote-launch';
+import { buildAcpEnv, codexKeyLaunch, isAgyCommand } from './acp-launch';
+import { pinAgentSpawnCwd, remoteAcpAgentScript, remoteAcpEnvLine, remoteAcpExitHint, remoteAcpSshCommand } from './acp-remote-launch';
 import { AcpAgentExitedError, AcpAgentSpawnError, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
 import { buildSshArgs, getRemoteHost, resolveHostIdForPath, sshBin } from './remote/remoteHostService';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
@@ -183,6 +183,9 @@ export interface ACPSessionConfig {
     /** The agent as configured, before it was resolved to a local launch: what
      * runs on the host when cwd is an SSH project's (acp-remote-launch.ts). */
     agent?: { command: string; args: string[] };
+    /** cwd is known to be on this computer, even when an SSH project has the
+     * same path: its host is this very machine (remoteFolderIsHere). */
+    folderHere?: boolean;
     mcpServers: MCPServer[];
     requestThreadId?: string; // Thread that should receive approvals / tool updates
     authMethodId?: string; // Authentication method ID (e.g., 'chatgpt', 'codex-api-key', 'openai-api-key')
@@ -248,6 +251,8 @@ interface ACPSession {
     secretsStamp?: string;
     /** The agent's last `usage_update.used`: the context it holds (acp-compact-guard.ts). */
     contextUsed?: number;
+    /** Latest matching `usage_update.used` from this session's own prompt (never a child's). */
+    liveContextUsed?: number;
     /** The thread's latest compaction by Alma when the agent started (useCompactionMark). */
     compactionMark?: string;
 }
@@ -263,6 +268,14 @@ interface ACPSession {
 export interface AcpSecretsSource {
     env(): Record<string, string>;
     redact(text: string): string;
+}
+
+/** Which variables differ, for the log. Names only: the values hold the provider's key. */
+export function changedEnvNames(before: object | undefined, after: object | undefined): string {
+    const a = new Map(Object.entries(before ?? {}));
+    const b = new Map(Object.entries(after ?? {}));
+    const names = [...new Set([...a.keys(), ...b.keys()])].filter(k => a.get(k) !== b.get(k));
+    return names.join(', ') || 'order';
 }
 
 export function acpSecretsStamp(env: Record<string, string>): string {
@@ -410,6 +423,8 @@ export interface AgentLaunch {
     args: string[];
     /** Where the process starts, when that is not the session's cwd. */
     spawnCwd?: string;
+    /** What the process reads before the protocol: an SSH project's agent's environment. */
+    stdinFirst?: string;
     /** The agent and host, when it runs on an SSH project's host. */
     remote?: { command: string; target: string };
 }
@@ -421,7 +436,7 @@ export interface AgentLaunch {
  * tovelo).
  */
 export function agentLaunch(config: ACPSessionConfig): AgentLaunch {
-    const hostId = resolveHostIdForPath(config.cwd);
+    const hostId = config.folderHere ? null : resolveHostIdForPath(config.cwd);
     if (!hostId) {
         if (config.cwd && !fs.existsSync(config.cwd)) {
             throw new AcpAgentStartError(`The project folder ${config.cwd} is not on this computer, so the agent can't start in it.`);
@@ -435,6 +450,7 @@ export function agentLaunch(config: ACPSessionConfig): AgentLaunch {
         command: sshBin(),
         args: [...buildSshArgs(host), '-T', host.sshTarget, remoteAcpSshCommand(script)],
         spawnCwd: os.homedir(),
+        stdinFirst: remoteAcpEnvLine(config.apiProviderEnv) || undefined,
         remote: { command: agent.command, target: host.name },
     };
 }
@@ -472,6 +488,7 @@ class ACPSessionManager {
     // Callback for tool_call_update session updates
     private toolExecutionResultCallback: ACPToolExecutionResultCallback | null = null;
     // Callback for the agent's own compaction status (shown with Alma's indicator)
+    onContextUsage?: (threadId: string, totalTokens: number, contextWindow: number) => void;
     private compactionStatusCallback: ACPCompactionStatusCallback | null = null;
     private reapTimer: ReturnType<typeof setInterval> | null = null;
     private settingsSource: (() => unknown) | null = null;
@@ -638,10 +655,22 @@ class ACPSessionManager {
                             recordReportedContextWindow(acpContextWindowKey(providerId, session.currentModelId), reportedWindow);
                         }
                         // The context the agent holds now, for the turn's usage (acp-turn-guard.ts).
-                        noteAcpSessionUpdate(internalModel, params);
+                        const liveUsed = noteAcpSessionUpdate(internalModel, params);
                         // …and for compacting at the window the user set (acp-compact-guard.ts).
                         const used = acpUsedOf(params?.update);
                         if (used !== undefined) session.contextUsed = used;
+                        // An agent can compact several times within one prompt. Publish its latest
+                        // measurement even when it falls, never a child or replaced session's.
+                        if (
+                            liveUsed !== undefined &&
+                            session.threadId === session.almaThreadId &&
+                            this.sessions.get(sessionKey) === session
+                        ) {
+                            session.liveContextUsed = liveUsed;
+                            if (reportedWindow !== null) {
+                                this.onContextUsage?.(session.threadId, liveUsed, acpCompactWindowFor(session.config) ?? reportedWindow);
+                            }
+                        }
                     } catch {
                         /* capture must never break the notification flow */
                     }
@@ -1118,8 +1147,11 @@ class ACPSessionManager {
      * Get an existing session or create a new one for a thread
      * If the cwd or apiProviderEnv has changed, recreate the session
      */
-    async getOrCreateSession(threadId: string, providerId: string, config: ACPSessionConfig): Promise<ACPProviderInstance> {
+    async getOrCreateSession(threadId: string, providerId: string, wanted: ACPSessionConfig): Promise<ACPProviderInstance> {
         const sessionKey = this.getSessionKey(threadId, providerId);
+        // Codex on a key: with the launch, never over the user's own Codex login.
+        const keyed = codexKeyLaunch(!!wanted.linkedProviderId, wanted.authMethodId, wanted.command, wanted.args, wanted.apiProviderEnv);
+        const config: ACPSessionConfig = { ...wanted, authMethodId: keyed.authMethodId, args: keyed.args, apiProviderEnv: keyed.env };
         // Probe the user's `claude` CLI (async `--version`) only when this call may spawn
         // an agent. It is the only await here: everything after it runs synchronously, so
         // a concurrent call that created the session meanwhile is found and reused below.
@@ -1170,9 +1202,7 @@ class ACPSessionManager {
                     console.log(`[ACP] CWD changed from ${existingSession.config.cwd} to ${config.cwd}, recreating session`);
                 }
                 if (envChanged) {
-                    console.log(`[ACP] API provider env changed, recreating session`);
-                    console.log(`[ACP] Old env: ${JSON.stringify(oldEnv || {})}`);
-                    console.log(`[ACP] New env: ${JSON.stringify(newEnv || {})}`);
+                    console.log(`[ACP] API provider env changed (${changedEnvNames(oldEnv, newEnv)}), recreating session`);
                 }
                 // Clean up existing session (the whole agent tree, see acp-dispose.ts —
                 // provider.cleanup() only SIGTERMs the npx wrapper)
@@ -1234,10 +1264,8 @@ class ACPSessionManager {
         };
 
         // Add authMethodId if provided
-        // Zed's codex-acp auth ids → the adapter's own (@agentclientprotocol/codex-acp).
-        const authMethodId = codexAcpAuthMethodId(config.authMethodId, config.command, config.args);
-        if (authMethodId) {
-            (providerOptions as unknown as Record<string, unknown>).authMethodId = authMethodId;
+        if (config.authMethodId) {
+            (providerOptions as unknown as Record<string, unknown>).authMethodId = config.authMethodId;
         }
 
         // Build the launch environment (Lody-style, centralised in acp-launch):
@@ -1263,7 +1291,7 @@ class ACPSessionManager {
         console.log(`[ACP] Launch env overrides: ${Object.keys(env).join(', ')}`);
 
         const provider = (await loadAcpSdk()).createACPProvider(providerOptions);
-        if (launch.spawnCwd) pinAgentSpawnCwd(provider, launch.spawnCwd);
+        if (launch.spawnCwd) pinAgentSpawnCwd(provider, launch.spawnCwd, launch.stdinFirst);
 
         const session: ACPSession = {
             provider,
@@ -1711,6 +1739,7 @@ class ACPSessionManager {
                           args: launch.args,
                           env: buildAcpEnv(config.command, config.apiProviderEnv, config.args),
                           cwd: launch.spawnCwd ?? config.cwd,
+                          stdinFirst: launch.stdinFirst,
                       })
                     : undefined);
             throw new AcpAgentStartError(said ? `"${name}" failed to start: ${said}` : error.message);
@@ -1722,6 +1751,34 @@ class ACPSessionManager {
     getSession(threadId: string, providerId: string): ACPSession | undefined {
         const sessionKey = this.getSessionKey(threadId, providerId);
         return this.sessions.get(sessionKey);
+    }
+
+    /**
+     * Latest matching `usage_update.used` for the main thread's active session,
+     * used by GET /context-usage while a turn is running (or when no stored
+     * post-compaction usage exists) instead of falling back to character estimates.
+     */
+    getLiveContextUsage(threadId: string, providerId: string, modelId?: string): { used: number; inflight: boolean } | undefined {
+        const session = this.sessions.get(this.getSessionKey(threadId, providerId));
+        if (!session || session.threadId !== session.almaThreadId) return undefined;
+        if (modelId && session.currentModelId && session.currentModelId !== modelId) return undefined;
+        if (typeof session.liveContextUsed !== 'number' || session.liveContextUsed <= 0) return undefined;
+        if (this.compactionMarkOf) {
+            const currentMark = this.compactionMarkOf(threadId);
+            if (currentMark === undefined || currentMark !== session.compactionMark) return undefined;
+        }
+        return { used: session.liveContextUsed, inflight: session.activePrompts > 0 };
+    }
+
+    /** Latest matching `usage_update.used` recorded during the session's most recent turn. */
+    getTurnContextUsed(threadId: string, providerId: string): number | undefined {
+        const session = this.sessions.get(this.getSessionKey(threadId, providerId));
+        if (!session || session.threadId !== session.almaThreadId) return undefined;
+        try {
+            return getAcpTurnContextUsed(session.provider.languageModel());
+        } catch {
+            return undefined;
+        }
     }
 
     /**

@@ -127,3 +127,15 @@ func cosProgressBar(c *ui.Context, p *theme.Palette, ratio float32, ink ui.Color
 		}
 	})
 }
+
+// g2Badge 上游 0.4.31xx 期间从 settings_g2_widgets.go 删除的徽标小件（无替代），
+// COS 45 个页面仍引用它：按原实现迁到本文件继续供 COS 使用，避免动 152 个调用点。
+func g2Badge(c *ui.Context, label string, fg, bg, border ui.Color) ui.Element {
+	b := ui.Row(c).Padding(sgStep2, sgStep6).Radius(radiusMd).AlignItems(ui.Center).Gap(sgStep4).Shrink(0).Border(1, border)
+	if bg != (ui.Color{}) {
+		b.Background(bg)
+	}
+	return b.Children(func() {
+		ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(fg).MaxLines(1)
+	})
+}

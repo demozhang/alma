@@ -20,8 +20,9 @@ import (
 func (a *App) hdsDeleteDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hdsPending, open bool) {
 	s := &a.hds
 	name := herdr.TabDisplayName(pd.tab)
-	desc := i18n.T("herdr.delete.description", "The agent quits and the chat leaves Orvia, its archive and past sessions included.")
-	record := herdr.HasSessionRecord(pd.pane)
+	desc := i18n.T("herdr.delete.description", "The agent quits and the chat leaves Alma, its archive and past sessions included.")
+	// Its record is on the computer it runs on, which Alma leaves alone.
+	record := herdr.HasSessionRecord(pd.pane) && hdsPaneMachine(sel.State.Snapshot, pd.pane) == ""
 	cancel := func() { s.pending = nil }
 	g3AlertDialog(c, p, "hds-delete", &s.deletePres, open, cancel, i18n.T("herdr.delete.title", "Delete {{name}}?", "name", name), desc, func() {
 		if record {

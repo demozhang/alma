@@ -51,17 +51,30 @@ private class DevSettingsComputer(private val mode: String) : Backend {
         val answer: Any = when ("$method ${path.substringBefore('?')}") {
             "GET /api/settings" -> settings
             "PUT /api/settings" -> {
+                // ALMA_DEV_SETTINGS_FAIL: a computer that takes no change.
+                if (DevFlags.env("ALMA_DEV_SETTINGS_FAIL") == "1") throw me.yetone.alma.networking.ApiError(500, "The disk is full")
                 JsonValue.parse(body!!.decodeToString())!!.obj.orEmpty().forEach { (group, v) ->
                     settings[group] = v.obj?.let { (settings[group] as? Map<*, *>).orEmpty() + it } ?: v
                 }
                 settings
             }
             "GET /api/models" -> mapOf("data" to models())
+            "GET /api/cards/shares" -> mapOf("shares" to listOf(
+                sharedPage("q3", "Quarterly metrics", views = 12, passcode = true, expires = "2027-01-15T12:00:00Z", current = "2"),
+                sharedPage("trip", "Kyoto trip plan", views = 1),
+            ))
+            "GET /api/cards/config" -> mapOf("shareServerUrl" to "https://cards.example.com", "defaultShareServerUrl" to "https://share.alma.now", "hasToken" to true)
             "GET /api/translate/live/model" -> mapOf("model" to "openai:gpt-5.5-mini", "from" to "toolModelAuto", "label" to "GPT-5.5 mini")
             else -> return HttpResponse(404, emptyMap(), ByteArray(0))
         }
         return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.wrap(answer).encoded())
     }
+
+    private fun sharedPage(slug: String, title: String, views: Int, passcode: Boolean = false, expires: String = "", current: String = "1") = mapOf(
+        "sourceKey" to slug, "cardId" to slug, "slug" to slug, "title" to title, "shareUrl" to "https://cards.example.com/s/$slug",
+        "visibility" to if (passcode) "passcode" else "unlisted", "viewCount" to views, "expiresAt" to expires,
+        "publishedHash" to "1", "currentHash" to current,
+    )
 
     private fun models(): List<Map<String, String>> {
         fun of(provider: String, name: String, type: String, vararg models: Pair<String, String>) =

@@ -350,16 +350,8 @@ func (a *App) srcCollectMessage(m *api.Message, ws string) *srcMsgRes {
 		mr.outputs = append(mr.outputs, srcOutput{Type: "file", Path: abs})
 	}
 	for i := range parts {
-		pt := &parts[i]
-		if !(strings.HasPrefix(pt.Type, "tool-") || pt.Type == "dynamic-tool") || !srcIsWebSearch(pt) {
-			continue
-		}
-		if _, items, ok := srcParseOutput(pt.Output); ok {
-			for _, it := range items {
-				if it.URL != "" {
-					mr.sources = append(mr.sources, srcSource{url: it.URL, title: it.Title, kind: "web"})
-				}
-			}
+		for _, it := range srcSearchPages(&parts[i]) {
+			mr.sources = append(mr.sources, srcSource{url: it.URL, title: it.Title, kind: "web"})
 		}
 	}
 	for i := range parts {
@@ -636,12 +628,9 @@ func (a *App) srcResourcesPopover(c *ui.Context, p *theme.Palette, anchor ui.Ele
 
 const srcSectionLimit = 6
 
-// srcSectionLabel is SectionLabel: px-2 pb-1 pt-2 text-[11px] font-medium
-// uppercase tracking-wide text-muted-foreground/70; the leading is the
-// body's 1.4, inherited.
+// srcSectionLabel is SectionLabel: px-2 pb-1 pt-2.
 func srcSectionLabel(c *ui.Context, p *theme.Palette, t string) {
-	ui.Text(c, strings.ToUpper(t)).FontSize(11).LineHeight(1.4).FontWeight(500).LetterSpacing(.275).
-		TextColor(p.MutedForeground.Alpha(.7)).Padding(6.5, 6.5, 3.25, 6.5).Unselectable()
+	mgLabelText(c, p, t).Padding(6.5, 6.5, 3.25, 6.5).Unselectable()
 }
 
 // srcShowMore is ShowMore.

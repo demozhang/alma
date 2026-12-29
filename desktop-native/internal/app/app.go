@@ -61,6 +61,8 @@ type threadState struct {
 	loading           bool
 	fetching          int  // thread fetches in flight
 	stale             bool // refetchLive: changed while off screen; read again when drawn
+	readTries         int  // readAgain: reads in a row that failed over messages on screen
+	readAgainSet      bool // readAgain: one is waiting
 	slow              bool // the loading watchdog has fired: say it is still loading
 	gaveUp            bool // the watchdog stopped: say so, with Retry
 	err               string
@@ -81,11 +83,13 @@ type App struct {
 	post       func(func()) // tests: where update sends work when there is no window
 	postQuiet  func(func()) // tests: where updateIf sends it, not redrawing
 	qh         quitHold     // ux14_quithold.go
+	msgPass    msgPass      // msg_pass.go
 	client     *api.Client
 	swarmBell  hdcBell // hdc_swarm.go: rung on swarm_changed
 	socket     *api.Socket
 	ctx        context.Context
 	cancel     context.CancelFunc
+	looks      idleLooks                   // what a poll asks before it wakes the UI thread (idle_looks.go)
 	picFrame   atomic.Uint64               // monotonic UI frame counter for image-cache pinning (mem_cache.go)
 	sf         sfState                     // which chats a frame drew, for streamed deltas (sf_frames.go)
 	hds        hdsState                    // herdr side (hds_state.go)
@@ -101,6 +105,9 @@ type App struct {
 	y2RetrySeq int                         // bumps on retry status change to cancel stale countdown ticks
 
 	memNote memNotice // why memory found nothing (memory_notice.go)
+
+	memExtract *api.MemoryExtraction // why nothing was extracted (memory_notice.go)
+
 
 	backendErr string
 	bkOverdue  atomic.Bool // the backend's deadline passed (bk_wait.go)
@@ -138,6 +145,10 @@ type App struct {
 	routed string
 	cv     cvState // chat view chrome: routes, title meta, gauge, timeline (chatview_*.go)
 
+	// cvPane is the pane whose state is in cv now, nil for the routed chat
+	// (cvSplitSwap).
+	cvPane *cvSplitPane
+
 	crew cvCrewState // agent crew pill + panel (chatview_crew.go)
 
 	trash trashState // Recently Deleted (trash.go)
@@ -168,7 +179,8 @@ type App struct {
 	po promptOptState // prompt optimization (prompt_optimize.go)
 
 	models        []api.Model
-	modelsGen     int // bumped on every models load (cmpLoadModels refetches capabilities)
+	modelsLoaded  bool // the model list has been fetched at least once
+	modelsGen     int  // bumped on every models load (cmpLoadModels refetches capabilities)
 	defaultModel  string
 	favoriteModel []string
 	collapsedProv []string // the model picker's folded providers (composer_model.go)
@@ -196,6 +208,8 @@ type App struct {
 
 	navBack, navFwd []string
 
+	held heldSends // send_hold.go: messages on their way out
+
 	menu          *threadMenuState
 	modelMenuOpen bool
 	cmp           cmpState // the composer (composer_state.go)
@@ -210,6 +224,7 @@ type App struct {
 	msgFlash           string // the menu row showing its success state
 	msgFlashUntil      time.Time
 	msgBranching       bool
+	cronPosting        map[string]bool // replies on their way to a routine's conversation (cron_postback.go)
 	copiedMsg          string
 	copiedUntil        time.Time
 	modelMenuH         float32
@@ -253,6 +268,7 @@ type App struct {
 	as *asService // Appshots (as_service.go)
 
 	ctxUsage map[string]*api.ContextUsage
+	ctxSeq   map[string]uint64
 	ctxKey   string
 
 	incognito bool
@@ -295,6 +311,7 @@ func New() *App {
 		selected:     map[string]bool{},
 		goneThreads:  map[string]bool{},
 		ctxUsage:     map[string]*api.ContextUsage{},
+		ctxSeq:       map[string]uint64{},
 		copiedAt:     map[string]time.Time{},
 		sidebarShown: true,
 		sidebarWidth: 260,
@@ -318,6 +335,7 @@ func (a *App) Attach(w *mygo.Window) {
 	// Start the UI stall watchdog in all modes (including client-only, where
 	// fa6PowerStart never runs because there is no local backend).
 	uiStallWatchStart()
+	a.watchLatePaths()
 }
 
 // SetBackendError shows why the backend could not start.
@@ -335,6 +353,9 @@ func (a *App) Close() {
 	a.ux22AwakeClose()
 	for id := range a.rc.kids {
 		a.rc.kids[id].Close()
+	}
+	for id := range a.rc.docks {
+		a.rc.docks[id].Close()
 	}
 	a.nwCloseKids() // nw_window.go
 	if a.rc.parent != nil || a.nwExtra() {
@@ -359,6 +380,7 @@ func (a *App) update(fn func()) {
 	case a.win != nil:
 		a.win.Update(func() {
 			fn()
+			a.looks.updates.Add(1)
 			a.ux22AwakeSync()
 			if a.sw.win != nil {
 				a.sw.win.Invalidate() // the Settings window reads the same state
@@ -366,9 +388,10 @@ func (a *App) update(fn func()) {
 			a.gwInvalidate() // so do the secondary windows (gw_state.go)
 		})
 	case a.post != nil:
-		a.post(func() { fn(); a.ux22AwakeSync() })
+		a.post(func() { fn(); a.looks.updates.Add(1); a.ux22AwakeSync() })
 	default:
 		fn()
+		a.looks.updates.Add(1)
 		a.ux22AwakeSync()
 	}
 }
@@ -401,18 +424,21 @@ func (a *App) updateMainOnly(fn func()) {
 	case a.win != nil:
 		a.win.Update(func() {
 			fn()
+			a.looks.updates.Add(1)
 			a.ux22AwakeSync()
 		})
 	case a.post != nil:
-		a.post(func() { fn(); a.ux22AwakeSync() })
+		a.post(func() { fn(); a.looks.updates.Add(1); a.ux22AwakeSync() })
 	default:
 		fn()
+		a.looks.updates.Add(1)
 		a.ux22AwakeSync()
 	}
 }
 
 // onSocketEvent takes an event of /ws/threads, from the socket's goroutine.
 func (a *App) onSocketEvent(ev api.Event) {
+	ev.Read()
 	if ev.Type == "message_delta" && a.win != nil {
 		a.sfDelta(ev) // sf_frames.go: a frame only for a chat on screen
 		return
@@ -487,7 +513,8 @@ func (a *App) refreshAll() {
 	a.fetchThreads()
 	a.botsRefresh()
 	a.sb.pers.stale = true // and which is Alma's (sidebar_personal.go)
-	for id := range a.states {
+	for id, ts := range a.states {
+		ts.readTries = 0
 		a.refetchLive(id)
 	}
 }
@@ -512,10 +539,10 @@ func (a *App) refetchLive(id string) {
 
 func (a *App) fetchThreads() {
 	c := a.client
-	if c == nil {
+	if c == nil || a.rc.dock { // a dock App lists none (ux34_side_home.go)
 		return
 	}
-	seq := a.threadsFetchSeq.Add(1)
+	seq, asked := a.threadsFetchSeq.Add(1), time.Now()
 	// The list honors Show External Chats from the first fetch: a kept
 	// "on" left channel chats (Telegram…) out after a start or reload
 	// until the More menu was opened (Discord: doraemon).
@@ -538,6 +565,8 @@ func (a *App) fetchThreads() {
 					live = append(live, t)
 				}
 			}
+			a.ux34Adopt(live, asked)
+			a.ux34ShareOld(c)
 			a.threads = live
 			a.threadsReady = true
 			a.ux25SettleLoaded()  // ux25_autosettle.go
@@ -566,6 +595,7 @@ func (a *App) loadModels(c *api.Client) {
 			return
 		}
 		a.models = ms
+		a.modelsLoaded = true
 		a.modelsGen++
 	})
 }
@@ -656,6 +686,9 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 		a.sbApplySettings(tree)
 		a.cmpPublishEffort() // rc_effort.go: a remote chat starts at this computer's level
 		a.sidebarMode = uiS.SidebarMode
+		if a.sidebarMode == "smart" {
+			a.sbSmartEnsureLoaded()
+		}
 		a.defaultModel = chat.DefaultModel
 		a.favoriteModel = fav
 		a.collapsedProv = folded
@@ -677,6 +710,10 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 // every frame, so the parent switches it.
 func (a *App) setSidebarMode(mode string) {
 	a.sidebarMode = mode
+	if mode == "smart" {
+		a.sb.smart.autoTriggered = false
+		a.sbSmartEnsureLoaded()
+	}
 	if p := a.rc.parent; p != nil {
 		p.setSidebarMode(mode)
 		return
@@ -795,9 +832,16 @@ func (a *App) openThread(id string) {
 }
 
 // fetchThread loads a thread and folds the snapshot in through the ledger.
-func (a *App) fetchThread(id string) {
+func (a *App) fetchThread(id string) { a.fetchThreadThen(id, nil) }
+
+// fetchThreadThen is fetchThread with then (nil for none) run once the answer
+// is in place, or failed.
+func (a *App) fetchThreadThen(id string, then func()) {
 	c := a.client
 	if c == nil || id == "" {
+		if then != nil {
+			then()
+		}
 		return
 	}
 	ts := a.state(id)
@@ -809,6 +853,9 @@ func (a *App) fetchThread(id string) {
 	go func() {
 		snap, err := c.ThreadWindow(a.ctx, id, ltTail, "", 0) // lt_window.go
 		a.update(func() {
+			if then != nil {
+				defer then()
+			}
 			elapsed := time.Since(started)
 			ts := a.states[id]
 			if ts == nil {
@@ -827,8 +874,10 @@ func (a *App) fetchThread(id string) {
 				}
 				log.Printf("[thread-load] error thread=%s elapsedMs=%d err=%v", id, elapsed.Milliseconds(), err)
 				ts.err = err.Error()
+				a.readAgain(ts)
 				return
 			}
+			ts.readTries = 0
 			ts.err, ts.gaveUp, ts.slow = "", false, false
 			stitched := a.ltStitch(ts, snap)
 			if elapsed > threadLoadSlowLog {
@@ -837,6 +886,39 @@ func (a *App) fetchThread(id string) {
 			a.applySnapshot(ts, stitched, requestedAt)
 		})
 	}()
+}
+
+// How long readAgain waits before the first try, at most, and how many times it
+// tries. A connection that comes back later reads every thread anyway
+// (refreshAll).
+var (
+	readAgainFirst = time.Second
+	readAgainMax   = 30 * time.Second
+	readAgainTries = 10
+)
+
+// readAgain asks for a thread again after a read of it failed over messages
+// already on screen. That read was asked for because they may have changed
+// where the socket couldn't say so, as after a reconnect to another computer;
+// dropped, it left the first half of a reply on screen until Alma was started
+// again (Discord: watsonldac). With no messages to show, the pane says what went
+// wrong itself, with Retry (gb1Watch).
+func (a *App) readAgain(ts *threadState) {
+	if ts.data == nil || len(ts.data.Messages) == 0 || ts.readAgainSet || ts.readTries >= readAgainTries {
+		return
+	}
+	wait := min(readAgainFirst<<ts.readTries, readAgainMax)
+	ts.readTries++
+	ts.readAgainSet = true
+	time.AfterFunc(wait, func() {
+		a.update(func() {
+			ts.readAgainSet = false
+			if a.states[ts.id] != ts || a.ctx.Err() != nil || ts.err == "" || ts.fetching > 0 {
+				return // closed, or another read answered or is out
+			}
+			a.refetchLive(ts.id)
+		})
+	})
 }
 
 func (a *App) applySnapshot(ts *threadState, snap *api.ThreadWithMessages, requestedAt int64) {
@@ -1004,6 +1086,7 @@ func (a *App) mergeThreadMeta(t api.Thread) {
 		return
 	}
 	a.sbTouch()
+	a.ux34AdoptRow(&t, time.Now())
 	if neverListed(t) {
 		a.threads = slices.DeleteFunc(a.threads, func(x api.Thread) bool { return x.ID == t.ID })
 		return
@@ -1093,17 +1176,19 @@ func threadListedBefore(x, y *api.Thread) bool {
 // hiddenFromThreadList mirrors origin src/lib/threadListVisibility.ts: the
 // threads GET /api/threads leaves out of the sidebar (cron/routine runs,
 // legacy '⏰ Cron:' titles, team channels, room lanes, prompt-app threads,
-// herdr follow-ups). A
+// herdr follow-ups; not a run the person wrote in, metadata.cronFollowUp). A
 // thread_updated broadcast for one must not bring it into the list.
 func hiddenFromThreadList(t api.Thread) bool {
-	if t.PromptAppID != nil || strings.HasPrefix(t.Title, "⏰ Cron:") {
+	if t.PromptAppID != nil {
 		return true
 	}
+	run := strings.HasPrefix(t.Title, "⏰ Cron:")
 	if len(t.Metadata) == 0 {
-		return false
+		return run
 	}
 	m := sbThreadMeta(&t)
-	if m.hasTeamChannel || m.hasBotLane || m.hasAgentSide || m.isCronTruthy {
+	run = (run || m.isCronTruthy) && !m.CronFollowUp
+	if run || m.hasTeamChannel || m.hasBotLane || m.hasAgentSide {
 		return true
 	}
 	// A herdr follow-up posts its result back to the main conversation, so

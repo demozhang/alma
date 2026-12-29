@@ -160,22 +160,22 @@ func TestE2EN2PersonalRouting(t *testing.T) {
 		}
 		return r
 	}
-	const tg = "Route Telegram messages through the main conversation"
-	const mac = "Route Mac notifications through the main conversation"
+	const tg = "Telegram messages"
+	const mac = "Mac notifications"
 	for _, s := range []string{tg, mac} {
 		if !st.HasText(s) {
 			t.Fatalf("page has no %q", s)
 		}
 	}
 	// Order: email, Telegram, Mac notifications, autoHandle.
-	re, _ := st.Find("Route new email through the main conversation")
+	re, _ := st.Find("New email")
 	rt, _ := st.Find(tg)
 	rm, _ := st.Find(mac)
-	ra, _ := st.Find("Let routed messages start work")
+	ra, _ := st.Find("Let these messages start work")
 	if !(re.Y < rt.Y && rt.Y < rm.Y && rm.Y < ra.Y) {
 		t.Fatalf("row order: email %v telegram %v mac %v auto %v", re.Y, rt.Y, rm.Y, ra.Y)
 	}
-	if st.HasText("Open System Settings") || st.HasText("Apps (switch off to mute)") {
+	if st.HasText("Open System Settings") || st.HasText("Notifications from") {
 		t.Fatal("the notification block shows while routing is off")
 	}
 
@@ -230,7 +230,7 @@ func TestE2EN2PersonalRouting(t *testing.T) {
 	d6Req(t, http.MethodPut, h.base+"/api/personal/settings", map[string]any{"routing": map[string]any{"mutedApps": []string{"com.example.muted"}}})
 	page().ovStale = true
 	h.until("muted row", 5*time.Second, func() bool {
-		return st.HasText("Apps (switch off to mute)") && st.HasText("com.example.muted")
+		return st.HasText("Notifications from") && st.HasText("com.example.muted")
 	})
 	reveal("com.example.muted")
 	if err := st.Click("com.example.muted"); err != nil {
@@ -287,7 +287,7 @@ func TestE2EN2PersonalRouting(t *testing.T) {
 			page().ov.Notifications = &api.N2NotificationInfo{Status: "error"}
 			return false
 		}
-		return st.HasText("Orvia couldn’t read notifications. It will keep trying.")
+		return st.HasText("Alma couldn’t read notifications. It will keep trying.")
 	})
 	if !st.HasText("com.tinyspeck.slackmacgap") {
 		t.Fatal("the muted app should stay listed by bundle id")
@@ -301,7 +301,7 @@ func TestE2EN2PersonalRouting(t *testing.T) {
 	}
 	h.until("notifications off", 5*time.Second, func() bool { return !page().ov.Settings.Routing.Notifications })
 	h.settle(300 * time.Millisecond)
-	if st.HasText("Apps (switch off to mute)") || st.HasText("Orvia couldn’t read notifications. It will keep trying.") {
+	if st.HasText("Notifications from") || st.HasText("Alma couldn’t read notifications. It will keep trying.") {
 		t.Fatal("the notification block stays while routing is off")
 	}
 }

@@ -242,10 +242,14 @@ func TestE2EGd1LaunchSettings(t *testing.T) {
 	a.sw.tab = "mobileRelay"
 	a.settingsTab = "mobileRelay"
 	settle(1500 * time.Millisecond)
+	if err := tt.Click("Continue projects on another computer"); err != nil { // folded until a computer is remembered
+		t.Fatal(err)
+	}
+	settle(400 * time.Millisecond)
 	if _, ok := tt.Find("On launch, open"); !ok {
 		t.Fatal("no On launch, open")
 	}
-	if _, ok := tt.Find("Remember a host first."); !ok {
+	if _, ok := tt.Find("Add a computer first."); !ok {
 		t.Fatal("no needs-host hint with no host")
 	}
 	switchRect := func() ui.Rect {
@@ -275,12 +279,12 @@ func TestE2EGd1LaunchSettings(t *testing.T) {
 	gd1E2ENewHost(t, s, hoE2ECode, "Office Mac", 200)
 	a.hoRefresh(pageState[hoState](&a.sw, "handoff"))
 	settle(800 * time.Millisecond)
-	if _, ok := tt.Find("Orvia here runs no agents or local services and connects straight to a remembered host."); !ok {
+	if _, ok := tt.Find("Alma runs no agents here and goes straight to the other computer."); !ok {
 		t.Fatal("no client-only hint")
 	}
 
 	// On launch, open → Ask every time: saved at once.
-	if err := tt.Click("The host I was last in"); err != nil {
+	if err := tt.Click("The computer I was last in"); err != nil {
 		t.Fatal(err)
 	}
 	settle(400 * time.Millisecond)
@@ -301,7 +305,7 @@ func TestE2EGd1LaunchSettings(t *testing.T) {
 		t.Fatalf("server after switch: %+v", got)
 	}
 	settle(400 * time.Millisecond)
-	if _, ok := tt.Find("Restart Orvia to apply"); !ok {
+	if _, ok := tt.Find("Restart Alma to apply"); !ok {
 		t.Fatal("no restart row")
 	}
 	_ = tt.Click("Ask every time") // disabled: does not open
@@ -328,7 +332,7 @@ func TestE2EGd1LaunchSettings(t *testing.T) {
 	tt.ClickAt(sw.X+sw.W/2, sw.Y+sw.H/2)
 	p.until(t, "clientOnly off", 5*time.Second, tt, func() bool { return !a.gd1Stored().ClientOnly })
 	settle(300 * time.Millisecond)
-	if _, ok := tt.Find("Restart Orvia to apply"); ok {
+	if _, ok := tt.Find("Restart Alma to apply"); ok {
 		t.Fatal("restart row stayed")
 	}
 }
@@ -425,7 +429,7 @@ func TestE2EGd1LaunchTarget(t *testing.T) {
 	}
 	p.until(t, "notice", 5*time.Second, tt, func() bool { return notice() != nil })
 	it := notice()
-	if it.kind != szToastWarning || it.title != "Couldn’t reach Home PC, opened this computer’s Orvia instead" ||
+	if it.kind != szToastWarning || it.title != "Couldn’t reach Home PC, opened this computer’s Alma instead" ||
 		it.desc != "The host answered 503" || it.action != "Retry" || it.left > 30*time.Second || it.left < 29*time.Second {
 		t.Fatalf("notice: %+v", it)
 	}
@@ -467,7 +471,7 @@ func TestE2EGd1LaunchTarget(t *testing.T) {
 	launch(map[string]any{"openOnLaunch": "ask"})
 	p.until(t, "ask local", 10*time.Second, tt, func() bool { return idle() && rig.snap().shown == 2 })
 	d := rig.snap().dialogs[0]
-	if d.Type != mygo.MessageQuestion || d.Title != "Open Orvia" || d.Message != "Which computer’s Orvia do you want to open?" ||
+	if d.Type != mygo.MessageQuestion || d.Title != "Open Alma" || d.Message != "Which computer’s Alma do you want to open?" ||
 		!reflect.DeepEqual(d.Buttons, []string{"Home PC", "Office Mac", "This computer", "Cancel"}) || d.CancelButton != 3 || d.DefaultButton != 0 {
 		t.Fatalf("ask dialog: %+v", d)
 	}
@@ -575,8 +579,8 @@ func TestE2EGd1ClientOnly(t *testing.T) {
 		t.Fatalf("boot: system=%d client=%v shown=%d", system, a.client != nil, r.shown)
 	}
 	d := r.dialogs[0]
-	if d.Type != mygo.MessageInfo || d.Title != "Orvia" || d.Message != "No remembered host yet" || !strings.HasPrefix(d.Detail, "This computer is set to run only as a client.") ||
-		!reflect.DeepEqual(d.Buttons, []string{"Run Orvia locally", "Quit"}) || d.CancelButton != 1 {
+	if d.Type != mygo.MessageInfo || d.Title != "Alma" || d.Message != "No remembered host yet" || !strings.HasPrefix(d.Detail, "This computer is set to run only as a client.") ||
+		!reflect.DeepEqual(d.Buttons, []string{"Run Alma locally", "Quit"}) || d.CancelButton != 1 {
 		t.Fatalf("no-host dialog: %+v", d)
 	}
 
@@ -596,8 +600,8 @@ func TestE2EGd1ClientOnly(t *testing.T) {
 	r = rig.snap()
 	d = r.dialogs[1]
 	if d.Type != mygo.MessageWarning || d.Message != "Can’t reach Home PC" ||
-		d.Detail != "The host answered 503\n\nThis computer runs only as a client; its own Orvia is not running." ||
-		!reflect.DeepEqual(d.Buttons, []string{"Retry", "Another host…", "Run Orvia locally", "Quit"}) || d.CancelButton != 3 {
+		d.Detail != "The host answered 503\n\nThis computer runs only as a client; its own Alma is not running." ||
+		!reflect.DeepEqual(d.Buttons, []string{"Retry", "Another host…", "Run Alma locally", "Quit"}) || d.CancelButton != 3 {
 		t.Fatalf("unreachable dialog: %+v", d)
 	}
 	if pick := r.dialogs[2]; pick.Message != "Connect to which host?" || !reflect.DeepEqual(pick.Buttons, []string{"Office Mac", "Home PC", "Cancel"}) {
@@ -650,7 +654,7 @@ func TestE2EGd1ClientOnly(t *testing.T) {
 
 	// Run Alma locally: the setting goes off for good and Alma restarts
 	// without --client-only.
-	rig.answer(gd1Button("Run Orvia locally"))
+	rig.answer(gd1Button("Run Alma locally"))
 	a.Gd1Launch()
 	p.until(t, "run locally", 15*time.Second, nil, func() bool { return idle() && len(rig.snap().relaunch) == 1 })
 	r = rig.snap()
