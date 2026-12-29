@@ -466,7 +466,7 @@ func TestCosConfigCenterB1HumanizedRender(t *testing.T) {
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "config mapping", texts, []string{
 			"映射与权限 · 字段映射 / 权限约束（保存后写入审计；所有者或运营可改，只读成员仅查看）",
-			"字段映射（当前插件 盛包数据源；保存时整份替换映射表，不做逐条合并）",
+			"字段映射（当前插件 盛包数据源；保存时仅替换所选对象的字段映射，其余对象原样保留）",
 			"对象类型：订单",
 			"字段映射表（客户字段 → 平台标准字段；金额、余额、电量百分比等数值字段必须填写单位）",
 			"保存映射失败：服务暂时不可用，请稍后重试",

@@ -24,7 +24,12 @@ import (
 
 const cosSecConfigCenter = "config-center"
 
-var cosMappingObjectTypes = []string{"customer", "order", "vehicle", "site"}
+// 与后端 KNOWN_OBJECT_TYPES（core/app/services/plugin_mapping.py STANDARD_OBJECT_FIELDS）同源。
+// 2026-12-29 数据安全修复：不再只允许 4 类——盛包 waylink 实有的 10 个对象类型
+// （含 parent_order/sign_receipt/inventory_* 等）都能原样选择、编辑、保存，避免选不到就丢。
+var cosMappingObjectTypes = []string{"customer", "order", "vehicle", "site", "task",
+	"sign_receipt", "parent_order", "inventory_balance", "inventory_movement",
+	"picking_order", "picking_item", "product", "receivable"}
 var cosNumericStdFields = map[string]bool{"balance_cents": true, "amount_cents": true, "battery_percent": true}
 
 type cosConfigPlugin struct {
@@ -54,6 +59,13 @@ type cosMappingRow struct {
 	Unit    string
 }
 
+// cosMapVerify 保存映射后回读校验的期望值：仅比对 UI 编辑过的字段，transform/未知键由后端保真。
+type cosMapVerify struct {
+	pluginID string
+	objIdx   int
+	fieldMap map[string]any
+}
+
 type cosCapPermRow struct {
 	ID        string
 	ReadScope string
@@ -71,7 +83,9 @@ type cosConfigCenterState struct {
 	// mapping
 	mapObjType string
 	mapIDField string
+	mapObjIdx  int // 正在编辑的对象下标（==对象数时表示新建追加）
 	mapRows    []cosMappingRow
+	mapVerify  *cosMapVerify // 保存后回读校验期望（非 nil 时下次 fetch 完成即校验并清空）
 	// perm
 	capRaw     []map[string]any
 	capDerived bool
@@ -160,9 +174,50 @@ func cosConfigFirstObject(cfg map[string]any) (map[string]any, bool) {
 	return map[string]any{}, false
 }
 
-func cosMappingFromConfig(cfg map[string]any) (objType, idField string, rows []cosMappingRow) {
+// cosConfigObjectCount 统计可编辑的对象数（只数 map 条目，与 cosMappingPatchFor 的下标口径一致）。
+func cosConfigObjectCount(cfg map[string]any) int {
+	arr, ok := cfg["objects"].([]any)
+	if !ok {
+		return 0
+	}
+	n := 0
+	for _, it := range arr {
+		if _, ok := it.(map[string]any); ok {
+			n++
+		}
+	}
+	return n
+}
+
+// cosConfigObjectLabelAt 对象选择器展示标签：序号 + 类型中文（附原始 type）+ 主键。
+func cosConfigObjectLabelAt(cfg map[string]any, idx int) string {
+	arr, ok := cfg["objects"].([]any)
+	if ok && idx >= 0 && idx < len(arr) {
+		if m, ok := arr[idx].(map[string]any); ok {
+			t := cosConfigStr(m["type"])
+			idf := cosConfigStr(m["id_field"])
+			if t == "" {
+				t = "?"
+			}
+			if idf == "" {
+				idf = "?"
+			}
+			return fmt.Sprintf("对象 %d · %s（%s）· 主键 %s", idx+1, cosHumanObjectTypeLabel(t), t, idf)
+		}
+	}
+	return fmt.Sprintf("对象 %d", idx+1)
+}
+
+func cosMappingFromConfig(cfg map[string]any, idx int) (objType, idField string, rows []cosMappingRow) {
 	objType, idField = "order", "id"
-	obj, ok := cosConfigFirstObject(cfg)
+	if idx < 0 {
+		return objType, idField, nil
+	}
+	arr, ok := cfg["objects"].([]any)
+	if !ok || idx >= len(arr) {
+		return objType, idField, nil
+	}
+	obj, ok := arr[idx].(map[string]any)
 	if !ok {
 		return objType, idField, nil
 	}
@@ -232,7 +287,11 @@ func cosMappingBuildFieldMap(rows []cosMappingRow) (map[string]any, error) {
 	return out, nil
 }
 
-func cosMappingPatch(objType, idField string, rows []cosMappingRow) (map[string]any, error) {
+// cosMappingPatchFor 以服务端当前完整 config 为底（read-modify-write）生成保存 patch：
+// 只原位替换下标 idx 的对象（idx==对象数=新建追加），其余对象深拷贝原样保留
+// （顺序 / transform / 未知键都不丢）；目标对象的 field_map 只覆盖 UI 编辑过的字段，
+// 未在 UI 出现的 transform/未知键原样保留。后端契约数组整体替换，必须回发完整 objects。
+func cosMappingPatchFor(cfg map[string]any, idx int, objType, idField string, rows []cosMappingRow) (map[string]any, error) {
 	objType = strings.TrimSpace(objType)
 	if objType == "" {
 		return nil, fmt.Errorf("对象类型必填")
@@ -241,6 +300,7 @@ func cosMappingPatch(objType, idField string, rows []cosMappingRow) (map[string]
 	for _, t := range cosMappingObjectTypes {
 		if t == objType {
 			ok = true
+			break
 		}
 	}
 	if !ok {
@@ -254,11 +314,95 @@ func cosMappingPatch(objType, idField string, rows []cosMappingRow) (map[string]
 	if idField == "" {
 		idField = "id"
 	}
-	fm, err := cosMappingBuildFieldMap(rows)
-	if err != nil {
+	if _, err := cosMappingBuildFieldMap(rows); err != nil {
 		return nil, err
 	}
-	return map[string]any{"objects": []any{map[string]any{"type": objType, "id_field": idField, "field_map": fm}}}, nil
+	raw, _ := cfg["objects"].([]any)
+	objects := make([]any, 0, len(raw)+1)
+	for _, it := range raw {
+		if m, ok := it.(map[string]any); ok {
+			objects = append(objects, cosConfigDeepCopyMap(m))
+		}
+	}
+	targetIdx := idx
+	if targetIdx < 0 || targetIdx > len(objects) {
+		targetIdx = len(objects)
+	}
+	var base map[string]any
+	if targetIdx < len(objects) {
+		base, _ = objects[targetIdx].(map[string]any)
+	} else {
+		base = map[string]any{}
+	}
+	oldFM, _ := base["field_map"].(map[string]any)
+	merged := map[string]any{}
+	for _, r := range rows {
+		src := strings.TrimSpace(r.Source)
+		dst := strings.TrimSpace(r.Target)
+		meaning := strings.TrimSpace(r.Meaning)
+		unit := strings.TrimSpace(r.Unit)
+		if src == "" && dst == "" && meaning == "" && unit == "" {
+			continue
+		}
+		entry := map[string]any{
+			"target":  dst,
+			"meaning": meaning,
+			"unit":    unit,
+		}
+		if prev, ok := oldFM[src].(map[string]any); ok {
+			// UI 不展示 transform/未知键：原样保留，round-trip 不丢（yuan_to_cents 等换算不再被置 nil）。
+			for k, v := range prev {
+				if k == "target" || k == "meaning" || k == "unit" {
+					continue
+				}
+				entry[k] = v
+			}
+			if _, has := prev["transform"]; !has {
+				entry["transform"] = nil
+			}
+		} else {
+			entry["transform"] = nil
+		}
+		merged[src] = entry
+	}
+	base["type"] = objType
+	base["id_field"] = idField
+	base["field_map"] = merged
+	if targetIdx == len(objects) {
+		objects = append(objects, base)
+	} else {
+		objects[targetIdx] = base
+	}
+	return map[string]any{"objects": objects}, nil
+}
+
+// cosConfigVerifyMapping 保存后回读校验：服务端 objects[idx].field_map 必须含每个期望源字段，
+// 且 target/meaning/unit 与刚保存的一致（transform 等由后端保真，不比对）。
+func cosConfigVerifyMapping(cfg map[string]any, idx int, expected map[string]any) error {
+	objs, ok := cfg["objects"].([]any)
+	if !ok || idx < 0 || idx >= len(objs) {
+		return fmt.Errorf("服务端配置里找不到刚保存的对象（第 %d 个）；刷新后若仍不存在，说明保存未生效", idx+1)
+	}
+	obj, _ := objs[idx].(map[string]any)
+	fm, _ := obj["field_map"].(map[string]any)
+	var diffs []string
+	for src, want := range expected {
+		w, _ := want.(map[string]any)
+		got, ok := fm[src].(map[string]any)
+		if !ok {
+			diffs = append(diffs, fmt.Sprintf("字段 %s 在服务端消失", src))
+			continue
+		}
+		for _, k := range []string{"target", "meaning", "unit"} {
+			if cosConfigStr(got[k]) != cosConfigStr(w[k]) {
+				diffs = append(diffs, fmt.Sprintf("%s.%s 保存 %q、回读 %q", src, k, cosConfigStr(w[k]), cosConfigStr(got[k])))
+			}
+		}
+	}
+	if len(diffs) > 0 {
+		return fmt.Errorf("服务端返回与刚才保存的映射不一致（%s）——可能被并发修改，请刷新后重试", strings.Join(diffs, "；"))
+	}
+	return nil
 }
 
 // cosCapabilitiesFromConfig 返回（深拷贝的完整 capabilities 数组、权限编辑行、是否旧格式包装、是否有 objects）。
@@ -403,6 +547,7 @@ func (a *App) cosConfigCenterEnsure(s *cosPanel) {
 func (a *App) cosConfigCenterSelectPlugin(s *cosPanel, p *cosConfigPlugin) {
 	st := cosConfigCenterGetState()
 	st.selected = p.ID
+	st.mapObjIdx = 0
 	a.cosConfigCenterLoadPlugin(p)
 	st.busy, st.confirm, st.note, st.actErr = "", "", "", ""
 }
@@ -412,7 +557,7 @@ func (a *App) cosConfigCenterLoadPlugin(p *cosConfigPlugin) {
 	if p == nil {
 		return
 	}
-	objType, idField, rows := cosMappingFromConfig(p.Config)
+	objType, idField, rows := cosMappingFromConfig(p.Config, st.mapObjIdx)
 	st.mapObjType, st.mapIDField, st.mapRows = objType, idField, rows
 	caps, capRows, derived, hadObjects := cosCapabilitiesFromConfig(p.Config, p.ID)
 	st.capRaw, st.capRows, st.capDerived, st.hadObjects = caps, capRows, derived, hadObjects
@@ -440,10 +585,12 @@ func (a *App) cosConfigCenterFetch(s *cosPanel) {
 			st.fetching, st.loading = false, false
 			if err != nil {
 				st.tenant, st.err, st.plugins = cur, err.Error(), nil
+				st.mapVerify = nil
 				return
 			}
 			if st.tenant != cur {
 				st.selected, st.tab, st.busy, st.confirm, st.note, st.actErr = "", "mapping", "", "", "", ""
+				st.mapObjIdx, st.mapVerify = 0, nil
 			}
 			st.tenant, st.err, st.plugins = cur, "", list
 			if st.selected == "" && len(list) > 0 {
@@ -452,8 +599,28 @@ func (a *App) cosConfigCenterFetch(s *cosPanel) {
 			if p := cosConfigPluginByID(list, st.selected); p != nil {
 				a.cosConfigCenterLoadPlugin(p)
 			}
+			a.cosConfigCenterVerifyAfterFetch(list)
 		})
 	}()
+}
+
+// cosConfigCenterVerifyAfterFetch 保存后回读校验：只比对 UI 编辑过的 target/meaning/unit；
+// 插件不在列表（目标租户已切换/插件被删）时不误报；不一致走中文错误块。
+func (a *App) cosConfigCenterVerifyAfterFetch(list []cosConfigPlugin) {
+	st := cosConfigCenterGetState()
+	if st.mapVerify == nil {
+		return
+	}
+	v := st.mapVerify
+	st.mapVerify = nil
+	p := cosConfigPluginByID(list, v.pluginID)
+	if p == nil {
+		return
+	}
+	if err := cosConfigVerifyMapping(p.Config, v.objIdx, v.fieldMap); err != nil {
+		st.actErr = "保存回读校验失败：" + err.Error()
+		st.note = ""
+	}
 }
 
 func (a *App) cosConfigSaveMapping(s *cosPanel) {
@@ -461,8 +628,22 @@ func (a *App) cosConfigSaveMapping(s *cosPanel) {
 	if st.busy != "" || st.selected == "" {
 		return
 	}
-	patch, err := cosMappingPatch(st.mapObjType, st.mapIDField, st.mapRows)
-	if err != nil {
+	pl := cosConfigPluginByID(st.plugins, st.selected)
+	if pl == nil {
+		st.actErr, st.note = "保存映射失败：找不到所选插件，请刷新后重试", ""
+		return
+	}
+	objCount := cosConfigObjectCount(pl.Config)
+	objIdx := st.mapObjIdx
+	if objIdx < 0 || objIdx > objCount {
+		objIdx = objCount
+	}
+	// 复制 UI 输入快照（goroutine 期间用户仍可编辑行，避免竞态与半途改值）。
+	objType := st.mapObjType
+	idField := st.mapIDField
+	rows := append([]cosMappingRow(nil), st.mapRows...)
+	// 先用当前缓存配置做同步预检：输入错误（行不全/类型非法/重复）就地中文提示，不发请求。
+	if _, err := cosMappingPatchFor(pl.Config, objIdx, objType, idField, rows); err != nil {
 		st.actErr, st.note = "保存映射失败："+err.Error(), ""
 		return
 	}
@@ -470,6 +651,48 @@ func (a *App) cosConfigSaveMapping(s *cosPanel) {
 	pid := st.selected
 	st.busy, st.confirm, st.actErr, st.note = "mapping", "", "", ""
 	go func() {
+		// 保存前重读服务端最新 config，以它为底做 read-modify-write：
+		// 避免把别人在两次加载之间改过的其它对象用旧副本盖掉（后端数组整体替换、无按对象写口）。
+		freshList, ferr := s.client.cosConfigPluginsFor(cur)
+		if ferr != nil && a.cosAuthGone(s, ferr) {
+			a.cosMutateState(s, func() { st.busy = "" })
+			return
+		}
+		if ferr != nil {
+			a.cosMutateState(s, func() {
+				st.busy = ""
+				st.actErr = "保存映射失败：保存前读取最新配置失败：" + ferr.Error()
+			})
+			return
+		}
+		var freshCfg map[string]any
+		if freshList != nil {
+			if fp := cosConfigPluginByID(freshList, pid); fp != nil {
+				freshCfg = fp.Config
+			}
+		}
+		newCount := cosConfigObjectCount(freshCfg)
+		newIdx := objIdx
+		if newIdx < 0 || newIdx > newCount {
+			newIdx = newCount
+		}
+		patch, err := cosMappingPatchFor(freshCfg, newIdx, objType, idField, rows)
+		if err != nil {
+			a.cosMutateState(s, func() {
+				st.busy = ""
+				st.actErr = "保存映射失败：" + err.Error()
+			})
+			return
+		}
+		// 记录刚发送的期望值，保存后回读校验（transform/未知键由后端保真，不比对）。
+		expectFM := map[string]any{}
+		if objs, ok := patch["objects"].([]any); ok && newIdx >= 0 && newIdx < len(objs) {
+			if m, ok := objs[newIdx].(map[string]any); ok {
+				if fm, ok := m["field_map"].(map[string]any); ok {
+					expectFM = cosConfigDeepCopyMap(fm)
+				}
+			}
+		}
 		resp, err := s.client.cosConfigPatchFor(cur, pid, patch)
 		if err != nil && a.cosAuthGone(s, err) {
 			a.cosMutateState(s, func() { st.busy = "" })
@@ -485,7 +708,8 @@ func (a *App) cosConfigSaveMapping(s *cosPanel) {
 				return
 			}
 			if resp != nil && resp.ConfigUpdated {
-				st.note = "已保存字段映射（整份替换并写入审计）"
+				st.note = "已保存字段映射（仅替换所选对象，其余对象原样保留并写入审计）"
+				st.mapVerify = &cosMapVerify{pluginID: pid, objIdx: newIdx, fieldMap: expectFM}
 			} else {
 				st.note = "映射已保存（内容没有变化）"
 			}
@@ -646,9 +870,30 @@ func (a *App) cosConfigMappingView(c *ui.Context, s *cosPanel, p *theme.Palette,
 	if plLabel == "" {
 		plLabel = pl.ID
 	}
-	ui.Text(c, "字段映射（当前插件 "+plLabel+"；保存时整份替换映射表，不做逐条合并）").
+	ui.Text(c, "字段映射（当前插件 "+plLabel+"；保存时仅替换所选对象的字段映射，其余对象原样保留）").
 		FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+	objCount := cosConfigObjectCount(pl.Config)
+	curObjLabel := fmt.Sprintf("新建对象（追加第 %d 个）", objCount+1)
+	if st.mapObjIdx >= 0 && st.mapObjIdx < objCount {
+		curObjLabel = cosConfigObjectLabelAt(pl.Config, st.mapObjIdx)
+	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+		ui.PopoverMenuButton(c, "编辑对象："+curObjLabel, func(m *ui.Menu) {
+			for i := 0; i < objCount; i++ {
+				label := cosConfigObjectLabelAt(pl.Config, i)
+				if m.Item(label).Checked(st.mapObjIdx == i).Chosen() {
+					st.mapObjIdx = i
+					objType, idField, rows := cosMappingFromConfig(pl.Config, i)
+					st.mapObjType, st.mapIDField, st.mapRows = objType, idField, rows
+					st.confirm, st.actErr, st.note = "", "", ""
+				}
+			}
+			if m.Item(fmt.Sprintf("＋ 新建对象（追加第 %d 个）", objCount+1)).Checked(st.mapObjIdx == objCount).Chosen() {
+				st.mapObjIdx = objCount
+				st.mapObjType, st.mapIDField, st.mapRows = "order", "id", nil
+				st.confirm, st.actErr, st.note = "", "", ""
+			}
+		})
 		ui.PopoverMenuButton(c, "对象类型："+cosHumanObjectTypeLabel(st.mapObjType), func(m *ui.Menu) {
 			for _, t := range cosMappingObjectTypes {
 				if m.Item(cosHumanObjectTypeLabel(t)).Checked(st.mapObjType == t).Chosen() {
@@ -694,12 +939,16 @@ func (a *App) cosConfigMappingView(c *ui.Context, s *cosPanel, p *theme.Palette,
 			if st.busy == "mapping" {
 				ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if st.confirm == "mapping" {
-				ui.Text(c, "确认保存映射？将整份替换当前字段映射并写入审计。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+				scope := fmt.Sprintf("仅替换「%s」的字段映射（其余 %d 个对象原样保留）", curObjLabel, objCount-1)
+				if st.mapObjIdx >= objCount {
+					scope = fmt.Sprintf("新增第 %d 个对象（现有 %d 个对象原样保留）", objCount+1, objCount)
+				}
+				ui.Text(c, "确认保存映射？"+scope+"并写入审计。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
 				ui.Button(c, "取消").Key(s.key("cfg-map-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认保存").Key(s.key("cfg-map-ok")).Shrink(0).OnClick(func() { a.cosConfigSaveMapping(s) })
 			} else {
 				ui.Button(c, "保存映射").Key(s.key("cfg-map-save")).Shrink(0).OnClick(func() {
-					if _, err := cosMappingPatch(st.mapObjType, st.mapIDField, st.mapRows); err != nil {
+					if _, err := cosMappingPatchFor(pl.Config, st.mapObjIdx, st.mapObjType, st.mapIDField, st.mapRows); err != nil {
 						st.actErr, st.note = "保存映射失败："+err.Error(), ""
 						return
 					}

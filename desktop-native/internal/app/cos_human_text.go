@@ -1869,6 +1869,22 @@ func cosHumanObjectTypeLabel(objectType string) string {
 		return "站点"
 	case "task":
 		return "任务"
+	case "sign_receipt":
+		return "签收单"
+	case "parent_order":
+		return "父单"
+	case "inventory_balance":
+		return "库存余额"
+	case "inventory_movement":
+		return "库存流水"
+	case "picking_order":
+		return "拣货单"
+	case "picking_item":
+		return "拣货明细"
+	case "product":
+		return "商品"
+	case "receivable":
+		return "应收单"
 	case "goods", "cargo":
 		return "货单"
 	case "waybill", "shipment":
