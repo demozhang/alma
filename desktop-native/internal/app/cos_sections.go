@@ -1858,6 +1858,8 @@ func cosTodoBucketLabel(bucket string) string {
 		return l
 	}
 	switch bucket {
+	case "todo":
+		return "待办"
 	case "stuck":
 		return "卡住"
 	case "approval":
@@ -1949,14 +1951,45 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
-			// 1. 总体卡：结论 1 行 + 摘要 1 行（textXs）+ 「展开 ▾」右对齐小文字钮
-			//    + 事实行（只留指标带没有的：履约中 / 流程进行中——截图 1 删重复 summary 卡）。
-			a.cosBriefCard(c, p, func() {
-				key := "brief-summary-full"
-				full := cosapprUI().expanded[key]
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "总体："+bf.Overall.VerdictLabel).FontSize(textSm).FontWeight(600).
-						TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			// 1. 首要风险置顶（2026-12-29 截图）：先盯风险再读结论；每条补一行「怎么办」
+			//    （1 行截断，点击展开完整+证据）；「展开全部 N 条 ▾」小文字钮在卡标题行右侧。
+			if len(bf.Priorities) > 0 {
+				cosSectionCard(c, p, "首要风险", func() {
+					if len(bf.Priorities) > 3 {
+						key := "brief-risks-full"
+						full := cosapprUI().expanded[key]
+						lbl := "展开全部 ▾"
+						if full {
+							lbl = "收起 ▴"
+						}
+						tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
+						tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
+						if tb.Clicked() {
+							ast := cosapprUI()
+							if ast.expanded[key] {
+								delete(ast.expanded, key)
+							} else {
+								ast.expanded[key] = true
+							}
+						}
+					}
+				}, func() {
+					show := bf.Priorities
+					if !cosapprUI().expanded["brief-risks-full"] && len(show) > 3 {
+						show = show[:3]
+					}
+					for i, pr := range show {
+						a.cosBriefRiskRow(c, s, p, i, pr)
+					}
+				})
+			}
+			// 2. 总体结论（结论分行，2026-12-29 截图）：卡标题一行，结论粗体单行、
+			//    摘要独立成段（默认 3 行，长才出「展开 ▾」）、事实行垫底。
+			cosSectionCard(c, p, "总体结论", func() {
+				sum := strings.TrimSpace(bf.Overall.Summary)
+				if len([]rune(sum)) > 80 {
+					key := "brief-summary-full"
+					full := cosapprUI().expanded[key]
 					lbl := "展开 ▾"
 					if full {
 						lbl = "收起 ▴"
@@ -1971,54 +2004,63 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 							ast.expanded[key] = true
 						}
 					}
-				})
-				if full {
-					ui.Text(c, bf.Overall.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-				} else {
-					ui.Text(c, bf.Overall.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1).Ellipsis("…")
+				}
+			}, func() {
+				verdict := strings.TrimSpace(bf.Overall.VerdictLabel)
+				if verdict == "" {
+					verdict = cosHumanTerm(bf.Overall.Verdict)
+				}
+				if verdict == "" {
+					verdict = "已生成"
+				}
+				ui.Text(c, verdict).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Wrap()
+				sum := strings.TrimSpace(bf.Overall.Summary)
+				if sum != "" {
+					if cosapprUI().expanded["brief-summary-full"] {
+						ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+					} else {
+						ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
+					}
 				}
 				ex, wf := bf.Execution, bf.Workflow
 				ui.Text(c, fmt.Sprintf("存量 %d 单 · 履约中 %d · 流程 %d 条 · 进行中 %d",
 					ex.ActiveOrders, ex.InProgress, wf.Total, wf.InProgress)).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(1)
 			})
-			// 1.5 任务指标（创始人 2026-12-28「运营主要还是经营指标 任务指标 整体订单和
-			//     任务进行情况」）：今日四任务（备货/发货/验收/关单）条数 + 超期/今日到期，
-			//     数据来自 order-lifecycle 的 tasks（同订单监控同源；没拉到不画不编）。
+			// 3. 阶段卡片（2026-12-29 截图）：今日四任务（备货/发货/验收/关单）各一张
+			//    tile（阶段名/单数/「今日到期 · 超期」副注，超期红值）；整卡可点去订单监控。
 			a.cosordersEnsure(s)
 			if ost := cosordersSt; ost != nil && ost.board != nil && len(ost.board.Tasks) > 0 {
-				a.cosBriefCard(c, p, func() {
-					ui.Text(c, "今日任务指标（点任务行去订单监控）").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
-					for _, t := range ost.board.Tasks {
-						t := t
-						row := ui.ButtonBase(c.Key(s.key("brief-task-" + t.Key))).FillWidth().Shrink(0).
-							Radius(radiusXs).Padding(3).AlignItems(ui.Center)
-						if row.Hovered() {
-							row.Background(rowHover(p))
-						}
-						row.Children(func() {
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-								ui.Text(c, t.Label).FontSize(textXs).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-								ui.Text(c, fmt.Sprintf("%d 单", t.Count)).FontSize(textXs).FontWeight(600).
-									TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-								due := fmt.Sprintf("今日到期 %d", t.DueToday)
-								if t.Overdue > 0 {
-									ui.Text(c, fmt.Sprintf("超期 %d", t.Overdue)).FontSize(textXs).TextColor(p.Destructive).Shrink(0).MaxLines(1)
-								}
-								ui.Text(c, due).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-							})
-						})
-						if row.Clicked() {
-							a.cosEnterSection(s, cosSecOrders)
-						}
+				cosSectionCard(c, p, "今日任务指标", func() {
+					jb := ui.ButtonBase(c.Key(s.key("brief-task-go"))).Shrink(0).Label("订单监控 ›")
+					jb.Children(func() { ui.Text(c, "订单监控 ›").FontSize(textXs).TextColor(p.Primary) })
+					if jb.Clicked() {
+						a.cosEnterSection(s, cosSecOrders)
 					}
-					ui.Text(c, "点「订单监控」看阶段分布与任务明细 →").FontSize(textXs).TextColor(p.MutedForeground).
-						Margin(4, 0, 0, 0)
+				}, func() {
+					row := ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(8)
+					row.Children(func() {
+						for _, t := range ost.board.Tasks {
+							t := t
+							accent := ui.Color{}
+							var sub []string
+							if t.Overdue > 0 {
+								accent = p.Destructive
+								sub = append(sub, fmt.Sprintf("超期 %d", t.Overdue))
+							}
+							sub = append(sub, fmt.Sprintf("今日到期 %d", t.DueToday))
+							cosStatTile(c, p, t.Label, fmt.Sprintf("%d 单", t.Count), accent, cosTileOpts{
+								Sub:     strings.Join(sub, " · "),
+								Key:     "brief-task-" + t.Key,
+								OnClick: func() { a.cosEnterSection(s, cosSecOrders) },
+							})
+						}
+					})
 				})
 			}
-			// 2. 规则卡点（截图 3）：前 3 条 + 细进度条（占最大条比例，语义色）+ 条数右对齐；
+			// 4. 规则卡点（截图 3）：前 3 条 + 细进度条（占最大条比例，语义色）；
 			//    R4/R5 可点跳订单监控（cosAskRuleJump 现成映射，其余不猜）；
-			//    「展开全部 N 条 ▾」右对齐小文字钮（放卡右上）。
+			//    「展开全部 N 条 ▾」小文字钮在卡标题行右侧。
 			var ruleRows []cosBriefRule
 			for _, r := range bf.Workflow.ByRule {
 				if r.InProgress > 0 {
@@ -2026,31 +2068,28 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 			}
 			if len(ruleRows) > 0 {
-				a.cosBriefCard(c, p, func() {
-					key := "brief-rules-full"
-					full := cosapprUI().expanded[key]
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "规则卡点（进行中）").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
-							Grow(1).MinWidth(0)
-						if len(ruleRows) > 3 {
-							lbl := "展开全部 ▾"
-							if full {
-								lbl = "收起 ▴"
-							}
-							tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
-							tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
-							if tb.Clicked() {
-								ast := cosapprUI()
-								if ast.expanded[key] {
-									delete(ast.expanded, key)
-								} else {
-									ast.expanded[key] = true
-								}
+				cosSectionCard(c, p, "规则卡点（进行中）", func() {
+					if len(ruleRows) > 3 {
+						key := "brief-rules-full"
+						full := cosapprUI().expanded[key]
+						lbl := "展开全部 ▾"
+						if full {
+							lbl = "收起 ▴"
+						}
+						tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
+						tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
+						if tb.Clicked() {
+							ast := cosapprUI()
+							if ast.expanded[key] {
+								delete(ast.expanded, key)
+							} else {
+								ast.expanded[key] = true
 							}
 						}
-					})
+					}
+				}, func() {
 					show := ruleRows
-					if !full && len(show) > 3 {
+					if !cosapprUI().expanded["brief-rules-full"] && len(show) > 3 {
 						show = show[:3]
 					}
 					max := 1
@@ -2061,41 +2100,6 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					}
 					for _, r := range show {
 						a.cosBriefRuleRow(c, s, p, r, max)
-					}
-				})
-			}
-			// 3. 首要风险（截图 4）：每条补一行「怎么办」（1 行截断，点击展开完整+证据）；
-			//    「展开全部 N 条 ▾」右对齐小文字钮（卡右上）。
-			if len(bf.Priorities) > 0 {
-				a.cosBriefCard(c, p, func() {
-					key := "brief-risks-full"
-					full := cosapprUI().expanded[key]
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "首要风险").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
-							Grow(1).MinWidth(0)
-						if len(bf.Priorities) > 3 {
-							lbl := "展开全部 ▾"
-							if full {
-								lbl = "收起 ▴"
-							}
-							tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
-							tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
-							if tb.Clicked() {
-								ast := cosapprUI()
-								if ast.expanded[key] {
-									delete(ast.expanded, key)
-								} else {
-									ast.expanded[key] = true
-								}
-							}
-						}
-					})
-					show := bf.Priorities
-					if !full && len(show) > 3 {
-						show = show[:3]
-					}
-					for i, pr := range show {
-						a.cosBriefRiskRow(c, s, p, i, pr)
 					}
 				})
 			}

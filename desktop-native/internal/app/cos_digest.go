@@ -262,7 +262,27 @@ func (a *App) cosDigestCleanupBtn(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	}
 }
 
-// cosDigestCard 工作台顶部「深挖今天」卡：idle=入口钮；running=等结论；done=结论+打开房间；err=红字+重试。
+// cosDigestEntryBtn 头部次级小钮：深挖今天入口（2026-12-29 降级——原来 idle 态
+// 占一整行「入口钮+说明+清理旧房间」，现只留与逐条处理/业务规则同级的小钮；
+// 有结论/进行中/报错时不画双入口，由 cosDigestCard 原位展示）。
+func (a *App) cosDigestEntryBtn(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	d := cosDigestGet()
+	if d.running || d.reply != "" || d.err != "" {
+		return
+	}
+	if cur, _ := s.client.tenantInfo(); d.tenant != "" && d.tenant != cur {
+		return // 旧租户状态不显示入口（cosDigestCard 同口径）
+	}
+	b := ui.ButtonBase(c.Key("wb-digest-entry")).Shrink(0).Radius(999).Padding(3.25, 9.75).
+		AlignItems(ui.Center)
+	b.Children(func() { ui.Text(c, "深挖今天").FontSize(textXs).TextColor(p.MutedForeground) })
+	if b.Clicked() {
+		a.cosDigestStart(s)
+	}
+}
+
+// cosDigestCard 工作台「深挖今天」状态行（2026-12-29）：入口已降级为头部次级小钮，
+// 这里只画 running=等结论 / done=结论+打开房间 / err=红字+重试；idle 不占行。
 func (a *App) cosDigestCard(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	d := cosDigestGet()
 	if cur, _ := s.client.tenantInfo(); d.tenant != "" && d.tenant != cur {
@@ -296,19 +316,15 @@ func (a *App) cosDigestCard(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		})
 		return
 	}
-	ui.Row(c).FillWidth().Shrink(0).Padding(2, 12, 2, 12).AlignItems(ui.Center).Gap(6).Children(func() {
-		b := ui.ButtonBase(c.Key("wb-digest-start")).Shrink(0).Radius(999).
-			Padding(3.25, 9.75).AlignItems(ui.Center).Label("深挖今天")
-		b.Children(func() { ui.Text(c, "深挖今天").FontSize(textXs).TextColor(p.MutedForeground) })
-		if b.Clicked() {
-			a.cosDigestStart(s)
-		}
-		a.cosDigestCleanupBtn(c, s, p, "wb-digest-clean-idle")
-		if d.err != "" {
-			ui.Text(c, d.err).FontSize(textXs).TextColor(p.Destructive).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-		} else {
-			ui.Text(c, "开一个小诺协作房间，把今日摘要+Top 报警丢给 COS 助手深挖 → 结论回到这里").
-				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		}
-	})
+	if d.err != "" {
+		ui.Row(c).FillWidth().Shrink(0).Padding(2, 12, 2, 12).AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, d.err).FontSize(textXs).TextColor(p.Destructive).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			retry := ui.ButtonBase(c.Key("wb-digest-retry")).Shrink(0).Label("重试")
+			retry.Children(func() { ui.Text(c, "重试").FontSize(textXs).TextColor(p.MutedForeground) })
+			if retry.Clicked() {
+				a.cosDigestStart(s)
+			}
+		})
+	}
 }

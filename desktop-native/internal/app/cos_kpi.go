@@ -385,16 +385,10 @@ func (a *App) coskpiContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	// 「问 Agent」头部行已删（单 X）：入口唯一=底部常驻对话框；hero 卡有「问助手」。
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
-			// hero：总体结论 + 指标计量口径（主卡补「问助手」，预填该卡关键数字）
-			a.cosBriefCard(c, p, func() {
-				ui.Text(c, "总体："+coskpiStateLabel(k.Overall.State)).FontSize(textBody).TextColor(p.Foreground)
-				ui.Text(c, k.Overall.Headline).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-				ui.Text(c, fmt.Sprintf("指标 %d 项：可算 %d · 代理 %d · 缺 %d（目标为建议值，非考核线）",
-					k.Summary.MetricTotal, k.Summary.Measured, k.Summary.Proxy, k.Summary.Unavailable)).
-					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
-				ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
-				})
-			})
+			// 去重复摘要（2026-12-29 截图）：指标带已给 总体/可算指标/规则命中 + 副注，
+			// 不再重复一张 hero 卡；只补一句目标口径说明（不能删的话术）。
+			ui.Text(c, "目标均为建议值，非考核线；缺 = 数据源未就绪，不补 0。").
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 4, 0, 0).MaxLines(1)
 			// 维度指标（迷你趋势数据源：daily 快照 ≥2 期才给；1 期/周 → 无）
 			kpiTrends := cosKPITrends(st.hist)
 			for _, dim := range k.Dimensions {
@@ -551,7 +545,8 @@ func cosKPITrends(h *cosKPIHistory) map[string][]float64 {
 	return out
 }
 
-// cosKpiSpark 迷你趋势条（与指标带同款：3px 宽小柱，按最大值归一，高 12）。
+// cosKpiSpark 迷你趋势条（与指标带同款：3px 宽小柱，按最大值归一，高 12）；
+// 内联在网格单元值行里，自带上下留白交给所在 Row 对齐。
 func cosKpiSpark(c *ui.Context, p *theme.Palette, vals []float64) {
 	if len(vals) < 2 {
 		return
@@ -565,7 +560,7 @@ func cosKpiSpark(c *ui.Context, p *theme.Palette, vals []float64) {
 	if maxv <= 0 {
 		return
 	}
-	row := ui.Row(c).Shrink(0).Height(12).AlignItems(ui.End).Gap(1).Margin(0, 6, 0, 0)
+	row := ui.Row(c).Shrink(0).Height(12).AlignItems(ui.End).Gap(1)
 	row.Children(func() {
 		for _, v := range vals {
 			h := float32(v / maxv * 12)
@@ -578,60 +573,72 @@ func cosKpiSpark(c *ui.Context, p *theme.Palette, vals []float64) {
 }
 
 func (a *App) coskpiDimCard(c *ui.Context, dim cosKPIDimension, p *theme.Palette, trends map[string][]float64) {
-	a.cosBriefCard(c, p, func() {
-		// 维度卡顶部一句结论（如「履约结果 · 1/6 达标」；无目标指标则只显维度名）。
-		hdr := dim.Name
-		if cc := cosKPIDimConclusion(dim); cc != "" {
-			hdr = cc
-		}
-		ui.Text(c, hdr).FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
-		for _, m := range dim.Metrics {
-			a.coskpiMetricRow(c, m, p, trends[m.Key])
+	// 维度卡顶部一句结论（如「履约结果 · 1/6 达标」；无目标指标则只显维度名）。
+	hdr := dim.Name
+	if cc := cosKPIDimConclusion(dim); cc != "" {
+		hdr = cc
+	}
+	cosSectionCard(c, p, hdr, nil, func() {
+		// 两列网格（2026-12-29 截图）：指标两两一行，奇数张补占位保对齐。
+		for i := 0; i < len(dim.Metrics); i += 2 {
+			ui.Row(c).FillWidth().Gap(8).Children(func() {
+				a.coskpiMetricCell(c, dim.Metrics[i], p, trends[dim.Metrics[i].Key])
+				if i+1 < len(dim.Metrics) {
+					a.coskpiMetricCell(c, dim.Metrics[i+1], p, trends[dim.Metrics[i+1].Key])
+				} else {
+					ui.Box(c).Grow(1).Basis(0).MinWidth(0) // 奇数张补占位
+				}
+			})
 		}
 	})
 }
 
-func (a *App) coskpiMetricRow(c *ui.Context, m cosKPIMetric, p *theme.Palette, trend []float64) {
-	// 值：unavailable 标「缺」；proxy 加「代理」标；其余直接用后端 display。
+// coskpiMetricCell 两列网格里的一个指标单元：标签 / 值+达标徽标 / 目标达成条 / 目标注。
+// 值：unavailable 标「缺」；proxy 加「代理」标；徽标只三态：达标/未达标/无目标（缺）。
+func (a *App) coskpiMetricCell(c *ui.Context, m cosKPIMetric, p *theme.Palette, trend []float64) {
 	fg := p.MutedForeground
 	val := m.Display
+	pill := "无目标"
 	if m.Status == "unavailable" {
-		val = "缺"
+		val, pill = "缺", "缺"
 	} else if m.Status == "proxy" {
 		val = m.Display + "（代理）"
-		fg = p.MutedForeground
 	}
-	tag := ""
-	if m.Target != "" {
-		tag = "目标 " + m.Target
-	}
-	ui.Row(c).FillWidth().Margin(3, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, m.Label).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-		// 迷你趋势（daily ≥2 期才给；cosKPITrends 已过滤）
-		cosKpiSpark(c, p, trend)
-		ui.Text(c, val).FontSize(textXs).TextColor(fg).Shrink(0).MaxLines(1)
-		if tag != "" {
-			ui.Text(c, tag).FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Shrink(0).MaxLines(1)
+	ratio, met, ok := cosKPIAttain(m.Value, m.Direction, m.Target)
+	if m.Status != "unavailable" && ok {
+		if met {
+			pill = "达标"
 		} else {
-			// 无目标：不画条，如实标「无目标」不编目标。
-			ui.Text(c, "无目标").FontSize(textXs).TextColor(p.MutedForeground.Alpha(0.8)).Margin(6, 0, 0, 0).Shrink(0).MaxLines(1)
+			pill = "未达标"
 		}
-	})
-	// 目标达成条（值 vs 目标）：达标绿 / 未达琥珀；无目标/值为空/目标不可解析 → 不画条（上面已有「缺」/「无目标」）。
-	if m.Status != "unavailable" {
-		if ratio, met, ok := cosKPIAttain(m.Value, m.Direction, m.Target); ok {
+	}
+	ui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Radius(radiusSm).
+		Border(1, p.Border.Alpha(0.6)).Children(func() {
+		ui.Text(c, m.Label).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+		ui.Row(c).FillWidth().Margin(3, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, val).FontSize(textSm).FontWeight(600).TextColor(fg).Shrink(0).MaxLines(1)
+			cosKpiSpark(c, p, trend)
+			cosStatusPill(c, p, pill)
+		})
+		// 目标达成条（值 vs 目标）：达标绿 / 未达琥珀；无目标/缺/不可解析 → 不画条（徽标已表态）。
+		if m.Status != "unavailable" && ok {
 			ink := cvIndAmber(p)
 			if met {
 				ink = cosIndGreen(p)
 			}
-			track := ui.Row(c).FillWidth().Height(4).Radius(2).Background(p.MutedForeground.Alpha(0.12)).Margin(2, 0, 0, 0)
-			track.Children(func() {
-				if ratio > 0 {
-					ui.Box(c).WidthPercent(ratio).Height(4).Radius(2).Background(ink)
-				}
+			ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
+				cosProgressBar(c, p, ratio, ink)
 			})
 		}
-	}
+		if m.Target != "" {
+			ui.Text(c, "目标 "+m.Target).FontSize(textXs).TextColor(p.MutedForeground).
+				Margin(3, 0, 0, 0).MaxLines(1).Ellipsis("…")
+		} else {
+			// 无目标：不画条，如实标「无目标」不编目标。
+			ui.Text(c, "无目标").FontSize(textXs).TextColor(p.MutedForeground.Alpha(0.8)).
+				Margin(3, 0, 0, 0).MaxLines(1)
+		}
+	})
 }
 
 // coskpiRuleCard 规则命中排行：文本条形（数量正比），mygo 没有图表库。
@@ -680,9 +687,8 @@ func (a *App) coskpiRuleCard(c *ui.Context, hits []cosKPIRuleHit, p *theme.Palet
 			case "warn", "warning":
 				barInk = cvIndAmber(p)
 			}
-			track := ui.Box(c).FillWidth().Height(6).Radius(3).Background(p.MutedForeground.Alpha(0.12)).Margin(3, 0, 0, 0)
-			track.Children(func() {
-				ui.Box(c).WidthPercent(pct).Height(6).Radius(3).Background(barInk)
+			ui.Column(c).FillWidth().Margin(3, 0, 0, 0).Children(func() {
+				cosProgressBar(c, p, pct, barInk)
 			})
 			if h.Owner != "" {
 				ui.Text(c, "责任："+h.Owner).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1)

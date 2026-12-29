@@ -467,7 +467,9 @@ func cosRuleHasOrderRows(rule string) bool {
 	return false
 }
 
-// cosAlertSampleLine 把一条 sample 拼成一行可读摘要（短截断，不编缺字段）。
+// cosAlertSampleLine 把一条 sample 拼成一行可读摘要（不硬截断：完整文本进默认收起
+// 的详情/「复制全部」/交看板，视觉截断由渲染侧 MaxLines+Ellipsis 负责——2026-12-29
+// 截图反馈：120 字硬截断丢信息）。
 func cosAlertSampleLine(sp cosAlertSample) string {
 	parts := make([]string, 0, 5)
 	for _, v := range []string{sp.ExternalID, sp.Customer, sp.Goods, sp.Status, sp.Reason} {
@@ -475,22 +477,17 @@ func cosAlertSampleLine(sp cosAlertSample) string {
 			parts = append(parts, s)
 		}
 	}
-	line := strings.Join(parts, " · ")
-	rs := []rune(line)
-	if len(rs) > 120 {
-		return string(rs[:120]) + "…"
-	}
-	return line
+	return strings.Join(parts, " · ")
 }
 
 func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r cosAlertRule) {
-	// 严重度语义色徽标（词汇表：error=红 / warn=琥珀 / 其余灰）。
-	label, ink := "提示", p.MutedForeground
+	// 严重度语义色徽标（词汇表：error=红 / warn=琥珀 / 其余灰）——共用状态徽标组件。
+	label := "提示"
 	switch r.Severity {
 	case "error":
-		label, ink = "错误", p.Destructive
+		label = "错误"
 	case "warn":
-		label, ink = "警告", cvIndAmber(p)
+		label = "警告"
 	}
 	card := ui.Column(c.Key("alerts-rule-"+r.Rule)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border)
@@ -499,7 +496,7 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, r.Rule+" "+r.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			g2Badge(c, label, ink, ui.Color{}, p.Border)
+			cosStatusPill(c, p, label)
 		})
 		// 行2：计数 + 责任人（小字）。
 		ui.Text(c, fmt.Sprintf("%d 条命中 · 负责人 %s", r.Count, orDash(r.Owner))).
@@ -543,21 +540,58 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 				}
 			})
 		}
-		// 非订单级规则（R6/R12/R14/R15）：直接列前 4 条只读样例，不画「看订单」（订单命中为空）。
+		// 非订单级规则（R6/R12/R14/R15）：只读样例行（默认 4 条单行截断、可选中）；
+		// 「查看全部（共 N 条）」展开完整文本；「复制全部」把全部样例行写剪贴板。
 		if !cosRuleHasOrderRows(r.Rule) {
-			shown := 0
-			for _, sp := range r.Samples {
-				if line := cosAlertSampleLine(sp); line != "" {
-					ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-					shown++
-					if shown >= 4 {
-						break
+			samples := r.Samples
+			if len(samples) > 0 {
+				key := "alert-samples-full-" + r.Rule
+				open := cosapprUI().expanded[key]
+				show := samples
+				if !open && len(show) > 4 {
+					show = show[:4]
+				}
+				for _, sp := range show {
+					if line := cosAlertSampleLine(sp); line != "" {
+						txt := ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).
+							Margin(2, 0, 0, 0).Selectable()
+						if open {
+							txt.Wrap()
+						} else {
+							txt.MaxLines(1).Ellipsis("…")
+						}
 					}
 				}
-			}
-			if r.Count > shown && shown > 0 {
-				ui.Text(c, fmt.Sprintf("… 另 %d 条（共 %d 条）", r.Count-shown, r.Count)).
-					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+				ui.Row(c).FillWidth().Shrink(0).Gap(6).Children(func() {
+					if len(samples) > 4 {
+						lbl := fmt.Sprintf("查看全部（共 %d 条）", len(samples))
+						if open {
+							lbl = "收起样例"
+						}
+						tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
+						tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
+						if tb.Clicked() {
+							ast := cosapprUI()
+							if ast.expanded[key] {
+								delete(ast.expanded, key)
+							} else {
+								ast.expanded[key] = true
+							}
+						}
+					}
+					cb := ui.ButtonBase(c.Key(s.key("alerts-samples-copy-" + r.Rule))).Shrink(0).Label("复制全部")
+					cb.Children(func() { ui.Text(c, "复制全部").FontSize(textXs).TextColor(p.Primary) })
+					if cb.Clicked() {
+						var lines []string
+						for _, sp := range samples {
+							if line := cosAlertSampleLine(sp); line != "" {
+								lines = append(lines, line)
+							}
+						}
+						c.WriteClipboard(strings.Join(lines, "\n"))
+						s.note = "已复制 " + itoa(len(lines)) + " 条样例行"
+					}
+				})
 			}
 		}
 		// 行4：右下小钮（常显）：看订单 ▾（命中该规则的订单下钻，前端筛）+ 建议调整
@@ -624,9 +658,9 @@ func (a *App) cosAlertsNoteCard(c *ui.Context, s *cosPanel, p *theme.Palette, n 
 			ui.Text(c, orDash(n.Title)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if failed {
-				g2Badge(c, "失败", p.Destructive, ui.Color{}, p.Border)
+				cosStatusPill(c, p, "失败")
 			} else {
-				g2Badge(c, "成功", cosIndGreen(p), ui.Color{}, p.Border)
+				cosStatusPill(c, p, "成功")
 			}
 		})
 		if sum := strings.TrimSpace(n.Summary); sum != "" {
