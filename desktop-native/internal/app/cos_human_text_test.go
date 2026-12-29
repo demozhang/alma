@@ -147,7 +147,8 @@ func TestCosHumanBlankAndValue(t *testing.T) {
 }
 
 func TestCosHumanTextFilesNoConsoleEntry(t *testing.T) {
-	for _, fn := range []string{"cos_human_text.go", "cos_work_ledger.go", "cos_work_ledger_ui.go", "cos_appr22.go", "cos_approval_format.go", "cos_approval_center.go", "cos_sections.go"} {
+	for _, fn := range []string{"cos_human_text.go", "cos_work_ledger.go", "cos_work_ledger_ui.go", "cos_appr22.go", "cos_approval_format.go", "cos_approval_center.go", "cos_sections.go",
+		"cos_reconcile.go", "cos_reconcile_ops.go", "cos_reconcile_fix.go", "cos_system_security.go", "cos_system_extra.go", "cos_sso_groups.go", "cos_ops_intel.go", "cos_my_2fa.go", "cos_platform_admin.go"} {
 		b, err := os.ReadFile(fn)
 		if err != nil {
 			t.Fatal(err)
@@ -158,5 +159,89 @@ func TestCosHumanTextFilesNoConsoleEntry(t *testing.T) {
 				t.Errorf("%s contains forbidden console copy %q", fn, bad)
 			}
 		}
+	}
+}
+
+func TestCosHumanBatch2Mappings(t *testing.T) {
+	terms := map[string]string{
+		"workbench_todo":          "工作台待办",
+		"orders_channel":          "订单履约渠道",
+		"missing_in_os":           "系统账缺单",
+		"unmanned_missing_in_os":  "无人车系统账缺单",
+		"missing_in_source":       "来源账缺单",
+		"supplement":              "认可补单（待补录）",
+		"rebilled":                "已补价",
+		"written_no_charge":       "核销不计费",
+		"critical":                "紧急",
+		"reviewer_not_configured": "未配置独立复核模型",
+	}
+	for in, want := range terms {
+		if got := cosHumanTerm(in); got != want {
+			t.Errorf("cosHumanTerm(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := cosHumanDateTime("2026-12-27T07:29:05.413308+00:00"); got == "" || strings.Contains(got, "T07:") {
+		t.Errorf("cosHumanDateTime = %q", got)
+	}
+	if got := cosHumanInternalSource("system:work-ledger-backfill"); got != "工作账本补录" {
+		t.Errorf("internal source = %q", got)
+	}
+	if got := cosHumanInternalSource("WCON-877669CBADE54305: 1"); got != "" {
+		t.Errorf("contract id should not be treated as source: %q", got)
+	}
+	if got := cosHumanDataText("WCON-877669CBADE54305"); got == "" {
+		t.Errorf("id-like value should be kept: %q", got)
+	}
+	if got := cosHumanDataText("some_internal_enum"); got != "" {
+		t.Errorf("unknown internal enum should be dropped from main copy: %q", got)
+	}
+	mt := cosHumanMapText(map[string]any{"count": float64(1), "total_delta_cents": float64(1234), "weird_key": "internal_enum"})
+	if !strings.Contains(mt, "数量：1") || !strings.Contains(mt, "差额合计：¥12.34") {
+		t.Errorf("map text = %q", mt)
+	}
+	for _, bad := range []string{"total_delta_cents", "weird_key", "internal_enum", "{", "}"} {
+		if strings.Contains(mt, bad) {
+			t.Errorf("map text leaked %q: %q", bad, mt)
+		}
+	}
+	if got := cosHumanLoginMethodLabel("sso"); got != "单点登录" {
+		t.Errorf("login label = %q", got)
+	}
+	if got := cosHumanLoginMethodCode("平台账号登录"); got != "platform" {
+		t.Errorf("login code = %q", got)
+	}
+	if got := cosHumanDlpPatternLabel("cn_id"); got != "身份证号" {
+		t.Errorf("dlp label = %q", got)
+	}
+	if got := cosHumanDlpPatternCode("手机号"); got != "phone" {
+		t.Errorf("dlp code = %q", got)
+	}
+	if got := cosHumanChannelLabel("wecom"); got != "企业微信" {
+		t.Errorf("channel label = %q", got)
+	}
+	if got := cosHumanChannelCode("微信"); got != "wechat" {
+		t.Errorf("channel code = %q", got)
+	}
+	if got := cosHumanStageLabel("已关单（订单 SIGNED 回读）"); got != "已关单（订单已签收回读）" {
+		t.Errorf("stage label = %q", got)
+	}
+	// 带允许缩写的校验/错误文案不被误判成技术原文。
+	for _, okMsg := range []string{
+		"保存失败：请输入有效的 HH:MM 时间",
+		"启用 2FA 失败：验证码需 6 位",
+		"保存失败：必须输入 PURGE 确认",
+		"保存失败：日期格式应为 YYYY-MM-DD",
+	} {
+		if got := cosHumanErrorText(okMsg); got != okMsg {
+			t.Errorf("chinese message mangled: %q -> %q", okMsg, got)
+		}
+	}
+	raw := "租户列表拉取失败：HTTP 403 TENANT_ADMIN_ONLY：这个账号绑着某个台账，开新台账要平台管理员来做。"
+	got := cosHumanErrorText(raw)
+	if !strings.Contains(got, "仅租户管理员可操作") || strings.Contains(got, "HTTP") || strings.Contains(got, "TENANT_ADMIN_ONLY") {
+		t.Errorf("platform error text = %q", got)
+	}
+	if got := cosHumanError(cosErrf(403, "HTTP 403 TENANT_ADMIN_ONLY：需要平台管理员")); got != "仅租户管理员可操作" {
+		t.Errorf("platform http error = %q", got)
 	}
 }
