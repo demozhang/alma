@@ -19,14 +19,24 @@ concurrency:
 
 jobs:
   unit:
-    name: Unit tests
+    name: Unit tests (${{ matrix.shard }}/4)
     # On ubuntu: 9,352 of 9,354 tests pass on linux (node:22 container,
     # 4 vCPU, whole suite 491s). The six files whose expectations are
     # macOS OS semantics run in unit-macos-shard below instead; that keeps
     # every test running on every PR while the bulk leaves the 10x-billing,
     # ~20-min-queue macOS runners.
+    #
+    # Four shards: vitest splits the ~857 test files by hash into four
+    # independent jobs (~214 files each), so the suite's wall time is the
+    # slowest shard instead of the sum. Four is the runner's vCPU count, so
+    # each shard still gets a full runner. Coverage is unchanged: every file
+    # runs in exactly one shard.
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -63,7 +73,7 @@ jobs:
         # absence must fail, not skip the test.
         run: pnpm download-rtk
 
-      - name: Run unit tests
+      - name: Run unit tests (shard ${{ matrix.shard }}/4)
         # The six --exclude files encode macOS-only OS semantics (verified
         # failing on linux, passing on macOS today): herdr goldens over
         # FSEvents-vs-inotify follow tails, dir-copy results, presence
@@ -71,6 +81,7 @@ jobs:
         # in unit-macos-shard — no coverage is lost on any PR.
         run: >-
           pnpm exec vitest run
+          --shard=${{ matrix.shard }}/4
           --exclude electron/herdr/agyhistory.golden.test.ts
           --exclude electron/herdr/agysession.golden.test.ts
           --exclude electron/herdr/grokhistory.golden.test.ts
