@@ -424,7 +424,11 @@ async function goShellCall<T>(body: Record<string, unknown>, timeoutMs: number, 
 /** waitForShellSnapshot for a shell Go started; undefined when Go has none by that id. */
 export async function readGoShell(id: string, timeoutMs: number, abortSignal?: AbortSignal): Promise<BackgroundShellSnapshot | undefined> {
     abortSignal?.throwIfAborted();
-    const res = await goShellCall<{ found?: boolean; shell?: BackgroundShellSnapshot }>({ op: 'output', id, waitMs: timeoutMs }, timeoutMs + 10_000, abortSignal);
+    const res = await goShellCall<{ found?: boolean; shell?: BackgroundShellSnapshot }>(
+        { op: 'output', id, waitMs: timeoutMs },
+        timeoutMs + 10_000,
+        abortSignal
+    );
     return res?.found && res.shell ? res.shell : undefined;
 }
 
@@ -567,6 +571,13 @@ export type PromotedResult = {
 
 export type StreamCallback = (chunk: { stdout?: string; stderr?: string }) => void;
 
+/** Stall-guard defaults: kill a command that produced no output for 90s,
+ *  checking every 10s. Tests inject smaller values via RunCommandOptions so
+ *  the kill path is exercised in seconds instead of minutes; production
+ *  callers leave them unset. */
+export const DEFAULT_STALL_TIMEOUT_MS = 90_000;
+export const DEFAULT_STALL_CHECK_INTERVAL_MS = 10_000;
+
 export interface RunCommandOptions {
     env?: Record<string, string>;
     /** Auto-promote to background shell after this many ms. Undefined = no auto-promotion. */
@@ -606,6 +617,10 @@ export interface RunCommandOptions {
      * the guard must not undercut it.
      */
     disableStallGuard?: boolean;
+    /** Test hook: the guard's silence threshold. Unset = DEFAULT_STALL_TIMEOUT_MS (90s). */
+    stallTimeoutMs?: number;
+    /** Test hook: how often the guard checks for silence. Unset = DEFAULT_STALL_CHECK_INTERVAL_MS (10s). */
+    stallCheckIntervalMs?: number;
 }
 
 /**
@@ -780,12 +795,13 @@ export async function runForegroundCommand(
           }, timeoutMs)
         : undefined;
 
-    // Stall detection: kill if no output for 90s (likely waiting for interactive input)
-    const STALL_TIMEOUT_MS = 90_000;
+    // Stall detection: kill if no output for the threshold (likely waiting for interactive input)
+    const stallTimeoutMs = options?.stallTimeoutMs ?? DEFAULT_STALL_TIMEOUT_MS;
+    const stallCheckIntervalMs = options?.stallCheckIntervalMs ?? DEFAULT_STALL_CHECK_INTERVAL_MS;
     let lastOutputTime = Date.now();
     const stallCheck = setInterval(() => {
         if (options?.disableStallGuard) return;
-        if (Date.now() - lastOutputTime > STALL_TIMEOUT_MS) {
+        if (Date.now() - lastOutputTime > stallTimeoutMs) {
             stalled = true;
             killTree(child, 'SIGTERM');
             forceKillTimeout = setTimeout(() => {
@@ -793,7 +809,7 @@ export async function runForegroundCommand(
             }, 5_000);
             clearInterval(stallCheck);
         }
-    }, 10_000);
+    }, stallCheckIntervalMs);
 
     // Abort: the caller vanished (Stop pressed, or the run_script sandbox that
     // issued this command was killed at its timeout). Kill the tree NOW — the
@@ -838,7 +854,8 @@ export async function runForegroundCommand(
             let stderr = stderrChunks.join('');
             const silentKill = (stalled || timedOut) && stdoutChunks.length === 0 && stderrChunks.length === 0;
             if (stalled) {
-                stderr += '\n[alma] Process killed: no output for 90s (likely waiting for interactive input that cannot be provided)';
+                const stallSeconds = Math.round(stallTimeoutMs / 1000);
+                stderr += `\n[alma] Process killed: no output for ${stallSeconds}s (likely waiting for interactive input that cannot be provided)`;
             }
             if (aborted) {
                 stderr += '\n[alma] Process killed: the caller aborted (generation stopped or the requesting sandbox timed out)';
