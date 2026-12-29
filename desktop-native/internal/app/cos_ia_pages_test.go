@@ -122,12 +122,19 @@ func TestCosIANavUnmannedKeepsLegacyNav(t *testing.T) {
 }
 
 func TestCosIATasksTabsSwitch(t *testing.T) {
-	oldBoard, oldAlerts, oldIA := cosboardSt, cosalertsSt, cosIASt
-	t.Cleanup(func() { cosboardSt, cosalertsSt, cosIASt = oldBoard, oldAlerts, oldIA })
+	oldBoard, oldAlerts, oldIA, oldTasks := cosboardSt, cosalertsSt, cosIASt, cosTasksSt
+	t.Cleanup(func() { cosboardSt, cosalertsSt, cosIASt, cosTasksSt = oldBoard, oldAlerts, oldIA, oldTasks })
 	cosIASt = nil
-	cosboardSt = &cosboardState{tenant: "T-IA", err: "任务看板错误"}
+	cosboardSt = &cosboardState{tenant: "T-IA", err: "流程看板错误"}
 	cosboardSt.fetchedSig = cosBoardFilterSig(cosboardSt) // 防止内容首帧按筛选签名变化重拉（测试无网络）
 	cosalertsSt = &cosalertsState{tenant: "T-IA", err: "按规则错误"}
+	// 任务中心页签（新）：预置一条实例 + 对齐筛选签名，防止测试触发网络拉取。
+	cosTasksSt = cosTasksTestState("T-IA", "", "owner", false, []cosBoardInstance{{
+		ID: "W-IA-1", RuleID: "R10", WorkflowName: "R10 部分发货未发齐闭环", Status: "in_progress",
+		CanAdvance: true, AdvanceLabel: "确认剩余发出时间", StatusLabel: "进行中",
+		Order:        &cosBoardOrderBrief{OrderNo: "SO-IA-1", Customer: "客户甲"},
+		OwnerAccount: &cosBoardOwnerAcct{ID: "U-IA", DisplayName: "盛包运营"},
+	}}, 1)
 
 	panel := &cosPanel{client: &cosClient{role: "owner", tenant: "T-IA", tenantName: "盛包"}, section: cosSecBoard, prefix: "ia-tasks-"}
 	a := &App{}
@@ -138,17 +145,29 @@ func TestCosIATasksTabsSwitch(t *testing.T) {
 	}, 1020, 820)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"全部任务", "任务", "按规则", "跟单", "任务看板错误"} {
+	for _, want := range []string{"全部任务", "任务", "流程看板", "按规则", "跟单", "SO-IA-1", "R10 部分发货未发齐闭环"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("全部任务 page missing %q: %s", want, texts)
 		}
+	}
+	if strings.Contains(texts, "流程看板错误") {
+		t.Fatalf("任务页签应渲染任务中心，不应直接渲染旧看板：%s", texts)
+	}
+	// 旧流程看板仍可通过「流程看板」页签到达（错误态照旧显示其内容）。
+	if err := tt.Click("流程看板"); err != nil {
+		t.Fatalf("click 流程看板: %v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "流程看板错误") || strings.Contains(texts, "R10 部分发货未发齐闭环") {
+		t.Fatalf("流程看板 tab should render legacy board content: %s", texts)
 	}
 	if err := tt.Click("按规则"); err != nil {
 		t.Fatalf("click 按规则: %v", err)
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "按规则错误") || strings.Contains(texts, "任务看板错误") {
+	if !strings.Contains(texts, "按规则错误") || strings.Contains(texts, "流程看板错误") {
 		t.Fatalf("按规则 tab should switch to alerts content: %s", texts)
 	}
 	if err := tt.Click("任务"); err != nil {
@@ -156,8 +175,8 @@ func TestCosIATasksTabsSwitch(t *testing.T) {
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "任务看板错误") || strings.Contains(texts, "按规则错误") {
-		t.Fatalf("任务 tab should switch back to board content: %s", texts)
+	if !strings.Contains(texts, "SO-IA-1") || strings.Contains(texts, "按规则错误") || strings.Contains(texts, "流程看板错误") {
+		t.Fatalf("任务 tab should switch back to task center content: %s", texts)
 	}
 }
 
