@@ -211,7 +211,7 @@ func cosreconcileGetState() *cosreconcileState {
 
 func (a *App) cosreconcileEnsure(s *cosPanel) {
 	st := cosreconcileGetState()
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	if st.fetching || st.loading {
 		return
 	}
@@ -226,7 +226,7 @@ func (a *App) cosreconcileFetch(s *cosPanel) {
 	if st.fetching {
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	if strings.TrimSpace(cur) == "" {
 		st.err = "未登录或没有可用租户"
 		return
@@ -244,6 +244,11 @@ func (a *App) cosreconcileFetch(s *cosPanel) {
 				st.tenant, st.err, st.data = cur, cosHumanError(err), nil
 				return
 			}
+			if st.tenant != cur {
+				// 换租户清对账旧页态（漏单预览/处置草稿不跨租户残留）。
+				st.fixPreview, st.fixResult, st.fixErr, st.fixNote, st.fixTaskNos = nil, nil, "", "", ""
+				st.fixConfirm, st.fixBusy = false, ""
+			}
 			st.tenant, st.data, st.err = cur, data, ""
 		})
 	}()
@@ -253,7 +258,15 @@ func (a *App) cosreconcileFetch(s *cosPanel) {
 
 func (a *App) cosreconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosreconcileGetState()
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
+	if cosConsoleDrillNoTenant(s) {
+		// 未选目标租户：不发请求、不报错，中性提示 + 顶部选择器。
+		if st.tenant != "" || st.err != "" {
+			st.tenant, st.err = "", ""
+		}
+		cosConsoleDrillEmptyView(c, p)
+		return
+	}
 	if !st.fetching && (st.tenant != cur || (st.data == nil && st.err == "")) {
 		a.cosreconcileFetch(s)
 	}

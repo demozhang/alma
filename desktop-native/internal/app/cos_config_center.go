@@ -390,7 +390,7 @@ func cosCapabilitiesPatch(caps []map[string]any, rows []cosCapPermRow, derived, 
 
 func (a *App) cosConfigCenterEnsure(s *cosPanel) {
 	st := cosConfigCenterGetState()
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	if st.fetching || st.loading {
 		return
 	}
@@ -424,7 +424,7 @@ func (a *App) cosConfigCenterFetch(s *cosPanel) {
 	if st.fetching {
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	if strings.TrimSpace(cur) == "" {
 		st.err = "未登录或没有可用租户"
 		return
@@ -466,7 +466,7 @@ func (a *App) cosConfigSaveMapping(s *cosPanel) {
 		st.actErr, st.note = "保存映射失败："+err.Error(), ""
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	pid := st.selected
 	st.busy, st.confirm, st.actErr, st.note = "mapping", "", "", ""
 	go func() {
@@ -505,7 +505,7 @@ func (a *App) cosConfigSavePerm(s *cosPanel) {
 		st.actErr, st.note = "保存权限失败："+err.Error(), ""
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	pid := st.selected
 	st.busy, st.confirm, st.actErr, st.note = "perm", "", "", ""
 	go func() {
@@ -538,7 +538,15 @@ func (a *App) cosConfigSavePerm(s *cosPanel) {
 
 func (a *App) cosConfigCenterContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosConfigCenterGetState()
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
+	if cosConsoleDrillNoTenant(s) {
+		// 未选目标租户：不发请求、不报错，中性提示 + 顶部选择器。
+		if st.tenant != "" || st.err != "" {
+			st.tenant, st.err = "", ""
+		}
+		cosConsoleDrillEmptyView(c, p)
+		return
+	}
 	if !st.fetching && (st.tenant != cur || (st.plugins == nil && st.err == "")) {
 		a.cosConfigCenterFetch(s)
 	}
@@ -686,7 +694,7 @@ func (a *App) cosConfigMappingView(c *ui.Context, s *cosPanel, p *theme.Palette,
 			if st.busy == "mapping" {
 				ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if st.confirm == "mapping" {
-				ui.Text(c, "确认保存映射？将整份替换当前字段映射并写入审计。").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+				ui.Text(c, "确认保存映射？将整份替换当前字段映射并写入审计。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
 				ui.Button(c, "取消").Key(s.key("cfg-map-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认保存").Key(s.key("cfg-map-ok")).Shrink(0).OnClick(func() { a.cosConfigSaveMapping(s) })
 			} else {
@@ -805,7 +813,7 @@ func (a *App) cosConfigPermView(c *ui.Context, s *cosPanel, p *theme.Palette, st
 			if st.busy == "perm" {
 				ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if st.confirm == "perm" {
-				ui.Text(c, "确认保存权限约束？将整份替换当前权限设置并写入审计。").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+				ui.Text(c, "确认保存权限约束？将整份替换当前权限设置并写入审计。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
 				ui.Button(c, "取消").Key(s.key("cfg-perm-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认保存").Key(s.key("cfg-perm-ok")).Shrink(0).OnClick(func() { a.cosConfigSavePerm(s) })
 			} else {

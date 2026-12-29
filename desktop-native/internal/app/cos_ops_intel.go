@@ -85,7 +85,7 @@ func cosOpsIntelGetState() *cosOpsIntelState {
 
 func (a *App) cosOpsIntelLoadTab(s *cosPanel, tab string) {
 	st := cosOpsIntelGetState()
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	switch tab {
 	case "observability":
 		if st.obsLoaded || st.obsLoading {
@@ -187,7 +187,7 @@ func (a *App) cosObsCreateCase(s *cosPanel) {
 		st.obsErr, st.obsNote = "创建失败：标题必填，且不超过 200 字", ""
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	body := map[string]any{"title": title, "symptom": strings.TrimSpace(st.cSymptom), "observed": "", "expected": "",
 		"field_name": "", "error_kind": strings.TrimSpace(st.cErrorKind), "severity": strings.TrimSpace(st.cSeverity),
 		"category": strings.TrimSpace(st.cCategory), "source": "manual", "note": strings.TrimSpace(st.cNote)}
@@ -227,7 +227,7 @@ func (a *App) cosObsTriageCase(s *cosPanel, caseID string) {
 		st.obsErr, st.obsNote = "判别失败：判别结论必填", ""
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	body := map[string]any{"verdict": strings.TrimSpace(st.tVerdict), "category": strings.TrimSpace(st.tCategory),
 		"evidence_sufficient": strings.TrimSpace(st.tEvidence), "next_step": strings.TrimSpace(st.tNext), "note": strings.TrimSpace(st.tNote)}
 	st.obsBusy, st.obsErr, st.obsNote = "triage", "", ""
@@ -256,7 +256,7 @@ func (a *App) cosObsIndependentReview(s *cosPanel, caseID string) {
 	if st.obsBusy != "" {
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	st.obsBusy, st.obsErr, st.obsNote = "review", "", ""
 	go func() {
 		var out map[string]any
@@ -292,7 +292,7 @@ func (a *App) cosProactiveRun(s *cosPanel, kind string) {
 	if st.proBusy != "" {
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	body := map[string]any{}
 	if g := strings.TrimSpace(st.proGoal); g != "" {
 		body["goal"] = g
@@ -328,7 +328,7 @@ func (a *App) cosProactiveResume(s *cosPanel, runID string) {
 	if st.proBusy != "" {
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	st.proBusy, st.proErr, st.proNote = "resume:"+runID, "", ""
 	go func() {
 		var out map[string]any
@@ -351,9 +351,21 @@ func (a *App) cosProactiveResume(s *cosPanel, runID string) {
 
 func (a *App) cosOpsIntelContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosOpsIntelGetState()
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
+	if cosConsoleDrillNoTenant(s) {
+		// 未选目标租户：不发请求、不报错，中性提示 + 顶部选择器。
+		if st.tenant != "" {
+			st.tenant = ""
+		}
+		cosConsoleDrillEmptyView(c, p)
+		return
+	}
 	if st.tenant != cur {
 		st.tab = "observability"
+		// 换租户清旧页态并重拉（本页按 tab 懒加载，不自动按租户失效）。
+		st.obsLoaded, st.obsLoading, st.proLoaded, st.proLoading, st.hLoaded, st.hLoading = false, false, false, false, false, false
+		st.obsErr, st.proErr, st.hErr, st.usageErr = "", "", "", ""
+		st.obsOverview, st.obsQueue, st.runs, st.plans, st.health, st.usage = nil, nil, nil, nil, nil, nil
 	}
 	st.tenant = cur
 	if st.tab == "" {
@@ -1146,7 +1158,7 @@ func (a *App) cosOpsIntelObsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 					if st.obsBusy == "create" {
 						ui.Text(c, "创建中…").FontSize(textXs).TextColor(p.MutedForeground)
 					} else if st.obsConfirm == "create" {
-						ui.Text(c, "确认记录错例？").FontSize(textXs).TextColor(cvIndAmber(p))
+						ui.Text(c, "确认记录错例？"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p))
 						ui.Button(c, "取消").Key(s.key("obs-c-cancel")).Shrink(0).OnClick(func() { st.obsConfirm = "" })
 						ui.Button(c, "确认创建").Key(s.key("obs-c-ok")).Shrink(0).OnClick(func() { a.cosObsCreateCase(s) })
 					} else {
@@ -1254,7 +1266,7 @@ func (a *App) cosOpsIntelObsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 					if st.obsBusy == "triage" {
 						ui.Text(c, "提交中…").FontSize(textXs).TextColor(p.MutedForeground)
 					} else if st.obsConfirm == "triage" {
-						ui.Text(c, "确认提交人工判别？").FontSize(textXs).TextColor(cvIndAmber(p))
+						ui.Text(c, "确认提交人工判别？"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p))
 						ui.Button(c, "取消").Key(s.key("obs-t-cancel-" + id)).Shrink(0).OnClick(func() { st.obsConfirm = "" })
 						ui.Button(c, "确认提交").Key(s.key("obs-t-ok-" + id)).Shrink(0).OnClick(func() { a.cosObsTriageCase(s, id) })
 					} else {

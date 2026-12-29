@@ -231,7 +231,7 @@ func (a *App) cosSourceProbe(s *cosPanel, pluginID string) {
 	if st.busyPlugin != "" {
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	if st.pluginErr == nil {
 		st.pluginErr = map[string]string{}
 	}
@@ -276,7 +276,7 @@ func (a *App) cosSourceSync(s *cosPanel, pluginID string) {
 	if st.busyPlugin != "" {
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	if st.pluginErr == nil {
 		st.pluginErr = map[string]string{}
 	}
@@ -322,7 +322,7 @@ func (a *App) cosSourceActions(c *ui.Context, s *cosPanel, p *theme.Palette, pl 
 			if st.busyPlugin == pl.ID {
 				ui.Text(c, "处理中…（同步可能持续数十秒）").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
 			} else if st.confirmSync == pl.ID {
-				ui.Text(c, "确认手动同步？会拉取源端并更新本地快照/批次（不写源端）。").FontSize(textXs).
+				ui.Text(c, "确认手动同步？会拉取源端并更新本地快照/批次（不写源端）。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).
 					TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("source-sync-cancel-" + pl.ID)).Shrink(0).OnClick(func() {
 					st.confirmSync = ""

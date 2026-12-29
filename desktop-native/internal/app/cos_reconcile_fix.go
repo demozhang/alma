@@ -124,7 +124,7 @@ func (a *App) cosReconcileFixPreview(s *cosPanel) {
 		return
 	}
 	st.fixErr, st.fixNote, st.fixConfirm, st.fixResult = "", "", false, nil
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	st.fixBusy = "preview"
 	go func() {
 		res, err := s.client.cosReconcileFixPreviewFor(cur, day)
@@ -159,7 +159,7 @@ func (a *App) cosReconcileFixSubmit(s *cosPanel) {
 	}
 	taskNos := cosAppCSV(st.fixTaskNos)
 	st.fixErr, st.fixNote, st.fixConfirm = "", "", false
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	st.fixBusy = "submit"
 	go func() {
 		res, err := s.client.cosReconcileFixSubmitFor(cur, day, taskNos, st.fixIdem)
@@ -253,7 +253,7 @@ func (a *App) cosReconcileFixSection(c *ui.Context, s *cosPanel, p *theme.Palett
 			if st.fixBusy == "submit" {
 				ui.Text(c, "提交中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if st.fixConfirm {
-				ui.Text(c, "确认提交待审批？").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+				ui.Text(c, "确认提交待审批？"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
 				ui.Button(c, "取消").Key(s.key("recon-fix-cancel")).Shrink(0).OnClick(func() { st.fixConfirm = false })
 				ui.Button(c, "确认提交").Key(s.key("recon-fix-ok")).Shrink(0).OnClick(func() { a.cosReconcileFixSubmit(s) })
 			} else {
