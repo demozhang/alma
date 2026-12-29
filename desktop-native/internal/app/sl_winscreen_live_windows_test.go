@@ -173,7 +173,7 @@ func TestSlwLiveWindowMinimised(t *testing.T) {
 	if os.Getenv("ALMA_SLW_LIVE") == "" {
 		t.Skip("ALMA_SLW_LIVE not set")
 	}
-	title := "Alma slw live test " + strconv.Itoa(os.Getpid())
+	title := "Orvia slw live test " + strconv.Itoa(os.Getpid())
 	hwnd := make(chan uintptr, 1)
 	quit := make(chan struct{})
 	go func() {
@@ -181,7 +181,7 @@ func TestSlwLiveWindowMinimised(t *testing.T) {
 		defer runtime.UnlockOSThread()
 		user32 := slwUser32
 		inst, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("GetModuleHandleW").Call(0)
-		cls, _ := syscall.UTF16PtrFromString("AlmaSlwLiveTest")
+		cls, _ := syscall.UTF16PtrFromString("OrviaSlwLiveTest")
 		name, _ := syscall.UTF16PtrFromString(title)
 		type wndClassEx struct {
 			Size, Style                        uint32

@@ -137,7 +137,7 @@ func TestUpdOSWorkspaceValidAndSupported(t *testing.T) {
 }
 
 func TestUpdParseProcStatPPIDAndRelatedPID(t *testing.T) {
-	if got := updParseProcStatPPID("4200 (Alma (Native)) S 1234 4200 1234 0 -1"); got != 1234 {
+	if got := updParseProcStatPPID("4200 (Orvia (Native)) S 1234 4200 1234 0 -1"); got != 1234 {
 		t.Fatalf("got ppid %d, want 1234", got)
 	}
 	if got := updParseProcStatPPID("bad line"); got != 0 {
@@ -152,22 +152,22 @@ func TestUpdParseProcStatPPIDAndRelatedPID(t *testing.T) {
 		t.Fatal("exact PID should match")
 	}
 	if !updIsRelatedPID(env, 300, 400, false) {
-		t.Fatal("descendant PID should match even without Alma metadata")
+		t.Fatal("descendant PID should match even without Orvia metadata")
 	}
 	if !updIsRelatedPID(env, 300, 200, true) {
-		t.Fatal("ancestor PID should match when window looks like Alma")
+		t.Fatal("ancestor PID should match when window looks like Orvia")
 	}
 	if updIsRelatedPID(env, 300, 100, false) {
-		t.Fatal("parent terminal (kitty) must NOT match without Alma metadata")
+		t.Fatal("parent terminal (kitty) must NOT match without Orvia metadata")
 	}
 }
 
 func TestUpdHyprCapture(t *testing.T) {
 	// 1. Numbered workspace, picking mapped & most recently focused among same-PID windows.
 	clientsJSON := `[
-		{"address":"0x111","mapped":false,"hidden":false,"pid":500,"class":"alma","title":"Alma Hidden","focusHistoryID":0,"workspace":{"id":9,"name":"9"}},
-		{"address":"0x222","mapped":true,"hidden":false,"pid":500,"class":"alma","title":"Alma Secondary","focusHistoryID":3,"workspace":{"id":1,"name":"1"}},
-		{"address":"0x333","mapped":true,"hidden":false,"pid":500,"class":"alma","title":"Alma Main","focusHistoryID":1,"workspace":{"id":4,"name":"4"}},
+		{"address":"0x111","mapped":false,"hidden":false,"pid":500,"class":"alma","title":"Orvia Hidden","focusHistoryID":0,"workspace":{"id":9,"name":"9"}},
+		{"address":"0x222","mapped":true,"hidden":false,"pid":500,"class":"alma","title":"Orvia Secondary","focusHistoryID":3,"workspace":{"id":1,"name":"1"}},
+		{"address":"0x333","mapped":true,"hidden":false,"pid":500,"class":"alma","title":"Orvia Main","focusHistoryID":1,"workspace":{"id":4,"name":"4"}},
 		{"address":"0x999","mapped":true,"hidden":false,"pid":100,"class":"kitty","title":"kitty","focusHistoryID":0,"workspace":{"id":2,"name":"2"}}
 	]`
 	env := updLinuxEnv{
@@ -209,12 +209,12 @@ func TestUpdHyprCapture(t *testing.T) {
 	env.Run = func(_ context.Context, _ string, _ ...string) (string, error) {
 		return `[
 			{"address":"0x100","mapped":true,"pid":100,"class":"kitty","title":"zsh","workspace":{"id":1,"name":"1"}},
-			{"address":"0x499","mapped":true,"pid":499,"class":"Alma","title":"Alma","workspace":{"id":7,"name":"7"}}
+			{"address":"0x499","mapped":true,"pid":499,"class":"Orvia","title":"Orvia","workspace":{"id":7,"name":"7"}}
 		]`, nil
 	}
 	ws = updLinuxCaptureWith(context.Background(), env)
 	if ws == nil || ws.ID != "7" {
-		t.Fatalf("ancestor Alma capture got %+v, want workspace 7", ws)
+		t.Fatalf("ancestor Orvia capture got %+v, want workspace 7", ws)
 	}
 
 	env.Run = func(_ context.Context, _ string, _ ...string) (string, error) {
@@ -364,7 +364,7 @@ func TestUpdSwayCaptureAndRestore(t *testing.T) {
 			{
 				"id": 2, "type": "output", "name": "__i3", "nodes": [
 					{"id": 3, "type": "workspace", "name": "__i3_scratch", "floating_nodes": [
-						{"id": 4, "type": "con", "pid": 700, "name": "Alma Scratch", "visible": false}
+						{"id": 4, "type": "con", "pid": 700, "name": "Orvia Scratch", "visible": false}
 					]}
 				]
 			},
@@ -374,11 +374,11 @@ func TestUpdSwayCaptureAndRestore(t *testing.T) {
 						"id": 11, "type": "workspace", "name": "3: \"dev\" \\ work", "num": 3,
 						"nodes": [
 							{"id": 12, "type": "con", "nodes": [
-								{"id": 13, "type": "con", "pid": 700, "app_id": "alma", "name": "Alma", "visible": true, "focused": true}
+								{"id": 13, "type": "con", "pid": 700, "app_id": "alma", "name": "Orvia", "visible": true, "focused": true}
 							]}
 						],
 						"floating_nodes": [
-							{"id": 14, "type": "floating_con", "pid": 701, "app_id": "alma", "name": "Alma Float", "visible": true}
+							{"id": 14, "type": "floating_con", "pid": 701, "app_id": "alma", "name": "Orvia Float", "visible": true}
 						]
 					}
 				]
@@ -420,7 +420,7 @@ func TestUpdSwayCaptureAndRestore(t *testing.T) {
 			if polls == 1 {
 				return `{"id":1,"type":"root","nodes":[]}`, nil
 			}
-			return `{"id":1,"type":"root","nodes":[{"id":10,"type":"output","nodes":[{"id":20,"type":"workspace","name":"1","num":1,"nodes":[{"id":21,"type":"con","pid":702,"name":"Alma","visible":true}]}]}]}`, nil
+			return `{"id":1,"type":"root","nodes":[{"id":10,"type":"output","nodes":[{"id":20,"type":"workspace","name":"1","num":1,"nodes":[{"id":21,"type":"con","pid":702,"name":"Orvia","visible":true}]}]}]}`, nil
 		}
 		moveArgs = args
 		return `[{"success":true}]`, nil
@@ -465,7 +465,7 @@ func TestUpdSwayCaptureAndRestore(t *testing.T) {
 
 func TestUpdNiriCaptureAndRestore(t *testing.T) {
 	windowsJSON := `[
-		{"id":42,"title":"Alma","app_id":"alma","pid":800,"workspace_id":10,"is_focused":true},
+		{"id":42,"title":"Orvia","app_id":"alma","pid":800,"workspace_id":10,"is_focused":true},
 		{"id":43,"title":"Firefox","app_id":"firefox","pid":801,"workspace_id":11,"is_focused":false}
 	]`
 	workspacesJSON := `[
@@ -516,7 +516,7 @@ func TestUpdNiriCaptureAndRestore(t *testing.T) {
 			if polls == 1 {
 				return `[]`, nil
 			}
-			return `[{"id":99,"title":"Alma","app_id":"alma","pid":802,"workspace_id":11,"is_focused":false}]`, nil
+			return `[{"id":99,"title":"Orvia","app_id":"alma","pid":802,"workspace_id":11,"is_focused":false}]`, nil
 		case "msg --json workspaces":
 			return workspacesJSON, nil
 		default:
@@ -569,8 +569,8 @@ func TestUpdX11CaptureAndRestore(t *testing.T) {
 			Run: func(_ context.Context, name string, args ...string) (string, error) {
 				if name == "wmctrl" && reflect.DeepEqual(args, []string{"-lp"}) {
 					return strings.Join([]string{
-						"0x01000001 -1 900 host Alma Overlay",
-						"0x01000002  2 900 host Alma",
+						"0x01000001 -1 900 host Orvia Overlay",
+						"0x01000002  2 900 host Orvia",
 					}, "\n"), nil
 				}
 				return "", errors.New("not found")
@@ -584,7 +584,7 @@ func TestUpdX11CaptureAndRestore(t *testing.T) {
 		// Sticky-only window returns nil.
 		env.Run = func(_ context.Context, name string, _ ...string) (string, error) {
 			if name == "wmctrl" {
-				return "0x01000001 -1 900 host Alma Sticky\n", nil
+				return "0x01000001 -1 900 host Orvia Sticky\n", nil
 			}
 			return "", errors.New("not found")
 		}
@@ -637,7 +637,7 @@ func TestUpdX11CaptureAndRestore(t *testing.T) {
 					if polls == 1 {
 						return "", nil
 					}
-					return "0x03000005  0 902 host Alma\n", nil
+					return "0x03000005  0 902 host Orvia\n", nil
 				}
 				if name == "wmctrl" {
 					moveCmd = append([]string{name}, args...)
@@ -683,7 +683,7 @@ func TestUpdX11CaptureAndRestore(t *testing.T) {
 		moved := false
 		env.Run = func(_ context.Context, name string, args ...string) (string, error) {
 			if name == "wmctrl" && reflect.DeepEqual(args, []string{"-lp"}) {
-				return "0x03000005  4 902 host Alma\n", nil
+				return "0x03000005  4 902 host Orvia\n", nil
 			}
 			moved = true
 			return "", nil

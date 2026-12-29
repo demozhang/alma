@@ -170,7 +170,7 @@ type App struct {
 	hdcChangedShown, hdcChangedAll, hdcChangedFlip map[string]bool
 
 	gd1        gd1State        // the launch target and client-only mode (gd1_launch.go)
-	openPath   openPathState   // single-folder / single-file "Open with Alma" queue (open_path.go)
+	openPath   openPathState   // single-folder / single-file "Open with Orvia" queue (open_path.go)
 	updRestore updRestoreState // post-update route/view restore (upd_restore.go)
 
 	cvs cvSplitState // split panes (chatview_split.go)
@@ -319,6 +319,11 @@ func New() *App {
 	}
 	theme.RegisterFonts()
 	a.md.Reveal = &markdown.Reveal{Unit: markdown.ByWord, FrameRate: sfStreamFPS}
+	// 聊天/文档链接统一入口（cos_alma_fusion.go）：旧 COS web 链接 / alma://cos 深链改走客户端；
+	// 其它 URL 仍系统浏览器打开；#锚点交还 markdown 自己滚动。
+	a.md.OnLinkClick = func(dest string, _ ui.Modifiers) bool {
+		return a.cosHandleLinkClick(dest)
+	}
 	a.threadList.Key = func(i int) any { return a.visibleThreads()[i].ID }
 	a.herdrHearStartFailures()
 	return a

@@ -36,7 +36,7 @@ func bgdMsg(id, role string, parts ...api.Part) api.Message {
 }
 
 func TestBrowserGuideNeed(t *testing.T) {
-	missing := bgdInstall + ": Alma's browser extension isn't in the user's browser yet, so nothing was done.\nThis chat now shows…"
+	missing := bgdInstall + ": Orvia's browser extension isn't in the user's browser yet, so nothing was done.\nThis chat now shows…"
 	sh := func(out, err string) map[string]any {
 		return map[string]any{"stdout": out, "stderr": err, "exitCode": 1}
 	}
@@ -116,7 +116,7 @@ func bgdApp(t *testing.T, w int, status *atomic.Value) (*App, *ui.Tester) {
 	ts.data.Messages = []api.Message{
 		bgdMsg("u1", "user", narrowPart(t, map[string]any{"type": "text", "text": "帮我看看淘宝上那双鞋发货了没"})),
 		bgdMsg("a1", "assistant",
-			bgdCall(t, "alma browser open https://buyertrade.taobao.com", map[string]any{"stdout": "", "stderr": bgdInstall + ": Alma's browser extension isn't in the user's browser yet, so nothing was done.", "exitCode": 1}, ""),
+			bgdCall(t, "alma browser open https://buyertrade.taobao.com", map[string]any{"stdout": "", "stderr": bgdInstall + ": Orvia's browser extension isn't in the user's browser yet, so nothing was done.", "exitCode": 1}, ""),
 			narrowPart(t, map[string]any{"type": "text", "state": "done", "text": "我需要用你已登录淘宝的浏览器打开订单页，才能看到物流状态。"})),
 	}
 	ts.data.Messages[0].Metadata, ts.data.Messages[1].Metadata = api.Meta{Depth: &d0}, api.Meta{Depth: &d1}
@@ -162,8 +162,8 @@ func TestBrowserGuideCard(t *testing.T) {
 	}
 	has := func(label string) bool { _, ok := tt.Find(label); return ok }
 	bgdSettle(tt)
-	for _, s := range []string{"Let Alma use your browser", "Open the extensions page", "Turn on Developer mode, top right", "Drag this folder onto that page",
-		"Alma's extension folder", "Waiting for the extension…", "Not Now"} {
+	for _, s := range []string{"Let Orvia use your browser", "Open the extensions page", "Turn on Developer mode, top right", "Drag this folder onto that page",
+		"Orvia's extension folder", "Waiting for the extension…", "Not Now"} {
 		if !has(s) {
 			t.Errorf("no %q on the card", s)
 		}
@@ -221,7 +221,7 @@ func TestBrowserGuideNotNow(t *testing.T) {
 	}
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	bgdSettle(tt)
-	if _, ok := tt.Find("Let Alma use your browser"); ok {
+	if _, ok := tt.Find("Let Orvia use your browser"); ok {
 		t.Error("the card is still there")
 	}
 }

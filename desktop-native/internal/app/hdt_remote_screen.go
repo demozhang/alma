@@ -417,10 +417,10 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 						FontSize(14).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Center)
 					detail := ls.Error
 					if detail == "" && !pane.Remote {
-						detail = i18n.T("herdr.remoteScreen.unavailableDetailHere", "Allow Screen Recording and Accessibility for Alma in System Settings → Privacy & Security.")
+						detail = i18n.T("herdr.remoteScreen.unavailableDetailHere", "Allow Screen Recording and Accessibility for Orvia in System Settings → Privacy & Security.")
 					}
 					if detail == "" {
-						detail = i18n.T("herdr.remoteScreen.unavailableDetail", "Open Alma on that Mac and allow Screen Recording and Accessibility.")
+						detail = i18n.T("herdr.remoteScreen.unavailableDetail", "Open Orvia on that Mac and allow Screen Recording and Accessibility.")
 					}
 					ui.Text(c, detail).FontSize(12.5).TextColor(p.MutedForeground).TextAlign(ui.Center)
 				})
@@ -525,7 +525,7 @@ func (a *App) hdtSelfScreenNote(c *ui.Context, p *theme.Palette, pane *hdtPane, 
 				ui.Icon(c, hdtIconMonitor).Size(19.5, 19.5).TextColor(p.MutedForeground.Alpha(0.7))
 				ui.Text(c, i18n.T("herdr.remoteScreen.thisComputer", "This is the computer you're on")).
 					FontSize(14).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Center)
-				ui.Text(c, i18n.T("herdr.remoteScreen.selfDetail", "Open Alma on your phone or another computer to see and control this screen.")).
+				ui.Text(c, i18n.T("herdr.remoteScreen.selfDetail", "Open Orvia on your phone or another computer to see and control this screen.")).
 					FontSize(12.5).TextColor(p.MutedForeground).TextAlign(ui.Center)
 			})
 		})

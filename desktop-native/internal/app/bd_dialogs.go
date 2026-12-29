@@ -209,7 +209,7 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 		ui.Column(c).Gap(13).Padding(sgStep6, sgStep16).Children(func() {
 			ui.Column(c).Gap(4.875).Children(func() {
 				bdFieldLabel(c, p, i18n.T("board.name", "Name"))
-				in := g3Input(c.Key("bd-name"), p, &f.name, i18n.T("board.namePlaceholder", "Alma 0.5"))
+				in := g3Input(c.Key("bd-name"), p, &f.name, i18n.T("board.namePlaceholder", "Orvia 0.5"))
 				if pres.entering {
 					in.Focus()
 				}

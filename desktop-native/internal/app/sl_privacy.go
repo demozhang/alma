@@ -89,7 +89,7 @@ func newSlpMgr(show slpShowFunc) *slpMgr {
 		show: show,
 		text: func() slpText {
 			return slpText{
-				Line: i18n.T("phone.privacyCurtain", "In use remotely with Alma"),
+				Line: i18n.T("phone.privacyCurtain", "In use remotely with Orvia"),
 				Hint: i18n.T("phone.privacyCurtainHint", "Hold Esc to show the screen"),
 			}
 		},

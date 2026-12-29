@@ -21,7 +21,7 @@ import (
 
 func nrTestBots() []api.BotProfile {
 	return []api.BotProfile{
-		{ID: "alma", Slug: "alma", Name: "Alma", Color: "#7c6cf2", IsDefault: true, Enabled: true},
+		{ID: "alma", Slug: "alma", Name: "Orvia", Color: "#7c6cf2", IsDefault: true, Enabled: true},
 		{ID: "b-designer", Slug: "designer", Name: "Designer", Color: "#e0805a", Enabled: true},
 		{ID: "b-pm", Slug: "pm", Name: "Product Manager", Color: "#3fa37a", Enabled: true},
 		{ID: "b-off", Slug: "off", Name: "Sleeper", Color: "#888888", Enabled: false},

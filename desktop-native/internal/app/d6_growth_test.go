@@ -14,7 +14,7 @@ import (
 func TestD6SoulGrowthRow(t *testing.T) {
 	f := &d6FakePersonal{main: "main", titles: map[string]string{"main": "Morning plans"},
 		growth: `{"enabled":true,"everyDays":3,"targets":[
-			{"id":"alma","name":"Alma","lastRunAt":"` + time.Now().UTC().Format(time.RFC3339) + `","outcome":"added","trait":"I hum before I answer hard questions.","traitAt":"2026-12-23"},
+			{"id":"alma","name":"Orvia","lastRunAt":"` + time.Now().UTC().Format(time.RFC3339) + `","outcome":"added","trait":"I hum before I answer hard questions.","traitAt":"2026-12-23"},
 			{"id":"b1","name":"Kit","outcome":"failed","error":"nope"}]}`}
 	a, frames := d6PersonaApp(t, f)
 	a.settingsTree = map[string]any{}

@@ -1,6 +1,6 @@
 {
     "tray": {
-        "showApp": "Alma 표시",
+        "showApp": "Orvia 표시",
         "quickChat": "퀵챗",
         "activityRecorder": "Activity Recorder",
         "recording": "기록 중",
@@ -9,7 +9,7 @@
         "showDigest": "최근 활동 요약 표시",
         "recorderSettings": "Activity Recorder 설정 열기…",
         "settings": "설정",
-        "quit": "Alma 종료"
+        "quit": "Orvia 종료"
     },
     "personal": {
         "notice": {
@@ -100,9 +100,9 @@
         "clientOnly": "이 컴퓨터를 클라이언트로만 사용",
         "clientOnlyHint": "여기서는 에이전트를 실행하지 않고 다른 컴퓨터에 바로 연결해요.",
         "clientOnlyNeedsHost": "먼저 컴퓨터를 추가하세요.",
-        "restartToApply": "Alma를 재시작하면 적용돼요",
+        "restartToApply": "Orvia를 재시작하면 적용돼요",
         "restart": "지금 재시작",
-        "unreachable": "{{host}}에 연결할 수 없어서 이 컴퓨터의 Alma를 열었어요",
+        "unreachable": "{{host}}에 연결할 수 없어서 이 컴퓨터의 Orvia를 열었어요",
         "retry": "다시 시도",
         "retryFailed": "아직 {{host}}에 연결할 수 없어요",
         "add": "컴퓨터 추가"
@@ -156,7 +156,7 @@
         "partialCoverage": "대화 날짜는 열어 본 채팅에만 표시돼요. 아직 열지 않은 예전 채팅은 색인되지 않았어요."
     },
     "app": {
-        "name": "Alma",
+        "name": "Orvia",
         "description": "여러 AI provider를 한곳에서 다루는 우아한 데스크톱 앱",
         "updateBadge": {
             "label": "업데이트 있음",
@@ -182,7 +182,7 @@
             "description": "안전하고 저렴하고 빨라요. Alipay 결제를 지원해요.",
             "affiliateNoteBefore": "가입을 ",
             "affiliateLinkText": "이 링크로",
-            "affiliateNoteAfter": " 하면 Alma를 계속 개발하는 데 도움이 돼요. 고마워요!"
+            "affiliateNoteAfter": " 하면 Orvia를 계속 개발하는 데 도움이 돼요. 고마워요!"
         },
         "volcengine": {
             "description": "채팅과 이미지 생성을 지원하는 Volcengine Ark(Doubao) 모델"
@@ -234,7 +234,7 @@
             "show": "자세히 ▸",
             "hide": "자세한 내용 숨기기 ▾"
         },
-        "notConnectedYet": "아직 Alma 서버에 연결되지 않았어요",
+        "notConnectedYet": "아직 Orvia 서버에 연결되지 않았어요",
         "startedInBackground": "백그라운드에서 시작했어요",
         "noWorkspaceToOpen": "이 채팅에는 열 수 있는 워크스페이스가 없어요",
         "workspaceNotHere": "이 워크스페이스는 이 컴퓨터에 없어요",
@@ -247,9 +247,9 @@
         "windowTitleNeedsInput": "입력 필요",
         "settled": "완료로 표시했어요",
         "unsettled": "{{status}} 상태로 되돌렸어요",
-        "serverDidNotStart": "Alma 서버가 시작되지 않았어요",
-        "serverStarting": "Alma 서버를 시작하는 중…",
-        "serverNotAnswering": "Alma 서버가 응답하지 않아요",
+        "serverDidNotStart": "Orvia 서버가 시작되지 않았어요",
+        "serverStarting": "Orvia 서버를 시작하는 중…",
+        "serverNotAnswering": "Orvia 서버가 응답하지 않아요",
         "continueTurn": "계속",
         "retryTurn": "다시 시도",
         "checkApiKey": "API 키 확인",
@@ -323,8 +323,8 @@
         "enterToContinue": "Enter를 눌러 계속하거나 메시지를 입력하세요",
         "loadSlow": "아직 대화를 불러오는 중…",
         "loadFailed": "이 대화를 불러오지 못했어요",
-        "loadTimedOut": "Alma 서버가 제때 응답하지 않았어요.",
-        "loadNoServer": "Alma 서버가 응답하지 않아요. 재시작하는 중일 수 있어요.",
+        "loadTimedOut": "Orvia 서버가 제때 응답하지 않았어요.",
+        "loadNoServer": "Orvia 서버가 응답하지 않아요. 재시작하는 중일 수 있어요.",
         "loadRetry": "다시 시도",
         "longMessage": "메시지가 길어서 {{total}} 중 처음 {{shown}}만 표시해요.",
         "openFullText": "전체 텍스트 열기",
@@ -333,7 +333,7 @@
             "replyingTo": "{{name}}에게 답장",
             "cancel": "답장 취소",
             "you": "사용자",
-            "assistant": "Alma",
+            "assistant": "Orvia",
             "noText": "첨부 파일",
             "jump": "원본 메시지로 이동",
             "unavailable": "원본 메시지가 더 이상 이 대화에 없어요",
@@ -431,7 +431,7 @@
         },
         "recovery": {
             "chip": "멈춘 곳부터 이어서 진행함",
-            "detail": "이 작업을 실행하는 동안 Alma가 재시작되어 멈춘 곳부터 이어서 진행했어요. 따로 할 일은 없어요."
+            "detail": "이 작업을 실행하는 동안 Orvia가 재시작되어 멈춘 곳부터 이어서 진행했어요. 따로 할 일은 없어요."
         },
         "compact": {
             "success": "메시지 {{count}}개를 컴팩션해서 토큰 약 {{tokens}}개를 절약했어요",
@@ -512,7 +512,7 @@
             "deliverable": "결과물",
             "summary": "미션 {{missions}}개, 실행 {{runs}}회, 활성 {{active}}개",
             "empty": "아직 이 채팅에서 작업을 위임받은 전문 에이전트가 없어요.",
-            "emptyHint": "Alma가 Designer, Developer, Researcher 같은 전문 에이전트에게 작업을 위임하면 여기에 미션 그래프가 표시돼요.",
+            "emptyHint": "Orvia가 Designer, Developer, Researcher 같은 전문 에이전트에게 작업을 위임하면 여기에 미션 그래프가 표시돼요.",
             "phase": "단계",
             "sprint": "스프린트",
             "contract": "계약",
@@ -641,7 +641,7 @@
             "alwaysAllowChat": "이 채팅에서 허용",
             "revoked": "이제 이 채팅에서 툴을 쓰기 전에 다시 물어봐요",
             "reasonRule": "이런 명령은 파일을 삭제하거나 덮어쓰고, 저장소를 변경하거나, 소프트웨어를 설치할 수 있어요.",
-            "reasonUnchecked": "Alma가 이 명령을 확인하지 못해서(툴 모델이 없거나 확인에 실패함) 먼저 물어봐요.",
+            "reasonUnchecked": "Orvia가 이 명령을 확인하지 못해서(툴 모델이 없거나 확인에 실패함) 먼저 물어봐요.",
             "riskLow": "위험 낮음",
             "riskMedium": "위험 보통",
             "riskHigh": "위험 높음",
@@ -729,11 +729,11 @@
             "noneSelected": "툴 비활성화됨",
             "someSelected": "툴 {{count}}개 선택됨",
             "selectedCount": "툴 {{count}}개",
-            "description": "다음 답변에서 Alma가 선택한 툴을 쓰도록 허용해요.",
+            "description": "다음 답변에서 Orvia가 선택한 툴을 쓰도록 허용해요.",
             "selectAll": "모두 선택",
             "clearAll": "모두 해제",
             "auto": "자동",
-            "autoDescription": "메시지에 가장 알맞은 툴을 Alma가 자동으로 선택해요.",
+            "autoDescription": "메시지에 가장 알맞은 툴을 Orvia가 자동으로 선택해요.",
             "autoSelectedTools": "자동으로 선택한 툴:",
             "selectGroup": "이 카테고리 선택",
             "clearGroup": "이 카테고리 해제",
@@ -834,7 +834,7 @@
         "skills": {
             "title": "Skill",
             "auto": "자동",
-            "autoDesc": "메시지에 가장 알맞은 skill을 Alma가 자동으로 선택해요.",
+            "autoDesc": "메시지에 가장 알맞은 skill을 Orvia가 자동으로 선택해요.",
             "selectAll": "모두 선택",
             "clearAll": "모두 해제",
             "bundled": "내장 Skill",
@@ -1007,7 +1007,7 @@
             "default": "기본 effort"
         },
         "personal": {
-            "unavailable": "개인 에이전트를 사용할 수 없어요. Alma를 재시작한 뒤 다시 시도해 주세요.",
+            "unavailable": "개인 에이전트를 사용할 수 없어요. Orvia를 재시작한 뒤 다시 시도해 주세요.",
             "kind": {
                 "routine": "루틴",
                 "dispatch": "위임한 작업",
@@ -1066,16 +1066,16 @@
             "autoHandle": "이 메시지로 작업 시작 허용",
             "autoHandleHint": "끄면 기록만 해요",
             "routeTelegram": "Telegram 메시지",
-            "routeTelegramHint": "Alma 봇이 직접 답하지 않는 메시지만",
+            "routeTelegramHint": "Orvia 봇이 직접 답하지 않는 메시지만",
             "routeNotifications": "Mac 알림",
             "routeNotificationsHint": "대부분 기록만 하고, 직접 봐야 하는 알림만 알려 드려요",
             "routeLinuxNotifications": "시스템 알림",
             "routeLinuxNotificationsHint": "대부분 기록만 하고, 직접 봐야 하는 알림만 알려 드려요",
-            "notificationsAccess": "알림을 읽으려면 Alma에 전체 디스크 접근 권한이 필요해요. 시스템 설정에서 Alma의 권한을 켠 다음 다시 확인하세요.",
-            "notificationsDBusUnavailable": "Alma가 데스크톱 D-Bus 세션 버스에 연결하지 못했어요. 데스크톱 알림 세션이 실행 중인지 확인한 다음 다시 확인하세요.",
+            "notificationsAccess": "알림을 읽으려면 Orvia에 전체 디스크 접근 권한이 필요해요. 시스템 설정에서 Orvia의 권한을 켠 다음 다시 확인하세요.",
+            "notificationsDBusUnavailable": "Orvia가 데스크톱 D-Bus 세션 버스에 연결하지 못했어요. 데스크톱 알림 세션이 실행 중인지 확인한 다음 다시 확인하세요.",
             "openSettings": "시스템 설정 열기",
             "checkAgain": "다시 확인",
-            "notificationsError": "Alma가 알림을 읽지 못했어요. 계속 다시 시도할게요.",
+            "notificationsError": "Orvia가 알림을 읽지 못했어요. 계속 다시 시도할게요.",
             "notificationApps": "알림을 받을 앱",
             "notificationAppsEmpty": "앱에서 첫 알림이 오면 여기에 표시돼요.",
             "notificationIgnoreFrom": "무시할 그룹 또는 사람",
@@ -1115,7 +1115,7 @@
             "npmPackage": "NPM 패키지 이름",
             "openFolder": "폴더 열기",
             "createWithAI": "AI로 만들기",
-            "createWithAIPrompt": "plugin-creator skill을 사용해서 사용자 지정 Alma 플러그인을 만드는 과정을 단계별로 안내해 줘.",
+            "createWithAIPrompt": "plugin-creator skill을 사용해서 사용자 지정 Orvia 플러그인을 만드는 과정을 단계별로 안내해 줘.",
             "permissions": "권한",
             "refresh": "새로 고침",
             "retry": "다시 시도",
@@ -1162,8 +1162,8 @@
         },
         "generalClient": {
             "noRow": "아직 이 컴퓨터에 저장된 설정이 없어요",
-            "runLocally": "이 컴퓨터에서 Alma 실행",
-            "runLocallyDesc": "Alma를 재시작해서 이 컴퓨터만의 채팅, 에이전트, 전체 설정을 사용해요"
+            "runLocally": "이 컴퓨터에서 Orvia 실행",
+            "runLocallyDesc": "Orvia를 재시작해서 이 컴퓨터만의 채팅, 에이전트, 전체 설정을 사용해요"
         },
         "generalShort": {
             "toolModel": "제목, 메모리, 활동 요약 등 백그라운드 작업에 사용해요",
@@ -1174,8 +1174,8 @@
             "trayIconStyle": "Windows 알림 영역에 표시할 아이콘이에요",
             "titleInstructions": "툴 모델이 채팅 이름을 짓는 방식이에요",
             "autoResumeUsageLimit": "속도 제한에 걸린 채팅을 자동으로 미루고, 제한이 초기화되면 \"계속\"을 보내요",
-            "autoSwitchSidebar": "끄면 Herdr에서 Alma 세션을 열거나 Alma에서 Herdr 세션을 열어도 현재 사이드바가 그대로 유지돼요",
-            "syncSidebarHost": "끄면 Alma와 Herdr에서 선택한 컴퓨터가 따로 유지돼요",
+            "autoSwitchSidebar": "끄면 Herdr에서 Orvia 세션을 열거나 Orvia에서 Herdr 세션을 열어도 현재 사이드바가 그대로 유지돼요",
+            "syncSidebarHost": "끄면 Orvia와 Herdr에서 선택한 컴퓨터가 따로 유지돼요",
             "herdrShowPermissionButton": "Herdr 사이드바와 채팅 툴바에 권한 방패 버튼을 표시해요(오른쪽 클릭 메뉴는 계속 쓸 수 있어요)",
             "herdrDefaultAgent": "새 탭을 클릭하거나 ⌘N을 누르면 이 에이전트로 바로 시작해요(다른 에이전트를 고르려면 새 탭을 오른쪽 클릭하세요)",
             "herdrNewWorkspaces": "선택한 쪽이 실행 중이 아니면 다른 쪽을 사용해요"
@@ -1200,12 +1200,12 @@
         },
         "daemon": {
             "title": "백그라운드 데몬",
-            "desc": "Alma를 종료한 뒤에도 백그라운드({{manager}})에서 alma-server를 계속 실행해서 채팅 채널, 예약 작업, 모바일 접속을 유지해요.",
+            "desc": "Orvia를 종료한 뒤에도 백그라운드({{manager}})에서 alma-server를 계속 실행해서 채팅 채널, 예약 작업, 모바일 접속을 유지해요.",
             "running": "{{manager}}에서 실행 중",
             "stopped": "중지됨",
             "switching": "전환하는 중…",
             "unavailable": "사용할 수 없음",
-            "devUnavailable": "백그라운드 서비스를 등록하려면 패키징된 Alma 앱 빌드가 필요해요.",
+            "devUnavailable": "백그라운드 서비스를 등록하려면 패키징된 Orvia 앱 빌드가 필요해요.",
             "appImageUnavailable": "임시 AppImage로 실행할 때는 사용할 수 없어요. 백그라운드 데몬 모드를 쓰려면 .deb 또는 .rpm 패키지를 설치하세요."
         },
         "window": {
@@ -1237,7 +1237,7 @@
             "title": "정보",
             "description": "만든 사람: <author>yetone</author>",
             "version": "버전",
-            "remoteRestarting": "그 컴퓨터의 Alma가 업데이트를 적용하려고 재시작하고 있어요.",
+            "remoteRestarting": "그 컴퓨터의 Orvia가 업데이트를 적용하려고 재시작하고 있어요.",
             "remoteAsked": "그 컴퓨터에서 재시작을 확인해 주세요.",
             "checking": "확인하는 중…",
             "lastChecked": "마지막 확인",
@@ -1277,9 +1277,9 @@
             "enableMemory": "메모리 활성화",
             "enableMemoryDesc": "채팅에서 중요한 내용을 기억해 두었다가 다음 채팅에서 써요.",
             "source": "메모리 출처",
-            "sourceBuiltin": "Alma",
+            "sourceBuiltin": "Orvia",
             "sourceMcp": "MCP 서버",
-            "sourceMcpNote": "이 서버의 자체 검색에서 메모리를 가져오고, Alma는 채팅에서 메모리를 저장하지 않아요.",
+            "sourceMcpNote": "이 서버의 자체 검색에서 메모리를 가져오고, Orvia는 채팅에서 메모리를 저장하지 않아요.",
             "sourceMcpNone": "연결된 MCP 서버 중에 메모리 검색 툴이 있는 서버가 아직 없어요. 먼저 설정 → MCP 서버에서 추가하세요.",
             "autoRetrieve": "메모리 자동 검색",
             "autoRetrieveDesc": "답변하기 전에 관련 메모리를 찾아요.",
@@ -1472,7 +1472,7 @@
             "herdrNewWorkspacesCore": "Herdr Core",
             "herdrNewWorkspacesTui": "herdr TUI",
             "herdrDefaultAgentAsk": "매번 묻기",
-            "installAgentSkills": "코딩 에이전트에 Alma Skill 설치",
+            "installAgentSkills": "코딩 에이전트에 Orvia Skill 설치",
             "agentSkill": {
                 "sendFile": "채팅에 파일과 위젯 보내기",
                 "swarm": "Swarm",
@@ -1481,8 +1481,8 @@
                 "computerUse": "컴퓨터 사용"
             },
             "herdrRecaps": "에이전트 채팅으로 돌아오면 지난 내용 요약",
-            "autoSwitchSidebar": "Alma와 Herdr 사이드바 자동 전환",
-            "syncSidebarHost": "Alma와 Herdr의 컴퓨터 전환 동기화",
+            "autoSwitchSidebar": "Orvia와 Herdr 사이드바 자동 전환",
+            "syncSidebarHost": "Orvia와 Herdr의 컴퓨터 전환 동기화",
             "codingAgents": "코딩 에이전트",
             "installAgent": "설치",
             "updateAgent": "업데이트",
@@ -1504,8 +1504,8 @@
             "accountFolder": "쓸 수 없는 폴더예요. 이 계정만 쓰는 폴더의 전체 경로를 입력하세요.",
             "use": {
                 "title": "사용",
-                "both": "Alma와 Herdr",
-                "almaOnly": "Alma만",
+                "both": "Orvia와 Herdr",
+                "almaOnly": "Orvia만",
                 "herdrOnly": "Herdr만"
             },
             "confirmThreadDelete": "채팅을 삭제하기 전에 확인",
@@ -1581,7 +1581,7 @@
             "claudeCode": "Claude Code",
             "claudeCodeDesc": "로컬에 설치된 Claude Code CLI를 직접 써요.",
             "builtin": "내장",
-            "builtinDesc": "현재 채팅 모델로 Alma의 기본 제공 subagent를 써요.",
+            "builtinDesc": "현재 채팅 모델로 Orvia의 기본 제공 subagent를 써요.",
             "acpProviderGroup": "ACP Provider",
             "acpProviderDesc": "Codex CLI나 Gemini CLI처럼 설정된 ACP provider를 써요.",
             "manageProviders": "Provider 관리",
@@ -1593,9 +1593,9 @@
         "agents": {
             "title": "에이전트",
             "tagline": "의도를 담은 위임",
-            "description": "Alma에서 쓸 전문 에이전트 명부를 만드세요. 이 관리형 에이전트는 기본 subagent 유형보다 위에 있어서, subagent가 더 명확한 브리프와 실행 범위로 디자이너, 프로덕트 매니저, 개발자, 리서처, 운영자에게 작업을 넘길 수 있어요.",
+            "description": "Orvia에서 쓸 전문 에이전트 명부를 만드세요. 이 관리형 에이전트는 기본 subagent 유형보다 위에 있어서, subagent가 더 명확한 브리프와 실행 범위로 디자이너, 프로덕트 매니저, 개발자, 리서처, 운영자에게 작업을 넘길 수 있어요.",
             "enabled": "에이전트 팀 사용",
-            "enabledDesc": "알맞은 작업은 Alma가 아래 에이전트에게 맡겨요.",
+            "enabledDesc": "알맞은 작업은 Orvia가 아래 에이전트에게 맡겨요.",
             "allowDelegation": "에이전트끼리 작업을 넘길 수 있음",
             "subagentFast": "Subagent용 Fast",
             "subagentFastDesc": "Fast 등급이 있는 모델에 적용돼요. 플랜 한도를 더 빨리 써요.",
@@ -1694,12 +1694,12 @@
                     "desc": "여러 단계로 이루어진 작업의 아키텍처와 출시를 계획해요."
                 },
                 "alma-guide": {
-                    "label": "Alma 가이드",
-                    "desc": "Alma의 사용법과 기능을 문서 중심으로 알려 줘요."
+                    "label": "Orvia 가이드",
+                    "desc": "Orvia의 사용법과 기능을 문서 중심으로 알려 줘요."
                 },
                 "alma-operator": {
                     "label": "운영자",
-                    "desc": "Alma API로 런타임을 설정하고 provider를 관리해요."
+                    "desc": "Orvia API로 런타임을 설정하고 provider를 관리해요."
                 },
                 "coder": {
                     "label": "코더",
@@ -1727,7 +1727,7 @@
                 "none": "아직 대화가 없습니다"
             },
             "bot": "{{name}} 봇",
-            "botDesc": "{{name}}에서 Alma와 대화",
+            "botDesc": "{{name}}에서 Orvia와 대화",
             "access": "응답할 대상",
             "model": "모델",
             "selectModel": "모델 선택…",
@@ -1740,7 +1740,7 @@
             "proxyEndpoints": {
                 "title": "API 프록시 Endpoint",
                 "advanced": "고급",
-                "description": "Alma는 {{providerName}}용 API 프록시 endpoint를 제공해요. 이 endpoint는 API request를 Chat Completions 형식으로 변환해 여러 AI 툴과 호환되게 해요.",
+                "description": "Orvia는 {{providerName}}용 API 프록시 endpoint를 제공해요. 이 endpoint는 API request를 Chat Completions 형식으로 변환해 여러 AI 툴과 호환되게 해요.",
                 "responsesApi": {
                     "title": "OpenAI Responses 프록시",
                     "tooltip": "OpenAI Responses API request를 Chat Completions API로 변환해요",
@@ -1774,7 +1774,7 @@
             "singleDollarTextMath": "단일 달러 기호 수식 렌더링",
             "infographicEnabled": "인포그래픽 시각화 활성화",
             "companionEnabled": "컴패니언 페르소나",
-            "sidebarAlmaCard": "사이드바 상단의 Alma 카드",
+            "sidebarAlmaCard": "사이드바 상단의 Orvia 카드",
             "autoCollapseReasoning": "Thinking 접기",
             "autoSettle": {
                 "title": "활동 없는 채팅을 완료로 표시",
@@ -1900,7 +1900,7 @@
             "useSystemCaret": "시스템 커서 사용",
             "useSystemCaretDesc": "입력 영역에서 애니메이션 커서 대신 시스템 기본 커서를 써요",
             "sidebarSwitcherTrack": "사이드바 전환 버튼 배경",
-            "sidebarMergeAgents": "Alma 사이드바에 Herdr 에이전트 표시",
+            "sidebarMergeAgents": "Orvia 사이드바에 Herdr 에이전트 표시",
             "foldLeadThreads": "Lead의 채팅을 Lead 아래에 접기",
             "botDMChatView": "봇 DM을 채팅 화면으로 보기",
             "projectRecentLimit": "프로젝트별 최근 채팅 수",
@@ -2015,16 +2015,16 @@
             "xiaohongshuWarning": "Xiaohongshu 검색을 쓰면 계정이 정지될 수 있어요. 위험을 감수하고 사용하세요",
             "deepseekNote": "DeepSeek 제공자의 키를 쓰며 요청마다 요금이 부과됩니다. 제공자가 없으면 Google을 씁니다.",
             "mcp": "MCP 서버",
-            "mcpNote": "이 서버의 도구로 검색하고 페이지를 읽습니다. 실패하면 Alma가 직접 합니다.",
+            "mcpNote": "이 서버의 도구로 검색하고 페이지를 읽습니다. 실패하면 Orvia가 직접 합니다.",
             "proxy": "검색 프록시",
-            "proxyDesc": "Alma의 자체 검색과 읽는 페이지에 씁니다. 비워 두면 네트워크의 프록시를 씁니다.",
+            "proxyDesc": "Orvia의 자체 검색과 읽는 페이지에 씁니다. 비워 두면 네트워크의 프록시를 씁니다.",
             "mcpNone": "웹 검색 도구가 있는 연결된 MCP 서버가 없습니다.",
             "googleSettings": "Google 설정",
             "googleSettingsDesc": "언어, 지역, 세이프서치.",
             "openGoogleSettings": "열기…",
             "openXiaohongshuSettings": "로그인…",
             "webFetchBrowser": "다른 사이트",
-            "webFetchBrowserDesc": "로그인이 필요한 페이지를 Alma가 읽을 수 있습니다.",
+            "webFetchBrowserDesc": "로그인이 필요한 페이지를 Orvia가 읽을 수 있습니다.",
             "openWebFetchBrowser": "로그인…",
             "cookieManagement": "샤오홍슈 쿠키",
             "cookieManagementDesc": "클립보드를 통해 Cookie-Editor 확장 프로그램 형식으로 옮깁니다.",
@@ -2048,13 +2048,13 @@
             "deviceNameHint": "휴대폰에 표시되는 이 컴퓨터의 이름이에요.",
             "tailnetAddress": "가상 네트워크 주소",
             "tailnetAddressPlaceholder": "예: 100.101.7.3",
-            "tailnetAddressHint": "Tailscale, EasyTier, ZeroTier, WireGuard 주소예요. Loon이나 Surge 안에서 Tailscale을 쓸 때처럼 Alma가 찾지 못할 때만 입력하세요.",
+            "tailnetAddressHint": "Tailscale, EasyTier, ZeroTier, WireGuard 주소예요. Loon이나 Surge 안에서 Tailscale을 쓸 때처럼 Orvia가 찾지 못할 때만 입력하세요.",
             "useThisRelay": "이 Relay 사용",
             "selfHostedHint": "바꾼 뒤에는 휴대폰을 다시 페어링하세요.",
             "selfHostedTitle": "직접 호스팅한 Relay",
             "selfHostedCardDesc": "지연이 적고 모든 것을 직접 관리할 수 있어요.",
-            "setupWithAlma": "Alma로 설정하기",
-            "setupWithAlmaPrompt": "relay-setup skill을 써서 내 Alma Relay 서버를 배포하고 설정하도록 도와줘.",
+            "setupWithAlma": "Orvia로 설정하기",
+            "setupWithAlmaPrompt": "relay-setup skill을 써서 내 Orvia Relay 서버를 배포하고 설정하도록 도와줘.",
             "replaced": "같은 페어링을 쓰는 그 컴퓨터가 지금 휴대폰에 연결돼 있어요. 이 컴퓨터를 그 백업으로 설정했다면 고급에서 페어링 링크를 다시 생성하세요.",
             "reconnect": "이 Mac 사용",
             "reconnectComputer": "이 컴퓨터 사용",
@@ -2066,7 +2066,7 @@
                 "remove": "휴대폰 제거",
                 "removeTitle": "\"{{name}}\" 휴대폰을 제거할까요?",
                 "removeDescription": "이 휴대폰은 더 이상 이 컴퓨터에 접근할 수 없고 알림도 받지 않아요. 다시 사용하려면 이 페이지의 페어링 코드를 스캔하세요.",
-                "removeDescriptionLegacy": "이 휴대폰은 더 이상 이 컴퓨터의 알림을 받지 않아요. 이전 버전의 Alma를 쓰고 있어 이 휴대폰만 따로 로그아웃할 수 없어요. 휴대폰에서 Alma를 업데이트하거나, 연결 코드를 다시 생성해 페어링된 모든 휴대폰의 연결을 끊으세요.",
+                "removeDescriptionLegacy": "이 휴대폰은 더 이상 이 컴퓨터의 알림을 받지 않아요. 이전 버전의 Orvia를 쓰고 있어 이 휴대폰만 따로 로그아웃할 수 없어요. 휴대폰에서 Orvia를 업데이트하거나, 연결 코드를 다시 생성해 페어링된 모든 휴대폰의 연결을 끊으세요.",
                 "removeConfirm": "제거",
                 "title": "휴대폰",
                 "pair": "휴대폰 페어링",
@@ -2077,7 +2077,7 @@
                 "connecting": "연결하고 있어요…",
                 "connected": "연결됨",
                 "error": "오류",
-                "replaced": "다른 Alma로 넘어감"
+                "replaced": "다른 Orvia로 넘어감"
             },
             "pairTitle": "휴대폰 페어링",
             "regenerate": "다시 생성",
@@ -2090,27 +2090,27 @@
             "unlockUpdate": "업데이트",
             "relockTitle": "휴대폰 연결이 끝나면 컴퓨터 다시 잠그기",
             "keepAwakeTitle": "휴대폰에서 쓸 수 있도록 이 컴퓨터를 깨어 있는 상태로 유지",
-            "unlockMissing": "설치된 Alma에 alma-screen.exe가 없어요. alma.now에서 Alma를 다시 설치하세요.",
+            "unlockMissing": "설치된 Orvia에 alma-screen.exe가 없어요. alma.now에서 Orvia를 다시 설치하세요.",
             "windowsFirewallStillBlocked": "규칙을 추가했지만 Windows가 여전히 포트를 차단하고 있어요. 다른 방화벽 소프트웨어를 확인하세요.",
-            "secretHint": "이 링크가 있으면 누구나 이 Alma를 쓸 수 있어요.",
+            "secretHint": "이 링크가 있으면 누구나 이 Orvia를 쓸 수 있어요.",
             "e2eTitle": "종단 간 암호화",
             "e2eDescription": "Relay에는 암호문만 보여요. 바꾸면 휴대폰을 다시 페어링해야 해요.",
             "tokenPlaceholder": "Relay 토큰",
             "saveToken": "저장",
-            "getToken": "Alma 계정에서 토큰 받기",
+            "getToken": "Orvia 계정에서 토큰 받기",
             "tokenRequired": "relay에 유효한 계정 토큰이 필요해요. 다시 연결하려면 로그인하세요.",
-            "account": "Alma 계정",
-            "accountHint": "한 번만 로그인하면 Alma의 무료 Relay를 쓸 수 있어요.",
+            "account": "Orvia 계정",
+            "accountHint": "한 번만 로그인하면 Orvia의 무료 Relay를 쓸 수 있어요.",
             "signInGoogle": "Google로 로그인",
             "reSignIn": "다시 로그인",
             "signOut": "로그아웃",
             "manualToken": "토큰 붙여넣기",
-            "stepInstall": "휴대폰에 Alma 설치",
+            "stepInstall": "휴대폰에 Orvia 설치",
             "stepScan": "휴대폰 카메라로 코드 스캔",
-            "stepScanHint": "Alma가 열리고 이 컴퓨터에 연결돼요.",
+            "stepScanHint": "Orvia가 열리고 이 컴퓨터에 연결돼요.",
             "stepScanHintE2E": "코드에 키가 들어 있어요. 본인 휴대폰에만 보여 주세요.",
-            "appQrIOS": "스캔해서 iPhone용 Alma 설치",
-            "appQrAndroid": "스캔해서 Android용 Alma 다운로드",
+            "appQrIOS": "스캔해서 iPhone용 Orvia 설치",
+            "appQrAndroid": "스캔해서 Android용 Orvia 다운로드",
             "showPairingCode": "페어링 코드 표시",
             "pairingLink": "페어링 링크",
             "probe": {
@@ -2130,7 +2130,7 @@
                 "hintSlowTunnel": "이 컴퓨터에서 보낸 메시지가 relay에 갔다가 돌아오는 데 {{ms}} 걸려요. 위의 연결 시간보다 훨씬 길다면 relay의 회선이 포화된 것이고, 보통 대역폭이 원인이에요.",
                 "hintBandwidth": "모든 구간이 빠르게 응답해요. 그래도 사진과 원격 데스크톱이 느리다면 relay의 대역폭이 원인일 가능성이 커요. 최대 대역폭이 더 높은 트래픽 과금제 서버를 쓰면 나아져요.",
                 "push": "휴대폰 알림",
-                "pushMissing": "이 relay에는 푸시 키가 없어서 휴대폰에 알림을 보낼 수 없어요. 공식 Alma 앱에는 Alma relay로만 알림을 보낼 수 있어요.",
+                "pushMissing": "이 relay에는 푸시 키가 없어서 휴대폰에 알림을 보낼 수 없어요. 공식 Orvia 앱에는 Orvia relay로만 알림을 보낼 수 있어요.",
                 "turn": "TURN (원격 화면)",
                 "turnMissing": "이 relay는 TURN 서버를 제공하지 않아요. 휴대폰이 이 컴퓨터에 직접 연결할 수 없는 네트워크에서는 원격 화면이 연결되지 않을 수 있어요.",
                 "ready": "사용 가능",
@@ -2138,7 +2138,7 @@
                 "failed": "실패"
             },
             "removeKey": "제거",
-            "switchTitle": "휴대폰에서 Alma 사용",
+            "switchTitle": "휴대폰에서 Orvia 사용",
             "replacedTitle": "다른 컴퓨터가 이어받았어요",
             "signedIn": "로그인됨",
             "connection": "연결",
@@ -2152,9 +2152,9 @@
         "permissions": {
             "title": "권한",
             "heading": "시스템 권한",
-            "intro": "이 Mac에서 Alma가 볼 수 있는 항목이에요. 언제든지 시스템 설정에서 하나씩 바꿀 수 있어요.",
-            "onboardingIntro": "Alma가 제대로 작동하려면 시스템 권한이 몇 가지 필요해요. 지금 허용해도 되고, 나중에 설정에서 허용해도 돼요.",
-            "local": "모든 데이터는 이 컴퓨터에만 남아요. Alma는 지금 받은 질문에 답하는 데 필요한 것만 읽어요.",
+            "intro": "이 Mac에서 Orvia가 볼 수 있는 항목이에요. 언제든지 시스템 설정에서 하나씩 바꿀 수 있어요.",
+            "onboardingIntro": "Orvia가 제대로 작동하려면 시스템 권한이 몇 가지 필요해요. 지금 허용해도 되고, 나중에 설정에서 허용해도 돼요.",
+            "local": "모든 데이터는 이 컴퓨터에만 남아요. Orvia는 지금 받은 질문에 답하는 데 필요한 것만 읽어요.",
             "activityRecorderHint": "백그라운드에서 화면을 기록하고 채팅 모델로 분석해요. 여기서나 나중에 설정에서 켜기 전까지는 꺼져 있어요.",
             "checking": "권한을 확인하는 중…",
             "unknown": "권한 상태를 확인할 수 없어요.",
@@ -2164,7 +2164,7 @@
             "continue": "계속",
             "back": "뒤로",
             "toastTitle": "권한을 허용했어요",
-            "toastDesc": "이제 Alma가 포커스된 창을 읽고 화면 내용을 캡처할 수 있어요.",
+            "toastDesc": "이제 Orvia가 포커스된 창을 읽고 화면 내용을 캡처할 수 있어요.",
             "items": {
                 "accessibility": {
                     "label": "손쉬운 사용",
@@ -2172,7 +2172,7 @@
                 },
                 "screen_recording": {
                     "label": "화면 기록",
-                    "description": "페이지나 앱 화면을 보는 도구를 위해 Alma가 화면을 캡처해요"
+                    "description": "페이지나 앱 화면을 보는 도구를 위해 Orvia가 화면을 캡처해요"
                 }
             }
         },
@@ -2290,7 +2290,7 @@
             "saved": "절감",
             "reduction": "감소율",
             "noData": "아직 절감 기록이 없어요",
-            "noDataDesc": "Alma가 명령을 실행하면 여기에 표시돼요.",
+            "noDataDesc": "Orvia가 명령을 실행하면 여기에 표시돼요.",
             "ptcTitle": "스크립트에서 처리한 도구 결과",
             "ptcRuns": "실행한 스크립트",
             "ptcToolCalls": "툴콜",
@@ -2325,7 +2325,7 @@
             },
             "switchSidebar": {
                 "label": "사이드바 전환",
-                "description": "사이드바를 Alma와 Herdr 사이에서 전환해요"
+                "description": "사이드바를 Orvia와 Herdr 사이에서 전환해요"
             },
             "toggleWhisper": {
                 "label": "음성 입력 시작/중지",
@@ -2401,7 +2401,7 @@
             },
             "newWindow": {
                 "label": "새 창",
-                "description": "새 채팅이 열린 Alma 창을 하나 더 열어요"
+                "description": "새 채팅이 열린 Orvia 창을 하나 더 열어요"
             },
             "newLocalChat": {
                 "label": "새 로컬 채팅",
@@ -2599,7 +2599,7 @@
             "noThemesFound": "검색과 일치하는 테마가 없어요.",
             "createTheme": "테마 만들기",
             "createWithAI": "AI로 만들기",
-            "createWithAIPrompt": "theme-creator skill을 사용해서 사용자 지정 Alma 테마를 만드는 과정을 단계별로 안내해 줘.",
+            "createWithAIPrompt": "theme-creator skill을 사용해서 사용자 지정 Orvia 테마를 만드는 과정을 단계별로 안내해 줘.",
             "win98Trail": "창 드래그 잔상"
         },
         "themeEditor": {
@@ -2754,7 +2754,7 @@
         "hooks": {
             "title": "Hook",
             "noHooks": "아직 hook이 없어요",
-            "noHooksHint": "hook은 Alma에서 어떤 일이 생길 때 셸 명령을 실행해요",
+            "noHooksHint": "hook은 Orvia에서 어떤 일이 생길 때 셸 명령을 실행해요",
             "addHookEvent": "이벤트 추가",
             "addRule": "규칙 추가",
             "addCommand": "명령 추가",
@@ -2837,7 +2837,7 @@
             "minutesAgo": "{{n}}분 전",
             "hoursAgo": "{{n}}시간 전",
             "daysAgo": "{{n}}일 전",
-            "helperNotFound": "헬퍼를 찾을 수 없어요. Alma를 다시 설치하세요.",
+            "helperNotFound": "헬퍼를 찾을 수 없어요. Orvia를 다시 설치하세요.",
             "helperAlive": "✓ 헬퍼 v{{version}} 실행 중 (가동 시간 {{uptime}}초)",
             "axGranted": "✓ 손쉬운 사용 권한 허용됨",
             "axMissing": "✗ 손쉬운 사용 권한 없음",
@@ -2845,7 +2845,7 @@
             "srMissing": "✗ 화면 기록 권한 없음",
             "title": "Computer Use",
             "helperSection": "헬퍼",
-            "helperPathMissing": "이 Alma에는 helper가 없습니다. 다시 설치하거나 `pnpm build:computer-use`로 빌드하세요.",
+            "helperPathMissing": "이 Orvia에는 helper가 없습니다. 다시 설치하거나 `pnpm build:computer-use`로 빌드하세요.",
             "accessibility": "손쉬운 사용",
             "screenRecording": "화면 기록",
             "focusGuardBody": "포커스 보호가 꺼져 있어 작업 중 앱이 앞으로 나올 수 있습니다. 손쉬운 사용을 다시 허용한 뒤 테스트하세요.",
@@ -2855,13 +2855,13 @@
             "actionLogTitle": "작업 기록 남기기",
             "actionLogDesc": "디버깅용이며 이 Mac에만 저장됩니다.",
             "pipTitle": "PIP",
-            "pipDesc": "Alma가 작업하는 동안 화면을 작게 띄워 보여 줍니다.",
+            "pipDesc": "Orvia가 작업하는 동안 화면을 작게 띄워 보여 줍니다.",
             "approvedApps": "승인된 앱",
-            "noApprovedApps": "Alma가 사용한 앱이 여기에 표시됩니다.",
+            "noApprovedApps": "Orvia가 사용한 앱이 여기에 표시됩니다.",
             "usedLast": "{{count}}회 사용 · 마지막: {{last}}",
             "revoke": "철회",
             "revokeTitle": "승인을 철회할까요?",
-            "revokeDesc1": "다시 승인할 때까지 Alma가 ",
+            "revokeDesc1": "다시 승인할 때까지 Orvia가 ",
             "revokeDesc2": " 앱을 조작할 수 없어요.",
             "helperDesc": "지금 쓰는 앱을 방해하지 않고 Mac 앱을 백그라운드에서 조작합니다.",
             "helperRunning": "실행 중 · v{{version}}",
@@ -2980,7 +2980,7 @@
             "testIt": "시험해 보기",
             "testItDesc": "단축키 없이 지금 맨 앞 창을 캡처합니다.",
             "captureNow": "지금 캡처",
-            "hotkeyDesc": "맨 앞 창을 Alma에 보여 줍니다.",
+            "hotkeyDesc": "맨 앞 창을 Orvia에 보여 줍니다.",
             "hotkeyHow": "{{what}} {{how}}",
             "unsupportedTitle": "권한 필요",
             "openComputerUse": "Computer Use 열기"
@@ -3150,13 +3150,13 @@
             "feishuIdPlaceholder": "예: ou_xxxxx",
             "usernamePlaceholder": "예: someone",
             "profileContent": "소개",
-            "profileContentPlaceholder": "Alma가 알아야 할 내용 (마크다운)",
+            "profileContentPlaceholder": "Orvia가 알아야 할 내용 (마크다운)",
             "avatar": "아바타",
             "uploadImage": "이미지 업로드",
             "removeAvatar": "이미지 제거",
             "create": "만들기",
             "save": "저장",
-            "noPeopleHint": "여러 채팅 앱에서 누가 누구인지, Alma가 알아야 할 내용을 적어 두세요",
+            "noPeopleHint": "여러 채팅 앱에서 누가 누구인지, Orvia가 알아야 할 내용을 적어 두세요",
             "feishu": "Feishu"
         },
         "feishuQr": {
@@ -3249,7 +3249,7 @@
             "chatIdPlaceholder": "그룹 ID, 예: cidxxxxx"
         },
         "raft": {
-            "enableDescription": "Alma가 External Agent로 Raft 서버에 들어가 DM과 멘션에 답장해요",
+            "enableDescription": "Orvia가 External Agent로 Raft 서버에 들어가 DM과 멘션에 답장해요",
             "credential": "에이전트 자격 증명",
             "credentialHintBefore": "서버에서 External Agent를 만드세요:",
             "connecting": "연결 중…",
@@ -3341,7 +3341,7 @@
         "providersUi": {
             "remoteSignIn": {
                 "title": "{{name}} 로그인",
-                "description": "Alma가 브라우저가 없는 서버에서 실행 중이라, 지금 쓰는 이 컴퓨터에서 로그인해요.",
+                "description": "Orvia가 브라우저가 없는 서버에서 실행 중이라, 지금 쓰는 이 컴퓨터에서 로그인해요.",
                 "openStep": "로그인 페이지를 열고 로그인하세요",
                 "openButton": "로그인 페이지 열기",
                 "copyLink": "링크 복사",
@@ -3349,7 +3349,7 @@
                 "pasteStep": "이동한 페이지의 주소를 붙여넣으세요",
                 "pasteHint": "로그인하면 브라우저가 {{host}} 주소로 이동하고, 연결할 수 없다는 페이지가 나와요. 정상이에요. 주소창에서 그 페이지의 전체 주소를 복사해 여기에 붙여넣으세요.",
                 "finish": "로그인 완료",
-                "waiting": "로그인하면 Alma가 바로 연결돼요."
+                "waiting": "로그인하면 Orvia가 바로 연결돼요."
             },
             "capVision": "비전",
             "capVisionTooltip": "이미지 입력 지원",
@@ -3408,11 +3408,11 @@
             "noneUseAnthropicDirectly": "없음 (claude login으로 Anthropic 직접 사용)",
             "usesProviderKeyClaudeCode": "Claude Code에 이 provider의 API 키와 기본 URL을 써요",
             "runClaudeLoginHint": "`claude login`을 실행해 Anthropic에 직접 인증하세요",
-            "runAgyLoginHint": "터미널에서 `agy`를 한 번 실행하고 Google로 로그인하세요 (Antigravity CLI: https://antigravity.google/cli). Alma가 실행하는 agy-acp 어댑터가 그 로그인을 그대로 써요.",
-            "runAgyAcpLoginHint": "터미널에서 `agy`를 한 번 실행하고 Google로 로그인하세요 (Antigravity CLI 1.5.1+: https://antigravity.google/cli). Alma가 실행하는 `agy acp`가 그 로그인을 그대로 써요.",
-            "runCommandCodeLoginHint": "Command Code API 키를 붙여넣거나, 비워 두고 터미널에서 `cmd login`을 한 번 실행하세요 (npm install -g command-code). Alma는 `commandcode acp`를 실행할 때 키가 있으면 COMMAND_CODE_API_KEY로 전달하고, 없으면 그 로그인을 써요.",
-            "runDshLoginHint": "DeepSeek API 키를 붙여넣거나, 비워 두고 `dsh web` → Settings → Models에서 한 번 로그인하세요 (npm install -g @deepseek-ai/dsh; Node 24.9+). Alma는 `dsh --profile acp`를 실행할 때 키가 있으면 DEEPSEEK_API_KEY로 전달하고, 없으면 그 로그인을 써요. DeepSeek Harness는 개발자 프리뷰예요.",
-            "runCursorLoginHint": "위에 Cursor API 키를 붙여넣거나, Cursor CLI를 설치하고(curl https://cursor.com/install -fsS | bash) 터미널에서 `cursor-agent login`을 한 번 실행하세요. Alma는 그 키나 로그인과 Cursor 플랜으로 `cursor-agent acp`를 실행해요.",
+            "runAgyLoginHint": "터미널에서 `agy`를 한 번 실행하고 Google로 로그인하세요 (Antigravity CLI: https://antigravity.google/cli). Orvia가 실행하는 agy-acp 어댑터가 그 로그인을 그대로 써요.",
+            "runAgyAcpLoginHint": "터미널에서 `agy`를 한 번 실행하고 Google로 로그인하세요 (Antigravity CLI 1.5.1+: https://antigravity.google/cli). Orvia가 실행하는 `agy acp`가 그 로그인을 그대로 써요.",
+            "runCommandCodeLoginHint": "Command Code API 키를 붙여넣거나, 비워 두고 터미널에서 `cmd login`을 한 번 실행하세요 (npm install -g command-code). Orvia는 `commandcode acp`를 실행할 때 키가 있으면 COMMAND_CODE_API_KEY로 전달하고, 없으면 그 로그인을 써요.",
+            "runDshLoginHint": "DeepSeek API 키를 붙여넣거나, 비워 두고 `dsh web` → Settings → Models에서 한 번 로그인하세요 (npm install -g @deepseek-ai/dsh; Node 24.9+). Orvia는 `dsh --profile acp`를 실행할 때 키가 있으면 DEEPSEEK_API_KEY로 전달하고, 없으면 그 로그인을 써요. DeepSeek Harness는 개발자 프리뷰예요.",
+            "runCursorLoginHint": "위에 Cursor API 키를 붙여넣거나, Cursor CLI를 설치하고(curl https://cursor.com/install -fsS | bash) 터미널에서 `cursor-agent login`을 한 번 실행하세요. Orvia는 그 키나 로그인과 Cursor 플랜으로 `cursor-agent acp`를 실행해요.",
             "agyTermsCaveat": "Google FAQ에 따르면 서드파티 툴로 Antigravity를 구동하는 것은 서비스 약관 위반일 수 있어요. 사용에 따른 책임은 사용자에게 있어요.",
             "noCompatibleProvidersAnthropic": "설정된 호환 provider가 없어요. 먼저 아무 provider(Anthropic, OpenAI, DeepSeek, OpenRouter 등)나 추가하세요.",
             "modelMapping": "모델 매핑",
@@ -3471,7 +3471,7 @@
             "keyRoutes": "모델별 API 키",
             "keyRoutesHint": "여기 적은 모델은 각자의 키를 쓰고, 나머지 모델은 모두 위의 API 키를 써요. *를 와일드카드로 쓸 수 있어요. 예: claude-*.",
             "acpEnv": "환경 변수",
-            "acpEnvHint": "한 줄에 하나씩 NAME=value 형식으로 적으세요. 에이전트가 이 변수로 시작하고, Alma가 설정한 값보다 우선해요. 예: CLAUDE_CONFIG_DIR, 또는 래핑한 claude를 쓸 때 CLAUDE_CODE_EXECUTABLE.",
+            "acpEnvHint": "한 줄에 하나씩 NAME=value 형식으로 적으세요. 에이전트가 이 변수로 시작하고, Orvia가 설정한 값보다 우선해요. 예: CLAUDE_CONFIG_DIR, 또는 래핑한 claude를 쓸 때 CLAUDE_CODE_EXECUTABLE.",
             "keyRouteModels": "gpt-4o, claude-*",
             "keyRouteSaved": "저장된 키",
             "addKeyRoute": "키 추가",
@@ -3587,11 +3587,11 @@
             "title": "Git",
             "commitMessageLanguage": "커밋 메시지 언어",
             "defaultRemote": "기본 Git 리모트",
-            "defaultRemoteDesc": "비워 두거나 저장소에 이 리모트가 없으면 Alma가 골라요",
+            "defaultRemoteDesc": "비워 두거나 저장소에 이 리모트가 없으면 Orvia가 골라요",
             "defaultBaseBranch": "기본 기준 브랜치",
             "defaultBaseBranchDesc": "프로젝트에 정한 기준 브랜치가 먼저예요. 지금 체크아웃된 상태에서 시작하려면 HEAD를 입력하세요",
             "branchPrefix": "브랜치 접두사",
-            "branchPrefixDesc": "Alma가 만드는 브랜치 이름에만 붙어요",
+            "branchPrefixDesc": "Orvia가 만드는 브랜치 이름에만 붙어요",
             "pushAfterCommit": "커밋 후 푸시",
             "pushAfterCommitDesc": "데스크톱이나 웹의 Git 패널에서 커밋하면 현재 브랜치를 자동으로 푸시해요. 강제 푸시는 하지 않아요",
             "commitInstructions": "커밋 메시지 지침",
@@ -3599,8 +3599,8 @@
             "instructionsTooLong": "저장되지 않았어요. 지침을 4,000자 이내로 줄여 주세요.",
             "invalidName": "저장되지 않았어요. 100바이트 이내의 올바른 Git 이름을 입력하세요.",
             "invalidPrefix": "저장되지 않았어요. 99바이트 이내의 올바른 브랜치 접두사를 입력하세요.",
-            "poweredByAlma": "Powered by Alma 배지",
-            "poweredByAlmaDesc": "Alma가 쓴 PR 설명, 이슈, 문서 끝에 작은 배지를 붙여요",
+            "poweredByAlma": "Powered by Orvia 배지",
+            "poweredByAlmaDesc": "Orvia가 쓴 PR 설명, 이슈, 문서 끝에 작은 배지를 붙여요",
             "leadFixCI": "실패한 CI를 스레드로 돌려보내기",
             "leadFixCIDesc": "lead 모드에서 PR이 CI를 통과하지 못하면 스레드가 직접 고쳐요. 세 번 시도해도 안 될 때만 물어봐요",
             "snapshotIgnoreMode": "스냅샷 무시 규칙을 적을 곳",
@@ -3646,7 +3646,7 @@
             "dismiss": "무시",
             "heading": "개인 봇",
             "badgeDefault": "기본",
-            "unanswered": "지금 Alma 서버가 봇과 룸에 응답하지 않아요. Alma를 재시작하세요. 그래도 안 되면 최신 버전을 다시 설치하세요.",
+            "unanswered": "지금 Orvia 서버가 봇과 룸에 응답하지 않아요. Orvia를 재시작하세요. 그래도 안 되면 최신 버전을 다시 설치하세요.",
             "tryAgain": "다시 시도",
             "badgeDisabled": "꺼짐",
             "spentBudget": "비용 {{spent}} / {{budget}}",
@@ -3698,7 +3698,7 @@
                 "team": "팀"
             },
             "groupChats": "그룹 채팅",
-            "groupChatsHint": "Alma 팀 채널과 Telegram, Discord, Feishu, Lark, WeChat 그룹에 참여할 수 있어요.",
+            "groupChatsHint": "Orvia 팀 채널과 Telegram, Discord, Feishu, Lark, WeChat 그룹에 참여할 수 있어요.",
             "leave": "나가기",
             "noGroups": "아직 참여한 그룹이 없어요",
             "groupLabelPlaceholder": "선택 사항",
@@ -3822,7 +3822,7 @@
             "enableModels": "설정에서 모델 활성화"
         },
         "heroTitle": "무엇부터 시작할까요?",
-        "heroSubtitle": "아이디어든, 떠오르다 만 생각이든, 붙여넣은 글이든 — 나머지는 Alma가 이어 갈게요.",
+        "heroSubtitle": "아이디어든, 떠오르다 만 생각이든, 붙여넣은 글이든 — 나머지는 Orvia가 이어 갈게요.",
         "inputPlaceholder": "입력해 보세요. 무엇이든 좋아요.",
         "send": "보내기",
         "suggestionsLoading": "분위기를 살피는 중…",
@@ -3872,7 +3872,7 @@
         "copiedToClipboard": "이미지를 클립보드에 복사했어요",
         "exportFailed": "이미지를 내보내지 못했어요",
         "copyFailed": "이미지를 복사하지 못했어요",
-        "generatedBy": "Alma로 만듦"
+        "generatedBy": "Orvia로 만듦"
     },
     "label": {
         "dialog": {
@@ -3951,7 +3951,7 @@
         "uninstall": "설치 제거"
     },
     "phone": {
-        "privacyCurtain": "Alma로 원격 사용 중",
+        "privacyCurtain": "Orvia로 원격 사용 중",
         "privacyCurtainHint": "화면을 표시하려면 Esc를 길게 누르세요",
         "drawer": {
             "pinned": "Pin됨",
@@ -4055,7 +4055,7 @@
             "rename": "이름 변경",
             "regenerateTitle": "제목 다시 만들기",
             "revokeTools": "툴 접근 권한 회수",
-            "makePersonalMain": "Alma의 메인 채팅으로 설정",
+            "makePersonalMain": "Orvia의 메인 채팅으로 설정",
             "copyId": "스레드 ID 복사",
             "archive": "아카이브",
             "archiveSelected": "선택 항목 아카이브",
@@ -4185,10 +4185,10 @@
             "editLabelDesc": "라벨 이름과 색상을 편집하세요.",
             "deleteLabelTitle": "라벨 삭제",
             "deleteLabelDesc": "이 라벨을 삭제할까요? 이 라벨이 붙은 채팅은 삭제되지 않아요.",
-            "autoTagged": "Alma가 할 일로 표시함",
-            "summarize": "Alma에게 이 대화 읽게 하기",
-            "summarizeSelected": "Alma에게 이 대화들 읽게 하기",
-            "summarizeQueued": "큐에 추가했어요 — Alma가 백그라운드에서 읽어요"
+            "autoTagged": "Orvia가 할 일로 표시함",
+            "summarize": "Orvia에게 이 대화 읽게 하기",
+            "summarizeSelected": "Orvia에게 이 대화들 읽게 하기",
+            "summarizeQueued": "큐에 추가했어요 — Orvia가 백그라운드에서 읽어요"
         },
         "project": {
             "uncategorized": "미분류",
@@ -4317,8 +4317,8 @@
         "sourceDraw": "직접 그리기",
         "sourceDrawHint": "드래그하여 원하는 영역을 가리세요. 감지된 영역의 일부도 가릴 수 있어요",
         "regionHintDraw": "드래그하여 원하는 영역을 가리세요 — 감지된 영역은 방해되지 않아요",
-        "hidden": "Alma 창이 숨겨져 있어요 — 창을 표시한 뒤 다시 시도하세요",
-        "minimized": "Alma 창이 최소화되어 있어요 — 창을 복원한 뒤 다시 시도하세요"
+        "hidden": "Orvia 창이 숨겨져 있어요 — 창을 표시한 뒤 다시 시도하세요",
+        "minimized": "Orvia 창이 최소화되어 있어요 — 창을 복원한 뒤 다시 시도하세요"
     },
     "liveCoding": {
         "title": "라이브 코딩",
@@ -4594,8 +4594,8 @@
         "models": "모델",
         "agents": "에이전트",
         "configHint": "편집 방법: alma project config set <id> --json '{…}' (사용자 셸)",
-        "pendingProposal": "Alma가 업데이트를 제안했어요 — 확인하거나 닫으세요 (수락하기 전에는 확정된 카드가 바뀌지 않아요)",
-        "proposalWaiting": "Alma가 이 프로젝트 카드의 업데이트를 제안했어요",
+        "pendingProposal": "Orvia가 업데이트를 제안했어요 — 확인하거나 닫으세요 (수락하기 전에는 확정된 카드가 바뀌지 않아요)",
+        "proposalWaiting": "Orvia가 이 프로젝트 카드의 업데이트를 제안했어요",
         "accept": "수락",
         "dismiss": "무시",
         "proposalAccepted": "제안을 적용했어요",
@@ -4607,7 +4607,7 @@
         "confirmSave": "확인 및 저장",
         "open": "프로젝트 카드",
         "draftIntro": "새 프로젝트인가요? 카드가 아직 비어 있어요.",
-        "draftOpenConsult": "상담에서 Alma에게 초안 맡기기",
+        "draftOpenConsult": "상담에서 Orvia에게 초안 맡기기",
         "changeIcon": "아이콘 변경",
         "searchEmoji": "이모지 검색",
         "useLetterIcon": "대신 글자 사용",
@@ -4655,7 +4655,7 @@
             "paneTitle": "상담 도우미",
             "paneSubtitle": "설명하고 제안해요. 카드 초안은 수락해야만 저장돼요.",
             "emptyIntro": "항목을 어떻게 채울지, 경계가 무슨 뜻인지 묻거나 붙여넣을 문구를 부탁하세요. 상담 도우미는 저장된 카드와 저장하지 않은 초안, 여기에서 고를 수 있는 모든 옵션을 볼 수 있어요.",
-            "emptyIntroNew": "새 프로젝트인가요? 아래에 이 폴더의 용도를 적고 \"카드 초안 작성\"을 누르세요. Alma가 이 대화를 바탕으로 초안을 만들고, 수락하기 전에는 아무것도 저장하지 않아요. 항목을 어떻게 채울지 물어봐도 돼요.",
+            "emptyIntroNew": "새 프로젝트인가요? 아래에 이 폴더의 용도를 적고 \"카드 초안 작성\"을 누르세요. Orvia가 이 대화를 바탕으로 초안을 만들고, 수락하기 전에는 아무것도 저장하지 않아요. 항목을 어떻게 채울지 물어봐도 돼요.",
             "draft": "카드 초안 작성",
             "draftTitle": "이 상담과 composer의 내용을 카드 초안으로 만들어요. 초안은 대기 중인 제안으로 표시되고, 수락하기 전에는 아무것도 저장되지 않아요.",
             "starter1": "프로젝트 소개와 현재 초점은 어떻게 쓰면 좋을까요?",
@@ -4718,15 +4718,15 @@
         "openPath": {
             "missing": "경로를 찾을 수 없어요: {{path}}",
             "unreadable": "경로를 읽을 수 없어요: {{path}}",
-            "failed": "Alma에서 열지 못했어요: {{error}}"
+            "failed": "Orvia에서 열지 못했어요: {{error}}"
         },
         "deleteConfirm": "이 프로젝트를 삭제할까요? 채팅은 삭제되지 않고 프로젝트와 함께 숨겨지며, 이 폴더를 다시 프로젝트로 추가하면 돌아와요. 프로젝트 폴더는 건드리지 않아요.",
         "deleteFailed": "프로젝트를 삭제하지 못했어요",
         "deleteKeepThreads": {
             "menu": "프로젝트 삭제…",
             "title": "\"{{name}}\" 프로젝트를 삭제할까요?",
-            "description": "Alma에서 프로젝트만 제거해요. 프로젝트 폴더는 삭제되지 않아요.",
-            "descriptionWithThreads": "Alma에서 프로젝트만 제거해요. 채팅 {{count}}개는 삭제되지 않고 프로젝트와 함께 숨겨지며, 이 폴더를 다시 프로젝트로 추가하면 돌아와요. 프로젝트 폴더는 삭제되지 않아요.",
+            "description": "Orvia에서 프로젝트만 제거해요. 프로젝트 폴더는 삭제되지 않아요.",
+            "descriptionWithThreads": "Orvia에서 프로젝트만 제거해요. 채팅 {{count}}개는 삭제되지 않고 프로젝트와 함께 숨겨지며, 이 폴더를 다시 프로젝트로 추가하면 돌아와요. 프로젝트 폴더는 삭제되지 않아요.",
             "confirm": "프로젝트 삭제"
         },
         "deleteDefaultForbidden": "기본 프로젝트는 삭제할 수 없어요.",
@@ -4772,7 +4772,7 @@
             "saving": "저장하는 중…"
         },
         "autoWorktreeBaseBranch": "기준 브랜치",
-        "autoWorktreeBaseBranchDescription": "브랜치 이름이나 HEAD(프로젝트의 현재 체크아웃)를 입력하세요. 비워 두면 고급의 기본 기준 브랜치를 쓰고, 없으면 Alma가 골라요.",
+        "autoWorktreeBaseBranchDescription": "브랜치 이름이나 HEAD(프로젝트의 현재 체크아웃)를 입력하세요. 비워 두면 고급의 기본 기준 브랜치를 쓰고, 없으면 Orvia가 골라요.",
         "refresh": "새로 고침",
         "worktrees": "워크트리"
     },
@@ -5465,7 +5465,7 @@
         "importedCookies": "{{app}}에서 쿠키 {{n}}개를 가져왔어요",
         "importedCookiesDesc": "로그인이 적용되도록 미리 보기를 새로 고치고 있어요.",
         "importProfileFailed": "브라우저 프로필을 가져오지 못했어요",
-        "browserDesktopOnly": "인앱 브라우저는 Alma 데스크톱 앱에서만 쓸 수 있어요.",
+        "browserDesktopOnly": "인앱 브라우저는 Orvia 데스크톱 앱에서만 쓸 수 있어요.",
         "openInNewTab": "새 탭에서 {{url}} 열기",
         "openInLocalBrowser": "이 컴퓨터의 브라우저에서 {{url}} 열기",
         "openThroughRemote": "원격 컴퓨터를 거쳐 {{url}} 열기",
@@ -5806,7 +5806,7 @@
         "entryTitle": "공식 지원",
         "entryDescription": "내 모델로 답합니다. 도구가 없어 파일을 건드릴 수 없습니다.",
         "entryButton": "채팅 시작",
-        "title": "Alma 공식 지원",
+        "title": "Orvia 공식 지원",
         "subtitle": "툴도, 파일 접근도, 인증 정보도 없어요. 대화 내용과 관계없이 이 컴퓨터에서 강제해요.",
         "greeting": "설치, 모델 설정, 기능, 문제 해결 등 어떤 문제인지 설명해 주세요. 공유하는 증거는 항상 먼저 미리 보고 확인할 수 있어요.",
         "offlineNoModel": "오프라인 진단 모드: 쓸 수 있는 모델이 설정되어 있지 않아 로컬 규칙 엔진이 답변해요. 바로 \"모델이 안 돼요\" 같은 상황을 위해 만들었어요.",
@@ -5933,7 +5933,7 @@
         "pinHint": "탭을 계속 열어 둬요. 이후 메시지에 이 객체를 첨부하지는 않아요.",
         "thread": {
             "you": "사용자",
-            "assistant": "Alma",
+            "assistant": "Orvia",
             "messages": "메시지 {{count}}개",
             "earlier": "이전 메시지 {{count}}개는 표시하지 않음"
         }
@@ -5946,7 +5946,7 @@
         "bannerLink": "이미 있는 프로젝트의 일부처럼 보여요",
         "viewDraft": "초안 보기",
         "name": "프로젝트 이름",
-        "understanding": "Alma가 이해한 내용",
+        "understanding": "Orvia가 이해한 내용",
         "focus": "현재 상황",
         "threads": "포함된 채팅",
         "remove": "관련 없음",
@@ -5955,7 +5955,7 @@
         "location": "저장 위치",
         "choose": "선택…",
         "noMigration": "이 채팅들을 프로젝트에 연결하기만 해요. 아무것도 옮기거나 복사하지 않아요. 이미 만든 파일은 제자리에 있고, 이 채팅들의 새 작업은 프로젝트 폴더를 써요.",
-        "feedbackIntro": "잘못된 부분이 있나요? 편하게 말해 주면 Alma가 초안을 다시 써요. 카드를 직접 고치지 않아도 돼요.",
+        "feedbackIntro": "잘못된 부분이 있나요? 편하게 말해 주면 Orvia가 초안을 다시 써요. 카드를 직접 고치지 않아도 돼요.",
         "feedbackPlaceholder": "예: 이 둘은 같은 일이 아니에요 / 진짜 목표가 빠졌어요",
         "revise": "초안 다시 쓰기",
         "revising": "초안 다시 쓰는 중…",
@@ -5967,7 +5967,7 @@
     "threadBrief": {
         "settings": {
             "title": "대화 요약",
-            "description": "대화가 잠시 멈추면 Alma가 무슨 이야기였는지 백그라운드에서 짧게 요약해요. 이 요약을 바탕으로 채팅에 할 일 태그를 달고, 여러 채팅이 하나의 프로젝트가 된 것을 알아차려요.",
+            "description": "대화가 잠시 멈추면 Orvia가 무슨 이야기였는지 백그라운드에서 짧게 요약해요. 이 요약을 바탕으로 채팅에 할 일 태그를 달고, 여러 채팅이 하나의 프로젝트가 된 것을 알아차려요.",
             "reset": "초기화",
             "enabled": "백그라운드에서 대화 요약",
             "enabledHint": "새 대화가 충분히 길어질 때마다 소형 모델을 한 번 호출합니다.",
@@ -5981,7 +5981,7 @@
             "cluster": "수렴",
             "clusterThreads": "프로젝트 제안 전 대화 수",
             "clusterSpread": "대화가 걸쳐야 하는 일수",
-            "clusterHint": "얼마나 반복되어야 Alma가 프로젝트로 볼지 정해요. 키워드가 같다는 것만으로는 절대 충분하지 않아요.",
+            "clusterHint": "얼마나 반복되어야 Orvia가 프로젝트로 볼지 정해요. 키워드가 같다는 것만으로는 절대 충분하지 않아요.",
             "limits": "요약 조건"
         }
     },
@@ -6018,12 +6018,12 @@
             "startHosting": "호스팅 시작",
             "someone": "누군가",
             "today": "오늘",
-            "almaAnswering": "Alma가 답변하는 중",
+            "almaAnswering": "Orvia가 답변하는 중",
             "connectingRelay": "Relay에 연결 중…"
         },
         "landing": {
             "title": "팀",
-            "intro": "여러 Alma가 함께 쓰는 채널이에요. 여기에 게시한 내용만 공유되고, 내 채팅은 이 컴퓨터를 절대 벗어나지 않아요.",
+            "intro": "여러 Orvia가 함께 쓰는 채널이에요. 여기에 게시한 내용만 공유되고, 내 채팅은 이 컴퓨터를 절대 벗어나지 않아요.",
             "joinWithLink": "링크로 참여",
             "hostTeam": "팀 호스팅",
             "yourName": "이름",
@@ -6064,18 +6064,18 @@
             "mentionCandidates": "멘션 후보",
             "replyingTo": "<name>{{name}}</name>에게 답장",
             "cancelReply": "답장 취소",
-            "draftedByAlma": "내 Alma가 쓴 초안이에요. 그대로 게시하거나, 편집하거나,",
+            "draftedByAlma": "내 Orvia가 쓴 초안이에요. 그대로 게시하거나, 편집하거나,",
             "discard": "버리기",
             "uploading": "업로드 중",
             "removeAttachment": "{{name}} 제거",
             "placeholderWithImages": "메시지를 추가하거나 그대로 보내세요",
             "placeholder": "{{channel}}에 메시지 보내기",
-            "silentHint": "운영자가 팀 Alma를 무응답으로 설정했어요",
-            "silent": "여기서는 Alma가 답변하지 않아요",
-            "askOnHint": "팀 Alma가 이 게시물에 답변해요",
+            "silentHint": "운영자가 팀 Orvia를 무응답으로 설정했어요",
+            "silent": "여기서는 Orvia가 답변하지 않아요",
+            "askOnHint": "팀 Orvia가 이 게시물에 답변해요",
             "askOffHint": "@alma가 들어 있지 않으면 사람들만 이 게시물을 봐요",
-            "almaWillAnswer": "Alma가 답변해요",
-            "askAlma": "Alma에게 묻기",
+            "almaWillAnswer": "Orvia가 답변해요",
+            "askAlma": "Orvia에게 묻기",
             "addImage": "이미지 추가",
             "addImageHint": "이미지 추가 — 붙여넣거나 끌어다 놓아도 돼요",
             "post": "게시"
@@ -6094,7 +6094,7 @@
             "clearNickname": "별명 지우기"
         },
         "invite": {
-            "relayOffHint": "초대 링크는 Alma relay를 거쳐서 어디서나 열려요.",
+            "relayOffHint": "초대 링크는 Orvia relay를 거쳐서 어디서나 열려요.",
             "turnOnRelay": "Relay 켜기",
             "signInHint": "한 번 로그인하면 이 호스트를 relay로 공개할 수 있어요.",
             "relayError": "Relay: {{error}}",
@@ -6115,7 +6115,7 @@
             "replyToThis": "여기에 답장",
             "usedTools_one": "툴 {{count}}개 사용",
             "usedTools_other": "툴 {{count}}개 사용",
-            "almaAnsweringEllipsis": "Alma가 답변하는 중…",
+            "almaAnsweringEllipsis": "Orvia가 답변하는 중…",
             "imageN": "이미지 {{n}}",
             "reply": "답장",
             "replyLower": "답장"
@@ -6207,7 +6207,7 @@
                     "help": "@alma나 아래 주제가 들어간 글"
                 }
             },
-            "teamAlma": "팀 Alma",
+            "teamAlma": "팀 Orvia",
             "teamAlmaHint": "내 컴퓨터에서는 제한이 없어요",
             "defaultModel": "기본 모델",
             "defaultModelAutomatic": "자동",
@@ -6377,7 +6377,7 @@
         },
         "add": {
             "title": "컴퓨터 추가",
-            "description": "그 컴퓨터의 Alma에서 설정 › 원격 접속 › 고급에 있는 페어링 링크를 붙여넣거나, SSH로 접속할 수 있는 컴퓨터를 입력하세요.",
+            "description": "그 컴퓨터의 Orvia에서 설정 › 원격 접속 › 고급에 있는 페어링 링크를 붙여넣거나, SSH로 접속할 수 있는 컴퓨터를 입력하세요.",
             "link": "페어링 링크 또는 SSH 호스트",
             "name": "이름",
             "optional": "선택",
@@ -6386,8 +6386,8 @@
             "linkPlaceholder": "alma://connect?… 또는 user@host",
             "connecting": "{{name}}에 연결 중…",
             "installing": "{{name}}에 Herdr Core 설치 중…",
-            "needsCore": "{{name}}에 아직 Herdr Core가 없어요. Alma가 설치할 수 있어요.",
-            "oldCore": "{{name}}에 있는 Herdr Core가 너무 오래됐어요. Alma가 업데이트할 수 있어요.",
+            "needsCore": "{{name}}에 아직 Herdr Core가 없어요. Orvia가 설치할 수 있어요.",
+            "oldCore": "{{name}}에 있는 Herdr Core가 너무 오래됐어요. Orvia가 업데이트할 수 있어요.",
             "installAdd": "설치하고 추가",
             "updateAdd": "업데이트하고 추가",
             "unreachable": "{{name}}에 연결할 수 없어요: {{error}}. 터미널에서 \"ssh {{name}}\" 명령이 되는지 확인하세요.",
@@ -6397,7 +6397,7 @@
             "noCore": "SSH를 쓰려면 이 컴퓨터에서 Herdr Core가 실행 중이어야 해요.",
             "installFailed": "{{name}}에 Herdr Core를 설치하지 못했어요: {{error}}",
             "password": "비밀번호",
-            "passwordOnce": "이 컴퓨터의 SSH 키를 {{name}}에 넣는 데 한 번만 써요. Alma는 저장하지 않아요.",
+            "passwordOnce": "이 컴퓨터의 SSH 키를 {{name}}에 넣는 데 한 번만 써요. Orvia는 저장하지 않아요.",
             "newKey": "{{name}}에 처음 연결해요. 그 컴퓨터의 키:",
             "signInAdd": "로그인하고 추가",
             "trustAdd": "신뢰하고 추가",
@@ -6440,7 +6440,7 @@
             "newFolderFailed": "폴더를 만들지 못했어요.",
             "filter": "검색",
             "noFolders": "여기에 폴더가 없어요",
-            "browseUpdate": "그 컴퓨터의 폴더를 탐색하려면 거기에 있는 Alma를 업데이트하세요.",
+            "browseUpdate": "그 컴퓨터의 폴더를 탐색하려면 거기에 있는 Orvia를 업데이트하세요.",
             "browseFailed": "그 폴더를 열지 못했어요.",
             "computer": "컴퓨터",
             "folder": "폴더",
@@ -6570,13 +6570,13 @@
             "search": "지난 채팅 검색",
             "searching": "검색 중…",
             "searchCut": "전부 읽지는 못해서 빠진 채팅이 있을 수 있어요.",
-            "searchOutdated": "이름만 검색했어요. 대화 내용까지 검색하려면 그 컴퓨터의 Alma를 업데이트하세요.",
+            "searchOutdated": "이름만 검색했어요. 대화 내용까지 검색하려면 그 컴퓨터의 Orvia를 업데이트하세요.",
             "previewTip": "읽기 전용 기록 미리 보기",
             "readOnlyBadge": "아카이브됨 · 읽기 전용",
             "backToList": "지난 채팅",
             "previewEmpty": "이 대화에는 메시지가 없어요",
             "previewUnavailable": "이 채팅의 대화 기록이 디스크에 더 이상 없어요.",
-            "previewOutdated": "지난 채팅을 미리 보려면 그 컴퓨터의 Alma를 업데이트하세요.",
+            "previewOutdated": "지난 채팅을 미리 보려면 그 컴퓨터의 Orvia를 업데이트하세요.",
             "previewNotFound": "아카이브한 이 채팅이 목록에 더 이상 없어요.",
             "previewFailed": "채팅 기록을 불러오지 못했어요"
         },
@@ -6725,11 +6725,11 @@
         },
         "onboard": {
             "title": "코딩 에이전트 설정",
-            "idleDetail": "Alma가 Herdr Core와 코딩 에이전트를 설치해 드려요. 1~2분 정도 걸려요.",
+            "idleDetail": "Orvia가 Herdr Core와 코딩 에이전트를 설치해 드려요. 1~2분 정도 걸려요.",
             "start": "설정",
             "stoppedDetail": "시작하면 여기에서 코딩 에이전트를 보고 실행할 수 있어요.",
             "working": "설정하는 중…",
-            "workingDetail": "1~2분 정도 걸려요. 그동안 Alma를 계속 쓸 수 있어요.",
+            "workingDetail": "1~2분 정도 걸려요. 그동안 Orvia를 계속 쓸 수 있어요.",
             "agentsWorking": "코딩 에이전트 설치 중…",
             "failedTitle": "설정을 마치지 못했어요",
             "failedDetail": "다시 시도하는 데 문제가 될 변경은 없었어요.",
@@ -6743,7 +6743,7 @@
             "report": "신고",
             "details": "자세히",
             "noAgent": "이 컴퓨터에는 아직 코딩 에이전트가 없어요",
-            "noAgentDetail": "Alma가 하나 설치해 드릴 수 있어요.",
+            "noAgentDetail": "Orvia가 하나 설치해 드릴 수 있어요.",
             "installAgent": "{{name}} 설치",
             "err": {
                 "network": "다운로드 서버에 연결하지 못했어요",
@@ -6754,7 +6754,7 @@
                 "checksumHint": "보통은 일시적인 문제예요. 다시 시도해 주세요.",
                 "disk": "디스크 공간이 부족해요",
                 "diskHint": "공간을 확보한 다음 다시 시도해 주세요.",
-                "permission": "Alma가 파일을 쓰지 못했어요",
+                "permission": "Orvia가 파일을 쓰지 못했어요",
                 "permissionHint": "홈 폴더 안에 쓸 수 없는 폴더가 있어요. 세부 정보를 복사해 신고해 주시면 도와드릴게요.",
                 "timeout": "시간이 너무 오래 걸렸어요",
                 "timeoutHint": "연결이 느린 것 같아요. 다시 시도해 주세요.",
@@ -6795,7 +6795,7 @@
             "connecting": "연결하고 있어요…",
             "connectingElapsed": "연결 중 · {{seconds}}초",
             "unreachable": "{{name}}에 연결할 수 없어요",
-            "tooOld": "그 컴퓨터의 에이전트를 여기에서 쓰려면 그쪽 Alma를 업데이트하세요.",
+            "tooOld": "그 컴퓨터의 에이전트를 여기에서 쓰려면 그쪽 Orvia를 업데이트하세요.",
             "offline": "herdr가 실행 중이 아니에요",
             "offlineDetail": "그 컴퓨터에서 herdr를 시작하면 에이전트가 여기에 나타나요.",
             "noWorkspaces": "워크스페이스가 없어요",
@@ -6854,7 +6854,7 @@
             "wholeScreen": "화면 전체 표시",
             "opening": "{{name}}에서 여는 중…",
             "failed": "{{name}}에서 링크를 열지 못했어요: {{error}}",
-            "unsupported": "{{name}}의 Alma는 아직 링크를 열 수 없어서 여기에서 열었어요. 그쪽 Alma를 업데이트하세요."
+            "unsupported": "{{name}}의 Orvia는 아직 링크를 열 수 없어서 여기에서 열었어요. 그쪽 Orvia를 업데이트하세요."
         },
         "remoteScreen": {
             "title": "원격 화면",
@@ -6873,10 +6873,10 @@
             "clickToControl": "클릭하여 제어",
             "typing": "키보드 입력이 그쪽으로 전달돼요",
             "unavailable": "{{name}}의 화면을 볼 수 없어요",
-            "unavailableDetail": "그 Mac에서 Alma를 열고 화면 기록과 손쉬운 사용을 허용하세요.",
-            "unavailableDetailHere": "시스템 설정 → 개인정보 보호 및 보안에서 Alma에 화면 기록과 손쉬운 사용을 허용하세요.",
+            "unavailableDetail": "그 Mac에서 Orvia를 열고 화면 기록과 손쉬운 사용을 허용하세요.",
+            "unavailableDetailHere": "시스템 설정 → 개인정보 보호 및 보안에서 Orvia에 화면 기록과 손쉬운 사용을 허용하세요.",
             "thisComputer": "지금 쓰고 있는 컴퓨터예요",
-            "selfDetail": "휴대폰이나 다른 컴퓨터에서 Alma를 열면 이 화면을 보고 제어할 수 있어요.",
+            "selfDetail": "휴대폰이나 다른 컴퓨터에서 Orvia를 열면 이 화면을 보고 제어할 수 있어요.",
             "more": "화면 옵션",
             "quality": "화질",
             "qSaver": "데이터 절약",
@@ -6928,7 +6928,7 @@
             "close": "닫기",
             "keepOnTop": "항상 위에 표시",
             "saved": "스크린샷을 다운로드 폴더에 저장하고 복사했어요",
-            "none": "이 컴퓨터에는 시뮬레이터나 에뮬레이터가 없어요. 그 컴퓨터에 Xcode나 Android Studio를 설치하거나 Alma를 업데이트하세요.",
+            "none": "이 컴퓨터에는 시뮬레이터나 에뮬레이터가 없어요. 그 컴퓨터에 Xcode나 Android Studio를 설치하거나 Orvia를 업데이트하세요.",
             "other": "기타",
             "running": "실행 중",
             "shutDown": "시스템 종료",
@@ -6996,12 +6996,12 @@
             "loadEarlier": "이전 메시지 불러오기",
             "errorId": "오류 ID: {{id}}",
             "noTranscriptYet": "에이전트가 이 세션에 아직 아무것도 쓰지 않았어요.",
-            "remoteUnavailable": "{{name}} 채팅은 실행 중인 컴퓨터에서 Alma가 읽을 수 없어요. 대신 터미널 보기를 사용하세요.",
-            "transcriptMissing": "Alma가 이 컴퓨터에서 이 세션의 대화 기록을 찾지 못해 채팅에 표시할 수 없어요. 계속 찾고 있으니 그때까지는 터미널 보기에서 대화를 확인하세요. (SSH나 컨테이너에서 실행 중인 Claude는 대화 기록을 다른 곳에 보관해요.)",
-            "sessionUnknown": "이 pane이 어느 Claude 세션인지 Alma가 아직 알 수 없어 채팅에 표시할 수 없어요. 계속 찾고 있으니 그때까지는 터미널 보기에서 대화를 확인하세요.",
-            "sessionShared": "이 폴더의 다른 {{name}} 탭({{panes}})에서 같은 세션({{thread}})을 시작했을 수도 있어서, Alma는 어느 pane의 세션인지 추측하지 않아요. 이 pane에서 메시지를 보내거나 다른 탭을 닫으면 Alma가 답하는 세션을 찾아 연결해요.",
+            "remoteUnavailable": "{{name}} 채팅은 실행 중인 컴퓨터에서 Orvia가 읽을 수 없어요. 대신 터미널 보기를 사용하세요.",
+            "transcriptMissing": "Orvia가 이 컴퓨터에서 이 세션의 대화 기록을 찾지 못해 채팅에 표시할 수 없어요. 계속 찾고 있으니 그때까지는 터미널 보기에서 대화를 확인하세요. (SSH나 컨테이너에서 실행 중인 Claude는 대화 기록을 다른 곳에 보관해요.)",
+            "sessionUnknown": "이 pane이 어느 Claude 세션인지 Orvia가 아직 알 수 없어 채팅에 표시할 수 없어요. 계속 찾고 있으니 그때까지는 터미널 보기에서 대화를 확인하세요.",
+            "sessionShared": "이 폴더의 다른 {{name}} 탭({{panes}})에서 같은 세션({{thread}})을 시작했을 수도 있어서, Orvia는 어느 pane의 세션인지 추측하지 않아요. 이 pane에서 메시지를 보내거나 다른 탭을 닫으면 Orvia가 답하는 세션을 찾아 연결해요.",
             "sessionNotStarted": "이 pane을 연 뒤로 이 폴더에서 시작된 {{name}} 세션이 없어요.",
-            "sessionUnknownAgent": "이 pane이 어느 {{name}} 세션인지 Alma가 아직 알 수 없어요.",
+            "sessionUnknownAgent": "이 pane이 어느 {{name}} 세션인지 Orvia가 아직 알 수 없어요.",
             "sessionNotSaved": "이 {{name}}은(는) --no-session으로 시작되어 대화를 저장하지 않으므로 여기에 보여줄 내용이 없어요. 대신 터미널 보기를 사용하세요.",
             "sessionPane": "Pane {{pane}}",
             "sessionLookedIn": "찾아본 위치: {{dirs}}",
@@ -7009,7 +7009,7 @@
             "outputMore": "모두 표시",
             "outputLess": "간단히 보기",
             "noTranscript": "이 pane의 에이전트는 대화 기록을 공유하지 않아요. 대신 터미널 보기를 사용하세요.",
-            "unsupportedAgent": "여기에서 {{name}} 채팅을 읽으려면 컴퓨터의 Alma를 업데이트하세요. 그때까지는 터미널 보기를 사용하세요.",
+            "unsupportedAgent": "여기에서 {{name}} 채팅을 읽으려면 컴퓨터의 Orvia를 업데이트하세요. 그때까지는 터미널 보기를 사용하세요.",
             "queued_one": "대기 중",
             "queued_other": "대기 중 {{count}}개",
             "sendQueuedNow": "지금 보내기",
@@ -7074,7 +7074,7 @@
         },
         "delete": {
             "title": "{{name}} 항목을 삭제할까요?",
-            "description": "에이전트가 종료되고, 아카이브와 지난 세션을 포함해 Alma에서 이 채팅이 사라져요.",
+            "description": "에이전트가 종료되고, 아카이브와 지난 세션을 포함해 Orvia에서 이 채팅이 사라져요.",
             "sessionRecord": "{{agent}} 세션도 삭제",
             "action": "삭제",
             "failed": "삭제하지 못했어요: {{error}}"
@@ -7148,7 +7148,7 @@
             "done": "완료",
             "calls_one": "툴콜 {{count}}개",
             "calls_other": "툴콜 {{count}}개",
-            "outdated": "subagent의 단계를 하나하나 보려면 컴퓨터의 Alma를 업데이트하세요. 결과는 아래에 있어요.",
+            "outdated": "subagent의 단계를 하나하나 보려면 컴퓨터의 Orvia를 업데이트하세요. 결과는 아래에 있어요.",
             "missing": "이 subagent의 대화 기록을 찾지 못했어요.",
             "loadFailed": "subagent를 불러오지 못했어요",
             "pill_one": "subagent {{count}}개 작업 중",
@@ -7187,9 +7187,9 @@
             "refFull": "이 메시지에는 이미 첨부 파일이 {{count}}개 있어요"
         },
         "dock": {
-            "noAnnotate": "주석 및 편집은 Alma 채팅용이에요. Alma의 모델로 이미지를 다시 그려 채팅에 올리는데, Herdr 에이전트에는 올릴 Alma 채팅이 없어요.",
+            "noAnnotate": "주석 및 편집은 Orvia 채팅용이에요. Orvia의 모델로 이미지를 다시 그려 채팅에 올리는데, Herdr 에이전트에는 올릴 Orvia 채팅이 없어요.",
             "noDeleteWorktree": "Herdr 채팅에서는 쓸 수 없어요. 에이전트가 이 워크트리에서 작업하고 있어요. 에이전트가 작업을 마치면 터미널에서 제거하세요.",
-            "noArchiveThread": "Herdr 채팅에서는 쓸 수 없어요. 아카이브할 Alma 채팅이 없고, 워크트리는 에이전트가 작업하는 곳이에요.",
+            "noArchiveThread": "Herdr 채팅에서는 쓸 수 없어요. 아카이브할 Orvia 채팅이 없고, 워크트리는 에이전트가 작업하는 곳이에요.",
             "chatGone": "그 Herdr 채팅이 이제 열려 있지 않아서 아무것도 추가하지 않았어요.",
             "staged": "메시지에 추가했어요 — Return을 누르면 에이전트에게 보내요",
             "sendFailed": "에이전트에게 보내지 못했어요: {{error}}",
@@ -7288,21 +7288,21 @@
         "remoteUnreachable": "{{name}}의 네트워크로 탐색할 수 없어요",
         "throughRemote": "{{name}}의 네트워크 사용",
         "certTrust": "신뢰하고 불러오기",
-        "certTrustDetail": "로컬 개발 서버처럼 직접 운영하는 서버일 때만 신뢰하세요. Alma는 종료할 때까지 이 주소에서 이 인증서를 신뢰해요.",
+        "certTrustDetail": "로컬 개발 서버처럼 직접 운영하는 서버일 때만 신뢰하세요. Orvia는 종료할 때까지 이 주소에서 이 인증서를 신뢰해요.",
         "certUntrusted": "{{origin}}의 인증서를 신뢰할 수 없어요",
         "downloadFailed": "다운로드하지 못했어요",
         "downloaded": "다운로드됨"
     },
     "browserGuide": {
-        "title": "Alma가 내 브라우저를 쓰도록 허용",
-        "lead": "Alma는 전용 탭 그룹에서만 작업하고 사용 중인 탭은 건드리지 않아요.",
+        "title": "Orvia가 내 브라우저를 쓰도록 허용",
+        "lead": "Orvia는 전용 탭 그룹에서만 작업하고 사용 중인 탭은 건드리지 않아요.",
         "yourTab": "내 탭",
         "browser": "내 브라우저",
         "step1": "확장 프로그램 페이지 열기",
         "step1Paste": "주소창에 {{address}} 붙여넣기",
         "step2": "오른쪽 위에서 개발자 모드 켜기",
         "step3": "이 폴더를 그 페이지로 드래그",
-        "folder": "Alma 확장 프로그램 폴더",
+        "folder": "Orvia 확장 프로그램 폴더",
         "open": "{{browser}} 열기",
         "copyOpen": "복사하고 {{browser}} 열기",
         "noBrowser": "Chrome 또는 Chrome 기반 브라우저를 설치하세요",
@@ -7313,12 +7313,12 @@
         "continue": "계속",
         "goOn": "이제 브라우저 확장 프로그램이 연결됐어요. 계속해 주세요.",
         "awayTitle": "계속하려면 {{browser}} 열기",
-        "awayText": "Alma 확장 프로그램이 이미 들어 있고 스스로 연결돼요.",
+        "awayText": "Orvia 확장 프로그램이 이미 들어 있고 스스로 연결돼요.",
         "addAgain": "다시 추가",
         "outdatedTitle": "확장 프로그램을 한 번 새로 고치세요",
-        "outdatedText": "Alma 카드의 새로 고침 버튼을 누르세요. 그다음부터는 자동으로 업데이트돼요.",
-        "elsewhere": "Alma가 다른 컴퓨터에서 실행 중이에요. 그 컴퓨터에서 Alma를 열어 브라우저 확장 프로그램을 추가하세요.",
-        "elsewhereNamed": "Alma가 {{host}}에서 실행 중이에요. 그 컴퓨터에서 Alma를 열어 브라우저 확장 프로그램을 추가하세요.",
+        "outdatedText": "Orvia 카드의 새로 고침 버튼을 누르세요. 그다음부터는 자동으로 업데이트돼요.",
+        "elsewhere": "Orvia가 다른 컴퓨터에서 실행 중이에요. 그 컴퓨터에서 Orvia를 열어 브라우저 확장 프로그램을 추가하세요.",
+        "elsewhereNamed": "Orvia가 {{host}}에서 실행 중이에요. 그 컴퓨터에서 Orvia를 열어 브라우저 확장 프로그램을 추가하세요.",
         "panelDrag": "이 폴더를 페이지로 드래그하세요",
         "panelMode": "먼저 오른쪽 위에서 개발자 모드를 켜세요",
         "back": "채팅으로 돌아가기"
@@ -7505,7 +7505,7 @@
         "title": "Lead",
         "openPanel": "Lead 열기",
         "mode": "Lead 모드",
-        "unsupported": "이 컴퓨터의 Alma에는 아직 Lead가 없어요. 업데이트한 다음 다시 시도해 주세요.",
+        "unsupported": "이 컴퓨터의 Orvia에는 아직 Lead가 없어요. 업데이트한 다음 다시 시도해 주세요.",
         "newLead": "새 Lead",
         "placeholder": "goal을 설명하세요 — lead가 스레드로 나눠요",
         "threads_one": "스레드 {{count}}개",
@@ -7583,7 +7583,7 @@
             "update": "작전 소식"
         },
         "title": "Legion",
-        "unavailable": "Legion을 쓰려면 더 새로운 버전의 Alma 서버가 필요해요",
+        "unavailable": "Legion을 쓰려면 더 새로운 버전의 Orvia 서버가 필요해요",
         "empty": {
             "title": "스쿼드를 편성하세요",
             "noProject": "먼저 프로젝트를 추가하세요. 스쿼드는 프로젝트 폴더에서 작업해요."
@@ -7933,9 +7933,9 @@
     },
     "serverProblem": {
         "staleTitle": "업데이트를 마치지 못했어요",
-        "stale": "Alma 서버가 아직 {{version}} 버전이에요. Alma를 종료하고 최신 버전을 덮어 설치하세요.",
-        "missingTitle": "Alma 서버가 없어요",
-        "missing": "백신 프로그램이 제거했을 수 있어요. Alma를 종료하고 최신 버전을 덮어 설치하세요.",
+        "stale": "Orvia 서버가 아직 {{version}} 버전이에요. Orvia를 종료하고 최신 버전을 덮어 설치하세요.",
+        "missingTitle": "Orvia 서버가 없어요",
+        "missing": "백신 프로그램이 제거했을 수 있어요. Orvia를 종료하고 최신 버전을 덮어 설치하세요.",
         "download": "다운로드"
     },
     "bots": {

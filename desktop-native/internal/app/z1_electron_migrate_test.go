@@ -22,7 +22,7 @@ func z1Sandbox(t *testing.T, sameDir bool) (old, native, data string) {
 	old = filepath.Join(root, "alma")
 	native = old
 	if !sameDir {
-		native = filepath.Join(root, "Alma")
+		native = filepath.Join(root, "Orvia")
 	}
 	data = filepath.Join(root, "data")
 	t.Setenv("ALMA_DATA_DIR", data)
@@ -177,7 +177,7 @@ func TestZ1ImportLeavesSitesOut(t *testing.T) {
 		t.Errorf("i18nextLng %q", lng)
 	}
 	if got != 3 || len(cvLocal.m) != 3 {
-		t.Errorf("imported %d prefs and %d keys, want Alma's 3", got, len(cvLocal.m))
+		t.Errorf("imported %d prefs and %d keys, want Orvia's 3", got, len(cvLocal.m))
 	}
 }
 

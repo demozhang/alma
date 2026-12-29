@@ -151,7 +151,7 @@ func appIconRunsExe(cmd, exe string) bool {
 	return prog == exe
 }
 
-const appIconShadowKey = "X-Alma-Icon-Shadow"
+const appIconShadowKey = "X-Orvia-Icon-Shadow"
 
 // appIconSyncShadow keeps userDir/<name>.desktop, a copy of the system
 // entry of that name (the first of sysDirs that runs this app) with icon,
@@ -258,7 +258,7 @@ var appIconBundleDelay = 10 * time.Second
 
 // ---- Linux AppImage .desktop entries (linuxDesktopIcon.ts) ----
 
-const appIconOriginalKey = "X-Alma-Original-Icon"
+const appIconOriginalKey = "X-Orvia-Original-Icon"
 
 func appUserApplicationsDir() string {
 	if d := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); d != "" {

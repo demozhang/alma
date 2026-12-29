@@ -15,7 +15,7 @@ import (
 
 const brLinkSeed = `{"threads": [{"id": "brlink-t", "title": "Links", "model": "fake:fake-1", "metadata": {"activePath": ["brlink-1", "brlink-2"]}, "createdAt": "2026-10-30T10:00:00.000Z", "updatedAt": "2026-10-30T10:00:20.000Z", "messages": [
  {"id": "brlink-1", "role": "user", "parts": [{"type": "text", "text": "Where are the docs?"}], "_parentId": null, "_depth": 0, "_metadata": {}, "_createdAt": "2026-10-30T10:00:00.000Z"},
- {"id": "brlink-2", "role": "assistant", "parts": [{"type": "text", "text": "Read [Alma docs](https://example.test/docs) first.\n\nNo links in this paragraph.", "state": "done"}], "_parentId": "brlink-1", "_depth": 1, "_metadata": {"model": "fake:fake-1"}, "_createdAt": "2026-10-30T10:00:02.000Z"}]}]}`
+ {"id": "brlink-2", "role": "assistant", "parts": [{"type": "text", "text": "Read [Orvia docs](https://example.test/docs) first.\n\nNo links in this paragraph.", "state": "done"}], "_parentId": "brlink-1", "_depth": 1, "_metadata": {"model": "fake:fake-1"}, "_createdAt": "2026-10-30T10:00:02.000Z"}]}]}`
 
 func TestE2EBrLinkMenu(t *testing.T) {
 	a, p, tt, _ := msgE2EStart(t, brLinkSeed)
@@ -31,11 +31,11 @@ func TestE2EBrLinkMenu(t *testing.T) {
 	a.openThread("brlink-t")
 	p.until(t, "thread", 10*time.Second, tt, func() bool {
 		ts := a.states["brlink-t"]
-		return ts != nil && ts.data != nil && len(ts.data.Messages) == 2 && tt.HasText("Alma docs")
+		return ts != nil && ts.data != nil && len(ts.data.Messages) == 2 && tt.HasText("Orvia docs")
 	})
 	// The link's own text, as markdown builds it: a RichText in the Link,
 	// after an object replacement character.
-	const link = "\uFFFCAlma docs"
+	const link = "\uFFFCOrvia docs"
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
 

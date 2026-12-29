@@ -22,7 +22,7 @@ func TestHdcLeavesTheChatWhenItsPageGoes(t *testing.T) {
 		left bool
 	}{
 		{"its page", func(a *App) { a.current, a.cv.page = "", herdr.PaneRoute("local", "p1") }, false},
-		{"an Alma chat", func(a *App) { a.current, a.cv.page = "t1", "" }, true},
+		{"an Orvia chat", func(a *App) { a.current, a.cv.page = "t1", "" }, true},
 		{"home", func(a *App) { a.current, a.cv.page = "", "" }, true},
 		{"the boards", func(a *App) { a.current, a.cv.page = "", bdRoute }, true},
 	} {

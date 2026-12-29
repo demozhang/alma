@@ -24,7 +24,7 @@ func TestHiddenFromThreadList(t *testing.T) {
 		{"legacy title", api.Thread{ID: "d", Title: "⏰ Cron: daily"}, true},
 		{"team channel", api.Thread{ID: "e", Metadata: json.RawMessage(`{"teamChannel":{"id":"x"}}`)}, true},
 		{"team channel off", api.Thread{ID: "e2", Metadata: json.RawMessage(`{"teamChannel":false}`)}, false},
-		{"room lane", api.Thread{ID: "e3", Title: "Room lane · Alma · Team", Metadata: json.RawMessage(laneMeta)}, true},
+		{"room lane", api.Thread{ID: "e3", Title: "Room lane · Orvia · Team", Metadata: json.RawMessage(laneMeta)}, true},
 		{"room lane, no team channel", api.Thread{ID: "e4", Metadata: json.RawMessage(`{"botLane":{"botId":"alma","roomThreadId":"r1"}}`)}, true},
 		{"room lane off", api.Thread{ID: "e5", Metadata: json.RawMessage(`{"botLane":null}`)}, false},
 		{"prompt app", api.Thread{ID: "f", PromptAppID: &pa}, true},
@@ -52,7 +52,7 @@ func TestRoomLaneIsInNoList(t *testing.T) {
 		a := &App{goneThreads: map[string]bool{}, unread: map[string]bool{}, states: map[string]*threadState{}, generating: map[string]bool{}}
 		now := time.Now().UTC().Format(time.RFC3339)
 		chat := api.Thread{ID: "chat", Title: "Chat", UpdatedAt: now}
-		lane := api.Thread{ID: "lane", Title: "Room lane · Alma · Team", UpdatedAt: now, Metadata: json.RawMessage(meta)}
+		lane := api.Thread{ID: "lane", Title: "Room lane · Orvia · Team", UpdatedAt: now, Metadata: json.RawMessage(meta)}
 		check := func(when string) {
 			t.Helper()
 			if len(a.threads) != 1 || a.threads[0].ID != "chat" {

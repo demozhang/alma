@@ -309,7 +309,7 @@ func TestE2EHdDockActions(t *testing.T) {
 	}
 	qd := hd().quote
 	pr.check("Preview", "Quote selection → herdr composer", qd != nil && strings.Contains(qd.content, `"name": "demo"`) && a.tk.quote == nil,
-		fmt.Sprintf("herdr quote %v, Alma quote card set %v", qd != nil, a.tk.quote != nil))
+		fmt.Sprintf("herdr quote %v, Orvia quote card set %v", qd != nil, a.tk.quote != nil))
 	a.tk.quote = nil
 	tt.Move(640, 5)
 	e.idle(400 * time.Millisecond)
@@ -385,7 +385,7 @@ func TestE2EHdDockActions(t *testing.T) {
 	}
 	tq := hd().quote
 	pr.check("Terminal", "Quote in Chat → herdr composer", quoted && tq != nil && strings.Contains(tq.content, "HDPROBE-OUT") && a.tk.quote == nil,
-		fmt.Sprintf("in menu %v, herdr quote %v, Alma quote card set %v", quoted, tq != nil, a.tk.quote != nil))
+		fmt.Sprintf("in menu %v, herdr quote %v, Orvia quote card set %v", quoted, tq != nil, a.tk.quote != nil))
 	a.tk.quote = nil
 	clearDraft()
 
@@ -404,7 +404,7 @@ func TestE2EHdDockActions(t *testing.T) {
 	a.x3InspectSubmit(&bpTab{url: "http://localhost:5173/", title: "Demo"}, []bpPickEl{{Kind: "element", Selector: "button.primary", Tag: "button", Text: "Buy now"}})
 	e.idle(300 * time.Millisecond)
 	pr.check("Browser", "Inspect pick → herdr composer", strings.Contains(draft(), "button.primary") && a.draft[""] == "",
-		fmt.Sprintf("herdr draft %q, Alma home draft %q", firstLine(draft()), a.draft[""]))
+		fmt.Sprintf("herdr draft %q, Orvia home draft %q", firstLine(draft()), a.draft[""]))
 	clearDraft()
 
 	// ---- Slides: a design edit's Send ----
@@ -413,7 +413,7 @@ func TestE2EHdDockActions(t *testing.T) {
 	e.until(t, "the edit reaches the agent", func() bool { return len(sent()) > n0p || time.Now().IsZero() })
 	got := sent()
 	pr.check("Slides", "design edit Send → herdr agent", len(got) > n0p && strings.Contains(got[len(got)-1], "slide 2 red") && a.draft[""] == "",
-		fmt.Sprintf("prompts %d → %d, Alma home draft %q", n0p, len(got), a.draft[""]))
+		fmt.Sprintf("prompts %d → %d, Orvia home draft %q", n0p, len(got), a.draft[""]))
 	clearDraft()
 
 	// ---- Not in a herdr chat: shown, dimmed, with the reason ----
@@ -474,7 +474,7 @@ func TestE2EHdDockActions(t *testing.T) {
 		tt.Type("hello from the filled dock")
 		e.idle(300 * time.Millisecond)
 		pr.check("Dock", "filled: floating composer → herdr draft", pill && a.bpS().fcExpanded && draft() == "hello from the filled dock" && a.draft[""] == "",
-			fmt.Sprintf("pill %v, expanded %v, herdr draft %q, Alma home draft %q", pill, a.bpS().fcExpanded, draft(), a.draft[""]))
+			fmt.Sprintf("pill %v, expanded %v, herdr draft %q, Orvia home draft %q", pill, a.bpS().fcExpanded, draft(), a.draft[""]))
 		shot(t, tt, "hd-dock-filled-composer")
 		clearDraft()
 		a.bpS().fcExpanded = false
@@ -491,14 +491,14 @@ func TestE2EHdDockActions(t *testing.T) {
 	e.idle(400 * time.Millisecond)
 	tt.Type("f6")
 	e.idle(300 * time.Millisecond)
-	pr.check("Dock", "F6 to the chat → herdr composer", draft() == "f6" && a.draft[""] == "", fmt.Sprintf("herdr draft %q, Alma home draft %q", draft(), a.draft[""]))
+	pr.check("Dock", "F6 to the chat → herdr composer", draft() == "f6" && a.draft[""] == "", fmt.Sprintf("herdr draft %q, Orvia home draft %q", draft(), a.draft[""]))
 	clearDraft()
 
 	// ---- Browser: the agent's page, its mirror, its tabs after a restart ----
 	a.artOpen(artTabPreview)
 	e.idle(400 * time.Millisecond)
 	pr.check("Browser", "dock Browser counts as on screen (no auto PiP)", a.brIabPanelVisible(bpWsKey(s.wsID)), fmt.Sprintf("ws %q, tab %s", s.wsID, s.tab))
-	pr.check("Browser", "PiP of a herdr dock never opens an Alma thread", a.c4PipThread(bpWsKey(s.wsID)) == "", fmt.Sprintf("thread %q", a.c4PipThread(bpWsKey(s.wsID))))
+	pr.check("Browser", "PiP of a herdr dock never opens an Orvia thread", a.c4PipThread(bpWsKey(s.wsID)) == "", fmt.Sprintf("thread %q", a.c4PipThread(bpWsKey(s.wsID))))
 	pr.check("Browser", "agent's workspace is the dock's", a.c4FgKey() == bpWsKey(s.wsID), fmt.Sprintf("fg %q, ws %q", a.c4FgKey(), s.wsID))
 	w := a.bpWorkspace(s.wsID)
 	if at := w.activeTab(); at != nil {

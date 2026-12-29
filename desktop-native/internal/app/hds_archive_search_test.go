@@ -178,7 +178,7 @@ func TestHdsArchiveSearch(t *testing.T) {
 	f.q = "pricing"
 	waitFor("the old computer's answer", func() bool { return f.old && !f.busy })
 	step()
-	if !has("Pricing page copy") || !has("Only names were searched. Update Alma on that computer to search what was said.") {
+	if !has("Pricing page copy") || !has("Only names were searched. Update Orvia on that computer to search what was said.") {
 		t.Errorf("an old computer: %v", tt.Texts())
 	}
 	mu.Lock()

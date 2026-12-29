@@ -20,7 +20,7 @@ const hdcAskCJKQuestion = "是哪台手机卡？“开始卡、后来变好”�
 func hdcAskCJKPending(fx *hdcFixture) {
 	opt := func(l, d string) any { return map[string]any{"label": l, "description": d} }
 	items := []any{
-		map[string]any{"id": "u1", "kind": "user", "text": "为什么 Alma 的手机端卡卡的呀？刚开始会很卡，然后慢慢地会变好。为啥呢？", "time": "2026-12-04T08:10:00Z"},
+		map[string]any{"id": "u1", "kind": "user", "text": "为什么 Orvia 的手机端卡卡的呀？刚开始会很卡，然后慢慢地会变好。为啥呢？", "time": "2026-12-04T08:10:00Z"},
 		map[string]any{"id": "a1", "kind": "assistant", "text": "先看了 Android。", "time": "2026-12-04T08:11:00Z"},
 		map[string]any{"id": "t1", "kind": "tool", "time": "2026-12-04T08:12:00Z", "tool": map[string]any{
 			"id": "t1", "name": "AskUserQuestion", "summary": "", "done": false, "hasResult": false,

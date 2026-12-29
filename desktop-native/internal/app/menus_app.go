@@ -29,6 +29,9 @@ func (a *App) menusAppMenu() {
 		{Label: "File", Submenu: []*mygo.MenuItem{
 			{Label: "Close Window", Accelerator: "CmdOrCtrl+W", Click: func(_ *mygo.MenuItem, w *mygo.Window) { a.menusCloseKey(w) }},
 		}},
+		{Label: "COS Cockpit", Submenu: []*mygo.MenuItem{
+			{Label: "打开驾驶舱", Accelerator: "CmdOrCtrl+Shift+O", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.OpenCosApprovalsWindow() }},
+		}},
 		{Role: mygo.RoleEditMenu},
 		a.fa6ViewMenu(), // fa6_zoom.go: the zoom items act on native windows
 		{Label: "Window", Submenu: []*mygo.MenuItem{
@@ -49,7 +52,7 @@ func (a *App) menusAppMenu() {
 			move("Move to Next Display", "Ctrl+Alt+Cmd+Right", 1),
 			move("Move to Previous Display", "Ctrl+Alt+Cmd+Left", -1),
 			mygo.Separator(),
-			{Label: "Alma on This Computer", Click: func(*mygo.MenuItem, *mygo.Window) {
+			{Label: "Orvia on This Computer", Click: func(*mygo.MenuItem, *mygo.Window) {
 				a.updRestoreCancelOSWorkspace("menu-show")
 				a.gd1ShowLocal()
 			}}, // gd1_launch.go

@@ -214,7 +214,7 @@ func (a *App) rcAttachFile(key, path, name, mediaType string, size int64) {
 					if host == "" {
 						host = "the other computer"
 					}
-					a.showError(fmt.Sprintf("File %q exceeds 50MB limit. Update Alma on %s to send bigger files.", name, host))
+					a.showError(fmt.Sprintf("File %q exceeds 50MB limit. Update Orvia on %s to send bigger files.", name, host))
 					return
 				}
 				a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name))

@@ -144,15 +144,15 @@ func TestE2EHdsRemoteDesktop(t *testing.T) {
 		t.Fatal("a Desktop tab with only this computer")
 	}
 	// The Alma side on this computer's chat: no button there either.
-	if err := tt.Click("Alma"); err != nil {
+	if err := tt.Click("Orvia"); err != nil {
 		t.Fatal(err)
 	}
-	e.wait(t, "Alma side, this computer", func() bool { return a.rcFront() == a && !strings.HasPrefix(a.cvRoute(), "/agents/") })
+	e.wait(t, "Orvia side, this computer", func() bool { return a.rcFront() == a && !strings.HasPrefix(a.cvRoute(), "/agents/") })
 	e.idle(800 * time.Millisecond)
-	noButton("Alma side, this computer")
+	noButton("Orvia side, this computer")
 	shot(t, tt, "remotedesk-nobutton-alma-light")
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyD)
-	e.wait(t, "Alma side: this computer's screen", func() bool { return a.cvRoute() == herdr.ScreenRoute(herdr.LocalHostID) })
+	e.wait(t, "Orvia side: this computer's screen", func() bool { return a.cvRoute() == herdr.ScreenRoute(herdr.LocalHostID) })
 	a.navigate(herdr.PaneRoute(herdr.LocalHostID, "p2"))
 	e.wait(t, "back on this computer", func() bool { return a.cvRoute() == herdr.PaneRoute(herdr.LocalHostID, "p2") })
 
@@ -258,7 +258,7 @@ func TestE2EHdsRemoteDesktop(t *testing.T) {
 
 	// The Alma side on hq's chat: ⌘⇧D there too.
 	a.rcSelect(id)
-	if err := tt.Click("Alma"); err != nil {
+	if err := tt.Click("Orvia"); err != nil {
 		t.Fatal(err)
 	}
 	e.wait(t, "hq's chat", func() bool {
@@ -266,11 +266,11 @@ func TestE2EHdsRemoteDesktop(t *testing.T) {
 		return f != a && f.rc.host == id && !strings.HasPrefix(a.cvRoute(), "/agents/")
 	})
 	e.idle(800 * time.Millisecond)
-	noButton("Alma side, hq")
+	noButton("Orvia side, hq")
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyD)
-	e.wait(t, "Alma side: remote screen", func() bool { return a.cvRoute() == herdr.ScreenRoute(id) })
+	e.wait(t, "Orvia side: remote screen", func() bool { return a.cvRoute() == herdr.ScreenRoute(id) })
 	if a.rc.menu {
-		t.Fatal("Remote Desktop opened the Alma side's computer menu")
+		t.Fatal("Remote Desktop opened the Orvia side's computer menu")
 	}
 	a.navigate(herdr.PaneRoute(id, "p2"))
 	e.wait(t, "back on Herdr", func() bool { return a.cvRoute() == herdr.PaneRoute(id, "p2") })

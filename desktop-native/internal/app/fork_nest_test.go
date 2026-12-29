@@ -254,13 +254,13 @@ func TestForkNestGtdSidebar(t *testing.T) {
 	defer func() { ux37Clip = old }()
 	a.sbOpenMenu("p1", 80, 120)
 	frames(20)
-	read, ok1 := tt.Find("Have Alma read this conversation")
+	read, ok1 := tt.Find("Have Orvia read this conversation")
 	link, ok2 := tt.Find("Copy Link")
 	if !ok1 || !ok2 {
 		t.Fatalf("menu items missing: %q", tt.Texts())
 	}
 	if link.Y <= read.Y || link.Y-read.Y > 60 {
-		t.Errorf("Copy Link (y %.1f) is not right under Have Alma read (y %.1f)", link.Y, read.Y)
+		t.Errorf("Copy Link (y %.1f) is not right under Have Orvia read (y %.1f)", link.Y, read.Y)
 	}
 	if dir != "" {
 		leadNestShot(tt, filepath.Join(dir, "session-link-gtd-menu.png"))

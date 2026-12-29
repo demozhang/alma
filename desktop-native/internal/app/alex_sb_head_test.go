@@ -73,7 +73,7 @@ func TestAlexSidebarHead(t *testing.T) {
 				}
 			}
 		}
-		check("alma", "Alma", "New Chat")
+		check("alma", "Orvia", "New Chat")
 		a.navigate("/agents")
 		settle()
 		if !herdr.IsAgentsPath(a.cvRoute()) {

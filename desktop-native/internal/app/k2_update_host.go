@@ -36,7 +36,7 @@ const k2UpdUnsupported = "Auto-update is only available for distribution builds.
 
 // k2UpdSourceHeader is set by the server (server-go/internal/updatehost) on
 // a forwarded install a paired phone asked for: "phone".
-const k2UpdSourceHeader = "X-Alma-Update-Source"
+const k2UpdSourceHeader = "X-Orvia-Update-Source"
 
 // Seams for k2_update_host_test.go.
 var (
@@ -160,7 +160,7 @@ func (a *App) k2UpdServe(h *k2UpdHost) error {
 	})
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Alma-Update-Token")), []byte(h.token)) != 1 {
+			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Orvia-Update-Token")), []byte(h.token)) != 1 {
 				http.Error(w, `{"error":"forbidden"}`, http.StatusForbidden)
 				return
 			}
@@ -231,7 +231,7 @@ func (a *App) k2UpdStatus() map[string]any {
 	}
 	name := mygo.App.Name()
 	if name == "" {
-		name = "Alma"
+		name = "Orvia"
 	}
 	return map[string]any{"name": name, "version": aboutVersion(), "autoUpdateSupported": supported, "autoUpdateStatus": status}
 }
@@ -396,7 +396,7 @@ func k2UpdAsk(a *App, source string) bool {
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent:        s.parent,
 		Type:          mygo.MessageQuestion,
-		Message:       "Restart Alma to install the update?",
+		Message:       "Restart Orvia to install the update?",
 		Detail:        "Requested by " + source + ". Running tasks will be interrupted.",
 		Buttons:       []string{"Restart now", "Later"},
 		DefaultButton: 1,

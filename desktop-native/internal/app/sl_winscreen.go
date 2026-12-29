@@ -57,7 +57,7 @@ type slwInputArgs struct {
 // errSlwLocked: the input desktop is not the user's (the lock screen, a UAC
 // prompt): nothing on it can be seen or driven from an app, only from the
 // Alma Screen service (sl_winsecure_windows.go), which isn't installed.
-var errSlwLocked = errors.New("Windows is showing its lock screen or a security prompt. Turn on Unlock from phone in Alma's Settings → Remote Access on the computer to see and unlock it from here, or unlock it at the computer")
+var errSlwLocked = errors.New("Windows is showing its lock screen or a security prompt. Turn on Unlock from phone in Orvia's Settings → Remote Access on the computer to see and unlock it from here, or unlock it at the computer")
 
 var errSlwUnsupported = errors.New("Screen streaming is not available here")
 

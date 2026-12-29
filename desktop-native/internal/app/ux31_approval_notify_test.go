@@ -67,7 +67,7 @@ func TestUx31QuestionNotify(t *testing.T) {
 	q := api.QuestionRequest{RequestID: "q1", ThreadID: "t9", Questions: []api.Question{{Question: "Which  chart\nlibrary?"}}}
 	a.ux31QuestionShown(s, q)
 	it := qwNtTop()
-	if it == nil || it.n.Title != "Alma" || it.n.Message != "Which chart library?" || !it.n.Sticky {
+	if it == nil || it.n.Title != "Orvia" || it.n.Message != "Which chart library?" || !it.n.Sticky {
 		t.Fatalf("card %+v", it)
 	}
 	a.ux31Settle(s)

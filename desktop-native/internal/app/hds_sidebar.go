@@ -158,6 +158,11 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 	}
 	card.Children(func() {
 		ui.Box(c).Height(39).Shrink(0).DragWindow()
+		if !collapsed {
+			// COS 个人|工作区开关（cos_scope.go）：与 Alma 侧三种侧栏卡同位置渲染，
+			// 保证三个 side 的 tab 行 Y 一致（TestHdsToggleStaysPut 守卫不跳）。
+			a.cosScopeSwitch(c, p)
+		}
 		screenSide := hdsSideOf(a.cvRoute()) == hdsSideScreen
 		if sel.Reg != nil && !screenSide {
 			a.hdsHeader(c, p, sel) // the computer over the toggle, as Alma's side (rcHostBar)
@@ -1035,6 +1040,7 @@ func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			in.Children(func() {
 				a.bdEntry(c, p, sel)
 				a.lgEntry(c, p, sel)
+				a.cosEntry(c, p) // cos_page.go: 承诺 OS
 				if a.hdsAllHostsOn(sel) {
 					a.hdsAllList(c, p, sel) // hds_allhosts.go
 				} else {
@@ -1105,7 +1111,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		return
 	}
 	if st.Available == herdr.AvailNo {
-		hdsPlaceholder(c, p, i18n.T("herdr.empty.tooOld", "Update Alma on that computer to use its agents here."), "", false, nil)
+		hdsPlaceholder(c, p, i18n.T("herdr.empty.tooOld", "Update Orvia on that computer to use its agents here."), "", false, nil)
 		return
 	}
 	if a.hdsOnboardCard(c, p, sel) {

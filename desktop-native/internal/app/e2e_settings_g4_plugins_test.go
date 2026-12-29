@@ -16,7 +16,7 @@ import (
 const plE2EManifest = `{
   "id": "g4-demo", "name": "Demo Plugin", "version": "1.2.0",
   "description": "A demo plugin that adds a tool and a few settings.",
-  "author": {"name": "Alma Team"}, "main": "main.mjs", "engines": {"alma": ">=0.1.0"},
+  "author": {"name": "Orvia Team"}, "main": "main.mjs", "engines": {"alma": ">=0.1.0"},
   "type": ["tool", "transform"], "homepage": "https://example.com/demo",
   "permissions": ["network:fetch", "chat:read"],
   "contributes": {"configuration": {"title": "Demo Settings", "properties": {

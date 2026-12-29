@@ -268,7 +268,7 @@ func (a *App) openPathStart(raw string) {
 	}
 	abs, err := filepath.Abs(clean)
 	if err != nil {
-		a.showError(i18n.T("workspace.openPath.failed", "Failed to open in Alma: {{error}}", "error", err.Error()))
+		a.showError(i18n.T("workspace.openPath.failed", "Failed to open in Orvia: {{error}}", "error", err.Error()))
 		a.openPathFinish()
 		return
 	}
@@ -281,7 +281,7 @@ func (a *App) openPathStart(raw string) {
 		case errors.Is(err, os.ErrPermission):
 			a.showError(i18n.T("workspace.openPath.unreadable", "Cannot read path: {{path}}", "path", abs))
 		default:
-			a.showError(i18n.T("workspace.openPath.failed", "Failed to open in Alma: {{error}}", "error", err.Error()))
+			a.showError(i18n.T("workspace.openPath.failed", "Failed to open in Orvia: {{error}}", "error", err.Error()))
 		}
 		a.openPathFinish()
 		return
@@ -296,7 +296,7 @@ func (a *App) openPathStart(raw string) {
 		if errors.Is(err, os.ErrPermission) {
 			a.showError(i18n.T("workspace.openPath.unreadable", "Cannot read path: {{path}}", "path", abs))
 		} else {
-			a.showError(i18n.T("workspace.openPath.failed", "Failed to open in Alma: {{error}}", "error", err.Error()))
+			a.showError(i18n.T("workspace.openPath.failed", "Failed to open in Orvia: {{error}}", "error", err.Error()))
 		}
 		a.openPathFinish()
 		return
@@ -357,7 +357,7 @@ func (a *App) openPathStart(raw string) {
 				if wsErr != nil {
 					msg = wsErr.Error()
 				}
-				a.showError(i18n.T("workspace.openPath.failed", "Failed to open in Alma: {{error}}", "error", msg))
+				a.showError(i18n.T("workspace.openPath.failed", "Failed to open in Orvia: {{error}}", "error", msg))
 				return
 			}
 			a.openPathSyncWorkspace(*ws, created)

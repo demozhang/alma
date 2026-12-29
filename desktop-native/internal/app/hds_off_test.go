@@ -79,7 +79,7 @@ func TestHdsOffKeepsBoards(t *testing.T) {
 func TestHdsAlmaOnSetting(t *testing.T) {
 	a := &App{}
 	if !a.hdsAlmaOn() {
-		t.Error("no settings: Alma off")
+		t.Error("no settings: Orvia off")
 	}
 	a.settingsTree = map[string]any{"general": map[string]any{"almaEnabled": false}}
 	if a.hdsAlmaOn() || !a.hdsHerdrOn() {
@@ -87,7 +87,7 @@ func TestHdsAlmaOnSetting(t *testing.T) {
 	}
 	a.settingsTree = map[string]any{"general": map[string]any{"almaEnabled": false, "herdrEnabled": false}}
 	if !a.hdsAlmaOn() {
-		t.Error("both off: Alma off as well, nothing left to show")
+		t.Error("both off: Orvia off as well, nothing left to show")
 	}
 	if settingsDefaults["general.almaEnabled"] != true {
 		t.Error("general.almaEnabled has no default of on")
@@ -107,7 +107,7 @@ func TestHdsModeChoice(t *testing.T) {
 		}
 	}
 	if hdsMode(false, false) != hdsModeAlma {
-		t.Error("both off does not read as Alma only")
+		t.Error("both off does not read as Orvia only")
 	}
 }
 
@@ -129,8 +129,8 @@ func TestHdsHerdrOnlyToggle(t *testing.T) {
 	for range 4 {
 		tt.Frame()
 	}
-	if _, ok := tt.Find("Alma"); ok {
-		t.Errorf("an Alma tab with Herdr only; texts %v", tt.Texts())
+	if _, ok := tt.Find("Orvia"); ok {
+		t.Errorf("an Orvia tab with Herdr only; texts %v", tt.Texts())
 	}
 	for _, s := range []string{"Herdr", "Desktop"} {
 		if _, ok := tt.Find(s); !ok {
@@ -162,7 +162,7 @@ func TestHdsHerdrOnlyRoutes(t *testing.T) {
 		t.Fatalf("opened on %q, not Herdr", a.cvRoute())
 	}
 	if a.canGoBack() {
-		t.Error("Back leads to Alma's new chat")
+		t.Error("Back leads to Orvia's new chat")
 	}
 	a.navigate(bdRoute)
 	tt.Frame()
@@ -172,7 +172,7 @@ func TestHdsHerdrOnlyRoutes(t *testing.T) {
 	a.navigate("") // a menu's New Chat
 	tt.Frame()
 	if r := a.cvRoute(); r != bdRoute {
-		t.Errorf("an Alma route went to %q, not Herdr's last page", r)
+		t.Errorf("an Orvia route went to %q, not Herdr's last page", r)
 	}
 	a.navigate("/agents")
 	tt.Frame()
@@ -196,7 +196,7 @@ func TestHdsHerdrOnlyRoutes(t *testing.T) {
 	a.navigate("")
 	tt.Frame()
 	if a.cvRoute() != "" {
-		t.Errorf("Alma and Herdr: the new chat went to %q", a.cvRoute())
+		t.Errorf("Orvia and Herdr: the new chat went to %q", a.cvRoute())
 	}
 }
 
@@ -289,7 +289,7 @@ func TestHdsHerdrOnlySettingsButton(t *testing.T) {
 		tt.Frame()
 	}
 	if _, ok := tt.Find("Settings"); !ok {
-		t.Error("no Settings button on herdr's side with Alma on")
+		t.Error("no Settings button on herdr's side with Orvia on")
 	}
 }
 
@@ -352,7 +352,7 @@ func TestHdsAlertSuppressedInAlmaOnlyMode(t *testing.T) {
 	a.hdsAlert(al)
 	// Dropped before the dedupe gate, so the key is not recorded.
 	if !a.hds.gate.Allow(al, "") {
-		t.Fatal("Herdr alert reached the gate in Alma-only mode")
+		t.Fatal("Herdr alert reached the gate in Orvia-only mode")
 	}
 	// Turning Herdr back on lets alerts through to the gate.
 	al2 := herdr.Alert{Key: "h:p2:done", Title: "codex · app", Body: "Finished", Path: "/agents/local/p2"}

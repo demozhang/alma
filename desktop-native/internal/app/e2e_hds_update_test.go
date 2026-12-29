@@ -40,7 +40,7 @@ func TestE2EHdsUpdateBadge(t *testing.T) {
 			settings = settings || r.X < 266
 		}
 		if !settings {
-			t.Fatal("no Settings button in the herdr sidebar with Alma on")
+			t.Fatal("no Settings button in the herdr sidebar with Orvia on")
 		}
 	}
 }

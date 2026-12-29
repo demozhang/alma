@@ -78,7 +78,7 @@ func TestSettingsChatsDir(t *testing.T) {
 	if sh.a.sw.tab != "workspace" || a2Anc.id != "settings-workspace-chats-dir" || !sh.tt.HasText("Chat folder") {
 		t.Fatalf("tab %q anchor %q: %q", sh.a.sw.tab, a2Anc.id, sh.tt.Texts())
 	}
-	if def := sh.a.wsDirDefault("Documents", "Alma"); !strings.HasSuffix(filepath.ToSlash(def), "/Documents/Alma") || !filepath.IsAbs(def) {
+	if def := sh.a.wsDirDefault("Documents", "Orvia"); !strings.HasSuffix(filepath.ToSlash(def), "/Documents/Orvia") || !filepath.IsAbs(def) {
 		t.Errorf("placeholder %q", def)
 	}
 	picked := filepath.Join(t.TempDir(), "big", "chats")
@@ -103,7 +103,7 @@ func TestSettingsChatsDir(t *testing.T) {
 func TestSettingsCloudSyncFolder(t *testing.T) {
 	var mu sync.Mutex
 	var calls []string
-	enabled, dir := false, "/default/AlmaSync"
+	enabled, dir := false, "/default/OrviaSync"
 	sh := newSettingsHarnessWith(t, "data", 1200, func(w http.ResponseWriter, r *http.Request) bool {
 		if !strings.HasPrefix(r.URL.Path, "/api/cloud-sync/") {
 			return false
@@ -132,7 +132,7 @@ func TestSettingsCloudSyncFolder(t *testing.T) {
 		defer mu.Unlock()
 		return strings.Join(calls, ", ")
 	}
-	sh.until(t, "the folder it has", func() bool { return sh.tt.HasText("/default/AlmaSync") })
+	sh.until(t, "the folder it has", func() bool { return sh.tt.HasText("/default/OrviaSync") })
 	first, second := t.TempDir(), t.TempDir()
 	picked := first
 	d1HdsPickHook = func() string { return picked }
@@ -153,7 +153,7 @@ func TestSettingsCloudSyncFolder(t *testing.T) {
 	}
 	picked = second
 	sh.click(t, "Choose folder…")
-	moved := filepath.Join(second, "AlmaSync")
+	moved := filepath.Join(second, "OrviaSync")
 	want += ", enable " + moved + ", push-snapshot"
 	sh.until(t, "the snapshot moved", func() bool { return said() == want && sh.tt.HasText(moved) })
 }
@@ -173,7 +173,7 @@ func TestDataSCloudFolder(t *testing.T) {
 		}
 		want := dir
 		if !own {
-			want = filepath.Join(dir, "AlmaSync")
+			want = filepath.Join(dir, "OrviaSync")
 		}
 		if got := dataSCloudFolder(dir); got != want {
 			t.Errorf("%q: %s, want %s", in, got, want)

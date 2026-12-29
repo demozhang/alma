@@ -91,7 +91,7 @@ func (a *App) ws1Run(verb string) {
 	}
 	helper := filepath.Join(filepath.Dir(exe), secdesk.ExeName)
 	if _, err := os.Stat(helper); err != nil {
-		ws1.err = i18n.T("settings.mobileRelay.unlockMissing", "This copy of Alma has no alma-screen.exe. Reinstall Alma from alma.now.")
+		ws1.err = i18n.T("settings.mobileRelay.unlockMissing", "This copy of Orvia has no alma-screen.exe. Reinstall Orvia from alma.now.")
 		return
 	}
 	ws1.busy, ws1.err = true, ""

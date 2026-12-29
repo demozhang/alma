@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"log"
+	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -84,6 +86,15 @@ func ssEnv(key, electronKey []byte, cbcKey ...[]byte) []string {
 // server's key, and on Windows Electron Alma's safeStorage key, so secrets
 // Electron sealed still open. Never blocks longer than ssKeyWait.
 func SafeStorageEnv() []string {
+	// 开发开关（2026-12-27，创始人「能不能不总是弹窗这个」；2026-12-28 修 AND→OR：
+	// 提交说「ALMA_SKIP_KEYCHAIN=1 或 ~/.alma-dev-nokeychain 存在」即跳过，实现却
+	// 要求两者同时成立——开关文件已在、启动没带 env，开关从未生效，弹窗再现。
+	// 现按原意：置 env 或建文件任一即整体跳过钥匙串读：密钥不存在，秘密照旧
+	// 不加密存（本机现状本就是如此：store 常年 8s 超时），但永不弹窗。
+	if os.Getenv("ALMA_SKIP_KEYCHAIN") != "" || ssDevNoKeychain() {
+		log.Printf("[safeStorage] keychain reads skipped (dev switch); secrets stay unencrypted")
+		return nil
+	}
 	type result struct {
 		key []byte
 		err error
@@ -118,7 +129,7 @@ func SafeStorageEnv() []string {
 	select {
 	case cbcKey = <-cbc:
 	case <-deadline.C:
-		log.Printf("[safeStorage] the Keychain did not give Electron Alma's key in %s; its plugin secrets stay sealed", ssKeyWait)
+		log.Printf("[safeStorage] the Keychain did not give Electron Orvia's key in %s; its plugin secrets stay sealed", ssKeyWait)
 	}
 	return ssEnv(key, electronKey, cbcKey)
 }
@@ -133,7 +144,17 @@ func ssElectronCBCKey(dir string) []byte {
 	}
 	k, err := x3SafeStorageCBCKey()
 	if err != nil {
-		log.Printf("[safeStorage] Electron Alma's secrets stay sealed: %v", err)
+		log.Printf("[safeStorage] Electron Orvia's secrets stay sealed: %v", err)
 	}
 	return k
+}
+
+// ssDevNoKeychain ~/.alma-dev-nokeychain 存在即真（开发开关的文件条件）。
+func ssDevNoKeychain() bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(home, ".alma-dev-nokeychain"))
+	return err == nil
 }

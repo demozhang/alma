@@ -73,7 +73,7 @@ func TestCronDeliverDialog(t *testing.T) {
 	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
 	frames()
 	if !tt.HasText("Results stay in the task's chat.") {
-		t.Fatalf("a job with no target opens on Alma: %q", tt.Texts())
+		t.Fatalf("a job with no target opens on Orvia: %q", tt.Texts())
 	}
 	cronPickPlat(t, tt, "Alma", "Feishu", frames) // Discord: _hyvex_a
 	cronPickPlat(t, tt, "Feishu", "Lark", frames)

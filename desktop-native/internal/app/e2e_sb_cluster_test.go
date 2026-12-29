@@ -54,7 +54,7 @@ func TestE2ESbClusterRight(t *testing.T) {
 	// The rows' edge: the Alma/Herdr switch under the cluster.
 	sw, ok := x.tt.Find("Sidebar")
 	if !ok {
-		t.Fatal("no Alma/Herdr switch")
+		t.Fatal("no Orvia/Herdr switch")
 	}
 	if d := pen.X + pen.W - (sw.X + sw.W); math.Abs(float64(d)) > 0.5 {
 		t.Fatalf("new chat ends at %.1f, the switch at %.1f", pen.X+pen.W, sw.X+sw.W)
@@ -63,5 +63,5 @@ func TestE2ESbClusterRight(t *testing.T) {
 	// header's text began (its 18 slot and 8 gap before the words).
 	l, r := sbTextInsets(x.tt, x.a.sb.width, "Add project", "1m")
 	l -= 18 + 8
-	sbCheckInsets(t, "Alma", l, r)
+	sbCheckInsets(t, "Orvia", l, r)
 }

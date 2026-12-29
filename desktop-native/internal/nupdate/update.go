@@ -548,7 +548,36 @@ func verifyApp(c *Config, newApp, version string) error {
 }
 
 func codesignValid(app string) bool {
-	return exec.Command("/usr/bin/codesign", "--verify", "--deep", "--strict", app).Run() == nil
+	// 2026-12-28 实测（打包后的 Orvia.app）：`--strict` 会因为 macOS 给 app 里的文件打上
+	// com.apple.provenance xattr 而报 “resource fork, Finder information, or similar
+	// detritus not allowed”（strict=1），而不带 --strict 的 `--verify --deep` 通过（=0）。
+	// 这里只验证签名完整（含嵌套 helper），不带 --strict：否则 devSignedNoTeam 会把
+	// 本地开发签名包误判成“签名无效”→ 官方自动更新又被放进来（把 dev 包换掉）。
+	return exec.Command("/usr/bin/codesign", "--verify", "--deep", app).Run() == nil
+}
+
+// devSignedNoTeam reports whether app carries a valid but team-less code
+// signature — a local development build ("Alma Local Dev Code Signing",
+// ALMA_MAC_SIGN_IDENTITY in scripts/package.sh) or an ad-hoc signed build.
+// Such a build must not chase team-signed official updates (verifyApp would
+// reject them, and worse, an unsigned-invalidated target is accepted by
+// any same-bundle-id app); DisabledReason turns auto-update off for it
+// instead. Team-signed (official) apps → false, auto-update unchanged.
+//
+// Note: `codesign -dv` prints `TeamIdentifier=not set` for a team-less
+// signature, so teamID returns the literal "not set" — not "" (measured
+// 2026-12-28 on the packaged Orvia.app).
+func devSignedNoTeam(app string) bool {
+	if !codesignValid(app) {
+		return false
+	}
+	return teamlessValue(teamID(app))
+}
+
+// teamlessValue reports whether a `TeamIdentifier=` value means "no team".
+func teamlessValue(v string) bool {
+	v = strings.TrimSpace(v)
+	return v == "" || strings.EqualFold(v, "not set")
 }
 
 func teamID(app string) string {

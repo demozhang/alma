@@ -421,7 +421,7 @@ func TestE2EFa5Team(t *testing.T) {
 		t.Fatalf("no channels: %v", chs)
 	}
 	general, _ := list[0].(map[string]any)["threadId"].(string)
-	fa5Req(t, base, "POST", "/api/team/channels/"+general+"/submit", map[string]any{"text": "Morning all.", "askTeamAlma": false})
+	fa5Req(t, base, "POST", "/api/team/channels/"+general+"/submit", map[string]any{"text": "Morning all.", "askTeamOrvia": false})
 	a.navigate("/team")
 	p.until(t, "team view", 10*time.Second, tt, func() bool {
 		st := a.cvTeam()

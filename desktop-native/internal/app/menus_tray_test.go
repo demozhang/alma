@@ -13,9 +13,9 @@ func TestMenusTrayItemsTranslated(t *testing.T) {
 	prev := i18n.Language()
 	t.Cleanup(func() { i18n.SetLanguage(prev) })
 	want := map[string][]string{
-		"en": {"Show Alma", "Quick Chat", "", "Activity Recorder", "", "Settings", "", "Quit Alma"},
-		"zh": {"显示 Alma", "快速对话", "", "活动记录器", "", "设置", "", "退出 Alma"},
-		"ja": {"Alma を表示", "クイックチャット", "", "アクティビティレコーダー", "", "設定", "", "Alma を終了"},
+		"en": {"Show Orvia", "Quick Chat", "", "Activity Recorder", "", "Settings", "", "Quit Orvia"},
+		"zh": {"显示 Orvia", "快速对话", "", "活动记录器", "", "设置", "", "退出 Orvia"},
+		"ja": {"Orvia を表示", "クイックチャット", "", "アクティビティレコーダー", "", "設定", "", "Orvia を終了"},
 	}
 	for lang, labels := range want {
 		i18n.SetLanguage(lang)

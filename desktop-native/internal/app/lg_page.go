@@ -570,7 +570,7 @@ func lgRole(r string) string {
 func lgAgent(ag string) string {
 	switch ag {
 	case "alma":
-		return "Alma"
+		return "Orvia"
 	case "claude":
 		return "Claude Code"
 	case "codex":
@@ -721,7 +721,7 @@ func (a *App) lgPage(c *ui.Context, p *theme.Palette) {
 		case !st.fetched || (st.fetching && st.err != "" && len(st.squads) == 0):
 			hdsEmpty(c, p, nil, true, i18n.T("herdr.empty.connecting", "Connecting…"), "")
 		case st.unsupported:
-			hdsEmpty(c, p, lgIFlag, false, i18n.T("legion.unavailable", "Legion needs a newer Alma server"), "")
+			hdsEmpty(c, p, lgIFlag, false, i18n.T("legion.unavailable", "Legion needs a newer Orvia server"), "")
 		case st.err != "" && len(st.squads) == 0:
 			ui.Column(c.Key("lg-err")).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(13).Padding(32).Children(func() {
 				ui.Icon(c, lgIFlag).Size(22, 22).TextColor(p.MutedForeground.Alpha(0.7))

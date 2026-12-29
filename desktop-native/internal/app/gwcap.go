@@ -427,10 +427,10 @@ var gwcWindowState = func(a *App) error {
 		return nil
 	}
 	if a.win.IsMinimized() {
-		return errors.New(i18n.T("capture.minimized", "The Alma window is minimized — restore it and try again"))
+		return errors.New(i18n.T("capture.minimized", "The Orvia window is minimized — restore it and try again"))
 	}
 	if !a.win.IsVisible() {
-		return errors.New(i18n.T("capture.hidden", "The Alma window is hidden — show it and try again"))
+		return errors.New(i18n.T("capture.hidden", "The Orvia window is hidden — show it and try again"))
 	}
 	return nil
 }
@@ -921,7 +921,7 @@ func (a *App) gwcCopy() {
 
 // gwcFileName is defaultCaptureFileName: "Alma 2026-08-18 at 14.30.45.png".
 func gwcFileName(t time.Time) string {
-	return "Alma " + t.Format("2006-01-02") + " at " + t.Format("15.04.05") + ".png"
+	return "Orvia " + t.Format("2006-01-02") + " at " + t.Format("15.04.05") + ".png"
 }
 
 // gwcSave is handleSave: the save dialog, then a "Saved" toast whose

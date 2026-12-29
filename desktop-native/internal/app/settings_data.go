@@ -160,7 +160,7 @@ func dataSCloudFolder(dir string) string {
 		Settings  map[string]any `json:"settings"`
 	}
 	if err != nil || json.Unmarshal(b, &snap) != nil || snap.Version == 0 || snap.CreatedAt == "" || snap.Settings == nil {
-		return filepath.Join(dir, "AlmaSync")
+		return filepath.Join(dir, "OrviaSync")
 	}
 	return dir
 }

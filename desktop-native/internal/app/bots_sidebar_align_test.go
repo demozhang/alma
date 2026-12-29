@@ -24,7 +24,7 @@ func TestBotsSidebarAlignsWithProjects(t *testing.T) {
 	)
 	dm := a.current
 	a.bots.loaded = true
-	a.bots.bots = []api.BotProfile{{ID: "b1", Slug: "alma", Name: "Alma", Color: "#888", IsDefault: true, Enabled: true, DmThreadID: &dm}}
+	a.bots.bots = []api.BotProfile{{ID: "b1", Slug: "alma", Name: "Orvia", Color: "#888", IsDefault: true, Enabled: true, DmThreadID: &dm}}
 	a.bots.rooms = []api.BotRoom{{ThreadID: "room1", Title: "Design room"}}
 	a.rcRoot().settingsTree = map[string]any{"ui": map[string]any{sbBotsUIKey: map[string]any{"bots": true, "rooms": true}}}
 	a.sbTouch()
@@ -57,7 +57,7 @@ func TestBotsSidebarAlignsWithProjects(t *testing.T) {
 		t.Errorf("Manage text %.1f tall, project name %.1f", manage.H, proj.H)
 	}
 	chat, _ := find("Hello")
-	bot, _ := find("Alma")
+	bot, _ := find("Orvia")
 	room, _ := find("Design room")
 	for _, r := range []struct {
 		n string

@@ -97,7 +97,7 @@ func TestBrowserGuideForPhone(t *testing.T) {
 		t.Errorf("no browser: %s", got)
 	}
 	a.client.Remote = true
-	if got := ask(`{"action":"extensions"}`); got != `{"code":"elsewhere","error":"Alma is running on another computer.","success":false}` {
+	if got := ask(`{"action":"extensions"}`); got != `{"code":"elsewhere","error":"Orvia is running on another computer.","success":false}` {
 		t.Errorf("elsewhere: %s", got)
 	}
 }

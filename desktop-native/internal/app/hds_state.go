@@ -476,6 +476,10 @@ func (a *App) hdsBadgeSync() {
 	if a.hdsHerdrOn() {
 		n += a.hds.herdrBadge
 	}
+	// 承诺 OS「要你办」与 Alma 线程/Herdr 走同一个 Dock 角标口径（审批+待办+未读提及）。
+	if s := cosMainSt; s != nil && s.authed {
+		n += cosWorkbenchBadgeTotal(s)
+	}
 	if n == a.hds.shownBadge || a.win == nil || !mygo.App.IsReady() {
 		return
 	}

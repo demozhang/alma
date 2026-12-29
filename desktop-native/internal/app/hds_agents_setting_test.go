@@ -61,7 +61,7 @@ func TestHdsAgentsLines(t *testing.T) {
 	// An older Alma, which can't install: only what is there.
 	all := herdr.State{Installed: []herdr.AgentKind{"claude", "codex"}}
 	if l := hdsAgentsLines(all); len(l) != 2 || hdsAgentsMissing(all) {
-		t.Errorf("older Alma = %+v", l)
+		t.Errorf("older Orvia = %+v", l)
 	}
 }
 

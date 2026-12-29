@@ -32,6 +32,8 @@ func main() {
 		})
 		a.Attach(win)
 		a.Connect(js.Global().Get("location").Get("origin").String())
+		// Web 统一入口（8011）：登录页 cookie 已在浏览器；启动即尝试 hydrate 并直落承诺 OS 主栏。
+		a.WebOpenCOS()
 	})
 	mygo.App.OnQuit(a.Close)
 	if err := mygo.App.Run(); err != nil {

@@ -130,7 +130,7 @@ func TestE2EChatviewTeam(t *testing.T) {
 	}
 	general, _ := list[0].(map[string]any)["threadId"].(string)
 	post := func(text string) {
-		req("POST", "/api/team/channels/"+general+"/submit", map[string]any{"text": text, "askTeamAlma": false})
+		req("POST", "/api/team/channels/"+general+"/submit", map[string]any{"text": text, "askTeamOrvia": false})
 	}
 	inTeam := func() {
 		a.navigate("/team")
@@ -153,7 +153,7 @@ func TestE2EChatviewTeam(t *testing.T) {
 			post("Shipping the release notes after lunch.\nPing me if anything is missing.")
 			req("POST", "/api/threads/"+general+"/inject-test-message", map[string]any{"role": "assistant",
 				"parts": []any{map[string]any{"type": "text", "text": "Here is a **summary** of the week:\n\n- Deploy is green\n- Release notes after lunch"}}})
-			post("Thanks Alma!")
+			post("Thanks Orvia!")
 			a.navigate("")
 			settle(300 * time.Millisecond)
 			inTeam()

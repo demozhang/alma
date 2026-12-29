@@ -222,7 +222,7 @@ func TestBotsRoutinesAndMemory(t *testing.T) {
 		case r.URL.Path == "/api/bots":
 			w.Write([]byte(`{"bots":[{"id":"mira","slug":"mira","name":"Mira","enabled":true,"dmThreadId":"dm_mira","soulPath":"/data/bots/mira/SOUL.md",
 				"channels":[{"platform":"feishu","chatId":"oc_1","name":"产品群"}]},
-				{"id":"alma","slug":"alma","name":"Alma","isDefault":true,"enabled":true}],"proposals":[]}`))
+				{"id":"alma","slug":"alma","name":"Orvia","isDefault":true,"enabled":true}],"proposals":[]}`))
 			return true
 		case r.URL.Path == "/api/bots/mira/routines":
 			next := time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)

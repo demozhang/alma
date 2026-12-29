@@ -23,7 +23,7 @@ func TestRcHostBarBeforeAnyRemote(t *testing.T) {
 	name := hdsHostName(nil)
 	r, ok := tt.Find(name)
 	if !ok {
-		t.Fatalf("no %q bar on the Alma side", name)
+		t.Fatalf("no %q bar on the Orvia side", name)
 	}
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	tt.Advance(400 * time.Millisecond)

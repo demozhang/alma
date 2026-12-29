@@ -51,7 +51,7 @@ import (
 const (
 	// slpTitle names the panels; the helper (computer-use Capture.swift)
 	// leaves windows of this title out of its captures.
-	slpTitle = "Alma Privacy Screen"
+	slpTitle = "Orvia Privacy Screen"
 	// slpSyntheticSentinel is kCGEventSourceUserData on every event the
 	// helper posts (computer-use FocusStealth.swift).
 	slpSyntheticSentinel = 0x414C_4D41_4E4F_464C

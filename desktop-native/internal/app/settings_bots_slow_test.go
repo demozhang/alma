@@ -97,7 +97,7 @@ func (s *slowBots) serve(w http.ResponseWriter, r *http.Request) bool {
 func newSlowBots(t *testing.T) (*slowBots, *settingsHarness, *botsSettingsState) {
 	t.Helper()
 	s := &slowBots{pass: make(chan struct{}), soul: "# Writer", bots: []map[string]any{
-		{"id": "alma", "slug": "alma", "name": "Alma", "color": "#1f1f23", "isDefault": true, "enabled": true},
+		{"id": "alma", "slug": "alma", "name": "Orvia", "color": "#1f1f23", "isDefault": true, "enabled": true},
 		{"id": "writer", "slug": "writer", "name": "Writer", "color": "#ec4899", "enabled": true,
 			"channels": []any{map[string]any{"platform": "telegram", "chatId": "7"}}},
 	}}

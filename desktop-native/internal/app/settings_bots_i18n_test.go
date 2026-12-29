@@ -244,7 +244,7 @@ func TestSettingsBotsI18nAllLocalesAndRender(t *testing.T) {
 		{
 			ID:             "alma",
 			Slug:           "alma",
-			Name:           "Alma",
+			Name:           "Orvia",
 			Avatar:         new("f:pebble:calm"),
 			Color:          "#1f1f23",
 			Description:    "Main assistant",
@@ -281,7 +281,7 @@ func TestSettingsBotsI18nAllLocalesAndRender(t *testing.T) {
 			Mode:                "lead",
 			MaxConsecutiveTurns: 8,
 			Paused:              true,
-			Members:             []api.BotRoomMember{{BotID: "alma", Slug: "alma", Name: "Alma", Role: "lead"}},
+			Members:             []api.BotRoomMember{{BotID: "alma", Slug: "alma", Name: "Orvia", Role: "lead"}},
 		},
 	}
 	sh.frames(5)

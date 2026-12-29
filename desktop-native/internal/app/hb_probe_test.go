@@ -156,7 +156,7 @@ func TestHbIsOwnApp(t *testing.T) {
 			t.Errorf("own: %+v", f)
 		}
 	}
-	if hbIsOwnApp(&hbFrontApp{AppName: s("Almanac"), BundleID: s("com.other")}, 1) {
+	if hbIsOwnApp(&hbFrontApp{AppName: s("Orvianac"), BundleID: s("com.other")}, 1) {
 		t.Error("loose match")
 	}
 }

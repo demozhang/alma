@@ -330,7 +330,7 @@ func hdsE2E(t *testing.T, dark bool) {
 	tt.Release(rx, ry-40)
 	e.idle(800 * time.Millisecond)
 
-	click("Alma")
+	click("Orvia")
 	e.drain()
 	tt.Advance(80 * time.Millisecond)
 	e.drain()

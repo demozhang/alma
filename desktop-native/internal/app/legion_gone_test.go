@@ -172,7 +172,7 @@ func TestLegionHerdrSidebarChatMenu(t *testing.T) {
 			t.Fatalf("%s: menu = %+v", row.title, a.sb.menu)
 		}
 		if _, ok := tt.Find("Rename"); ok {
-			t.Errorf("%s: Rename needs a row in Alma's own list", row.title)
+			t.Errorf("%s: Rename needs a row in Orvia's own list", row.title)
 		}
 		if err := tt.Click("Delete"); err != nil {
 			t.Fatalf("%s: %v (%q)", row.title, err, tt.Texts())

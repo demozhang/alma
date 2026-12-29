@@ -478,7 +478,7 @@ func TestLeadHandoffAllAgentsAndRemoteProbe(t *testing.T) {
 		if r.URL.Path == "/api/lead/targets" {
 			comp := r.URL.Query().Get("computer")
 			probed <- comp
-			_, _ = w.Write([]byte(`{"agents":[{"id":"alma","label":"Alma","installed":true}],` +
+			_, _ = w.Write([]byte(`{"agents":[{"id":"alma","label":"Orvia","installed":true}],` +
 				`"computers":[{"id":"pc1","label":"Linux Box","state":"ready","agents":[` +
 				`{"id":"claude","label":"Claude Code","installed":false},` +
 				`{"id":"opencode","label":"OpenCode","installed":true},` +
@@ -501,7 +501,7 @@ func TestLeadHandoffAllAgentsAndRemoteProbe(t *testing.T) {
 	*h = leadHandoff{open: true, from: "herdr:p1", seq: 1}
 	h.applyTargets(&api.LeadTargets{
 		Agents: []api.LeadTargetAgent{
-			{ID: "alma", Label: "Alma", Installed: true},
+			{ID: "alma", Label: "Orvia", Installed: true},
 			{ID: "claude", Label: "Claude Code", Installed: true},
 			{ID: "codex", Label: "Codex", Installed: true},
 			{ID: "pi", Label: "pi", Installed: true},
@@ -538,7 +538,7 @@ func TestLeadHandoffAllAgentsAndRemoteProbe(t *testing.T) {
 		}
 	}
 	pump(25)
-	for _, want := range []string{"Alma", "Claude Code", "Codex", "pi", "omp", "Amp", "OpenCode", "Devin", "Antigravity", "Grok Build"} {
+	for _, want := range []string{"Orvia", "Claude Code", "Codex", "pi", "omp", "Amp", "OpenCode", "Devin", "Antigravity", "Grok Build"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing agent chip %q in dialog texts: %q", want, tt.Texts())
 		}

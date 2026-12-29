@@ -226,7 +226,7 @@ func TestUpdTickRestartsWhenIdle(t *testing.T) {
 	a.updTick(now)
 	drain()
 	if relaunched != 0 {
-		t.Fatal("restarted while Alma was in use")
+		t.Fatal("restarted while Orvia was in use")
 	}
 	updAppIdle = func() time.Duration { return time.Hour }
 	updIdleTime = func() (time.Duration, bool) { return time.Hour, true }

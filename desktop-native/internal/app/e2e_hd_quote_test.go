@@ -147,7 +147,7 @@ func TestE2EHdQuote(t *testing.T) {
 				t.Error("the popup stayed open after Quote selection")
 			}
 			if a.tk.quote != nil {
-				t.Error("Quote selection went to Alma's composer, which the herdr page does not show")
+				t.Error("Quote selection went to Orvia's composer, which the herdr page does not show")
 			}
 			q := d.quote
 			if q == nil || q.filePath != "NOTES.md" || q.start != 3 || !strings.Contains(q.content, "hard labor skill") {

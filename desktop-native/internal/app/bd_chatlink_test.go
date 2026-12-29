@@ -15,7 +15,7 @@ import (
 // A card's message shows its task; what Alma added after the marker folds
 // away. A message without the marker is left as it is.
 func TestBdSplitContext(t *testing.T) {
-	ctxBlock := "[Board context] Added by Alma; the person sees only the task above.\n- Board: Alma 0.5 (b_1)\n- Card: c_2 “Fix login timeout”, In progress\n- Commands: alma board card c_2 · alma board move c_2 review"
+	ctxBlock := "[Board context] Added by Orvia; the person sees only the task above.\n- Board: Orvia 0.5 (b_1)\n- Card: c_2 “Fix login timeout”, In progress\n- Commands: alma board card c_2 · alma board move c_2 review"
 	cases := []struct {
 		name, in, task, ctx string
 	}{
@@ -46,8 +46,8 @@ func TestBdByPaneDecode(t *testing.T) {
 	}
 	got, ok = bdByPaneDecode([]byte(`{"card":{"id":"c_2","boardId":"b_1","title":"Fix login timeout","column":"doing",
 		"chat":{"paneId":"w1:p2","status":"working"},"history":[{"at":"2026-11-25T08:00:00.000Z","column":"doing"}]},
-		"board":{"id":"b_1","name":"Alma 0.5","counts":{"todo":1,"doing":1,"review":0,"done":0,"needsYou":0}}}`))
-	if !ok || got.Card == nil || got.Board == nil || got.Card.ID != "c_2" || got.Board.Name != "Alma 0.5" || got.Card.Chat.PaneID != "w1:p2" {
+		"board":{"id":"b_1","name":"Orvia 0.5","counts":{"todo":1,"doing":1,"review":0,"done":0,"needsYou":0}}}`))
+	if !ok || got.Card == nil || got.Board == nil || got.Card.ID != "c_2" || got.Board.Name != "Orvia 0.5" || got.Card.Chat.PaneID != "w1:p2" {
 		t.Fatalf("card+board: %+v %+v ok=%v", got.Card, got.Board, ok)
 	}
 	// Half an answer is no answer: the crumb needs the board.

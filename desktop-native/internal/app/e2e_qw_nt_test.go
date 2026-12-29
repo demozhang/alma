@@ -61,7 +61,7 @@ func TestE2EQwNtPanel(t *testing.T) {
 		shot(t, tt, scheme+"-nt-enter")
 		tt.Advance(600 * time.Millisecond)
 		shot(t, tt, scheme+"-nt-settled")
-		if !tt.HasText("Hello from Alma") || !tt.HasText("Click for more") {
+		if !tt.HasText("Hello from Orvia") || !tt.HasText("Click for more") {
 			t.Fatalf("card text missing: %v", tt.Texts())
 		}
 		// Hover the card: the timer pauses and ✕ / Clear all show.
@@ -138,7 +138,7 @@ func TestE2EQwNtReply(t *testing.T) {
 	qwE2EWaitReply(t, a, p, tt)
 	p.until(t, "notification", 10*time.Second, tt, func() bool { return qwNtTop() != nil })
 	n := qwNtTop().n
-	if !strings.HasPrefix(n.Message, "Hello from **native** Alma.") || strings.Contains(n.Message, "one") || n.CTA != "Open conversation" {
+	if !strings.HasPrefix(n.Message, "Hello from **native** Orvia.") || strings.Contains(n.Message, "one") || n.CTA != "Open conversation" {
 		t.Errorf("reply notification = %+v", n)
 	}
 	t.Logf("title %q message %q", n.Title, n.Message)

@@ -104,7 +104,9 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 	start := a.sbTopBarStart()
 	a.cv.barStart = start
 	p = w3BandP(p) // w3_retro.go: on the title band
-	ui.Row(c).Height(w3Num(topBarH, 31)).Shrink(0).Padding(w3Num(chromeTop, 3.625), 0, 0, start).AlignItems(ui.Start).DragWindow().Children(func() {
+	topRow := ui.Row(c).Height(w3Num(topBarH, 31)).Shrink(0).Padding(w3Num(chromeTop, 3.625), 0, 0, start).AlignItems(ui.Start).DragWindow()
+	topRowW := topRow.Bounds().W
+	topRow.Children(func() {
 		a.cvTitleShadow(c, p)
 		nav := !sbNavInCluster()
 		if nav { // else they are in the cluster (sidebar_layer.go)
@@ -114,6 +116,13 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 			if a.cvNavButton(c, p, luChevronRight, false).Clicked() {
 				a.goForward()
 			}
+		}
+		if a.cvRoute() != cosRoute && (topRowW <= 0 || topRowW >= cosScopePillMinWinW) {
+			// 窗口太窄时隐藏范围胶囊：它占用的宽度会把标题栏工具条
+			// （tb_strip.go）挤到 sliver 档（rowW<cvCrumbTitle+8+tbToolW），
+			// 工具全部消失（TestStripToolsClearWindowControls 守卫）。
+			ui.Box(c).Width(4).Shrink(0)
+			a.cosScopePill(c, p, true)
 		}
 		a.tbStrip(c, p, nav) // tb_strip.go: the breadcrumb, the meta, the dock's tools
 		a.cvTitleCenter(c, p)
@@ -127,13 +136,13 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 func (a *App) home(c *ui.Context, p *theme.Palette) {
 	host := a.w8HomeDrop(ui.Column(c)).Grow(1)
 	host.AlignItems(ui.Center).Justify(ui.Center).Padding(w3Num(0.9, 0.9+fa7RetroGap), 26, 9.1, 26).Children(func() { // fa7: +8 under the 31px retro band; m3: hero centre at Electron's (heading y 388.7)
-		logo := a.mpHeroFade(c, ui.Image(c, theme.AlmaIcon()).Size(78, 78).Label("Alma")) // mp_messages.go: hero-fade
+		logo := a.mpHeroFade(c, ui.Image(c, theme.AlmaIcon()).Size(78, 78).Label("Orvia")) // mp_messages.go: hero-fade
 		// The hero is centred: the room its composer can grow into is as
 		// much again below as above the logo (composer_expand.go).
 		a.cmp.expand.free = max(0, 2*(logo.LayoutBounds().Y-host.LayoutBounds().Y)) + .01
 		a.mpHeroFade(c, ui.Text(c, i18n.T("main.heroTitle", "Where shall we begin?")).Font(theme.FontSerif).FontSize(29.25).FontWeight(600).
 			LineHeight(32.5/29.25).LetterSpacing(-0.73).TextColor(p.Foreground).Margin(19.5, 0, 0, 0))
-		a.mpHeroFade(c, ui.Text(c, i18n.T("main.heroSubtitle", "An idea, a half-thought, a paste — Alma takes it from there.")).
+		a.mpHeroFade(c, ui.Text(c, i18n.T("main.heroSubtitle", "An idea, a half-thought, a paste — Orvia takes it from there.")).
 			FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(9.7, 0, 0, 0))
 		// Main.tsx's w-full inside max-w-2xl px-8: as wide as 494 where
 		// there is room, narrower with the window. A fixed Width(494) kept
@@ -146,7 +155,7 @@ func (a *App) home(c *ui.Context, p *theme.Palette) {
 		if a.client == nil {
 			ui.Row(c).Gap(6.5).Margin(13, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 				ui.Spinner(c).FontSize(textSm).LineHeight(lhSm)
-				ui.Text(c, i18n.T("chat.serverStarting", "Starting the Alma server…")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T("chat.serverStarting", "Starting the Orvia server…")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
 		}
 	})
@@ -826,9 +835,9 @@ func chatLoadDetail(ts *threadState) string {
 	e := ts.err
 	switch {
 	case e == "", strings.Contains(e, "deadline exceeded"), strings.Contains(e, "Timeout"):
-		return i18n.T("chat.loadTimedOut", "Alma's server didn't answer in time.")
+		return i18n.T("chat.loadTimedOut", "Orvia's server didn't answer in time.")
 	case strings.Contains(e, "connection refused"), strings.Contains(e, "EOF"), strings.Contains(e, "connection reset"):
-		return i18n.T("chat.loadNoServer", "Alma's server isn't answering. It may be restarting.")
+		return i18n.T("chat.loadNoServer", "Orvia's server isn't answering. It may be restarting.")
 	}
 	return e
 }

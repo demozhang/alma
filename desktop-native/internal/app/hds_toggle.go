@@ -139,7 +139,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			gw = a.hds.togW
 		}
 		segs := []hdsSegDef{
-			{hdsSideAlma, "Alma", "Alma", hdsAlmaIcon(), nil, almaUnread},
+			{hdsSideAlma, "Orvia", "Orvia", hdsAlmaIcon(), nil, almaUnread},
 			{hdsSideHerdr, "Herdr", "Herdr", hdsBitmapSource(hdsHerdrBM), nil, waiting},
 			{hdsSideScreen, "Desktop", i18n.T("herdr.toggle.desktop", "Desktop"), nil, hdsIMonitor, 0},
 		}
@@ -341,15 +341,18 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 		szTitleTip(c, p, b, label) // z6: title=, the system tooltip
 	}
 	hovered := b.Hovered()
-	if b.Clicked() && !on {
+	// 点 Orvia 段一律回首页（去掉 !on：已在该侧时点它也生效，不再无反应）；
+	// 其它段保持原逻辑（已在该侧时重走同一路径，无害）。
+	if b.Clicked() {
 		r := a.rcRoot()
 		hold := r.hdsSideHold()
 		switch {
+		case side == hdsSideAlma:
+			r.hds.sideHold = hdsHoldNone
+			r.navigate("")
 		case side == hdsSideHerdr && (r.hdsMergeHeld() || hold == hdsHoldAlma):
 			r.hds.mergeStay = false // its chat is shown: the sidebar turns to Herdr's (hds_merge.go)
 			r.hds.sideHold = hdsHoldNone
-		case side == hdsSideAlma && hold == hdsHoldHerdr:
-			r.hds.sideHold = hdsHoldNone // its chat is shown: the sidebar turns to Alma's
 		case side == hdsSideScreen:
 			r.hds.sideHold = hdsHoldNone
 			r.navigate(r.hdsScreenPath())

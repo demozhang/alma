@@ -392,7 +392,7 @@ func bdE2E(t *testing.T, dark bool) {
 
 	// New board.
 	click("New board")
-	typeIn("Alma 0.5")
+	typeIn("Orvia 0.5")
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, name("2-new-board"))
 	// The place is a Select of the computer's workspaces and folders.
@@ -438,8 +438,8 @@ func bdE2E(t *testing.T, dark bool) {
 	fetched("board created", func() bool {
 		return len(a.bdSt().boards) == 1 && a.bdSt().boardID != "" && a.bdSt().cardsFor == a.bdSt().boardID
 	})
-	if b := fb.board("Alma 0.5"); b == nil {
-		t.Fatal("the server has no board Alma 0.5")
+	if b := fb.board("Orvia 0.5"); b == nil {
+		t.Fatal("the server has no board Orvia 0.5")
 	} else if b.Workspace != ws {
 		t.Fatalf("board workspace = %q, want %q", b.Workspace, ws)
 	}
@@ -664,7 +664,7 @@ func bdE2E(t *testing.T, dark bool) {
 			t.Fatalf("the dock still shows none after %q was picked", board)
 		}
 	}
-	dockPick("Alma 0.5") // remembered for workspace herdr from now on
+	dockPick("Orvia 0.5") // remembered for workspace herdr from now on
 	away()
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, name("10-dock"))
@@ -706,7 +706,7 @@ func bdE2E(t *testing.T, dark bool) {
 	// Beside an Alma chat: a card added from the dock's field lands in To
 	// do, and a card's play button runs it in that chat, the card moving
 	// to Review rather than starting a herdr agent (Discord: Sloan).
-	click("Alma")
+	click("Orvia")
 	e.idle(300 * time.Millisecond)
 	a.send("hello")
 	e.wait(t, "alma chat", func() bool {
@@ -717,7 +717,7 @@ func bdE2E(t *testing.T, dark bool) {
 	e.idle(700 * time.Millisecond)
 	if a.bdDockSt().dockNone { // the chat's project has no board
 		shot(t, tt, name("13b-dock-none"))
-		dockPick("Alma 0.5")
+		dockPick("Orvia 0.5")
 	}
 	shot(t, tt, name("13a-dock"))
 	if _, ok := tt.Find("Add card"); !ok {

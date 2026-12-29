@@ -331,7 +331,7 @@ var wsAdvancedAnchors = map[string]bool{
 
 // wsAdvancedRows holds folder locations and the Git defaults for all projects.
 func (a *App) wsAdvancedRows(c *ui.Context, p *theme.Palette) {
-	a.wsDirRow(c, p, "chats-dir", i18n.T("workspace.chatsDir", "Chat folder"), wsChatsDirPath, "Documents", "Alma")
+	a.wsDirRow(c, p, "chats-dir", i18n.T("workspace.chatsDir", "Chat folder"), wsChatsDirPath, "Documents", "Orvia")
 	a.wsDirRow(c, p, "worktrees-dir", i18n.T("workspace.worktreesDir", "Worktree folder"), wsWorktreesDirPath, "alma", "worktrees")
 	a.sw.wsGitRows(c, p)
 }

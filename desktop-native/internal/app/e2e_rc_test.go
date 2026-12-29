@@ -174,7 +174,7 @@ func TestE2ERcRemoteChat(t *testing.T) {
 
 	// 2. Back on Alma: the computer chip, its menu, the pick.
 	e.idle(800 * time.Millisecond) // the add dialog fades out
-	clickLast("Alma")
+	clickLast("Orvia")
 	e.idle(800 * time.Millisecond)
 	shot(t, tt, "rc-1-chip")
 	click(hdsHostName(nil))

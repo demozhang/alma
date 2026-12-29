@@ -339,16 +339,16 @@ func TestSbStatusKeepsAlmaSmall(t *testing.T) {
 	a.sbTouch()
 	a.current = "c1"
 	sbStatusFrames(tt)
-	r, ok := tt.Find("Alma")
+	r, ok := tt.Find("Orvia")
 	if !ok {
-		t.Fatalf("no Alma card; texts: %q", tt.Texts())
+		t.Fatalf("no Orvia card; texts: %q", tt.Texts())
 	}
 	rest := r.H
 	a.current = "c7"
 	a.generating = map[string]bool{"c2": true, "c5": true}
 	a.sbTouch()
 	sbStatusFrames(tt)
-	if r, _ = tt.Find("Alma"); r.H > rest+0.5 {
+	if r, _ = tt.Find("Orvia"); r.H > rest+0.5 {
 		t.Fatalf("open with chats running, her card grew from %v to %v", rest, r.H)
 	}
 	if _, ok := tt.Find("Running"); !ok {
@@ -357,7 +357,7 @@ func TestSbStatusKeepsAlmaSmall(t *testing.T) {
 	a.generating = nil
 	a.sbTouch()
 	sbStatusFrames(tt)
-	if r, _ = tt.Find("Alma"); r.H < rest+sbMascotSize*sbMascotGrow-1 {
+	if r, _ = tt.Find("Orvia"); r.H < rest+sbMascotSize*sbMascotGrow-1 {
 		t.Fatalf("open with nothing running, her card is %v tall, want her grown size %v", r.H, rest+sbMascotSize*sbMascotGrow)
 	}
 }
