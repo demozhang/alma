@@ -90,7 +90,8 @@ func (c *cosClient) cosReconcileFixSubmitFor(tenant, day string, taskNos []strin
 }
 
 func cosFixStatusLabel(st string) string {
-	switch strings.TrimSpace(st) {
+	s := strings.TrimSpace(st)
+	switch s {
 	case "pending":
 		return "待审批"
 	case "no_changes":
@@ -99,9 +100,17 @@ func cosFixStatusLabel(st string) string {
 		return "已批准"
 	case "rejected":
 		return "已驳回"
-	default:
-		return strings.TrimSpace(st)
 	}
+	if s == "" {
+		return "其他状态"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他状态"
 }
 
 func (a *App) cosReconcileFixPreview(s *cosPanel) {
@@ -184,7 +193,7 @@ func (a *App) cosReconcileFixSubmit(s *cosPanel) {
 func (a *App) cosReconcileFixSection(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosreconcileState) {
 	canWrite := cosRoleCanManageConsole(s)
 	ui.Text(c, "漏单补账（只读预览 → 提交待审批）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(14, 0, 4, 0)
-	ui.Text(c, "只读预览 completed+billing=1+fare>0 且账上没有的任务；提交只建 pending 审批，批准后才写承诺，不自动补。").
+	ui.Text(c, "只读预览：已完成、已计费且有运价、但账上还没有的任务；提交只会创建待审批记录，批准后才写入承诺，不会自动补账。").
 		FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 4).Wrap()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Text(c, "业务日").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
@@ -195,22 +204,22 @@ func (a *App) cosReconcileFixSection(c *ui.Context, s *cosPanel, p *theme.Palett
 			ui.Button(c, "预览漏单").Key(s.key("recon-fix-preview")).Shrink(0).OnClick(func() { a.cosReconcileFixPreview(s) })
 		}
 		if !canWrite {
-			ui.Text(c, "仅 owner/ops 可提交补漏审批").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, "仅所有者/运营可提交补漏审批").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		}
 	})
 	if st.fixErr != "" {
-		ui.Text(c, st.fixErr).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
+		cosHumanErrorBlock(c, p, "recon-fix-err", st.fixErr)
 	}
 	if st.fixNote != "" && st.fixErr == "" {
 		ui.Text(c, st.fixNote).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(3, 0, 0, 0).Wrap()
 	}
 	if pv := st.fixPreview; pv != nil {
 		ui.Column(c.Key("cos-recon-fix-preview")).FillWidth().Padding(9).Margin(4, 0, 0, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
-			ui.Text(c, fmt.Sprintf("业务日 %s · 可补 %d 条 · 合计 %s · 跳过 %d 条 · 只读=%v",
-				pv.Day, pv.EligibleCount, cosMoneyCentsText(pv.TotalCents), len(pv.Skipped), pv.ReadOnly)).
+			ui.Text(c, fmt.Sprintf("业务日 %s · 可补 %d 条 · 合计 %s · 跳过 %d 条 · 只读：%s",
+				pv.Day, pv.EligibleCount, cosMoneyCentsText(pv.TotalCents), len(pv.Skipped), cosHumanBool(pv.ReadOnly))).
 				FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
-			if pv.Note != "" {
-				ui.Text(c, pv.Note).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			if note := cosHumanDataText(pv.Note); note != "" && note != "暂无" && cosHumanHasHan(note) {
+				ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			}
 			for _, e := range pv.Eligible {
 				line := fmt.Sprintf("%s · %s", e.TaskNo, cosMoneyCentsText(e.AmountCents))
@@ -229,14 +238,18 @@ func (a *App) cosReconcileFixSection(c *ui.Context, s *cosPanel, p *theme.Palett
 				ui.Text(c, "该日没有可补漏单。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 			}
 			for _, sk := range pv.Skipped {
-				ui.Text(c, "跳过 "+sk.TaskNo+"："+sk.Reason).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+				reason := cosHumanDataText(sk.Reason)
+				if reason == "" || reason == "暂无" {
+					reason = "不符合补录条件"
+				}
+				ui.Text(c, "跳过 "+sk.TaskNo+"："+reason).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
 			}
 		})
 	}
 	if canWrite {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("recon-fix-tasks")), &st.fixTaskNos).Grow(1).MinWidth(0).Placeholder("task_no 子集（逗号分隔，可空=全部 eligible）")
-			ui.TextInput(c.Key(s.key("recon-fix-idem")), &st.fixIdem).Width(170).Placeholder("idempotency_key（可空）")
+			ui.TextInput(c.Key(s.key("recon-fix-tasks")), &st.fixTaskNos).Grow(1).MinWidth(0).Placeholder("任务编号子集（逗号分隔，可空=全部可补任务）")
+			ui.TextInput(c.Key(s.key("recon-fix-idem")), &st.fixIdem).Width(170).Placeholder("幂等标识（可空）")
 			if st.fixBusy == "submit" {
 				ui.Text(c, "提交中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if st.fixConfirm {
@@ -263,11 +276,12 @@ func (a *App) cosReconcileFixSection(c *ui.Context, s *cosPanel, p *theme.Palett
 			line += " · 人工修改"
 		}
 		ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
-		if res.Message != "" {
-			ui.Text(c, res.Message).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		if msg := cosHumanDataText(res.Message); msg != "" && msg != "暂无" && cosHumanHasHan(msg) {
+			ui.Text(c, msg).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 		if len(res.Summary) > 0 {
-			ui.Text(c, "摘要："+cosWLCompact(res.Summary)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "摘要："+cosHumanMapText(res.Summary)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
+		cosHumanTechFold(c, p, "recon-fix-result", cosHumanJSON(res))
 	}
 }

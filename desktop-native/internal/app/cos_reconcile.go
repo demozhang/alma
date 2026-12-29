@@ -241,7 +241,7 @@ func (a *App) cosreconcileFetch(s *cosPanel) {
 		a.cosMutateState(s, func() {
 			st.fetching, st.loading = false, false
 			if err != nil {
-				st.tenant, st.err, st.data = cur, err.Error(), nil
+				st.tenant, st.err, st.data = cur, cosHumanError(err), nil
 				return
 			}
 			st.tenant, st.data, st.err = cur, data, ""
@@ -273,15 +273,15 @@ func (a *App) cosreconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	pc, oc := st.data.Platform.Compare, st.data.Ops
 	ui.Column(c.Key("cos-reconcile")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
-			head := fmt.Sprintf("对账 · 平台账 vs 系统账 · 运营对账 %d 天", len(oc.Days))
+			head := fmt.Sprintf("对账 · 平台账对比系统账 · 运营对账 %d 天", len(oc.Days))
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
-		ui.Text(c, "原生对账：已支持差异处置、漏单补账预览→待审批、追价催办（fare-claims）、申诉草案、月结对账单；写操作 owner/ops 并写审计，只读核对不改账。").
+		ui.Text(c, "原生对账：支持差异处置、漏单补账预览→待审批、追价催办、申诉草案、月结对账单；写操作仅所有者/运营可用并写审计，只读核对不改账。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
 				// 一、平台账 vs 系统账（运费完成账）
-				ui.Text(c, "平台账 vs 系统账（运费完成账）").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 0)
+				ui.Text(c, "平台账对比系统账（运费完成账）").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 0)
 				a.cosPlatformCompareCard(c, p, pc)
 				// 二、运营对账（逐日）
 				ui.Text(c, fmt.Sprintf("运营对账 · 逐日对比（%d 天）", len(oc.Days))).FontSize(textXs).
@@ -290,7 +290,7 @@ func (a *App) cosreconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 					ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 4).Wrap()
 				}
 				if ts := strings.TrimSpace(oc.GeneratedAt); ts != "" {
-					ui.Text(c, "生成于 "+cosalertsTime(ts)+" · 日口径 "+(oc.DayBasisOrDash())).FontSize(textXs).
+					ui.Text(c, "生成于 "+cosalertsTime(ts)+" · 日口径 "+cosHumanTimezoneLabel(oc.DayBasisOrDash())).FontSize(textXs).
 						TextColor(p.MutedForeground).Margin(0, 0, 4, 4).Wrap()
 				}
 				if len(oc.Days) == 0 {
@@ -308,6 +308,47 @@ func (a *App) cosreconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	})
 }
 
+// cosReconSourceLabel 对账数据源英文枚举 → 中文。
+func cosReconSourceLabel(src string) string {
+	s := strings.TrimSpace(src)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "platform":
+		return "平台账"
+	case "system":
+		return "系统账"
+	case "ops", "op":
+		return "运营账"
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "对账数据源"
+}
+
+// cosHumanTimezoneLabel 时区标识 → 中文说明（不露英文标识）。
+func cosHumanTimezoneLabel(tz string) string {
+	s := strings.TrimSpace(tz)
+	if s == "" || s == "—" {
+		return "—"
+	}
+	switch strings.ToLower(s) {
+	case "asia/shanghai":
+		return "北京时间"
+	case "utc", "etc/utc":
+		return "协调世界时"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "当地时间"
+}
+
 func (o *cosOpsCompareResp) DayBasisOrDash() string {
 	if o == nil || strings.TrimSpace(o.DayBasis) == "" {
 		return "—"
@@ -320,7 +361,7 @@ func (a *App) cosPlatformCompareCard(c *ui.Context, p *theme.Palette, pc cosPlat
 	ui.Column(c.Key("cos-reconcile-platform")).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			title := "平台账 vs 系统账"
+			title := "平台账对比系统账"
 			if d := strings.TrimSpace(pc.Day); d != "" {
 				title += " · " + d
 			}
@@ -332,7 +373,7 @@ func (a *App) cosPlatformCompareCard(c *ui.Context, p *theme.Palette, pc cosPlat
 			}
 		})
 		if src := strings.TrimSpace(pc.Source); src != "" {
-			ui.Text(c, "数据源："+src).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
+			ui.Text(c, "数据源："+cosReconSourceLabel(src)).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
 		}
 		ui.Row(c).FillWidth().Margin(5, 0, 0, 0).AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Column(c).Grow(1).Children(func() {
@@ -386,7 +427,7 @@ func (a *App) cosOpsCompareRow(c *ui.Context, p *theme.Palette, d cosReconDay) {
 			cosDeltaMoneyText(d.DeltaCents))).FontSize(textXs).TextColor(p.MutedForeground).
 			Margin(3, 0, 0, 0).Wrap()
 		if !d.OpsUploaded {
-			ui.Text(c, "运营 0 条=还没贴表，属正常空，不按差异处理。").FontSize(textXs).
+			ui.Text(c, "运营 0 条说明还没贴表，属正常空，不按差异处理。").FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 		if txt := cosReconIDsPreview(d.OnlyInSystem, 6); txt != "" {

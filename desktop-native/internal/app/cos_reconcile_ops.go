@@ -137,8 +137,8 @@ var cosReconOpsSt *cosReconOpsState
 func cosReconOpsGetState() *cosReconOpsState {
 	if cosReconOpsSt == nil {
 		cosReconOpsSt = &cosReconOpsState{
-			tab: "disposition", dDay: cosOpsToday(), dKind: "unmanned_missing_in_os", dDisp: "supplement", dReviewer: "console",
-			month: strings.TrimSpace(cosOpsToday()[:7]), monthPage: 1, claimResult: "rebilled", claimReceiptOperator: "console",
+			tab: "disposition", dDay: cosOpsToday(), dKind: "unmanned_missing_in_os", dDisp: "supplement", dReviewer: "控制台",
+			month: strings.TrimSpace(cosOpsToday()[:7]), monthPage: 1, claimResult: "rebilled", claimReceiptOperator: "控制台",
 		}
 	}
 	return cosReconOpsSt
@@ -223,7 +223,8 @@ func (c *cosClient) cosReconMonthlyFor(tenant, month string, includeTest bool, p
 }
 
 func cosDispositionLabel(d string) string {
-	switch strings.TrimSpace(d) {
+	s := strings.TrimSpace(d)
+	switch s {
 	case "supplement":
 		return "认可补单（待补录）"
 	case "waive":
@@ -232,13 +233,22 @@ func cosDispositionLabel(d string) string {
 		return "待核实（暂缓）"
 	case "reopen":
 		return "已恢复待核"
-	default:
-		return strings.TrimSpace(d)
 	}
+	if s == "" {
+		return "其他处置"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他处置"
 }
 
 func cosFareClaimResultLabel(r string) string {
-	switch strings.TrimSpace(r) {
+	s := strings.TrimSpace(r)
+	switch s {
 	case "rebilled":
 		return "已补价"
 	case "manual_priced":
@@ -247,9 +257,208 @@ func cosFareClaimResultLabel(r string) string {
 		return "核销不计费"
 	case "other":
 		return "其它（必附说明）"
-	default:
-		return strings.TrimSpace(r)
 	}
+	if s == "" {
+		return "其他"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他"
+}
+
+// cosReconKindLabel 对账差异类型英文 code → 中文。
+func cosReconKindLabel(k string) string {
+	s := strings.TrimSpace(k)
+	switch s {
+	case "missing_in_os":
+		return "系统账缺单"
+	case "unmanned_missing_in_os":
+		return "无人车系统账缺单"
+	case "missing_in_source":
+		return "来源账缺单"
+	}
+	if s == "" {
+		return "其他漏单类型"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他漏单类型"
+}
+
+// cosReconReviewerLabel 审核人/操作人：角色英文 → 中文，控制台/系统映射，邮箱/工号保留。
+func cosReconReviewerLabel(r string) string {
+	s := strings.TrimSpace(r)
+	if s == "" {
+		return "—"
+	}
+	switch strings.ToLower(s) {
+	case "console":
+		return "控制台"
+	case "system":
+		return "系统"
+	case "owner", "ops", "viewer", "guest", "admin", "platform_admin":
+		return cosHumanRole(s)
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if strings.Contains(s, "@") || cosHumanIDLike(s) {
+		return s
+	}
+	return "其他审核人"
+}
+
+func cosReconDispositionRecordLabel(d cosReconDisposition) string {
+	if l := strings.TrimSpace(d.DispositionLabel); l != "" && cosHumanHasHan(l) {
+		return l
+	}
+	if d.Disposition != "" {
+		return cosDispositionLabel(d.Disposition)
+	}
+	if l := strings.TrimSpace(d.DispositionLabel); l != "" {
+		return cosDispositionLabel(l)
+	}
+	return "其他处置"
+}
+
+func cosFareClaimStatusLabel(st string) string {
+	s := strings.TrimSpace(st)
+	switch s {
+	case "open":
+		return "待催办"
+	case "closed":
+		return "已关闭"
+	case "resolved":
+		return "已处理"
+	}
+	if s == "" {
+		return "未知状态"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他状态"
+}
+
+func cosFareClaimDutyLabel(v string) string {
+	s := strings.TrimSpace(v)
+	switch s {
+	case "carrier_unmetered":
+		return "承运方未计费"
+	case "platform_unmetered":
+		return "平台方未计费"
+	case "ops_unmetered":
+		return "运营方未计费"
+	case "unmanned":
+		return "无人车"
+	}
+	if s == "" {
+		return "—"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他责任类型"
+}
+
+func cosFareClaimOwnerLabel(v string) string {
+	s := strings.TrimSpace(v)
+	switch s {
+	case "carrier":
+		return "承运方"
+	case "platform":
+		return "平台方"
+	case "ops":
+		return "运营方"
+	case "unmanned":
+		return "无人车"
+	}
+	if s == "" {
+		return "—"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他归属方"
+}
+
+func cosFareClaimAgingLabel(v string) string {
+	s := strings.TrimSpace(v)
+	switch s {
+	case "recent":
+		return "近期"
+	case "stale":
+		return "超期"
+	case "aging":
+		return "长期未结"
+	case "old":
+		return "历史"
+	}
+	if s == "" {
+		return "—"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他账龄"
+}
+
+func cosReconMonthStatusLabel(v string) string {
+	s := strings.TrimSpace(v)
+	if s == "" {
+		return "—"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if t := cosHumanStatus(s); t != "" && t != "未知状态" {
+		return t
+	}
+	return "其他状态"
+}
+
+// cosReconReviewerWire 界面中文审核人/操作人 → 后端约定的原值（不改接口字段）。
+func cosReconReviewerWire(s string) string {
+	switch strings.TrimSpace(s) {
+	case "控制台":
+		return "console"
+	case "系统":
+		return "system"
+	case "所有者":
+		return "owner"
+	case "运营":
+		return "ops"
+	case "只读":
+		return "viewer"
+	case "访客":
+		return "guest"
+	case "管理员":
+		return "admin"
+	}
+	return strings.TrimSpace(s)
 }
 
 func cosReconDispositionBody(day, orderID, kind, disp, reason, note, reviewer string) (map[string]any, error) {
@@ -259,24 +468,24 @@ func cosReconDispositionBody(day, orderID, kind, disp, reason, note, reviewer st
 	dp := strings.TrimSpace(disp)
 	r := strings.TrimSpace(reason)
 	n := strings.TrimSpace(note)
-	rv := strings.TrimSpace(reviewer)
+	rv := cosReconReviewerWire(reviewer)
 	if d == "" || o == "" {
-		return nil, fmt.Errorf("day 与 order_id 必填")
+		return nil, fmt.Errorf("业务日与订单编号必填")
 	}
 	if k != "missing_in_os" && k != "unmanned_missing_in_os" && k != "missing_in_source" {
-		return nil, fmt.Errorf("kind 只能是漏单类（missing_in_os/unmanned_missing_in_os/missing_in_source）")
+		return nil, fmt.Errorf("差异类型只能选择漏单类（系统账缺单 / 无人车系统账缺单 / 来源账缺单）")
 	}
 	if dp != "supplement" && dp != "waive" && dp != "needs_info" && dp != "reopen" {
-		return nil, fmt.Errorf("disposition 只能是 supplement/waive/needs_info/reopen")
+		return nil, fmt.Errorf("处置方式只能选择：认可补单 / 放弃 / 待核实 / 恢复待核")
 	}
 	if rv == "" {
-		return nil, fmt.Errorf("reviewer 必填（审计）")
+		return nil, fmt.Errorf("审核人必填（用于审计）")
 	}
 	if dp != "reopen" && r == "" {
-		return nil, fmt.Errorf("放弃/认可补单/待核实必须填写 reason")
+		return nil, fmt.Errorf("放弃、认可补单或待核实必须填写原因")
 	}
 	if len([]rune(r)) > 500 || len([]rune(n)) > 500 {
-		return nil, fmt.Errorf("reason/note 不超过 500 字")
+		return nil, fmt.Errorf("原因和备注均不超过 500 字")
 	}
 	return map[string]any{"day": d, "order_id": o, "kind": k, "disposition": dp, "reason": r, "note": n, "reviewer": rv}, nil
 }
@@ -385,7 +594,7 @@ func (a *App) cosReconDispositionSubmit(s *cosPanel) {
 				st.dispActErr = "处置失败：" + err.Error()
 				return
 			}
-			st.dispNote = "已记录差异处置（append-only 审计）：" + cosDispositionLabel(st.dDisp)
+			st.dispNote = "已记录差异处置（只追加审计记录）：" + cosDispositionLabel(st.dDisp)
 			st.dOrder, st.dReason, st.dNote = "", "", ""
 		})
 		a.update(func() { a.cosReconOpsLoadTab(s, "disposition") })
@@ -398,13 +607,13 @@ func (a *App) cosReconClaimCreate(s *cosPanel) {
 		return
 	}
 	if strings.TrimSpace(st.claimTask) == "" {
-		st.claimActErr, st.claimNote = "建催办单失败：task_no 必填", ""
+		st.claimActErr, st.claimNote = "建催办单失败：任务编号必填", ""
 		return
 	}
 	cur, _ := s.client.tenantInfo()
 	st.claimBusy, st.claimConfirm, st.claimActErr, st.claimNote = "create", "", "", ""
 	go func() {
-		err := s.client.cosReconFareClaimCreateFor(cur, st.claimTask, st.claimOperator)
+		err := s.client.cosReconFareClaimCreateFor(cur, st.claimTask, cosReconReviewerWire(st.claimOperator))
 		if err != nil && a.cosAuthGone(s, err) {
 			a.cosMutateState(s, func() { st.claimBusy = "" })
 			return
@@ -429,21 +638,21 @@ func (a *App) cosReconClaimReceipt(s *cosPanel, claimID string) {
 	}
 	res := strings.TrimSpace(st.claimResult)
 	if res != "rebilled" && res != "manual_priced" && res != "written_no_charge" && res != "other" {
-		st.claimActErr, st.claimNote = "回执失败：result 需四选一", ""
+		st.claimActErr, st.claimNote = "回执失败：请选择回执结果（四选一）", ""
 		return
 	}
 	if res == "other" && strings.TrimSpace(st.claimReceiptNote) == "" {
-		st.claimActErr, st.claimNote = "回执失败：result=other 必须附 note", ""
+		st.claimActErr, st.claimNote = "回执失败：回执结果选择「其它」时必须填写说明", ""
 		return
 	}
 	if strings.TrimSpace(st.claimReceiptOperator) == "" {
-		st.claimActErr, st.claimNote = "回执失败：operator 必填", ""
+		st.claimActErr, st.claimNote = "回执失败：操作人必填", ""
 		return
 	}
 	cur, _ := s.client.tenantInfo()
 	st.claimBusy, st.claimConfirm, st.claimActErr, st.claimNote = "receipt:"+claimID, "", "", ""
 	go func() {
-		err := s.client.cosReconFareClaimReceiptFor(cur, claimID, res, st.claimReceiptNote, st.claimReceiptOperator)
+		err := s.client.cosReconFareClaimReceiptFor(cur, claimID, res, st.claimReceiptNote, cosReconReviewerWire(st.claimReceiptOperator))
 		if err != nil && a.cosAuthGone(s, err) {
 			a.cosMutateState(s, func() { st.claimBusy = "" })
 			return
@@ -504,14 +713,14 @@ func (a *App) cosReconOpsSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 
 func (a *App) cosReconOpsDispositionTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosReconOpsState) {
 	canWrite := cosRoleCanManageConsole(s)
-	ui.Text(c, "人工审核对账差异（缺漏单）：放弃/认可补单（待补录）/待核实/恢复待核；append-only 审计，不删原差异。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+	ui.Text(c, "人工审核对账差异（缺漏单）：放弃 / 认可补单（待补录）/ 待核实 / 恢复待核；只追加审计记录，不删除原差异。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 	if canWrite {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("ro-d-day")), &st.dDay).Width(110).Placeholder("day YYYY-MM-DD")
-			ui.TextInput(c.Key(s.key("ro-d-order")), &st.dOrder).Grow(1).MinWidth(0).Placeholder("order_id（必填）")
-			ui.PopoverMenuButton(c, st.dKind, func(m *ui.Menu) {
+			ui.TextInput(c.Key(s.key("ro-d-day")), &st.dDay).Width(110).Placeholder("业务日 YYYY-MM-DD")
+			ui.TextInput(c.Key(s.key("ro-d-order")), &st.dOrder).Grow(1).MinWidth(0).Placeholder("订单编号（必填）")
+			ui.PopoverMenuButton(c, cosReconKindLabel(st.dKind), func(m *ui.Menu) {
 				for _, k := range []string{"missing_in_os", "unmanned_missing_in_os", "missing_in_source"} {
-					if m.Item(k).Checked(st.dKind == k).Chosen() {
+					if m.Item(cosReconKindLabel(k)).Checked(st.dKind == k).Chosen() {
 						st.dKind = k
 						st.dispConfirm = false
 					}
@@ -527,12 +736,12 @@ func (a *App) cosReconOpsDispositionTab(c *ui.Context, s *cosPanel, p *theme.Pal
 			})
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("ro-d-reason")), &st.dReason).Grow(1).MinWidth(0).Placeholder("reason（reopen 外必填 ≤500）")
-			ui.TextInput(c.Key(s.key("ro-d-note")), &st.dNote).Grow(1).MinWidth(0).Placeholder("note（≤500）")
-			ui.TextInput(c.Key(s.key("ro-d-reviewer")), &st.dReviewer).Width(130).Placeholder("reviewer（必填）")
+			ui.TextInput(c.Key(s.key("ro-d-reason")), &st.dReason).Grow(1).MinWidth(0).Placeholder("原因（「恢复待核」外必填，≤500 字）")
+			ui.TextInput(c.Key(s.key("ro-d-note")), &st.dNote).Grow(1).MinWidth(0).Placeholder("备注（≤500 字）")
+			ui.TextInput(c.Key(s.key("ro-d-reviewer")), &st.dReviewer).Width(130).Placeholder("审核人（必填）")
 		})
 		if st.dispActErr != "" {
-			ui.Text(c, st.dispActErr).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "recon-disp-act-err", st.dispActErr)
 		}
 		if st.dispNote != "" && st.dispActErr == "" {
 			ui.Text(c, st.dispNote).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(3, 0, 0, 0).Wrap()
@@ -542,7 +751,7 @@ func (a *App) cosReconOpsDispositionTab(c *ui.Context, s *cosPanel, p *theme.Pal
 			if st.dispBusy {
 				ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if st.dispConfirm {
-				ui.Text(c, "确认记录处置？append-only 审计。").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+				ui.Text(c, "确认记录处置？只追加审计记录，不删除原差异。").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
 				ui.Button(c, "取消").Key(s.key("ro-d-cancel")).Shrink(0).OnClick(func() { st.dispConfirm = false })
 				ui.Button(c, "确认处置").Key(s.key("ro-d-ok")).Shrink(0).OnClick(func() { a.cosReconDispositionSubmit(s) })
 			} else {
@@ -556,14 +765,14 @@ func (a *App) cosReconOpsDispositionTab(c *ui.Context, s *cosPanel, p *theme.Pal
 			}
 		})
 	} else {
-		ui.Text(c, "viewer 只读：差异处置需 owner/ops。").FontSize(textXs).TextColor(p.MutedForeground)
+		ui.Text(c, "只读成员仅可查看：差异处置需所有者或运营操作。").FontSize(textXs).TextColor(p.MutedForeground)
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(8, 0, 0, 0).Children(func() {
 		ui.Text(c, fmt.Sprintf("处置记录（%d）", len(st.dispList))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1)
 		ui.Button(c, "刷新处置").Key(s.key("ro-d-refresh")).Shrink(0).OnClick(func() { a.cosReconOpsLoadTab(s, "disposition") })
 	})
 	if st.dispErr != "" {
-		ui.Text(c, st.dispErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		cosHumanErrorBlock(c, p, "recon-disp-load-err", st.dispErr)
 	}
 	if len(st.dispList) == 0 && st.dispLoaded {
 		ui.Text(c, "该日暂无处置记录。").FontSize(textXs).TextColor(p.MutedForeground)
@@ -572,7 +781,9 @@ func (a *App) cosReconOpsDispositionTab(c *ui.Context, s *cosPanel, p *theme.Pal
 		if i >= 30 {
 			break
 		}
-		line := fmt.Sprintf("%s · %s/%s · %s · by %s · %s", d.At, d.Day, d.OrderID, orDash(d.DispositionLabel), orDash(d.Reviewer), orDash(d.Reason))
+		line := fmt.Sprintf("%s · %s · 订单 %s · 类型 %s · %s · 审核人 %s · %s",
+			cosHumanTimeOrText(d.At), orDash(d.Day), orDash(d.OrderID), cosReconKindLabel(d.Kind),
+			cosReconDispositionRecordLabel(d), cosReconReviewerLabel(d.Reviewer), orDash(d.Reason))
 		ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
 }
@@ -580,19 +791,19 @@ func (a *App) cosReconOpsDispositionTab(c *ui.Context, s *cosPanel, p *theme.Pal
 func (a *App) cosReconOpsClaimsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosReconOpsState) {
 	canWrite := cosRoleCanManageConsole(s)
 	if st.claimsErr != "" {
-		ui.Text(c, st.claimsErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		cosHumanErrorBlock(c, p, "recon-claims-load-err", st.claimsErr)
 	}
 	if st.claims != nil {
 		sm := st.claims.Summary
-		ui.Text(c, fmt.Sprintf("追价催办（fare-claims）· open %d 单 · stale %d 单 · 列表 %d 条", sm.OpenTotal, sm.OpenStaleCount, len(st.claims.Items))).
+		ui.Text(c, fmt.Sprintf("追价催办 · 待催办 %d 单 · 超期未回执 %d 单 · 列表 %d 条", sm.OpenTotal, sm.OpenStaleCount, len(st.claims.Items))).
 			FontSize(textXs).TextColor(p.Foreground).FontWeight(600).Wrap()
 	}
-	ui.Text(c, "给无价趟次建催办单并登记回执（rebilled/manual_priced/written_no_charge/other；other 必附 note；open→closed）。").
+	ui.Text(c, "给无价趟次建催办单并登记回执（回执结果：已补价 / 人工定价 / 核销不计费 / 其它，选「其它」必须附说明；登记后该催办单关闭）。").
 		FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).Wrap()
 	if canWrite {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.TextInput(c.Key(s.key("ro-c-task")), &st.claimTask).Grow(1).MinWidth(0).Placeholder("task_no（建催办单）")
-			ui.TextInput(c.Key(s.key("ro-c-op")), &st.claimOperator).Width(130).Placeholder("operator（可空）")
+			ui.TextInput(c.Key(s.key("ro-c-task")), &st.claimTask).Grow(1).MinWidth(0).Placeholder("任务编号（建催办单）")
+			ui.TextInput(c.Key(s.key("ro-c-op")), &st.claimOperator).Width(130).Placeholder("操作人（可空）")
 			if st.claimBusy == "create" {
 				ui.Text(c, "创建中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if st.claimConfirm == "create" {
@@ -601,7 +812,7 @@ func (a *App) cosReconOpsClaimsTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 			} else {
 				ui.Button(c, "建催办单").Key(s.key("ro-c-create")).Shrink(0).OnClick(func() {
 					if strings.TrimSpace(st.claimTask) == "" {
-						st.claimActErr, st.claimNote = "建催办单失败：task_no 必填", ""
+						st.claimActErr, st.claimNote = "建催办单失败：任务编号必填", ""
 						return
 					}
 					st.claimActErr, st.claimNote, st.claimConfirm = "", "", "create"
@@ -610,7 +821,7 @@ func (a *App) cosReconOpsClaimsTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 		})
 	}
 	if st.claimActErr != "" {
-		ui.Text(c, st.claimActErr).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		cosHumanErrorBlock(c, p, "recon-claim-act-err", st.claimActErr)
 	}
 	if st.claimNote != "" && st.claimActErr == "" {
 		ui.Text(c, st.claimNote).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0).Wrap()
@@ -624,17 +835,32 @@ func (a *App) cosReconOpsClaimsTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 			ui.Column(c.Key("ro-claim-"+cl.ID)).FillWidth().Padding(8).Margin(4, 0, 0, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Text(c, cl.ID+" · "+cl.TaskNo).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).Wrap()
-					g2Badge(c, cl.Status, p.MutedForeground, ui.Color{}, p.Border)
+					g2Badge(c, cosFareClaimStatusLabel(cl.Status), p.MutedForeground, ui.Color{}, p.Border)
 				})
-				lines := []string{"duty=" + cl.Duty, "owner=" + cl.OwnerSide, "aging=" + cl.AgingBucket, "task_date=" + cl.TaskDate}
+				lines := []string{
+					"责任类型：" + cosFareClaimDutyLabel(cl.Duty),
+					"归属方：" + cosFareClaimOwnerLabel(cl.OwnerSide),
+					"账龄：" + cosFareClaimAgingLabel(cl.AgingBucket),
+					"任务日期：" + orDash(cl.TaskDate),
+				}
 				if cl.Km != nil {
-					lines = append(lines, fmt.Sprintf("km=%.1f", *cl.Km))
+					lines = append(lines, fmt.Sprintf("里程：%.1f 公里", *cl.Km))
 				}
 				if cl.EstimatedCents != nil {
-					lines = append(lines, "估算="+cosMoneyCentsText(*cl.EstimatedCents))
+					lines = append(lines, "预估："+cosMoneyCentsText(*cl.EstimatedCents))
 				}
 				if cl.ReceiptResult != "" {
-					lines = append(lines, "回执="+cl.ReceiptResult+" by "+cl.ReceiptBy+" "+cl.ReceiptNote)
+					rc := "回执：" + cosFareClaimResultLabel(cl.ReceiptResult)
+					if cl.ReceiptBy != "" {
+						rc += " · 操作人 " + cosReconReviewerLabel(cl.ReceiptBy)
+					}
+					if cl.ReceiptAt != "" {
+						rc += " · " + cosHumanTimeOrText(cl.ReceiptAt)
+					}
+					if n := strings.TrimSpace(cl.ReceiptNote); n != "" && (cosHumanHasHan(n) || cosHumanIDLike(n)) {
+						rc += " · " + n
+					}
+					lines = append(lines, rc)
 				}
 				ui.Text(c, strings.Join(lines, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 				if canWrite && cl.Status == "open" {
@@ -652,8 +878,8 @@ func (a *App) cosReconOpsClaimsTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 									}
 								}
 							})
-							ui.TextInput(c.Key(s.key("ro-claim-note-"+cl.ID)), &st.claimReceiptNote).Grow(1).MinWidth(0).Placeholder("note（other 必填 ≤500）")
-							ui.TextInput(c.Key(s.key("ro-claim-op-"+cl.ID)), &st.claimReceiptOperator).Width(110).Placeholder("operator")
+							ui.TextInput(c.Key(s.key("ro-claim-note-"+cl.ID)), &st.claimReceiptNote).Grow(1).MinWidth(0).Placeholder("说明（选「其它」时必填，≤500 字）")
+							ui.TextInput(c.Key(s.key("ro-claim-op-"+cl.ID)), &st.claimReceiptOperator).Width(110).Placeholder("操作人")
 						})
 						ui.Row(c).FillWidth().Margin(3, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 							ui.Button(c, "收起").Key(s.key("ro-claim-close-" + cl.ID)).Shrink(0).OnClick(func() { st.claimReceiptID, st.claimConfirm, st.claimActErr = "", "", "" })
@@ -661,18 +887,18 @@ func (a *App) cosReconOpsClaimsTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 							if st.claimBusy == "receipt:"+cl.ID {
 								ui.Text(c, "提交中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 							} else if st.claimConfirm == "receipt" {
-								ui.Text(c, "确认登记回执？open→closed。").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+								ui.Text(c, "确认登记回执？登记后该催办单将关闭。").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
 								ui.Button(c, "取消").Key(s.key("ro-claim-rcancel-" + cl.ID)).Shrink(0).OnClick(func() { st.claimConfirm = "" })
 								ui.Button(c, "确认回执").Key(s.key("ro-claim-rok-" + cl.ID)).Shrink(0).OnClick(func() { a.cosReconClaimReceipt(s, cl.ID) })
 							} else {
 								ui.Button(c, "登记回执").Key(s.key("ro-claim-rsubmit-" + cl.ID)).Shrink(0).OnClick(func() {
 									res := strings.TrimSpace(st.claimResult)
 									if res == "other" && strings.TrimSpace(st.claimReceiptNote) == "" {
-										st.claimActErr = "回执失败：result=other 必须附 note"
+										st.claimActErr = "回执失败：回执结果选择「其它」时必须填写说明"
 										return
 									}
 									if strings.TrimSpace(st.claimReceiptOperator) == "" {
-										st.claimActErr = "回执失败：operator 必填"
+										st.claimActErr = "回执失败：操作人必填"
 										return
 									}
 									st.claimActErr, st.claimConfirm = "", "receipt"
@@ -690,7 +916,7 @@ func (a *App) cosReconOpsAppealsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 	ui.Text(c, "申诉包草案：从最新对账报告挑出该对外申诉的行（只读；不改任何数据；CSV 导出可走旧导出或后续原生下载）。").
 		FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-		ui.TextInput(c.Key(s.key("ro-a-min")), &st.appealMin).Width(130).Placeholder("min_delta（分）")
+		ui.TextInput(c.Key(s.key("ro-a-min")), &st.appealMin).Width(130).Placeholder("最小差额（分）")
 		if st.appealBusy {
 			ui.Text(c, "加载中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		} else {
@@ -701,10 +927,10 @@ func (a *App) cosReconOpsAppealsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 		}
 	})
 	if st.appealsErr != "" {
-		ui.Text(c, st.appealsErr).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		cosHumanErrorBlock(c, p, "recon-appeals-load-err", st.appealsErr)
 	}
 	if st.appeals != nil {
-		ui.Text(c, "摘要："+cosWLCompact(st.appeals.Summary)).FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
+		ui.Text(c, "摘要："+cosHumanMapText(st.appeals.Summary)).FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
 		if len(st.appeals.Rows) == 0 {
 			ui.Text(c, "没有需要对外申诉的行。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		}
@@ -712,11 +938,16 @@ func (a *App) cosReconOpsAppealsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 			if i >= 40 {
 				break
 			}
-			ui.Text(c, fmt.Sprintf("%d. %s", i+1, cosWLCompact(row))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
+			line := cosHumanMapText(row)
+			if line == "" || line == "暂无" {
+				line = "申诉明细（详见技术详情）"
+			}
+			ui.Text(c, fmt.Sprintf("%d. %s", i+1, line)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
 		}
 		if len(st.appeals.Rows) > 40 {
 			ui.Text(c, fmt.Sprintf("仅显示前 40 / %d 行。", len(st.appeals.Rows))).FontSize(textXs).TextColor(p.MutedForeground)
 		}
+		cosHumanTechFold(c, p, "recon-appeals", cosHumanJSON(st.appeals))
 	}
 }
 
@@ -727,15 +958,15 @@ func (a *App) cosReconOpsMonthlyTab(c *ui.Context, s *cosPanel, p *theme.Palette
 		ui.TextInput(c.Key(s.key("ro-m-month")), &st.month).Width(100).Placeholder("YYYY-MM")
 		ui.PopoverMenuButton(c, func() string {
 			if st.monthIncludeTest {
-				return "include_test=true"
+				return "含测试残留"
 			}
-			return "include_test=false"
+			return "不含测试残留"
 		}(), func(m *ui.Menu) {
-			if m.Item("include_test=false（滤测试残留）").Checked(!st.monthIncludeTest).Chosen() {
+			if m.Item("不含测试残留（滤除测试数据）").Checked(!st.monthIncludeTest).Chosen() {
 				st.monthIncludeTest = false
 				st.monthlyLoaded = false
 			}
-			if m.Item("include_test=true（含测试残留）").Checked(st.monthIncludeTest).Chosen() {
+			if m.Item("含测试残留（包含测试数据）").Checked(st.monthIncludeTest).Chosen() {
 				st.monthIncludeTest = true
 				st.monthlyLoaded = false
 			}
@@ -751,11 +982,11 @@ func (a *App) cosReconOpsMonthlyTab(c *ui.Context, s *cosPanel, p *theme.Palette
 		}
 	})
 	if st.monthlyErr != "" {
-		ui.Text(c, st.monthlyErr).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		cosHumanErrorBlock(c, p, "recon-monthly-err", st.monthlyErr)
 	}
 	if st.monthly != nil {
 		ms := st.monthly
-		ui.Text(c, fmt.Sprintf("月份 %s · 客户 %d 页（第 %d 页/%d 条/页，总 %d 条）· 合计 %s · 排除测试 %d / 零元 %d",
+		ui.Text(c, fmt.Sprintf("月份 %s · 客户 %d 个 · 第 %d 页（每页 %d 条，共 %d 条）· 合计 %s · 排除测试 %d / 零元 %d",
 			ms.Month, len(ms.Customers), ms.Page, ms.PageSize, ms.TotalCount, cosMoneyCentsText(ms.TotalCents), ms.ExcludedTestCount, ms.ExcludedZeroCount)).
 			FontSize(textXs).TextColor(p.Foreground).FontWeight(600).Margin(4, 0, 0, 0).Wrap()
 		if ms.Note != "" {
@@ -769,7 +1000,7 @@ func (a *App) cosReconOpsMonthlyTab(c *ui.Context, s *cosPanel, p *theme.Palette
 					if i >= 5 {
 						break
 					}
-					ui.Text(c, fmt.Sprintf("  %s · %s · %s · %s · %s", rw.ID, orDash(rw.OrderID), orDash(rw.ExternalTaskNo), cosMoneyCentsText(rw.AmountCents), orDash(rw.Status))).
+					ui.Text(c, fmt.Sprintf("  %s · %s · %s · %s · %s", rw.ID, orDash(rw.OrderID), orDash(rw.ExternalTaskNo), cosMoneyCentsText(rw.AmountCents), cosReconMonthStatusLabel(rw.Status))).
 						FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 				}
 				if len(cu.Rows) > 5 {
