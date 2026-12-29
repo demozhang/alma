@@ -149,11 +149,17 @@ func cosCoachPick(tasks []cosCoachTask, progress map[string]cosCoachTaskProgress
 func cosCoachSectionName(sec string) string {
 	switch sec {
 	case cosSecAlerts:
-		return "异常"
+		return "全部任务 · 按规则"
 	case cosSecBoard:
-		return "流程看板"
+		return "全部任务"
 	case cosSecBrief:
-		return "今日运营"
+		return "总览"
+	case cosSecAnalysis:
+		return "分析"
+	case cosSecWorkspaceFiles:
+		return "资料与规则"
+	case cosSecMentions:
+		return "通知归档"
 	case cosSecApprovals:
 		return "审批"
 	case cosSecApprovalCenter:

@@ -9,43 +9,35 @@ import (
 )
 
 func TestCosNavSettingsCoverage(t *testing.T) {
-	panel := &cosPanel{client: &cosClient{role: "owner"}}
+	panel := &cosPanel{client: &cosClient{role: "owner", tenant: "TEN-SB", tenantName: "盛包"}}
 	nav := cosNavList(panel)
-	if len(nav) != 20 {
-		t.Fatalf("nav entries = %d, want 20", len(nav))
+	// 2026-12-30 订单任务闭环台原型 v1：盛包新导航 8 项（工作4 + 分析1 + 资料3）。
+	if len(nav) != 8 {
+		t.Fatalf("nav entries = %d, want 8", len(nav))
 	}
 	top := []string{}
-	ops := []string{}
-	veh := []string{}
 	seen := map[string]int{}
 	for _, e := range nav {
-		seen[e.sec]++
+		seen[e.sec] = 1
+		top = append(top, e.sec)
 		switch e.group {
-		case "":
-			top = append(top, e.sec)
-		case cosNavGroupOps:
-			ops = append(ops, e.sec)
-		case cosNavGroupVehicle:
-			veh = append(veh, e.sec)
+		case cosIANavGroupWork, cosIANavGroupAnalysis, cosIANavGroupDocs:
 		default:
 			t.Errorf("unexpected group %q for %s", e.group, e.sec)
 		}
 	}
-	wantTop := []string{cosSecWorkbench, cosSecWork, cosSecBrief, cosSecAlerts, cosSecOrders, cosSecWorkLedger, cosSecAI, cosSecWorkspaceFiles}
+	wantTop := []string{cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI}
 	if strings.Join(top, ",") != strings.Join(wantTop, ",") {
 		t.Errorf("top order = %v, want %v", top, wantTop)
 	}
-	if len(ops) != 7 || len(veh) != 5 {
-		t.Errorf("group sizes ops=%d veh=%d", len(ops), len(veh))
+	wantGroup := map[string]string{
+		cosSecWorkbench: cosIANavGroupWork, cosSecBoard: cosIANavGroupWork, cosSecOrders: cosIANavGroupWork, cosSecBrief: cosIANavGroupWork,
+		cosSecAnalysis:       cosIANavGroupAnalysis,
+		cosSecWorkspaceFiles: cosIANavGroupDocs, cosSecMentions: cosIANavGroupDocs, cosSecAI: cosIANavGroupDocs,
 	}
-	for _, sec := range []string{cosSecFollow, cosSecOrderMonitor, cosSecBoard, cosSecKPI, cosSecLearning, cosSecLedger, cosSecProprietary} {
-		if seen[sec] != 1 {
-			t.Errorf("ops section %s count=%d", sec, seen[sec])
-		}
-	}
-	for _, sec := range []string{cosSecVehicles, cosSecPlan, cosSecReconcile, cosSecBilling, cosSecVehicleOps} {
-		if seen[sec] != 1 {
-			t.Errorf("veh section %s count=%d", sec, seen[sec])
+	for _, e := range nav {
+		if wantGroup[e.sec] != e.group {
+			t.Errorf("%s group = %q, want %q", e.sec, e.group, wantGroup[e.sec])
 		}
 	}
 	groups := cosSettingsGroups()
@@ -68,17 +60,36 @@ func TestCosNavSettingsCoverage(t *testing.T) {
 	if nsettings != 18 || cosSettingsCount() != 18 {
 		t.Fatalf("settings items = %d, want 18", nsettings)
 	}
-	// 全部 38 个既有分区恰好出现一次（cosSecMentions 为工作台内联分区，不属导航/设置）
-	if len(seen) != 38 {
-		t.Errorf("distinct sections = %d, want 38", len(seen))
+	// 新导航 8 + 设置 18 = 26 个分区各出现一次；通知归档（原提及页）现在在导航里。
+	if len(seen) != 26 {
+		t.Errorf("distinct sections = %d, want 26", len(seen))
 	}
 	for sec, n := range seen {
 		if n != 1 {
 			t.Errorf("section %s appears %d times", sec, n)
 		}
 	}
-	if seen[cosSecMentions] != 0 {
-		t.Error("mentions should stay workbench-only")
+	if seen[cosSecMentions] != 1 {
+		t.Error("mentions（通知归档）应在导航中可达")
+	}
+	// 旧分散入口归位到 tabs（全部任务/总览/分析/资料与规则/通知归档）、不再单列导航/设置，
+	// 但 section 常量仍在契约全集中（路由/深链可达，不丢功能）。
+	for _, sec := range []string{cosSecWork, cosSecAlerts, cosSecFollow, cosSecOrderMonitor, cosSecKPI, cosSecWorkLedger, cosSecLearning,
+		cosSecLedger, cosSecProprietary, cosSecApprovals, cosSecTodo, cosSecVehicles, cosSecPlan, cosSecReconcile, cosSecBilling,
+		cosSecVehicleOps, cosSecOpsAlerts, cosSecNotify, cosSecPlatformAdmin} {
+		if seen[sec] != 0 {
+			t.Errorf("legacy section %s should be归位到 tabs, not top nav/settings", sec)
+		}
+		found := false
+		for _, all := range cosProfileAllSections {
+			if all == sec {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("legacy section %s lost from cosProfileAllSections", sec)
+		}
 	}
 	// 18 项设置成员具体名单
 	wantSettings := []string{
@@ -250,10 +261,9 @@ func TestCosNavListHidesUnavailableEntries(t *testing.T) {
 	cosAvailMu.Lock()
 	old := cosAvailByTenant["TEN-NAV-HIDE"]
 	cosAvailByTenant["TEN-NAV-HIDE"] = &cosAvailEntry{hidden: map[string]bool{
-		cosSecBrief: true, cosSecAlerts: true, cosSecOrders: true,
-		cosSecKPI: true, cosSecOrderMonitor: true, cosSecFollow: true, cosSecBoard: true,
-		// 车辆运营整组隐藏 → 组头也不渲染
-		cosSecVehicles: true, cosSecPlan: true, cosSecReconcile: true, cosSecBilling: true, cosSecVehicleOps: true,
+		// 工作组只剩「我的工作」；资料组整组隐藏 → 组标题也不渲染。
+		cosSecBoard: true, cosSecOrders: true, cosSecBrief: true,
+		cosSecWorkspaceFiles: true, cosSecMentions: true, cosSecAI: true,
 	}}
 	cosAvailMu.Unlock()
 	defer func() {
@@ -274,36 +284,15 @@ func TestCosNavListHidesUnavailableEntries(t *testing.T) {
 	if strings.Contains(texts, "不可用") {
 		t.Fatalf("sidebar should no longer render 不可用 rows: %q", texts)
 	}
-	for _, label := range []string{"今日运营", "异常", "订单", "跟单", "订单监控", "流程看板", "运营 KPI", "车辆", "排布", "对账", "计费", "线路车效"} {
+	for _, label := range []string{"全部任务", "订单", "总览", "资料与规则", "通知归档", "AI 助手", "资料"} {
 		if strings.Contains(texts, label) {
 			t.Errorf("hidden nav entry %q should not render", label)
 		}
 	}
-	// 整组隐藏 → 组头不渲染
-	if strings.Contains(texts, cosNavGroupVehicle) {
-		t.Error("all-hidden group header should not render")
-	}
-	// 可见项与部分隐藏的组仍在（组默认收起，成员不渲染，只验组头）
-	for _, want := range []string{"工作台", "今日工作", "工作账本", "AI 助手", cosNavGroupOps} {
+	// 可见项与仍有可见成员的分组标题仍在（我的工作/分析）。
+	for _, want := range []string{"我的工作", "分析"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("visible nav entry %q missing", want)
-		}
-	}
-	// 组展开时隐藏成员也不渲染：手动展开运营与分析组
-	cosNavGroupOpen[cosNavGroupOps] = true
-	delete(cosNavGroupCollapsed, cosNavGroupOps)
-	defer func() { delete(cosNavGroupOpen, cosNavGroupOps) }()
-	tt2 := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(300).Children(func() { (&App{}).cosNavListRows(c, panel, themeLightForTest()) })
-	}, 320, 900)
-	tt2.Frame()
-	texts2 := strings.Join(tt2.Texts(), "\n")
-	if strings.Contains(texts2, "运营 KPI") || strings.Contains(texts2, "跟单") || strings.Contains(texts2, "不可用") {
-		t.Errorf("expanded group must still hide unavailable entries: %q", texts2)
-	}
-	for _, want := range []string{"学习闭环", "决策账", "专有智能账"} {
-		if !strings.Contains(texts2, want) {
-			t.Errorf("expanded group visible entry %q missing", want)
 		}
 	}
 }

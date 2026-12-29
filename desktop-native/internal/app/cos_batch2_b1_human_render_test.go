@@ -791,7 +791,7 @@ func TestCosTopbarTenantMenuPlatformAdminEntry(t *testing.T) {
 		t.Fatal("web path must navigate, not switch section in-page")
 	}
 
-	// 非平台管理员：菜单只有租户列表，没有系统管理入口与全部租户。
+	// 非平台管理员（含 owner / 租户岗位）：换租户整体不渲染（ProfileCanSwitchTenant 只放行平台管理员）。
 	cosPlatformAdminSt = &cosPlatformAdminState{loaded: true}
 	non := &cosPanel{
 		client:  &cosClient{role: "owner", tenant: "T1"},
@@ -802,16 +802,9 @@ func TestCosTopbarTenantMenuPlatformAdminEntry(t *testing.T) {
 		ui.Column(c).Width(500).Height(800).Children(func() { a.cosTopbarTenantMenu(c, non) })
 	}, 520, 820)
 	tt2.Frame()
-	if err := tt2.Click("换租户"); err != nil {
-		t.Fatalf("open non-platform tenant menu: %v", err)
-	}
-	tt2.Frame()
 	joined2 := strings.Join(tt2.Texts(), "\n")
-	if strings.Contains(joined2, "系统管理 · 租户管理") || strings.Contains(joined2, "全部租户…") {
-		t.Fatalf("non-platform tenant menu must not show admin entries: %s", joined2)
-	}
-	if !strings.Contains(joined2, "盛包") || !strings.Contains(joined2, "无人车") {
-		t.Fatalf("non-platform tenant menu missing tenants: %s", joined2)
+	if strings.Contains(joined2, "换租户") || strings.Contains(joined2, "盛包") || strings.Contains(joined2, "无人车") {
+		t.Fatalf("non-platform must not render tenant switch menu: %s", joined2)
 	}
 
 	// 非 Web（桌面端）：无 cookie/网关语义，菜单项仍页内切到租户管理 tab（旧行为保留）。
@@ -895,7 +888,9 @@ func TestCosMainEnsureOpenPlatformAdminFlow(t *testing.T) {
 	lastMe = `{"authenticated":true,"user":{"id":"U1","tenant_id":"TEN-B1-OPEN","email":"owner@x.com","display_name":"老板","role":"owner","role_label":"所有者"}}`
 	s2 := a.cosMainEnsure()
 	cosWaitFor(t, "tenant main panel authed", func() bool { return s2.authed })
-	if s2.section != "" {
-		t.Fatalf("non-platform login must ignore open=platform-admin, section = %q", s2.section)
+	// 非平台账号忽略 open=platform-admin，登录后按 ProfileHome 落默认分区（owner = 工作台分区）。
+	cosWaitFor(t, "tenant landing = ProfileHome(owner)", func() bool { return s2.section == cosSecWorkbench })
+	if s2.section != ProfileHome(cosRoleProfileOf(s2)) {
+		t.Fatalf("non-platform login must land on ProfileHome, section = %q", s2.section)
 	}
 }

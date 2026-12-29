@@ -51,7 +51,7 @@ func TestCosCoachContextCarriesRoleSectionTaskStepWithoutDoubling(t *testing.T) 
 	panel := &cosPanel{client: &cosClient{tenant: "TEN-COACH", role: "ops", roleLabel: "运营经理"}}
 	block := (&App{}).cosCoachDecorate(panel, cosSecAlerts, "这条报警我看不懂")
 	for _, want := range []string{
-		cosCoachMarker, "角色：运营经理", "当前页面：异常", "当前课程：看懂本岗异常",
+		cosCoachMarker, "角色：运营经理", "当前页面：全部任务 · 按规则", "当前课程：看懂本岗异常",
 		"当前步骤：读出报警要点", "不要建议批准", "我的问题：这条报警我看不懂",
 	} {
 		if !strings.Contains(block, want) {
@@ -69,7 +69,8 @@ func TestCosCoachContextCarriesRoleSectionTaskStepWithoutDoubling(t *testing.T) 
 
 func TestCosCoachSectionNames(t *testing.T) {
 	cases := map[string]string{
-		cosSecAlerts: "异常", cosSecBoard: "流程看板", cosSecBrief: "今日运营",
+		cosSecAlerts: "全部任务 · 按规则", cosSecBoard: "全部任务", cosSecBrief: "总览",
+		cosSecAnalysis: "分析", cosSecMentions: "通知归档", cosSecWorkspaceFiles: "资料与规则",
 		cosSecApprovals: "审批", cosSecApprovalCenter: "审批分工",
 	}
 	for sec, want := range cases {

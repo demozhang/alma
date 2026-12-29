@@ -36,8 +36,8 @@ func TestCosUVDAlertsNotifyNavAndPalette(t *testing.T) {
 
 	sb := &cosPanel{client: &cosClient{role: "owner", tenant: "TEN-SB", tenantName: "盛包"}}
 	sbNav := cosNavList(sb)
-	if len(sbNav) != 20 {
-		t.Fatalf("盛包 nav count = %d, want 20", len(sbNav))
+	if len(sbNav) != 8 {
+		t.Fatalf("盛包 nav count = %d, want 8 (2026-12-30 新 IA)", len(sbNav))
 	}
 	for _, e := range sbNav {
 		if e.sec == cosSecOpsAlerts || e.sec == cosSecNotify {
