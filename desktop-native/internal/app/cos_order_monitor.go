@@ -650,13 +650,14 @@ func (a *App) cosOrderMonitorContent(c *ui.Context, s *cosPanel, p *theme.Palett
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
 				a.cosOMOverview(c, p, st)
-				a.cosOMFocus(c, p, st)
+				a.cosOMFocus(c, s, p, st)
 				a.cosOMLifecycle(c, p, st)
 				a.cosOMTasks(c, p, st)
 				a.cosOMOrders(c, s, p, st)
 			})
 		})
 	})
+	a.cosOrdersDueDetailOverlay(c, s, p)
 }
 
 func (a *App) cosOMSectionErr(c *ui.Context, p *theme.Palette, msg string) {
@@ -835,69 +836,132 @@ func ruleHitsOfAlerts(a *cosAlertsResp) []cosAlertRule {
 	return a.Alerts
 }
 
-func (a *App) cosOMFocus(c *ui.Context, p *theme.Palette, st *cosOrderMonitorState) {
+// cosOMFoldOpen 经营提示/口径说明/系统动态的展开状态（按 key；默认收起）。
+var cosOMFoldOpen = map[string]bool{}
+
+// cosOMFold 轻量折叠区：首屏不铺文字，展开才显示完整内容。
+func cosOMFold(c *ui.Context, p *theme.Palette, key, closedLabel, openLabel, raw string) {
+	k := "omfold-" + key
+	open := cosOMFoldOpen[k]
+	lbl := closedLabel
+	if open {
+		lbl = openLabel
+	}
+	btn := ui.ButtonBase(c.Key(k)).Shrink(0).Margin(6, 0, 0, 0).Label(lbl)
+	btn.Children(func() {
+		ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground)
+	})
+	if btn.Clicked() {
+		cosOMFoldOpen[k] = !open
+		open = !open
+	}
+	if open {
+		ui.Text(c, raw).FontSize(textXs).TextColor(p.MutedForeground).
+			Margin(4, 0, 0, 0).Padding(8).Radius(radiusXs).
+			Background(p.Muted.Alpha(0.35)).Wrap()
+	}
+}
+
+// cosOMFocus 把「现在最该关注」从结论文字改成具体对象：每条规则给命中的样例订单，
+// 点单查看该单节点、断点和下一步；非订单对象（对账行/客户）如实展示不硬跳。
+func (a *App) cosOMFocus(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOrderMonitorState) {
 	cosOMCard(c, p, "现在最该关注", func() {
-		found := false
-		if st.brief != nil && len(st.brief.Priorities) > 0 {
-			found = true
-			for _, pr := range st.brief.Priorities {
-				ui.Text(c, "• "+cosOMPriorityLine(pr)).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+		alerts := ruleHitsOfAlerts(st.alerts)
+		totalHits := 0
+		for _, r := range alerts {
+			if r.Count > 0 {
+				totalHits += r.Count
 			}
 		}
-		if st.alerts != nil && len(st.alerts.Alerts) > 0 {
-			found = true
-			for i, al := range st.alerts.Alerts {
-				if i >= 6 {
-					break
-				}
-				parts := []string{}
-				if r := strings.TrimSpace(cosHumanOrderMonitorText(al.Rule)); r != "" {
-					parts = append(parts, r)
-				}
-				if t := strings.TrimSpace(cosHumanOrderMonitorText(al.Title)); t != "" {
-					parts = append(parts, t)
-				}
-				if al.Owner != "" {
-					parts = append(parts, "负责人 "+cosHumanOperatorLabel(al.Owner))
-				}
-				if al.Severity != "" {
-					sev := strings.TrimSpace(cosHumanOrderMonitorText(al.Severity))
-					if sev == "" {
-						sev = "提示"
-					}
-					parts = append(parts, sev)
-				}
-				ui.Text(c, "报警 "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			}
-		}
+		rules, hiddenRules, hiddenHits := cosOMFocusRules(alerts, 4, 2)
+		empty := true
 		if len(st.approvals) > 0 {
-			found = true
+			empty = false
+			ui.Text(c, fmt.Sprintf("待你审批 %d 条", len(st.approvals))).FontSize(textXs).FontWeight(600).
+				TextColor(p.Foreground).Margin(2, 0, 0, 0)
 			for i, ap := range st.approvals {
-				if i >= 5 {
+				if i >= 3 {
 					break
 				}
-				parts := []string{"待审批 " + ap.ID, cosApprovalActionText(ap)}
-				if ap.AgentID != "" {
-					parts = append(parts, "执行账号 "+cosHumanOperatorLabel(ap.AgentID))
+				ap := ap
+				row := ui.ButtonBase(c.Key(s.key("om-focus-appr-"+ap.ID))).FillWidth().Shrink(0).Radius(radiusXs).
+					Padding(4, 6).Margin(2, 0, 0, 0).AlignItems(ui.Center).Label(ap.ID)
+				if row.Hovered() {
+					row.Background(p.Muted.Alpha(0.4))
 				}
-				if ap.RequestedAt != "" {
-					parts = append(parts, cosalertsTime(ap.RequestedAt))
+				row.Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+						ui.Text(c, cosApprovalActionText(ap)).FontSize(textXs).TextColor(p.Foreground).
+							Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+						if ap.RequestedAt != "" {
+							ui.Text(c, cosalertsTime(ap.RequestedAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+						}
+						ui.Text(c, "去审批 ›").FontSize(textXs).TextColor(p.Primary).Shrink(0).MaxLines(1)
+					})
+				})
+				if row.Clicked() {
+					a.cosEnterSection(s, cosSecApprovals)
 				}
-				ui.Text(c, strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			}
 		}
-		if !found {
-			ui.Text(c, "暂无关注项。").FontSize(textXs).TextColor(p.MutedForeground)
+		if len(rules) > 0 {
+			empty = false
+			ui.Text(c, fmt.Sprintf("规则命中 %d 条，按严重度和数量排序；点订单看该单的节点、断点和下一步。", totalHits)).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
+		for _, r := range rules {
+			r := r
+			ui.Column(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					cosStatusPill(c, p, cosOMFocusSeverityLabel(r.Severity))
+					ui.Text(c, strings.TrimSpace(r.Rule+" "+cosHumanOrderMonitorText(r.Title))).FontSize(textSm).FontWeight(600).
+						TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+					ui.Text(c, fmt.Sprintf("命中 %d 条", r.Count)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				})
+				if ow := strings.TrimSpace(cosHumanOperatorLabel(r.Owner)); ow != "" {
+					ui.Text(c, "负责人 "+ow).FontSize(textXs).TextColor(p.MutedForeground)
+				}
+				for _, sm := range r.Samples {
+					a.cosOMFocusSampleRow(c, s, p, r, sm)
+				}
+			})
+		}
+		if empty {
+			msg := "当前没有命中订单。"
+			if st.alerts == nil && st.alertsErr == "" {
+				msg = "正在加载报警规则…"
+			}
+			ui.Text(c, msg).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		}
+		if len(rules) > 0 || hiddenRules > 0 {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(8, 0, 0, 0).Children(func() {
+				more := "报警规则已全部展示"
+				if hiddenRules > 0 {
+					more = fmt.Sprintf("另有 %d 条规则（共 %d 条命中）未展开", hiddenRules, hiddenHits)
+				}
+				ui.Text(c, more).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				ab := ui.ButtonBase(c.Key(s.key("om-focus-all-alerts"))).Shrink(0).Label("查看全部报警规则 ›")
+				ab.Children(func() {
+					ui.Text(c, "查看全部报警规则 ›").FontSize(textXs).TextColor(p.Primary)
+				})
+				if ab.Clicked() {
+					a.cosEnterSection(s, cosSecAlerts)
+				}
+			})
+		}
+		if st.brief != nil && len(st.brief.Priorities) > 0 {
+			lines := make([]string, 0, len(st.brief.Priorities))
+			for _, pr := range st.brief.Priorities {
+				lines = append(lines, "• "+cosOMPriorityLine(pr))
+			}
+			cosOMFold(c, p, "hints", fmt.Sprintf("经营提示（%d 条）", len(st.brief.Priorities)), "收起经营提示", strings.Join(lines, "\n"))
 		}
 		if st.brief != nil && len(st.brief.Caveats) > 0 {
 			caveats := make([]string, 0, len(st.brief.Caveats))
 			for _, cv := range st.brief.Caveats {
 				caveats = append(caveats, strings.TrimSpace(cosHumanOrderMonitorText(cv)))
 			}
-			text := strings.Join(caveats, "\n")
-			ui.Text(c, fmt.Sprintf("口径说明 %d 条", len(st.brief.Caveats))).FontSize(textXs).
-				TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
-			cosHumanTechFoldWithLabel(c, p, "om-caveats", "查看口径说明", text)
+			cosOMFold(c, p, "caveats", fmt.Sprintf("口径说明（%d 条）", len(st.brief.Caveats)), "收起口径说明", strings.Join(caveats, "\n"))
 		}
 		raw := map[string]any{"priorities": map[string]any(nil), "alerts": st.alerts, "approvals": st.approvals}
 		if st.brief != nil {
@@ -905,6 +969,79 @@ func (a *App) cosOMFocus(c *ui.Context, p *theme.Palette, st *cosOrderMonitorSta
 			raw["caveats"] = st.brief.Caveats
 		}
 		cosHumanTechFoldWithLabel(c, p, "om-focus-raw", "查看技术详情", cosHumanJSON(raw))
+	})
+}
+
+// cosOMFocusSampleRow 一条具体对象：订单可点开只读生命周期详情；对账行/客户只展示。
+func (a *App) cosOMFocusSampleRow(c *ui.Context, s *cosPanel, p *theme.Palette, r cosOMFocusRule, sm cosOMFocusSample) {
+	id := sm.DisplayID()
+	who := strings.TrimSpace(sm.Customer)
+	goods := strings.TrimSpace(cosHumanOrderMonitorText(sm.Goods))
+	if goods != "" {
+		if who != "" {
+			who += " · " + goods
+		} else {
+			who = goods
+		}
+	}
+	if who == "" {
+		who = "—"
+	}
+	detail := cosOMFocusSampleDetail(sm)
+	clickable := sm.Clickable()
+	label := sm.StatusLabel()
+	drawLine := func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, id).FontSize(textXs).TextColor(p.Primary).Shrink(0).MaxLines(1)
+			ui.Text(c, who).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if !clickable {
+				ui.Text(c, sm.ObjectLabel()).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			}
+			if label != "" && label != "—" {
+				ui.Text(c, label).FontSize(textXs).TextColor(cosFSInk(p, strings.ToUpper(strings.TrimSpace(sm.Status)))).Shrink(0).MaxLines(1)
+			}
+			if clickable {
+				ui.Text(c, "详情 ›").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			}
+		})
+	}
+	if clickable {
+		row := ui.ButtonBase(c.Key(s.key("om-focus-order-"+r.Rule+"-"+sm.ExternalID))).FillWidth().Shrink(0).
+			Radius(radiusXs).Padding(4, 6).Margin(2, 0, 0, 0).AlignItems(ui.Center).Label(id)
+		if row.Hovered() {
+			row.Background(p.Muted.Alpha(0.4))
+		}
+		row.Children(func() {
+			ui.Column(c).FillWidth().Children(func() {
+				drawLine()
+				if detail != "" {
+					ui.Text(c, detail).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+				}
+			})
+		})
+		if row.Clicked() {
+			notes := []string{fmt.Sprintf("命中 %s %s", r.Rule, strings.TrimSpace(cosHumanOrderMonitorText(r.Title)))}
+			if ow := strings.TrimSpace(cosHumanOperatorLabel(r.Owner)); ow != "" {
+				notes = append(notes, "负责人："+ow)
+			}
+			if detail != "" {
+				notes = append(notes, "原因："+detail)
+			}
+			a.cosOrdersDueDetailOpenNotes(s, cosOrdersTaskSample{
+				OrderNo:      sm.ExternalID, // 生命周期接口认 external_id（实测），不传源单号
+				Customer:     sm.Customer,
+				Goods:        sm.Goods,
+				StatusLabel:  label,
+				BusinessDate: sm.BusinessDate,
+			}, notes)
+		}
+		return
+	}
+	ui.Column(c).FillWidth().Margin(2, 0, 0, 0).Padding(4, 6).Children(func() {
+		drawLine()
+		if detail != "" {
+			ui.Text(c, detail).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+		}
 	})
 }
 
@@ -1176,33 +1313,39 @@ func (a *App) cosOMEvents(c *ui.Context, p *theme.Palette, st *cosOrderMonitorSt
 	if len(st.events) == 0 && len(st.wfEvents) == 0 && len(st.apprEvents) == 0 {
 		return
 	}
-	ui.Text(c, "实时动态").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(8, 0, 0, 0)
+	// 原始事件流默认收起：首屏留给可办的具体订单，不铺系统日志。
+	lines := make([]string, 0, 24)
 	if len(st.events) == 0 {
-		ui.Text(c, "暂无事件。").FontSize(textXs).TextColor(p.MutedForeground)
+		lines = append(lines, "实时动态：暂无事件")
+	} else {
+		lines = append(lines, "实时动态")
 	}
 	show := st.events
 	if len(show) > 12 {
 		show = show[:12]
 	}
 	for _, ev := range show {
-		ui.Text(c, "• "+cosOMEventLine(ev)).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+		lines = append(lines, "• "+cosOMEventLine(ev))
 	}
 	if len(st.wfEvents) > 0 {
-		ui.Text(c, fmt.Sprintf("流程事件（最近 %d 条）", len(st.wfEvents))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 0, 0)
+		lines = append(lines, fmt.Sprintf("流程事件（最近 %d 条）", len(st.wfEvents)))
 		for i, ev := range st.wfEvents {
 			if i >= 6 {
 				break
 			}
-			ui.Text(c, "• "+cosOMEventLine(ev)).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			lines = append(lines, "• "+cosOMEventLine(ev))
 		}
 	}
 	if len(st.apprEvents) > 0 {
-		ui.Text(c, fmt.Sprintf("审批事件（最近 %d 条）", len(st.apprEvents))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 0, 0)
+		lines = append(lines, fmt.Sprintf("审批事件（最近 %d 条）", len(st.apprEvents)))
 		for i, ev := range st.apprEvents {
 			if i >= 4 {
 				break
 			}
-			ui.Text(c, "• "+cosOMEventLine(ev)).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			lines = append(lines, "• "+cosOMEventLine(ev))
 		}
 	}
+	cosOMFold(c, p, "events",
+		fmt.Sprintf("系统动态（实时 %d · 流程 %d · 审批 %d）", len(st.events), len(st.wfEvents), len(st.apprEvents)),
+		"收起系统动态", strings.Join(lines, "\n"))
 }

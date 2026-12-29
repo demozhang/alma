@@ -157,6 +157,9 @@ func TestCosOrderMonitorB2BReadable(t *testing.T) {
 	oldTech := cosTechOpenSt
 	cosTechOpenSt = map[string]bool{}
 	t.Cleanup(func() { cosTechOpenSt = oldTech })
+	oldOMFold := cosOMFoldOpen
+	cosOMFoldOpen = map[string]bool{}
+	t.Cleanup(func() { cosOMFoldOpen = oldOMFold })
 	oldOM := cosOrderMonitorSt
 	t.Cleanup(func() { cosOrderMonitorSt = oldOM })
 
@@ -216,7 +219,11 @@ func TestCosOrderMonitorB2BReadable(t *testing.T) {
 			RequestedAt: "2026-12-29T01:00:00Z",
 		}},
 		alerts: &cosAlertsResp{Alerts: []cosAlertRule{{
-			Rule: "R4", Title: "PICKED 超期未签收", Severity: "warn", Owner: "运营",
+			Rule: "R4", Title: "PICKED 超期未签收", Severity: "warn", Owner: "运营", Count: 1,
+			Samples: []cosAlertSample{{
+				ExternalID: "O-1001", OrderNo: "O-1001", Customer: "门店甲", Goods: "商品 A",
+				Status: "PICKED", Reason: "超期未签收",
+			}},
 		}}},
 		progress: &cosOrderProgress{
 			TotalOrders: 2, FilteredTotal: 2, Limit: 100, BusinessDay: "2026-12-29",
@@ -262,9 +269,12 @@ func TestCosOrderMonitorB2BReadable(t *testing.T) {
 		"102 单", "昨日 71 单", "42 单", "4 单", "12 条",
 		"今日结论", "现在最该关注", "库存与链路", "今天要完成", "订单列表",
 		"已拣货", "警告", "异常", "人工跳过签收", "业务日期 / 签收状态", "中低",
-		"跟进已拣货订单 · 低于库存覆盖 · 严重程度：高 · 负责人：操作人编号…",
-		"流程实例", "已推进", "审批 APV-1", "已通过",
-		"口径说明 2 条", "查看口径说明",
+		// 现在最该关注：规则 → 具体订单（不再只有结论文字）；审批可点去处理。
+		"规则命中 1 条", "命中 1 条", "负责人 运营", "O-1001", "门店甲 · 商品 A", "详情 ›",
+		"待你审批 1 条", "去审批 ›",
+		// 口径/经营提示/系统动态默认收起，首屏只留可办内容。
+		"经营提示（1 条）", "口径说明（2 条）", "系统动态（实时 1 · 流程 1 · 审批 1）",
+		"报警规则已全部展示", "查看全部报警规则 ›",
 		"门店：门店甲", "规则 2", "查看生命周期", "收起",
 		"查看技术详情",
 	})
@@ -272,6 +282,35 @@ func TestCosOrderMonitorB2BReadable(t *testing.T) {
 		"[WLZT]", "warn", "PICKED", "EXCEPTION", "MANUAL_SIGN_SKIP", "low_medium",
 		"delivery_date", "sign_status", "USR-F50641BBED65", "shengbao_workflow_instance",
 		"agent=", "id=WF-1", "severity", "（JSON）", `{"`,
+	})
+	// 经营提示仍保留完整内容，只是默认折叠，不再占首屏。
+	if err := tt.Click("经营提示（1 条）"); err != nil {
+		t.Fatalf("open hints fold: %v", err)
+	}
+	tt.Frame()
+	hints := strings.Join(tt.Texts(), "\n")
+	cosBatch2Want(t, "order monitor hints", hints, []string{
+		"跟进已拣货订单 · 低于库存覆盖 · 严重程度：高 · 负责人：操作人编号…",
+		"收起经营提示",
+	})
+	// 口径说明仍可读，展开后是中文口径，不把原始字段漏到首屏。
+	if err := tt.Click("口径说明（2 条）"); err != nil {
+		t.Fatalf("open caveats fold: %v", err)
+	}
+	tt.Frame()
+	caveats := strings.Join(tt.Texts(), "\n")
+	cosBatch2Want(t, "order monitor caveats", caveats, []string{
+		"按业务日期 / 签收状态统计", "低库存商品为中低", "收起口径说明",
+	})
+	// 系统动态/流程事件/审批事件默认收起，展开仍能看到完整事件。
+	if err := tt.Click("系统动态（实时 1 · 流程 1 · 审批 1）"); err != nil {
+		t.Fatalf("open events fold: %v", err)
+	}
+	tt.Frame()
+	events := strings.Join(tt.Texts(), "\n")
+	cosBatch2Want(t, "order monitor events", events, []string{
+		"实时动态", "流程事件（最近 1 条）", "审批事件（最近 1 条）",
+		"流程实例", "已推进", "审批 APV-1", "已通过", "收起系统动态",
 	})
 	opened := cosBatch2OpenTechFoldUntil(t, tt, "[WLZT]")
 	cosBatch2Want(t, "order monitor tech", opened, []string{
