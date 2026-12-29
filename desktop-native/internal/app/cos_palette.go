@@ -31,10 +31,63 @@ type cosPalItem struct {
 	run        func()
 }
 
+// cosPalSectionByKey ⌘K 里「跳分区」条目 → 目标 section（岗位过滤用；刷新/深挖/退出等本地动作不在表里）。
+var cosPalSectionByKey = map[string]string{
+	"wb":              cosSecWorkbench,
+	"mywork":          cosSecWork,
+	"follow":          cosSecFollow,
+	"ai":              cosSecAI,
+	"brief":           cosSecBrief,
+	"alerts":          cosSecAlerts,
+	"rules":           cosSecRules,
+	"approval-center": cosSecApprovalCenter,
+	"connectors":      cosSecConnectors,
+	"capabilities":    cosSecCapabilities,
+	"plugin-tools":    cosSecPluginTools,
+	"work-ledger":     cosSecWorkLedger,
+	"automations":     cosSecAutomations,
+	"workflows":       cosSecWorkflows,
+	"apps":            cosSecApps,
+	"notices":         cosSecNotices,
+	"workspace-files": cosSecWorkspaceFiles,
+	"proprietary":     cosSecProprietary,
+	"onboarding":      cosSecOnboarding,
+	"order-monitor":   cosSecOrderMonitor,
+	"config-center":   cosSecConfigCenter,
+	"system-security": cosSecSystem,
+	"system-extra":    cosSecSysExtra,
+	"sso-groups":      cosSecSsoGroups,
+	"ops-intel":       cosSecOpsIntel,
+	"settings":        cosSecSettings,
+	"my-2fa":          cosSecMy2FA,
+	"vehicle-ops":     cosSecVehicleOps,
+	"vehicles":        cosSecVehicles,
+	"reconcile":       cosSecReconcile,
+	"plan":            cosSecPlan,
+	"billing":         cosSecBilling,
+	"sources":         cosSecSources,
+	"members":         cosSecMembers,
+	"orders":          cosSecOrders,
+	"kpi":             cosSecKPI,
+	"learning":        cosSecLearning,
+	"ledger":          cosSecLedger,
+	"approvals":       cosSecApprovals,
+	"todo":            cosSecTodo,
+	"mentions":        cosSecMentions,
+	"uvd-alerts":      cosSecOpsAlerts,
+	"notifications":   cosSecNotify,
+	"platform-admin":  cosSecPlatformAdmin,
+}
+
 // cosPaletteItems 命令集（本地动作；搜索词大小写不敏感子串）。
 func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
+	profile := cosRoleProfileOf(s)
+	wbLabel := "工作台"
+	if ProfileNav(profile) != nil {
+		wbLabel = "我的工作"
+	}
 	items := []cosPalItem{
-		{"wb", "工作台", func() { a.cosEnterSection(s, cosSecWorkbench) }},
+		{"wb", wbLabel, func() { a.cosEnterSection(s, cosSecWorkbench) }},
 		{"mywork", "今日工作（角色进展/明日计划/重点订单）", func() { a.cosEnterSection(s, cosSecWork) }},
 		{"follow", "跟单工作台（跟单记录/客户聚合）", func() { a.cosEnterSection(s, cosSecFollow) }},
 		{"ai", "小诺 AI 助手（业务助手目录与只读对话）", func() { a.cosEnterSection(s, cosSecAI) }},
@@ -76,7 +129,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		{"todo", "待办分区", func() { a.cosEnterSection(s, cosSecTodo) }},
 		{"mentions", "提及我", func() { a.cosEnterSection(s, cosSecMentions) }},
 		{"refresh", "刷新当前数据", func() { a.cosRefreshMain(s) }},
-		{"focus", "逐条处理（工作台一次一张）", func() {
+		{"focus", "逐条处理（" + wbLabel + "一次一张）", func() {
 			st := cosapprUI()
 			st.wbFocus, st.wbFocusKey = true, ""
 			a.cosEnterSection(s, cosSecWorkbench)
@@ -107,6 +160,18 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 	// 平台管理入口仅平台管理员可见（条件追加，不改变既有键/顺序）。
 	if s != nil && s.client != nil && s.client.platform {
 		items = append(items, cosPalItem{"platform-admin", "系统管理（租户列表 / 新建租户 / 平台治理）", func() { a.cosEnterSection(s, cosSecPlatformAdmin) }})
+	}
+	// 岗位命令面板收口：非 owner/platform 按 ProfileAllows 过滤「跳分区」条目；
+	// 本地动作保留。只影响 ⌘K 可见性，不拦截 cosEnterSection 的详情/去处理跳转。
+	if ProfileNav(profile) != nil {
+		filtered := make([]cosPalItem, 0, len(items))
+		for _, it := range items {
+			if sec, ok := cosPalSectionByKey[it.key]; ok && !ProfileAllows(profile, sec) {
+				continue
+			}
+			filtered = append(filtered, it)
+		}
+		items = filtered
 	}
 	return items
 }
