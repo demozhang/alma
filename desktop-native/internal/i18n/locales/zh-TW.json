@@ -1,6 +1,6 @@
 {
     "tray": {
-        "showApp": "顯示 Alma",
+        "showApp": "顯示 Orvia",
         "quickChat": "快速對話",
         "activityRecorder": "活動記錄器",
         "recording": "記錄中",
@@ -9,7 +9,7 @@
         "showDigest": "檢視最近活動摘要",
         "recorderSettings": "開啟活動記錄器設定…",
         "settings": "設定",
-        "quit": "退出 Alma"
+        "quit": "退出 Orvia"
     },
     "personal": {
         "notice": {
@@ -100,7 +100,7 @@
         "clientOnly": "這台電腦只作為用戶端",
         "clientOnlyHint": "本機不執行 Agent，啟動後直接連到另一台電腦。",
         "clientOnlyNeedsHost": "先新增一台電腦。",
-        "restartToApply": "重啟 Alma 後生效",
+        "restartToApply": "重啟 Orvia 後生效",
         "restart": "立即重啟",
         "unreachable": "連不上 {{host}}，已切回本機",
         "retry": "重試",
@@ -156,7 +156,7 @@
         "partialCoverage": "對話時間僅覆蓋已開啟的 Thread，舊的未讀 Thread 尚未建立索引。"
     },
     "app": {
-        "name": "Alma",
+        "name": "Orvia",
         "description": "優雅的 AI 供應商編排桌面應用程式",
         "updateBadge": {
             "label": "有可用更新",
@@ -182,7 +182,7 @@
             "description": "安全便宜快速，可以使用支付寶支付",
             "affiliateNoteBefore": "通過",
             "affiliateLinkText": "此連結",
-            "affiliateNoteAfter": "註冊可以幫助 Alma 獲得一點收益以持續開發，感謝你的支援！"
+            "affiliateNoteAfter": "註冊可以幫助 Orvia 獲得一點收益以持續開發，感謝你的支援！"
         },
         "volcengine": {
             "description": "火山引擎方舟（豆包）模型，支援對話和圖片生成"
@@ -232,7 +232,7 @@
             "show": "詳情 ▸",
             "hide": "收起詳情 ▾"
         },
-        "notConnectedYet": "還沒連上 Alma 服務",
+        "notConnectedYet": "還沒連上 Orvia 服務",
         "startedInBackground": "已在背景開始",
         "noWorkspaceToOpen": "這個對話沒有可開啟的工作區",
         "workspaceNotHere": "這個工作區不在這台電腦上",
@@ -245,9 +245,9 @@
         "windowTitleNeedsInput": "等待你回覆",
         "settled": "已標記為完成",
         "unsettled": "已移回{{status}}",
-        "serverDidNotStart": "Alma 服務沒能啟動",
-        "serverStarting": "正在啟動 Alma 服務…",
-        "serverNotAnswering": "Alma 服務沒有回應",
+        "serverDidNotStart": "Orvia 服務沒能啟動",
+        "serverStarting": "正在啟動 Orvia 服務…",
+        "serverNotAnswering": "Orvia 服務沒有回應",
         "continueTurn": "繼續",
         "retryTurn": "重試",
         "checkApiKey": "檢查 API Key",
@@ -321,8 +321,8 @@
         "enterToContinue": "按 Enter 繼續，或輸入新訊息",
         "loadSlow": "對話仍在載入…",
         "loadFailed": "無法載入這個對話",
-        "loadTimedOut": "Alma 服務沒有及時回應。",
-        "loadNoServer": "Alma 服務沒有回應，可能正在重啟。",
+        "loadTimedOut": "Orvia 服務沒有及時回應。",
+        "loadNoServer": "Orvia 服務沒有回應，可能正在重啟。",
         "loadRetry": "重試",
         "longMessage": "訊息過長，僅顯示前 {{shown}}（共 {{total}}）。",
         "openFullText": "開啟全文",
@@ -331,7 +331,7 @@
             "replyingTo": "回覆 {{name}}",
             "cancel": "取消回覆",
             "you": "你",
-            "assistant": "Alma",
+            "assistant": "Orvia",
             "noText": "附件",
             "jump": "跳轉到原訊息",
             "unavailable": "原訊息已不在目前對話中",
@@ -427,7 +427,7 @@
         },
         "recovery": {
             "chip": "已從上次中斷處繼續",
-            "detail": "任務進行中 Alma 重啟了，已自動從中斷處接著做，無需操作。"
+            "detail": "任務進行中 Orvia 重啟了，已自動從中斷處接著做，無需操作。"
         },
         "compact": {
             "success": "已壓縮 {{count}} 則訊息，節省約 {{tokens}} 個 token",
@@ -507,7 +507,7 @@
             "deliverable": "交付物",
             "summary": "{{missions}} 個 mission，{{runs}} 次執行，{{active}} 個活躍",
             "empty": "這個討論串裡還沒有派生出 specialist。",
-            "emptyHint": "當 Alma 把工作委派給 Designer、Developer、Researcher 或其他 specialist 後，這裡就會出現 mission graph。",
+            "emptyHint": "當 Orvia 把工作委派給 Designer、Developer、Researcher 或其他 specialist 後，這裡就會出現 mission graph。",
             "phase": "階段",
             "sprint": "衝刺",
             "contract": "契約",
@@ -636,7 +636,7 @@
             "alwaysAllowChat": "在此對話中始終允許",
             "revoked": "此對話會重新詢問工具權限",
             "reasonRule": "這類指令可能刪除或覆蓋檔案、改動程式碼儲存庫或安裝軟體。",
-            "reasonUnchecked": "Alma 沒能自動檢查這條指令（未設定工具模型或檢查失敗），所以先問你。",
+            "reasonUnchecked": "Orvia 沒能自動檢查這條指令（未設定工具模型或檢查失敗），所以先問你。",
             "riskLow": "低風險",
             "riskMedium": "中風險",
             "riskHigh": "高風險",
@@ -724,11 +724,11 @@
             "noneSelected": "未啟用任何工具",
             "someSelected": "已啟用 {{count}} 個工具",
             "selectedCount": "{{count}} 個工具",
-            "description": "允許 Alma 在下一次回覆時使用所選工具。",
+            "description": "允許 Orvia 在下一次回覆時使用所選工具。",
             "selectAll": "全選",
             "clearAll": "全不選",
             "auto": "自動",
-            "autoDescription": "讓 Alma 根據你的訊息自動選擇最相關的工具。",
+            "autoDescription": "讓 Orvia 根據你的訊息自動選擇最相關的工具。",
             "autoSelectedTools": "自動選擇的工具：",
             "selectGroup": "全選該分類",
             "clearGroup": "全不選該分類",
@@ -829,7 +829,7 @@
         "skills": {
             "title": "技能",
             "auto": "自動",
-            "autoDesc": "讓 Alma 根據你的訊息自動選擇最相關的技能。",
+            "autoDesc": "讓 Orvia 根據你的訊息自動選擇最相關的技能。",
             "selectAll": "全選",
             "clearAll": "全不選",
             "bundled": "內建技能",
@@ -998,7 +998,7 @@
             "default": "預設思考強度"
         },
         "personal": {
-            "unavailable": "個人代理程式不可用。請重啟 Alma 後再試。",
+            "unavailable": "個人代理程式不可用。請重啟 Orvia 後再試。",
             "kind": {
                 "routine": "排程任務",
                 "dispatch": "派發",
@@ -1057,16 +1057,16 @@
             "autoHandle": "允許這些訊息直接開工",
             "autoHandleHint": "關閉時只記錄",
             "routeTelegram": "Telegram 訊息",
-            "routeTelegramHint": "只限 Alma 機器人自己不回的",
+            "routeTelegramHint": "只限 Orvia 機器人自己不回的",
             "routeNotifications": "Mac 系統通知",
             "routeNotificationsHint": "大多只記錄，需要你處理的才會告訴你",
             "routeLinuxNotifications": "系統通知",
             "routeLinuxNotificationsHint": "大多只記錄，需要你處理的才會告訴你",
-            "notificationsAccess": "讀取通知需要給 Alma 完全取用磁碟權限。在系統設定裡為 Alma 開啟後，再檢查一次。",
-            "notificationsDBusUnavailable": "Alma 無法連線到桌面 D-Bus 工作階段匯流排。請確認桌面工作階段正在執行，然後再檢查一次。",
+            "notificationsAccess": "讀取通知需要給 Orvia 完全取用磁碟權限。在系統設定裡為 Orvia 開啟後，再檢查一次。",
+            "notificationsDBusUnavailable": "Orvia 無法連線到桌面 D-Bus 工作階段匯流排。請確認桌面工作階段正在執行，然後再檢查一次。",
             "openSettings": "開啟系統設定",
             "checkAgain": "再檢查一次",
-            "notificationsError": "Alma 讀取通知失敗，會繼續重試。",
+            "notificationsError": "Orvia 讀取通知失敗，會繼續重試。",
             "notificationApps": "通知來自",
             "notificationAppsEmpty": "App 發來第一則通知後會出現在這裡。",
             "notificationIgnoreFrom": "忽略這些群或人",
@@ -1106,7 +1106,7 @@
             "npmPackage": "NPM 包名",
             "openFolder": "開啟資料夾",
             "createWithAI": "AI 建立外掛",
-            "createWithAIPrompt": "請使用 plugin-creator 技能，一步步引導我建立一個自訂 Alma 外掛。",
+            "createWithAIPrompt": "請使用 plugin-creator 技能，一步步引導我建立一個自訂 Orvia 外掛。",
             "permissions": "權限",
             "refresh": "重新整理",
             "retry": "重試",
@@ -1153,7 +1153,7 @@
         },
         "generalClient": {
             "noRow": "這台電腦上還沒有儲存過設定",
-            "runLocally": "在這台電腦上執行 Alma",
+            "runLocally": "在這台電腦上執行 Orvia",
             "runLocallyDesc": "重啟後，這台電腦有自己的對話、agent 和全部設定"
         },
         "generalShort": {
@@ -1165,8 +1165,8 @@
             "trayIconStyle": "Windows 系統匣中顯示的圖示樣式",
             "titleInstructions": "工具模型為對話命名的方式",
             "autoResumeUsageLimit": "觸發用量上限或限流後自動將對話移入延後列表，並在額度重設時自動傳送繼續",
-            "autoSwitchSidebar": "關閉後，在 Herdr 中點選 Alma 工作階段（或在 Alma 中點選 Herdr 工作階段）僅開啟對應對話，不自動跳轉側邊欄",
-            "syncSidebarHost": "關閉後，Alma 與 Herdr 各自獨立切換和記住選中的電腦，不再連動",
+            "autoSwitchSidebar": "關閉後，在 Herdr 中點選 Orvia 工作階段（或在 Orvia 中點選 Herdr 工作階段）僅開啟對應對話，不自動跳轉側邊欄",
+            "syncSidebarHost": "關閉後，Orvia 與 Herdr 各自獨立切換和記住選中的電腦，不再連動",
             "herdrShowPermissionButton": "在 Herdr 側邊欄列表和對話工具列顯示權限小盾牌按鈕（關閉後仍可透過右鍵選單切換）",
             "herdrDefaultAgent": "點選新增按鈕或按 ⌘N 時直接用所選代理程式新增工作階段（右鍵新增按鈕仍可選擇其他代理程式）",
             "herdrNewWorkspaces": "所選的沒在執行時，用另一個"
@@ -1191,12 +1191,12 @@
         },
         "daemon": {
             "title": "背景常駐服務",
-            "desc": "退出 Alma 桌面視窗後繼續在背景（{{manager}}）執行 alma-server，保持微信/飛書/Telegram/Discord 頻道、排程任務與手機遠端連線線上。",
+            "desc": "退出 Orvia 桌面視窗後繼續在背景（{{manager}}）執行 alma-server，保持微信/飛書/Telegram/Discord 頻道、排程任務與手機遠端連線線上。",
             "running": "執行中（{{manager}}）",
             "stopped": "已停止",
             "switching": "切換中…",
             "unavailable": "不可用",
-            "devUnavailable": "需要打包版 Alma 應用程式才能註冊背景常駐服務。",
+            "devUnavailable": "需要打包版 Orvia 應用程式才能註冊背景常駐服務。",
             "appImageUnavailable": "臨時 AppImage 掛載不支援背景常駐服務，請安裝 .deb 或 .rpm 包後使用。"
         },
         "window": {
@@ -1228,7 +1228,7 @@
             "title": "關於",
             "description": "由 <author>yetone</author> 打造。",
             "version": "版本",
-            "remoteRestarting": "那台電腦上的 Alma 正在重啟並安裝更新。",
+            "remoteRestarting": "那台電腦上的 Orvia 正在重啟並安裝更新。",
             "remoteAsked": "請在那台電腦上確認重啟。",
             "checking": "正在檢查…",
             "lastChecked": "上次檢查",
@@ -1268,9 +1268,9 @@
             "enableMemory": "啟用記憶",
             "enableMemoryDesc": "記住對話裡重要的內容，在之後的對話中使用。",
             "source": "記憶來源",
-            "sourceBuiltin": "Alma",
+            "sourceBuiltin": "Orvia",
             "sourceMcp": "MCP 伺服器",
-            "sourceMcpNote": "記憶從這個伺服器自己的搜尋裡取，Alma 不再從對話裡記。",
+            "sourceMcpNote": "記憶從這個伺服器自己的搜尋裡取，Orvia 不再從對話裡記。",
             "sourceMcpNone": "還沒有已連線、帶記憶搜尋工具的 MCP 伺服器，請先在 設定 → MCP 伺服器 裡新增。",
             "autoRetrieve": "自動檢索記憶",
             "autoRetrieveDesc": "每次回覆前先找出相關的記憶。",
@@ -1463,7 +1463,7 @@
             "herdrNewWorkspacesCore": "Herdr Core",
             "herdrNewWorkspacesTui": "herdr TUI",
             "herdrDefaultAgentAsk": "每次詢問",
-            "installAgentSkills": "給程式設計 Agent 安裝 Alma 的技能",
+            "installAgentSkills": "給程式設計 Agent 安裝 Orvia 的技能",
             "agentSkill": {
                 "sendFile": "發文件和小工具到對話",
                 "swarm": "Swarm",
@@ -1472,8 +1472,8 @@
                 "computerUse": "操作電腦（computer use）"
             },
             "herdrRecaps": "回到代理程式對話時生成回顧",
-            "autoSwitchSidebar": "點選跨側工作階段時自動切換 Alma / Herdr 側邊欄",
-            "syncSidebarHost": "在 Alma 與 Herdr 之間同步切換電腦",
+            "autoSwitchSidebar": "點選跨側工作階段時自動切換 Orvia / Herdr 側邊欄",
+            "syncSidebarHost": "在 Orvia 與 Herdr 之間同步切換電腦",
             "codingAgents": "程式設計代理程式",
             "installAgent": "安裝",
             "updateAgent": "更新",
@@ -1495,8 +1495,8 @@
             "accountFolder": "這個資料夾不能用。請填寫一個只給這個帳號使用的資料夾的完整路徑。",
             "use": {
                 "title": "使用",
-                "both": "Alma 和 Herdr",
-                "almaOnly": "僅 Alma",
+                "both": "Orvia 和 Herdr",
+                "almaOnly": "僅 Orvia",
                 "herdrOnly": "僅 Herdr"
             },
             "confirmThreadDelete": "刪除對話前先確認",
@@ -1572,7 +1572,7 @@
             "claudeCode": "Claude Code",
             "claudeCodeDesc": "直接使用本機安裝的 Claude Code CLI。",
             "builtin": "內建",
-            "builtinDesc": "使用 Alma 內建 subagent，並沿用目前聊天模型。",
+            "builtinDesc": "使用 Orvia 內建 subagent，並沿用目前聊天模型。",
             "acpProviderGroup": "ACP 供應商",
             "acpProviderDesc": "使用已設定的 ACP provider，例如 Codex CLI 或 Gemini CLI。",
             "manageProviders": "管理 Providers",
@@ -1584,9 +1584,9 @@
         "agents": {
             "title": "Agents",
             "tagline": "帶著意圖去委派",
-            "description": "為 Alma 定義一套可管理的 specialist roster。這些託管 agent 位於底層 subagent 類型之上，因此 subagent 可以用更清晰的 brief 和執行分工，把工作交給設計師、產品經理、開發工程師、研究員或維運。",
+            "description": "為 Orvia 定義一套可管理的 specialist roster。這些託管 agent 位於底層 subagent 類型之上，因此 subagent 可以用更清晰的 brief 和執行分工，把工作交給設計師、產品經理、開發工程師、研究員或維運。",
             "enabled": "啟用 Agent 團隊",
-            "enabledDesc": "遇到合適的任務，Alma 會交給下面的 Agent。",
+            "enabledDesc": "遇到合適的任務，Orvia 會交給下面的 Agent。",
             "allowDelegation": "Agent 之間可以轉交任務",
             "subagentFast": "子 Agent 使用 Fast",
             "subagentFastDesc": "僅對支援 Fast 的模型生效，消耗額度更快。",
@@ -1685,12 +1685,12 @@
                     "desc": "為多步驟的工作做架構和上線規劃。"
                 },
                 "alma-guide": {
-                    "label": "Alma 指南",
-                    "desc": "專講 Alma 用法和功能的文件助手。"
+                    "label": "Orvia 指南",
+                    "desc": "專講 Orvia 用法和功能的文件助手。"
                 },
                 "alma-operator": {
                     "label": "維運",
-                    "desc": "透過 Alma API 做執行設定和供應商操作。"
+                    "desc": "透過 Orvia API 做執行設定和供應商操作。"
                 },
                 "coder": {
                     "label": "編碼",
@@ -1718,7 +1718,7 @@
                 "none": "還沒有對話"
             },
             "bot": "{{name}} 機器人",
-            "botDesc": "在 {{name}} 裡和 Alma 聊天",
+            "botDesc": "在 {{name}} 裡和 Orvia 聊天",
             "access": "誰能和它說話",
             "model": "模型",
             "selectModel": "選擇模型…",
@@ -1731,7 +1731,7 @@
             "proxyEndpoints": {
                 "title": "API 代理端點",
                 "advanced": "進階",
-                "description": "Alma 為 {{providerName}} 提供 API 代理端點。這些端點會將 API 請求轉換為 Chat Completions 格式，以相容各種 AI 工具。",
+                "description": "Orvia 為 {{providerName}} 提供 API 代理端點。這些端點會將 API 請求轉換為 Chat Completions 格式，以相容各種 AI 工具。",
                 "responsesApi": {
                     "title": "OpenAI Responses 代理",
                     "tooltip": "將 OpenAI Responses API 請求轉換為 Chat Completions API",
@@ -1765,7 +1765,7 @@
             "singleDollarTextMath": "渲染單美元符號數學公式",
             "infographicEnabled": "啟用資訊圖視覺化",
             "companionEnabled": "擬人陪伴",
-            "sidebarAlmaCard": "側邊欄頂部的 Alma 卡片",
+            "sidebarAlmaCard": "側邊欄頂部的 Orvia 卡片",
             "autoCollapseReasoning": "預設摺疊思考過程",
             "autoSettle": {
                 "title": "閒置工作階段標為完成",
@@ -1891,7 +1891,7 @@
             "useSystemCaret": "使用系統游標",
             "useSystemCaretDesc": "在輸入區域使用系統原生游標，而非自訂動畫游標",
             "sidebarSwitcherTrack": "側邊欄切換膠囊背景",
-            "sidebarMergeAgents": "在 Alma 側邊欄中顯示 Herdr Agent",
+            "sidebarMergeAgents": "在 Orvia 側邊欄中顯示 Herdr Agent",
             "foldLeadThreads": "子工作階段預設收在主工作階段下",
             "botDMChatView": "機器人私聊用普通聊天檢視",
             "projectRecentLimit": "每個專案顯示的最近對話數",
@@ -2006,16 +2006,16 @@
             "xiaohongshuWarning": "使用小紅書搜尋可能被封號，請自行承擔此風險",
             "deepseekNote": "用 DeepSeek 供應商的金鑰，按次計費；沒有這個供應商時用 Google。",
             "mcp": "MCP 伺服器",
-            "mcpNote": "用這個伺服器自己的工具搜尋和讀取網頁；呼叫失敗時由 Alma 自己來。",
+            "mcpNote": "用這個伺服器自己的工具搜尋和讀取網頁；呼叫失敗時由 Orvia 自己來。",
             "proxy": "搜尋代理",
-            "proxyDesc": "用於 Alma 內建的搜尋和讀取的網頁。留空就用「網路」裡的代理。",
+            "proxyDesc": "用於 Orvia 內建的搜尋和讀取的網頁。留空就用「網路」裡的代理。",
             "mcpNone": "還沒有已連線、帶網頁搜尋工具的 MCP 伺服器。",
             "googleSettings": "Google 設定",
             "googleSettingsDesc": "語言、地區和安全搜尋。",
             "openGoogleSettings": "開啟…",
             "openXiaohongshuSettings": "登入…",
             "webFetchBrowser": "其他網站",
-            "webFetchBrowserDesc": "讓 Alma 能讀取需要登入的網頁。",
+            "webFetchBrowserDesc": "讓 Orvia 能讀取需要登入的網頁。",
             "openWebFetchBrowser": "登入…",
             "cookieManagement": "小紅書 Cookie",
             "cookieManagementDesc": "透過剪貼簿匯入匯出，格式與 Cookie-Editor 擴充功能相同。",
@@ -2039,13 +2039,13 @@
             "deviceNameHint": "手機上顯示的電腦名稱。",
             "tailnetAddress": "虛擬區域網位址",
             "tailnetAddressPlaceholder": "例如 100.101.7.3",
-            "tailnetAddressHint": "Tailscale、EasyTier、ZeroTier 或 WireGuard 的位址。Alma 找不到時才需要填，例如 Tailscale 跑在 Loon 或 Surge 裡。",
+            "tailnetAddressHint": "Tailscale、EasyTier、ZeroTier 或 WireGuard 的位址。Orvia 找不到時才需要填，例如 Tailscale 跑在 Loon 或 Surge 裡。",
             "useThisRelay": "使用此中繼",
             "selfHostedHint": "切換後需要重新配對手機。",
             "selfHostedTitle": "自建中繼伺服器",
             "selfHostedCardDesc": "延遲更低，完全自己掌控。",
-            "setupWithAlma": "讓 Alma 幫忙安裝",
-            "setupWithAlmaPrompt": "請使用 relay-setup 技能，一步步幫我安裝並設定一個自己的 Alma Relay 伺服器。",
+            "setupWithAlma": "讓 Orvia 幫忙安裝",
+            "setupWithAlmaPrompt": "請使用 relay-setup 技能，一步步幫我安裝並設定一個自己的 Orvia Relay 伺服器。",
             "replaced": "它使用相同的配對，現在由它服務你的手機。如果本機是用它的備份還原的，請在「進階」裡重新產生配對連結。",
             "reconnect": "改用這台",
             "reconnectComputer": "改用這台",
@@ -2057,7 +2057,7 @@
                 "remove": "移除手機",
                 "removeTitle": "移除「{{name}}」？",
                 "removeDescription": "這台手機將無法再存取這台電腦，也不會再收到它的通知。如需再次使用，請重新掃描本頁的配對碼。",
-                "removeDescriptionLegacy": "這台手機將不再收到這台電腦的通知。它執行的是舊版 Alma，無法單獨登出：請在手機上更新 Alma，或重新生成連線碼以斷開所有已配對的手機。",
+                "removeDescriptionLegacy": "這台手機將不再收到這台電腦的通知。它執行的是舊版 Orvia，無法單獨登出：請在手機上更新 Orvia，或重新生成連線碼以斷開所有已配對的手機。",
                 "removeConfirm": "移除",
                 "title": "手機",
                 "pair": "配對手機",
@@ -2081,27 +2081,27 @@
             "unlockUpdate": "更新",
             "relockTitle": "手機斷開後重新鎖定電腦",
             "keepAwakeTitle": "讓電腦保持喚醒，手機隨時能連上",
-            "unlockMissing": "這份 Alma 缺少 alma-screen.exe，請從 alma.now 重新安裝 Alma。",
+            "unlockMissing": "這份 Orvia 缺少 alma-screen.exe，請從 alma.now 重新安裝 Orvia。",
             "windowsFirewallStillBlocked": "規則已新增，但連接埠仍被攔截，請檢查其他防火牆軟體。",
-            "secretHint": "拿到連結的人都能使用這台 Alma。",
+            "secretHint": "拿到連結的人都能使用這台 Orvia。",
             "e2eTitle": "端到端加密",
             "e2eDescription": "中繼只能看到密文。變更後需要重新配對手機。",
             "tokenPlaceholder": "中繼權杖",
             "saveToken": "儲存",
-            "getToken": "從你的 Alma 帳號取得權杖",
+            "getToken": "從你的 Orvia 帳號取得權杖",
             "tokenRequired": "中繼缺少有效的帳號權杖，重新登入後即可連線。",
-            "account": "Alma 帳號",
-            "accountHint": "登入一次，即可使用 Alma 的免費中繼。",
+            "account": "Orvia 帳號",
+            "accountHint": "登入一次，即可使用 Orvia 的免費中繼。",
             "signInGoogle": "使用 Google 登入",
             "reSignIn": "重新登入",
             "signOut": "退出登入",
             "manualToken": "貼上權杖",
-            "stepInstall": "在手機上安裝 Alma",
+            "stepInstall": "在手機上安裝 Orvia",
             "stepScan": "用手機相機掃描 QR Code",
-            "stepScanHint": "Alma 會自動開啟並連線這台電腦。",
+            "stepScanHint": "Orvia 會自動開啟並連線這台電腦。",
             "stepScanHintE2E": "QR code 裡帶有金鑰，只給自己的手機掃描。",
-            "appQrIOS": "掃描 QR Code 安裝 iPhone 版 Alma",
-            "appQrAndroid": "掃描 QR Code 下載 Android 版 Alma",
+            "appQrIOS": "掃描 QR Code 安裝 iPhone 版 Orvia",
+            "appQrAndroid": "掃描 QR Code 下載 Android 版 Orvia",
             "showPairingCode": "顯示配對 QR Code",
             "pairingLink": "配對連結",
             "probe": {
@@ -2121,7 +2121,7 @@
                 "hintSlowTunnel": "電腦發給中繼再回來要 {{ms}}。如果比上面的連線時間長很多，說明中繼那條線路被佔滿了，通常是頻寬不夠。",
                 "hintBandwidth": "各段都很快。如果看圖、遠端桌面還是慢，多半卡在中繼的頻寬上，換成按流量計費、峰值更高的頻寬最有效。",
                 "push": "手機通知",
-                "pushMissing": "這個中繼沒有推送金鑰，無法向手機傳送通知。官方版 Alma App 只能透過 Alma 官方中繼收到通知。",
+                "pushMissing": "這個中繼沒有推送金鑰，無法向手機傳送通知。官方版 Orvia App 只能透過 Orvia 官方中繼收到通知。",
                 "turn": "TURN（遠端螢幕）",
                 "turnMissing": "這個中繼沒有提供 TURN 伺服器。在手機無法直接連到這台電腦的網路下，遠端螢幕可能連不上。",
                 "ready": "可用",
@@ -2129,7 +2129,7 @@
                 "failed": "失敗"
             },
             "removeKey": "移除",
-            "switchTitle": "在手機上使用 Alma",
+            "switchTitle": "在手機上使用 Orvia",
             "replacedTitle": "已被另一台電腦接管",
             "signedIn": "已登入",
             "connection": "連線",
@@ -2143,9 +2143,9 @@
         "permissions": {
             "title": "權限",
             "heading": "系統權限",
-            "intro": "Alma 在這台 Mac 上可以看到什麼。每一項都可以隨時在系統設定裡更改。",
-            "onboardingIntro": "Alma 需要幾項系統權限才能發揮全部能力。現在授予，或稍後在設定裡授予都可以。",
-            "local": "一切都留在你的電腦上。Alma 只讀取回答目前問題所需的內容。",
+            "intro": "Orvia 在這台 Mac 上可以看到什麼。每一項都可以隨時在系統設定裡更改。",
+            "onboardingIntro": "Orvia 需要幾項系統權限才能發揮全部能力。現在授予，或稍後在設定裡授予都可以。",
+            "local": "一切都留在你的電腦上。Orvia 只讀取回答目前問題所需的內容。",
             "activityRecorderHint": "記錄螢幕，並在背景用對話模型分析。預設關閉，可在這裡或稍後在設定裡開啟。",
             "checking": "正在檢查權限…",
             "unknown": "無法取得權限狀態。",
@@ -2155,15 +2155,15 @@
             "continue": "繼續",
             "back": "返回",
             "toastTitle": "權限已授予",
-            "toastDesc": "Alma 現在可以讀取目前視窗並取得螢幕上下文。",
+            "toastDesc": "Orvia 現在可以讀取目前視窗並取得螢幕上下文。",
             "items": {
                 "accessibility": {
                     "label": "輔助功能",
-                    "description": "讓 Alma 讀取目前視窗，快速對話才能回答你正在看的內容"
+                    "description": "讓 Orvia 讀取目前視窗，快速對話才能回答你正在看的內容"
                 },
                 "screen_recording": {
                     "label": "螢幕錄製",
-                    "description": "讓 Alma 擷取螢幕，供需要檢視頁面或應用程式畫面的工具使用"
+                    "description": "讓 Orvia 擷取螢幕，供需要檢視頁面或應用程式畫面的工具使用"
                 }
             }
         },
@@ -2281,7 +2281,7 @@
             "saved": "已節省",
             "reduction": "壓縮率",
             "noData": "還沒有節省紀錄",
-            "noDataDesc": "Alma 執行指令後會顯示在這裡。",
+            "noDataDesc": "Orvia 執行指令後會顯示在這裡。",
             "ptcTitle": "腳本內處理的工具結果",
             "ptcRuns": "執行腳本",
             "ptcToolCalls": "工具呼叫次數",
@@ -2315,8 +2315,8 @@
                 "description": "顯示或隱藏側邊欄"
             },
             "switchSidebar": {
-                "label": "切換 Alma / Herdr 側邊欄",
-                "description": "在 Alma 和 Herdr 兩個側邊欄之間切換"
+                "label": "切換 Orvia / Herdr 側邊欄",
+                "description": "在 Orvia 和 Herdr 兩個側邊欄之間切換"
             },
             "toggleWhisper": {
                 "label": "切換語音輸入",
@@ -2392,7 +2392,7 @@
             },
             "newWindow": {
                 "label": "新增視窗",
-                "description": "再開一個 Alma 視窗，從新對話開始"
+                "description": "再開一個 Orvia 視窗，從新對話開始"
             },
             "newLocalChat": {
                 "label": "新增本機對話",
@@ -2590,7 +2590,7 @@
             "noThemesFound": "未找到符合的主題。",
             "createTheme": "建立主題",
             "createWithAI": "AI 建立主題",
-            "createWithAIPrompt": "請使用 theme-creator 技能，一步步引導我建立一個自訂 Alma 主題。",
+            "createWithAIPrompt": "請使用 theme-creator 技能，一步步引導我建立一個自訂 Orvia 主題。",
             "win98Trail": "視窗拖影彩蛋"
         },
         "themeEditor": {
@@ -2745,7 +2745,7 @@
         "hooks": {
             "title": "Hook",
             "noHooks": "還沒有 Hook",
-            "noHooksHint": "Hook 會在 Alma 裡發生某件事時執行一條 Shell 指令",
+            "noHooksHint": "Hook 會在 Orvia 裡發生某件事時執行一條 Shell 指令",
             "addHookEvent": "新增事件",
             "addRule": "新增規則",
             "addCommand": "新增指令",
@@ -2828,7 +2828,7 @@
             "minutesAgo": "{{n}} 分鐘前",
             "hoursAgo": "{{n}} 小時前",
             "daysAgo": "{{n}} 天前",
-            "helperNotFound": "找不到輔助程式，請重新安裝 Alma。",
+            "helperNotFound": "找不到輔助程式，請重新安裝 Orvia。",
             "helperAlive": "✓ Helper v{{version}} 執行中（已執行 {{uptime}} 秒）",
             "axGranted": "✓ 已授予輔助功能權限",
             "axMissing": "✗ 缺少輔助功能權限",
@@ -2836,23 +2836,23 @@
             "srMissing": "✗ 缺少螢幕錄製權限",
             "title": "Computer Use",
             "helperSection": "Helper",
-            "helperPathMissing": "這份 Alma 裡沒有 helper。請重新安裝 Alma，或執行 `pnpm build:computer-use` 建置。",
+            "helperPathMissing": "這份 Orvia 裡沒有 helper。請重新安裝 Orvia，或執行 `pnpm build:computer-use` 建置。",
             "accessibility": "輔助功能",
             "screenRecording": "螢幕錄製",
-            "focusGuardBody": "焦點保護未生效，Alma 操作時 App 可能跳到前景。請重新授權輔助使用，再測試一次。",
+            "focusGuardBody": "焦點保護未生效，Orvia 操作時 App 可能跳到前景。請重新授權輔助使用，再測試一次。",
             "testMySetup": "測試我的設定",
             "strictTitle": "操作新 App 前先詢問",
             "strictDesc": "關閉時，App 在首次使用時自動核准。",
             "actionLogTitle": "保留操作記錄",
             "actionLogDesc": "用於排查問題，只存在本機。",
             "pipTitle": "畫中畫",
-            "pipDesc": "Alma 操作螢幕時，浮動顯示一個小畫面。",
+            "pipDesc": "Orvia 操作螢幕時，浮動顯示一個小畫面。",
             "approvedApps": "已批准的應用程式",
-            "noApprovedApps": "Alma 用過的 App 會列在這裡。",
+            "noApprovedApps": "Orvia 用過的 App 會列在這裡。",
             "usedLast": "使用 {{count}} 次 · 最近 {{last}}",
             "revoke": "撤銷",
             "revokeTitle": "撤銷批准？",
-            "revokeDesc1": "Alma 將不再被允許操作 ",
+            "revokeDesc1": "Orvia 將不再被允許操作 ",
             "revokeDesc2": " ，直到你再次批准。",
             "helperDesc": "在背景操作 Mac App，不打斷你正在用的 App。",
             "helperRunning": "執行中 · v{{version}}",
@@ -2971,7 +2971,7 @@
             "testIt": "試一下",
             "testItDesc": "不用快速鍵，直接擷取前景視窗。",
             "captureNow": "立即擷取",
-            "hotkeyDesc": "把前景視窗傳給 Alma 看。",
+            "hotkeyDesc": "把前景視窗傳給 Orvia 看。",
             "hotkeyHow": "{{what}}{{how}}",
             "unsupportedTitle": "需要授權",
             "openComputerUse": "打開 Computer Use"
@@ -3141,13 +3141,13 @@
             "feishuIdPlaceholder": "例如 ou_xxxxx",
             "usernamePlaceholder": "例如 someone",
             "profileContent": "簡介",
-            "profileContentPlaceholder": "Alma 需要了解的事，支援 Markdown",
+            "profileContentPlaceholder": "Orvia 需要了解的事，支援 Markdown",
             "avatar": "頭像",
             "uploadImage": "上傳圖片",
             "removeAvatar": "移除圖片",
             "create": "建立",
             "save": "儲存",
-            "noPeopleHint": "記下各個聊天應用程式裡誰是誰，以及 Alma 需要了解的事",
+            "noPeopleHint": "記下各個聊天應用程式裡誰是誰，以及 Orvia 需要了解的事",
             "feishu": "飛書"
         },
         "feishuQr": {
@@ -3240,7 +3240,7 @@
             "chatIdPlaceholder": "群 ID，例如 cidxxxxx"
         },
         "raft": {
-            "enableDescription": "Alma 以 External Agent 身份接入你的 Raft 伺服器，回覆私信和 @ 它的訊息",
+            "enableDescription": "Orvia 以 External Agent 身份接入你的 Raft 伺服器，回覆私信和 @ 它的訊息",
             "credential": "Agent 憑證",
             "credentialHintBefore": "在你的伺服器上建立 External Agent：",
             "connecting": "連線中…",
@@ -3332,7 +3332,7 @@
         "providersUi": {
             "remoteSignIn": {
                 "title": "登入 {{name}}",
-                "description": "Alma 執行在沒有瀏覽器的伺服器上，請在這台電腦上完成登入。",
+                "description": "Orvia 執行在沒有瀏覽器的伺服器上，請在這台電腦上完成登入。",
                 "openStep": "開啟登入頁並登入",
                 "openButton": "開啟登入頁",
                 "copyLink": "複製連結",
@@ -3340,7 +3340,7 @@
                 "pasteStep": "貼上跳轉後的網址",
                 "pasteHint": "登入後瀏覽器會跳到 {{host}}，並顯示無法存取。這是正常的：從位址列複製這個頁面的完整網址，貼上到這裡。",
                 "finish": "完成登入",
-                "waiting": "登入完成後 Alma 會自動連線。"
+                "waiting": "登入完成後 Orvia 會自動連線。"
             },
             "capVision": "視覺",
             "capVisionTooltip": "支援圖片輸入",
@@ -3399,11 +3399,11 @@
             "noneUseAnthropicDirectly": "無（透過 claude login 直連 Anthropic）",
             "usesProviderKeyClaudeCode": "Claude Code 使用該供應商的 API key 和 base URL",
             "runClaudeLoginHint": "執行 `claude login` 直接向 Anthropic 認證",
-            "runAgyLoginHint": "請先在終端執行一次 `agy` 並用 Google 帳號登入（Antigravity CLI：https://antigravity.google/cli）。Alma 啟動的 agy-acp 轉接器會複用該登入。",
-            "runAgyAcpLoginHint": "請先在終端執行一次 `agy` 並用 Google 帳號登入（Antigravity CLI 1.5.1+：https://antigravity.google/cli）。Alma 啟動的 `agy acp` 會複用該登入。",
-            "runCommandCodeLoginHint": "填 Command Code 的 API Key；或留空，在終端執行一次 `cmd login` 登入（npm install -g command-code）。Alma 啟動 `commandcode acp` 時會把 Key 作為 COMMAND_CODE_API_KEY 傳入，沒填就複用該登入。",
-            "runDshLoginHint": "填 DeepSeek 的 API Key；或留空，用 `dsh web` 開啟它的 設定 → Models 登入一次（npm install -g @deepseek-ai/dsh，需要 Node 24.9+）。Alma 啟動 `dsh --profile acp` 時會把 Key 作為 DEEPSEEK_API_KEY 傳入，沒填就複用該登入。DeepSeek Harness 目前是開發者預覽版。",
-            "runCursorLoginHint": "在上面填 Cursor API Key；或者安裝 Cursor CLI（curl https://cursor.com/install -fsS | bash），在終端執行一次 `cursor-agent login`。Alma 啟動的 `cursor-agent acp` 會用這個 Key 或登入，以及你的 Cursor 方案。",
+            "runAgyLoginHint": "請先在終端執行一次 `agy` 並用 Google 帳號登入（Antigravity CLI：https://antigravity.google/cli）。Orvia 啟動的 agy-acp 轉接器會複用該登入。",
+            "runAgyAcpLoginHint": "請先在終端執行一次 `agy` 並用 Google 帳號登入（Antigravity CLI 1.5.1+：https://antigravity.google/cli）。Orvia 啟動的 `agy acp` 會複用該登入。",
+            "runCommandCodeLoginHint": "填 Command Code 的 API Key；或留空，在終端執行一次 `cmd login` 登入（npm install -g command-code）。Orvia 啟動 `commandcode acp` 時會把 Key 作為 COMMAND_CODE_API_KEY 傳入，沒填就複用該登入。",
+            "runDshLoginHint": "填 DeepSeek 的 API Key；或留空，用 `dsh web` 開啟它的 設定 → Models 登入一次（npm install -g @deepseek-ai/dsh，需要 Node 24.9+）。Orvia 啟動 `dsh --profile acp` 時會把 Key 作為 DEEPSEEK_API_KEY 傳入，沒填就複用該登入。DeepSeek Harness 目前是開發者預覽版。",
+            "runCursorLoginHint": "在上面填 Cursor API Key；或者安裝 Cursor CLI（curl https://cursor.com/install -fsS | bash），在終端執行一次 `cursor-agent login`。Orvia 啟動的 `cursor-agent acp` 會用這個 Key 或登入，以及你的 Cursor 方案。",
             "agyTermsCaveat": "Google FAQ 宣告透過第三方工具使用 Antigravity 可能違反其服務條款，請自行承擔風險。",
             "noCompatibleProvidersAnthropic": "未設定相容的供應商。請先新增任一供應商（Anthropic、OpenAI、DeepSeek、OpenRouter 等）。",
             "modelMapping": "模型對應",
@@ -3462,7 +3462,7 @@
             "keyRoutes": "按模型使用的 API Key",
             "keyRoutesHint": "這裡列出的模型使用各自的 Key，其餘模型用上面的 API Key。可用 * 通配，例如 claude-*。",
             "acpEnv": "環境變數",
-            "acpEnvHint": "每行一個，NAME=value。代理程式啟動時帶上這些變數，會覆蓋 Alma 自己設的同名變數：例如 CLAUDE_CONFIG_DIR，或用 CLAUDE_CODE_EXECUTABLE 指向包裝過的 claude。",
+            "acpEnvHint": "每行一個，NAME=value。代理程式啟動時帶上這些變數，會覆蓋 Orvia 自己設的同名變數：例如 CLAUDE_CONFIG_DIR，或用 CLAUDE_CODE_EXECUTABLE 指向包裝過的 claude。",
             "keyRouteModels": "gpt-4o, claude-*",
             "keyRouteSaved": "已儲存的 Key",
             "addKeyRoute": "新增 Key",
@@ -3578,11 +3578,11 @@
             "title": "Git",
             "commitMessageLanguage": "提交資訊語言",
             "defaultRemote": "預設 Git 遠端",
-            "defaultRemoteDesc": "留空或專案中沒有這個遠端時，Alma 會自動選擇。",
+            "defaultRemoteDesc": "留空或專案中沒有這個遠端時，Orvia 會自動選擇。",
             "defaultBaseBranch": "預設基礎分支",
             "defaultBaseBranchDesc": "專案單獨設定的基礎分支優先。填寫 HEAD 會使用專案目前簽出的版本。",
             "branchPrefix": "分支前綴",
-            "branchPrefixDesc": "只用於 Alma 自動產生的分支名稱。",
+            "branchPrefixDesc": "只用於 Orvia 自動產生的分支名稱。",
             "pushAfterCommit": "提交後自動推送",
             "pushAfterCommitDesc": "在桌面版或網頁版的 Git 面板提交後，自動推送目前分支，不會強制推送。",
             "commitInstructions": "提交資訊生成指令",
@@ -3590,8 +3590,8 @@
             "instructionsTooLong": "未儲存。請將指令縮短到 4,000 個字元以內。",
             "invalidName": "未儲存。請輸入有效的 Git 名稱，最多 100 位元組。",
             "invalidPrefix": "未儲存。請輸入有效的分支前綴，最多 99 位元組。",
-            "poweredByAlma": "Powered by Alma 徽章",
-            "poweredByAlmaDesc": "Alma 寫的 PR 描述、Issue 和文件末尾帶一個小徽章",
+            "poweredByAlma": "Powered by Orvia 徽章",
+            "poweredByAlmaDesc": "Orvia 寫的 PR 描述、Issue 和文件末尾帶一個小徽章",
             "leadFixCI": "CI 失敗時交回討論串修",
             "leadFixCIDesc": "統籌模式下，討論串的 PR 沒過 CI 就由它自己接著修，三次還沒修好才來找你",
             "snapshotIgnoreMode": "快照忽略規則寫到",
@@ -3637,7 +3637,7 @@
             "dismiss": "忽略",
             "heading": "個人機器人",
             "badgeDefault": "預設",
-            "unanswered": "Alma 的伺服器目前不回應機器人和房間的請求。請重啟 Alma；如果還是不行，請重新安裝最新版本。",
+            "unanswered": "Orvia 的伺服器目前不回應機器人和房間的請求。請重啟 Orvia；如果還是不行，請重新安裝最新版本。",
             "tryAgain": "重試",
             "badgeDisabled": "已停用",
             "spentBudget": "已花費 {{spent}} / {{budget}}",
@@ -3689,7 +3689,7 @@
                 "team": "團隊"
             },
             "groupChats": "群組聊天",
-            "groupChatsHint": "可以加入 Alma 團隊的頻道，以及 Telegram、Discord、飛書、Lark 和微信裡的群組。",
+            "groupChatsHint": "可以加入 Orvia 團隊的頻道，以及 Telegram、Discord、飛書、Lark 和微信裡的群組。",
             "leave": "退出",
             "noGroups": "還沒加入任何群組",
             "groupLabelPlaceholder": "可不填",
@@ -3810,7 +3810,7 @@
             "noModels": "這個供應商沒有可用的模型。"
         },
         "heroTitle": "今天聊點什麼？",
-        "heroSubtitle": "一個想法、半句話、一段貼上的文字——剩下交給 Alma。",
+        "heroSubtitle": "一個想法、半句話、一段貼上的文字——剩下交給 Orvia。",
         "inputPlaceholder": "隨便說點什麼…",
         "send": "傳送",
         "suggestionsLoading": "正在讀取你的近期活動…",
@@ -3860,7 +3860,7 @@
         "copiedToClipboard": "圖片已複製到剪貼簿",
         "exportFailed": "匯出圖片失敗",
         "copyFailed": "複製圖片失敗",
-        "generatedBy": "由 Alma 生成"
+        "generatedBy": "由 Orvia 生成"
     },
     "label": {
         "dialog": {
@@ -3939,7 +3939,7 @@
         "uninstall": "解除安裝"
     },
     "phone": {
-        "privacyCurtain": "Alma 遠端控制中",
+        "privacyCurtain": "Orvia 遠端控制中",
         "privacyCurtainHint": "按住 Esc 顯示螢幕",
         "drawer": {
             "pinned": "置頂",
@@ -4038,7 +4038,7 @@
             "rename": "重新命名",
             "regenerateTitle": "重新生成標題",
             "revokeTools": "撤回工具授權",
-            "makePersonalMain": "設為 Alma 主對話",
+            "makePersonalMain": "設為 Orvia 主對話",
             "copyId": "複製工作階段 ID",
             "archive": "封存",
             "archiveSelected": "封存所選",
@@ -4168,10 +4168,10 @@
             "editLabelDesc": "編輯標籤名稱和顏色。",
             "deleteLabelTitle": "刪除標籤",
             "deleteLabelDesc": "確定要刪除此標籤嗎？帶有此標籤的對話不會被刪除。",
-            "autoTagged": "Alma 標記為待辦",
-            "summarize": "讓 Alma 讀一下這段對話",
-            "summarizeSelected": "讓 Alma 讀一下這些對話",
-            "summarizeQueued": "已排隊，Alma 會在背景讀"
+            "autoTagged": "Orvia 標記為待辦",
+            "summarize": "讓 Orvia 讀一下這段對話",
+            "summarizeSelected": "讓 Orvia 讀一下這些對話",
+            "summarizeQueued": "已排隊，Orvia 會在背景讀"
         },
         "project": {
             "uncategorized": "未分類",
@@ -4300,8 +4300,8 @@
         "sourceDraw": "手動劃選",
         "sourceDrawHint": "拖曳任意區域遮蔽，辨識區內也可以",
         "regionHintDraw": "拖曳劃選任意區域遮蔽——辨識塊此時不搶指標",
-        "hidden": "Alma 視窗已隱藏，請先顯示它再試",
-        "minimized": "Alma 視窗已最小化，請先恢復它再試"
+        "hidden": "Orvia 視窗已隱藏，請先顯示它再試",
+        "minimized": "Orvia 視窗已最小化，請先恢復它再試"
     },
     "liveCoding": {
         "title": "現場程式設計",
@@ -4577,8 +4577,8 @@
         "models": "模型",
         "agents": "Agent",
         "configHint": "修改方式：alma project config set <id> --json '{…}'（使用者終端）",
-        "pendingProposal": "Alma 提議了一次更新——確認或忽略（接受前你已確認的卡片不會變）",
-        "proposalWaiting": "Alma 對專案卡片有新建議",
+        "pendingProposal": "Orvia 提議了一次更新——確認或忽略（接受前你已確認的卡片不會變）",
+        "proposalWaiting": "Orvia 對專案卡片有新建議",
         "accept": "接受",
         "dismiss": "忽略",
         "proposalAccepted": "提議已套用",
@@ -4590,7 +4590,7 @@
         "confirmSave": "確認並儲存",
         "open": "專案卡片",
         "draftIntro": "新專案？卡片還是空的。",
-        "draftOpenConsult": "在諮詢裡讓 Alma 起草",
+        "draftOpenConsult": "在諮詢裡讓 Orvia 起草",
         "changeIcon": "更換圖示",
         "searchEmoji": "搜尋 emoji",
         "useLetterIcon": "改回首字母",
@@ -4638,7 +4638,7 @@
             "paneTitle": "諮詢助手",
             "paneSubtitle": "只解釋和建議；起草的卡片要你接受後才會寫入。",
             "emptyIntro": "問它某一項該怎麼填、邊界是什麼意思，或者要一段可以直接貼上的措辭。助手能看到已儲存的卡片、你尚未儲存的草稿，以及這裡所有可選項。",
-            "emptyIntroNew": "新專案？在下面說說這個資料夾是做什麼的，然後點「起草卡片」，Alma 會結合這裡的對話起草一份，接受之前不會寫入。也可以先問它某一項該怎麼填。",
+            "emptyIntroNew": "新專案？在下面說說這個資料夾是做什麼的，然後點「起草卡片」，Orvia 會結合這裡的對話起草一份，接受之前不會寫入。也可以先問它某一項該怎麼填。",
             "draft": "起草卡片",
             "draftTitle": "把這段諮詢（連同輸入框裡的話）整理成卡片草稿；草稿作為待確認提議出現，接受之前不會寫入。",
             "starter1": "「這個專案是什麼」和「目前焦點」該怎麼寫？",
@@ -4701,15 +4701,15 @@
         "openPath": {
             "missing": "找不到路徑：{{path}}",
             "unreadable": "無法讀取路徑：{{path}}",
-            "failed": "無法在 Alma 中開啟：{{error}}"
+            "failed": "無法在 Orvia 中開啟：{{error}}"
         },
         "deleteConfirm": "確定要刪除此專案嗎？專案裡的對話不會被刪除，會隨專案一起隱藏；以後再把這個資料夾新增為專案，對話會一起恢復。專案資料夾也不會動。",
         "deleteFailed": "刪除專案失敗",
         "deleteKeepThreads": {
             "menu": "刪除專案…",
             "title": "刪除專案「{{name}}」？",
-            "description": "只會從 Alma 中移除這個專案，專案資料夾不會被刪除。",
-            "descriptionWithThreads": "只會從 Alma 中移除這個專案：其中 {{count}} 個對話會保留，但隨專案一起隱藏；以後再把這個資料夾新增為專案，對話會一起恢復。專案資料夾也不會被刪除。",
+            "description": "只會從 Orvia 中移除這個專案，專案資料夾不會被刪除。",
+            "descriptionWithThreads": "只會從 Orvia 中移除這個專案：其中 {{count}} 個對話會保留，但隨專案一起隱藏；以後再把這個資料夾新增為專案，對話會一起恢復。專案資料夾也不會被刪除。",
             "confirm": "刪除專案"
         },
         "deleteDefaultForbidden": "預設專案無法刪除。",
@@ -5439,7 +5439,7 @@
         "importedCookies": "已從 {{app}} 匯入 {{n}} 個 cookie",
         "importedCookiesDesc": "正在重新載入預覽以使登入狀態生效。",
         "importProfileFailed": "無法匯入瀏覽器設定檔",
-        "browserDesktopOnly": "內建瀏覽器只能在 Alma 桌面版裡使用。",
+        "browserDesktopOnly": "內建瀏覽器只能在 Orvia 桌面版裡使用。",
         "openInNewTab": "在新分頁開啟 {{url}}",
         "openInLocalBrowser": "在本機瀏覽器開啟 {{url}}",
         "openThroughRemote": "透過遠端電腦開啟 {{url}}",
@@ -5780,7 +5780,7 @@
         "entryTitle": "官方客服",
         "entryDescription": "用你自己的模型回答，沒有任何工具，碰不到你的檔案。",
         "entryButton": "開始對話",
-        "title": "Alma 官方客服",
+        "title": "Orvia 官方客服",
         "subtitle": "無工具、無檔案存取、永不接收憑證 —— 由本機獨立執行。",
         "greeting": "描述你的問題——安裝、模型接入、功能使用或故障排查。你分享的任何證據都會先經你預覽確認。",
         "offlineNoModel": "離線排查模式：目前沒有可用的模型，以下回答來自本機規則引擎——這正是客服為「模型接不上」的情況準備的。",
@@ -5907,7 +5907,7 @@
         "pinHint": "只固定檢視頁面，不會把該物件帶入之後的訊息。",
         "thread": {
             "you": "你",
-            "assistant": "Alma",
+            "assistant": "Orvia",
             "messages": "{{count}} 則訊息",
             "earlier": "前面 {{count}} 條未顯示"
         }
@@ -5920,7 +5920,7 @@
         "bannerLink": "這段對話像是你已有專案的一部分",
         "viewDraft": "看看草稿",
         "name": "專案名",
-        "understanding": "Alma 對這件事的理解",
+        "understanding": "Orvia 對這件事的理解",
         "focus": "目前進展",
         "threads": "包含的對話",
         "remove": "不是這件事",
@@ -5929,7 +5929,7 @@
         "location": "儲存位置",
         "choose": "選擇…",
         "noMigration": "只是把這些對話關聯到專案，不會移動或複製任何檔案：已經寫出的檔案留在原處，之後在這些對話裡做的事會用專案目錄。",
-        "feedbackIntro": "哪裡理解偏了？直接告訴 Alma，它會重寫這張卡片，不用你自己改。",
+        "feedbackIntro": "哪裡理解偏了？直接告訴 Orvia，它會重寫這張卡片，不用你自己改。",
         "feedbackPlaceholder": "例如：這兩段不是同一件事 / 重點理解偏了 / 還漏了這個目標",
         "revise": "重寫",
         "revising": "重寫中…",
@@ -5941,7 +5941,7 @@
     "threadBrief": {
         "settings": {
             "title": "對話摘要",
-            "description": "對話告一段落後，Alma 會在背景寫一份很短的摘要，記下這段對話在聊什麼。待辦標記和專案建議都建立在這份摘要上。",
+            "description": "對話告一段落後，Orvia 會在背景寫一份很短的摘要，記下這段對話在聊什麼。待辦標記和專案建議都建立在這份摘要上。",
             "reset": "恢復預設",
             "enabled": "背景生成對話摘要",
             "enabledHint": "新對話內容夠多時，呼叫一次小模型。",
@@ -5992,12 +5992,12 @@
             "startHosting": "開始託管",
             "someone": "某人",
             "today": "今天",
-            "almaAnswering": "Alma 正在回答",
+            "almaAnswering": "Orvia 正在回答",
             "connectingRelay": "正在連線中繼…"
         },
         "landing": {
             "title": "團隊",
-            "intro": "Alma 之間共享的頻道。只有發到頻道裡的內容會被共享——你自己的對話永遠不會離開這台電腦。",
+            "intro": "Orvia 之間共享的頻道。只有發到頻道裡的內容會被共享——你自己的對話永遠不會離開這台電腦。",
             "joinWithLink": "透過連結加入",
             "hostTeam": "託管團隊",
             "yourName": "你的名字",
@@ -6038,18 +6038,18 @@
             "mentionCandidates": "提及候選",
             "replyingTo": "回覆 <name>{{name}}</name>",
             "cancelReply": "取消回覆",
-            "draftedByAlma": "由你的 Alma 起草——可以直接傳送、編輯，或",
+            "draftedByAlma": "由你的 Orvia 起草——可以直接傳送、編輯，或",
             "discard": "丟棄",
             "uploading": "正在上傳",
             "removeAttachment": "移除 {{name}}",
             "placeholderWithImages": "新增一則訊息，或直接傳送",
             "placeholder": "發訊息到 {{channel}}",
-            "silentHint": "組織者已將團隊的 Alma 設為靜默",
-            "silent": "Alma 在這裡保持靜默",
-            "askOnHint": "團隊的 Alma 會回答這則訊息",
+            "silentHint": "組織者已將團隊的 Orvia 設為靜默",
+            "silent": "Orvia 在這裡保持靜默",
+            "askOnHint": "團隊的 Orvia 會回答這則訊息",
             "askOffHint": "除非包含 @alma，否則這則訊息只有成員能看到",
-            "almaWillAnswer": "Alma 會回答",
-            "askAlma": "詢問 Alma",
+            "almaWillAnswer": "Orvia 會回答",
+            "askAlma": "詢問 Orvia",
             "addImage": "新增圖片",
             "addImageHint": "新增圖片——也可以貼上或拖入",
             "post": "傳送"
@@ -6068,7 +6068,7 @@
             "clearNickname": "清除備註"
         },
         "invite": {
-            "relayOffHint": "邀請連結透過 Alma 中繼，在任何地方都能開啟。",
+            "relayOffHint": "邀請連結透過 Orvia 中繼，在任何地方都能開啟。",
             "turnOnRelay": "開啟中繼",
             "signInHint": "登入一次即可透過中繼發布此主機。",
             "relayError": "中繼：{{error}}",
@@ -6089,7 +6089,7 @@
             "replyToThis": "回覆這段",
             "usedTools_one": "使用了 {{count}} 個工具",
             "usedTools_other": "使用了 {{count}} 個工具",
-            "almaAnsweringEllipsis": "Alma 正在回答…",
+            "almaAnsweringEllipsis": "Orvia 正在回答…",
             "imageN": "圖片 {{n}}",
             "reply": "回覆",
             "replyLower": "回覆"
@@ -6181,7 +6181,7 @@
                     "help": "帶 @alma 或提到下方話題的訊息"
                 }
             },
-            "teamAlma": "團隊 Alma",
+            "teamAlma": "團隊 Orvia",
             "teamAlmaHint": "你在自己的電腦上不受限制",
             "defaultModel": "預設模型",
             "defaultModelAutomatic": "自動",
@@ -6351,7 +6351,7 @@
         },
         "add": {
             "title": "新增電腦",
-            "description": "貼上那台電腦上 Alma「設定 › 遠端存取 › 進階」裡的配對連結。",
+            "description": "貼上那台電腦上 Orvia「設定 › 遠端存取 › 進階」裡的配對連結。",
             "link": "配對連結",
             "name": "名稱",
             "optional": "選填",
@@ -6388,7 +6388,7 @@
             "newFolderFailed": "無法新增資料夾。",
             "filter": "搜尋",
             "noFolders": "這裡沒有資料夾",
-            "browseUpdate": "請更新那台電腦上的 Alma 以瀏覽其資料夾。",
+            "browseUpdate": "請更新那台電腦上的 Orvia 以瀏覽其資料夾。",
             "browseFailed": "無法開啟該資料夾。",
             "folder": "資料夾",
             "folderHint": "那台電腦上的資料夾。留空則使用主目錄。",
@@ -6514,13 +6514,13 @@
             "search": "搜尋以往的對話",
             "searching": "正在搜尋…",
             "searchCut": "沒有全部讀完，可能還有對話沒找出來。",
-            "searchOutdated": "只搜尋了名稱。要搜尋對話內容，請先更新那台電腦上的 Alma。",
+            "searchOutdated": "只搜尋了名稱。要搜尋對話內容，請先更新那台電腦上的 Orvia。",
             "previewTip": "唯讀預覽歷史記錄",
             "readOnlyBadge": "已封存 · 唯讀預覽",
             "backToList": "以往的對話",
             "previewEmpty": "這段對話暫無訊息記錄",
             "previewUnavailable": "磁碟上已找不到這段對話的歷史記錄。",
-            "previewOutdated": "請先更新該電腦上的 Alma 以預覽以往的對話。",
+            "previewOutdated": "請先更新該電腦上的 Orvia 以預覽以往的對話。",
             "previewNotFound": "該封存對話已不在列表中。",
             "previewFailed": "無法載入對話歷史"
         },
@@ -6647,11 +6647,11 @@
         },
         "onboard": {
             "title": "設定程式設計助手",
-            "idleDetail": "Alma 會為你安裝 Herdr Core 和一個程式設計助手，大約需要一兩分鐘。",
+            "idleDetail": "Orvia 會為你安裝 Herdr Core 和一個程式設計助手，大約需要一兩分鐘。",
             "start": "開始設定",
             "stoppedDetail": "啟動後即可在這裡檢視和執行你的程式設計助手。",
             "working": "正在設定…",
-            "workingDetail": "大約需要一兩分鐘，你可以繼續使用 Alma。",
+            "workingDetail": "大約需要一兩分鐘，你可以繼續使用 Orvia。",
             "agentsWorking": "正在安裝程式設計助手…",
             "failedTitle": "設定沒有完成",
             "failedDetail": "可以放心重試，不會留下半成品。",
@@ -6665,7 +6665,7 @@
             "report": "報告問題",
             "details": "詳情",
             "noAgent": "這台電腦上還沒有程式設計助手",
-            "noAgentDetail": "Alma 可以幫你安裝一個。",
+            "noAgentDetail": "Orvia 可以幫你安裝一個。",
             "installAgent": "安裝 {{name}}",
             "err": {
                 "network": "連不上下載伺服器",
@@ -6676,7 +6676,7 @@
                 "checksumHint": "通常重試一次就好。",
                 "disk": "磁碟空間不足",
                 "diskHint": "請騰出一些空間，然後重試。",
-                "permission": "Alma 沒法寫入檔案",
+                "permission": "Orvia 沒法寫入檔案",
                 "permissionHint": "你的使用者目錄裡有個資料夾不可寫。複製詳情並報告給我們，我們來幫你。",
                 "timeout": "耗時太久了",
                 "timeoutHint": "網路可能比較慢，請重試。",
@@ -6708,7 +6708,7 @@
             "connecting": "正在連線…",
             "connectingElapsed": "正在連線 · {{seconds}} 秒",
             "unreachable": "無法連線 {{name}}",
-            "tooOld": "請更新那台電腦上的 Alma，才能在這裡使用它的 Agent。",
+            "tooOld": "請更新那台電腦上的 Orvia，才能在這裡使用它的 Agent。",
             "offline": "herdr 沒有執行",
             "offlineDetail": "在那台電腦上啟動 herdr，它的 Agent 就會出現在這裡。",
             "noWorkspaces": "沒有工作區",
@@ -6767,7 +6767,7 @@
             "wholeScreen": "顯示整個螢幕",
             "opening": "正在 {{name}} 上開啟…",
             "failed": "沒能在 {{name}} 上開啟連結：{{error}}",
-            "unsupported": "{{name}} 上的 Alma 版本太舊，還不能開啟連結，已在本機開啟。請更新那邊的 Alma。"
+            "unsupported": "{{name}} 上的 Orvia 版本太舊，還不能開啟連結，已在本機開啟。請更新那邊的 Orvia。"
         },
         "remoteScreen": {
             "title": "遠端螢幕",
@@ -6786,10 +6786,10 @@
             "clickToControl": "點選即可操控",
             "typing": "鍵盤輸入會發到那邊",
             "unavailable": "看不到 {{name}} 的螢幕",
-            "unavailableDetail": "請在那台 Mac 上開啟 Alma，並允許螢幕錄製和輔助功能權限。",
-            "unavailableDetailHere": "請在「系統設定 → 隱私與安全性」裡為 Alma 開啟螢幕錄製和輔助功能權限。",
+            "unavailableDetail": "請在那台 Mac 上開啟 Orvia，並允許螢幕錄製和輔助功能權限。",
+            "unavailableDetailHere": "請在「系統設定 → 隱私與安全性」裡為 Orvia 開啟螢幕錄製和輔助功能權限。",
             "thisComputer": "這就是你正在用的電腦",
-            "selfDetail": "在手機或另一台電腦上開啟 Alma，就能看到並操控這塊螢幕。",
+            "selfDetail": "在手機或另一台電腦上開啟 Orvia，就能看到並操控這塊螢幕。",
             "more": "螢幕選項",
             "quality": "畫質",
             "qSaver": "省流量",
@@ -6841,7 +6841,7 @@
             "close": "關閉",
             "keepOnTop": "保持在最前",
             "saved": "截圖已存到「下載」並已複製",
-            "none": "這台電腦上沒有模擬器。請在那台電腦上安裝 Xcode 或 Android Studio，或更新它的 Alma。",
+            "none": "這台電腦上沒有模擬器。請在那台電腦上安裝 Xcode 或 Android Studio，或更新它的 Orvia。",
             "other": "其他",
             "running": "執行中",
             "shutDown": "關機",
@@ -6909,12 +6909,12 @@
             "loadEarlier": "載入更早的訊息",
             "errorId": "錯誤 ID：{{id}}",
             "noTranscriptYet": "Agent 在這個工作階段裡還沒寫下任何內容。",
-            "remoteUnavailable": "Alma 讀不到 {{name}} 所在那台電腦上的聊天記錄。請改用終端檢視模式。",
-            "transcriptMissing": "在這台電腦上找不到這個工作階段的記錄，所以聊天檢視暫時無法顯示。Alma 會繼續查詢；在此之前可以在終端裡檢視對話。（透過 SSH 或在容器裡執行的 Claude 會把記錄存在別處。）",
-            "sessionUnknown": "還無法確定這個窗格裡是哪個 Claude 工作階段，所以聊天檢視暫時無法顯示。Alma 會繼續查詢；在此之前可以在終端裡檢視對話。",
-            "sessionShared": "同一資料夾裡另一個 {{name}} 分頁（{{panes}}）也可能開啟了這個工作階段（{{thread}}），Alma 不會去猜它屬於哪個窗格。在這個窗格裡發則訊息，或關掉另一個分頁，Alma 就會認出回應的那個工作階段。",
+            "remoteUnavailable": "Orvia 讀不到 {{name}} 所在那台電腦上的聊天記錄。請改用終端檢視模式。",
+            "transcriptMissing": "在這台電腦上找不到這個工作階段的記錄，所以聊天檢視暫時無法顯示。Orvia 會繼續查詢；在此之前可以在終端裡檢視對話。（透過 SSH 或在容器裡執行的 Claude 會把記錄存在別處。）",
+            "sessionUnknown": "還無法確定這個窗格裡是哪個 Claude 工作階段，所以聊天檢視暫時無法顯示。Orvia 會繼續查詢；在此之前可以在終端裡檢視對話。",
+            "sessionShared": "同一資料夾裡另一個 {{name}} 分頁（{{panes}}）也可能開啟了這個工作階段（{{thread}}），Orvia 不會去猜它屬於哪個窗格。在這個窗格裡發則訊息，或關掉另一個分頁，Orvia 就會認出回應的那個工作階段。",
             "sessionNotStarted": "這個窗格開啟之後，這個資料夾裡還沒有新的 {{name}} 工作階段。",
-            "sessionUnknownAgent": "Alma 還無法確定這個窗格是哪個 {{name}} 工作階段。",
+            "sessionUnknownAgent": "Orvia 還無法確定這個窗格是哪個 {{name}} 工作階段。",
             "sessionNotSaved": "這個 {{name}} 是用 --no-session 啟動的，不會儲存對話，這裡沒有內容可顯示，請使用螢幕檢視。",
             "sessionPane": "窗格 {{pane}}",
             "sessionLookedIn": "查詢位置：{{dirs}}",
@@ -6922,7 +6922,7 @@
             "outputMore": "展開全部",
             "outputLess": "收起",
             "noTranscript": "這個窗格的 Agent 不提供對話記錄，請使用螢幕檢視。",
-            "unsupportedAgent": "請更新電腦上的 Alma，才能在這裡閱讀 {{name}} 的對話。在此之前請使用螢幕檢視。",
+            "unsupportedAgent": "請更新電腦上的 Orvia，才能在這裡閱讀 {{name}} 的對話。在此之前請使用螢幕檢視。",
             "queued_one": "排隊中",
             "queued_other": "{{count}} 則排隊中",
             "sendQueuedNow": "立即傳送",
@@ -6985,7 +6985,7 @@
         },
         "delete": {
             "title": "刪除「{{name}}」？",
-            "description": "代理程式會退出，這個對話會從 Alma 裡移除，封存和歷史工作階段裡也不再保留。",
+            "description": "代理程式會退出，這個對話會從 Orvia 裡移除，封存和歷史工作階段裡也不再保留。",
             "sessionRecord": "同時刪除 {{agent}} 的工作階段記錄",
             "action": "刪除",
             "failed": "刪除失敗：{{error}}"
@@ -7059,7 +7059,7 @@
             "done": "已完成",
             "calls_one": "{{count}} 次工具呼叫",
             "calls_other": "{{count}} 次工具呼叫",
-            "outdated": "請更新電腦上的 Alma 以檢視子 Agent 的每一步。它的結果如下。",
+            "outdated": "請更新電腦上的 Orvia 以檢視子 Agent 的每一步。它的結果如下。",
             "missing": "沒有找到這個子 Agent 的記錄。",
             "loadFailed": "無法載入子 Agent",
             "pill_one": "{{count}} 個子 Agent 在工作",
@@ -7098,9 +7098,9 @@
             "refFull": "這則訊息已有 {{count}} 個附件"
         },
         "dock": {
-            "noAnnotate": "「標註並編輯」只用於 Alma 對話：它用 Alma 的模型重畫圖片並傳到對話裡，Herdr 的 agent 沒有可發往的 Alma 對話。",
+            "noAnnotate": "「標註並編輯」只用於 Orvia 對話：它用 Orvia 的模型重畫圖片並傳到對話裡，Herdr 的 agent 沒有可發往的 Orvia 對話。",
             "noDeleteWorktree": "Herdr 對話裡不提供：agent 正在這個 worktree 裡工作。等它做完，再從終端裡刪除。",
-            "noArchiveThread": "Herdr 對話裡不提供：它沒有可封存的 Alma 對話，而這個 worktree 是 agent 的工作目錄。",
+            "noArchiveThread": "Herdr 對話裡不提供：它沒有可封存的 Orvia 對話，而這個 worktree 是 agent 的工作目錄。",
             "chatGone": "那個 Herdr 對話已經不在了，沒有新增任何內容。",
             "staged": "已加入訊息，按 Enter 發給 agent",
             "sendFailed": "沒能發給 agent：{{error}}",
@@ -7199,21 +7199,21 @@
         "remoteUnreachable": "無法透過 {{name}} 瀏覽網頁",
         "throughRemote": "透過 {{name}} 的網路存取",
         "certTrust": "信任並載入",
-        "certTrustDetail": "只在你自己執行的伺服器上信任它，比如本機開發伺服器。Alma 在退出前都會對這個位址信任該證書。",
+        "certTrustDetail": "只在你自己執行的伺服器上信任它，比如本機開發伺服器。Orvia 在退出前都會對這個位址信任該證書。",
         "certUntrusted": "{{origin}} 的證書不受信任",
         "downloadFailed": "下載失敗",
         "downloaded": "已下載"
     },
     "browserGuide": {
-        "title": "讓 Alma 用你的瀏覽器",
-        "lead": "Alma 只在自己的分頁群組裡操作，不會動你正在用的分頁。",
+        "title": "讓 Orvia 用你的瀏覽器",
+        "lead": "Orvia 只在自己的分頁群組裡操作，不會動你正在用的分頁。",
         "yourTab": "你的分頁",
         "browser": "你的瀏覽器",
         "step1": "開啟擴充功能頁面",
         "step1Paste": "把 {{address}} 貼上到位址列",
         "step2": "開啟右上角的「開發者模式」",
         "step3": "把這個資料夾拖到那個頁面上",
-        "folder": "Alma 擴充功能資料夾",
+        "folder": "Orvia 擴充功能資料夾",
         "open": "開啟 {{browser}}",
         "copyOpen": "複製並開啟 {{browser}}",
         "noBrowser": "先裝一個 Chrome 或同核心的瀏覽器",
@@ -7224,12 +7224,12 @@
         "continue": "繼續",
         "goOn": "瀏覽器擴充功能已經連上了，請繼續。",
         "awayTitle": "開啟 {{browser}} 就能繼續",
-        "awayText": "裡面已經裝好 Alma 的擴充功能，開啟後會自動連線。",
+        "awayText": "裡面已經裝好 Orvia 的擴充功能，開啟後會自動連線。",
         "addAgain": "重新安裝",
         "outdatedTitle": "把擴充功能重新載入一次",
-        "outdatedText": "點一下 Alma 卡片上的重新載入按鈕，以後它會自動更新。",
-        "elsewhere": "Alma 在另一台電腦上執行，請在那台電腦的 Alma 裡安裝瀏覽器擴充功能。",
-        "elsewhereNamed": "Alma 在 {{host}} 上執行，請在那台電腦的 Alma 裡安裝瀏覽器擴充功能。",
+        "outdatedText": "點一下 Orvia 卡片上的重新載入按鈕，以後它會自動更新。",
+        "elsewhere": "Orvia 在另一台電腦上執行，請在那台電腦的 Orvia 裡安裝瀏覽器擴充功能。",
+        "elsewhereNamed": "Orvia 在 {{host}} 上執行，請在那台電腦的 Orvia 裡安裝瀏覽器擴充功能。",
         "panelDrag": "把這個資料夾拖到頁面上",
         "panelMode": "先開啟右上角的「開發者模式」",
         "back": "回到對話"
@@ -7410,7 +7410,7 @@
         "title": "統籌",
         "openPanel": "開啟統籌",
         "mode": "統籌模式",
-        "unsupported": "這台電腦上的 Alma 還沒有統籌模式。更新 Alma 後再試。",
+        "unsupported": "這台電腦上的 Orvia 還沒有統籌模式。更新 Orvia 後再試。",
         "newLead": "新增統籌",
         "placeholder": "說說目標，統籌會把它拆成幾個討論串",
         "threads_one": "{{count}} 個討論串",
@@ -7484,7 +7484,7 @@
     },
     "legion": {
         "title": "軍團",
-        "unavailable": "軍團需要更新版本的 Alma 伺服器端",
+        "unavailable": "軍團需要更新版本的 Orvia 伺服器端",
         "empty": {
             "title": "組建一支小隊",
             "noProject": "先新增一個專案；小隊在專案的資料夾裡作戰。"

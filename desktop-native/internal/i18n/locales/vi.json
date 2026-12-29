@@ -1,6 +1,6 @@
 {
     "tray": {
-        "showApp": "Hiện Alma",
+        "showApp": "Hiện Orvia",
         "quickChat": "Trò chuyện nhanh",
         "activityRecorder": "Ghi hoạt động",
         "recording": "đang ghi",
@@ -9,7 +9,7 @@
         "showDigest": "Xem tóm tắt hoạt động gần đây",
         "recorderSettings": "Mở cài đặt ghi…",
         "settings": "Cài đặt",
-        "quit": "Thoát Alma"
+        "quit": "Thoát Orvia"
     },
     "personal": {
         "notice": {
@@ -98,11 +98,11 @@
         "launchLocal": "Máy tính này",
         "launchAsk": "Hỏi mỗi lần",
         "clientOnly": "Chỉ dùng máy tính này làm máy khách",
-        "clientOnlyHint": "Alma không chạy tác nhân ở đây mà kết nối thẳng tới máy tính kia.",
+        "clientOnlyHint": "Orvia không chạy tác nhân ở đây mà kết nối thẳng tới máy tính kia.",
         "clientOnlyNeedsHost": "Hãy thêm một máy tính trước.",
-        "restartToApply": "Khởi động lại Alma để áp dụng",
+        "restartToApply": "Khởi động lại Orvia để áp dụng",
         "restart": "Khởi động lại ngay",
-        "unreachable": "Không thể kết nối tới {{host}}, đã mở Alma của máy tính này thay thế",
+        "unreachable": "Không thể kết nối tới {{host}}, đã mở Orvia của máy tính này thay thế",
         "retry": "Thử lại",
         "retryFailed": "Vẫn không thể kết nối tới {{host}}",
         "add": "Thêm máy tính"
@@ -156,7 +156,7 @@
         "partialCoverage": "Ngày của cuộc trò chuyện chỉ bao gồm các luồng đã mở; các luồng chưa đọc cũ hơn chưa được lập chỉ mục."
     },
     "app": {
-        "name": "Alma",
+        "name": "Orvia",
         "description": "Giao diện desktop thanh lịch để điều phối nhà cung cấp AI",
         "updateBadge": {
             "label": "Có bản cập nhật",
@@ -182,7 +182,7 @@
             "description": "An toàn, giá phải chăng và nhanh. Hỗ trợ thanh toán Alipay.",
             "affiliateNoteBefore": "Đăng ký qua ",
             "affiliateLinkText": "liên kết này",
-            "affiliateNoteAfter": " để ủng hộ Alma tiếp tục phát triển. Cảm ơn bạn!"
+            "affiliateNoteAfter": " để ủng hộ Orvia tiếp tục phát triển. Cảm ơn bạn!"
         },
         "volcengine": {
             "description": "Các mô hình Volcengine Ark (Doubao) hỗ trợ trò chuyện và tạo ảnh"
@@ -232,7 +232,7 @@
             "show": "Chi tiết ▸",
             "hide": "Ẩn chi tiết ▾"
         },
-        "notConnectedYet": "Chưa kết nối với máy chủ Alma",
+        "notConnectedYet": "Chưa kết nối với máy chủ Orvia",
         "startedInBackground": "Đã bắt đầu chạy nền",
         "noWorkspaceToOpen": "Cuộc trò chuyện này không có không gian làm việc để mở",
         "workspaceNotHere": "Không gian làm việc này không có trên máy tính này",
@@ -245,9 +245,9 @@
         "windowTitleNeedsInput": "Cần nhập liệu",
         "settled": "Đã đánh dấu hoàn tất",
         "unsettled": "Đã chuyển lại về {{status}}",
-        "serverDidNotStart": "Máy chủ Alma không khởi động được",
-        "serverStarting": "Đang khởi động máy chủ Alma…",
-        "serverNotAnswering": "Máy chủ Alma không phản hồi",
+        "serverDidNotStart": "Máy chủ Orvia không khởi động được",
+        "serverStarting": "Đang khởi động máy chủ Orvia…",
+        "serverNotAnswering": "Máy chủ Orvia không phản hồi",
         "continueTurn": "Tiếp tục",
         "retryTurn": "Thử lại",
         "checkApiKey": "Kiểm tra khoá API",
@@ -321,8 +321,8 @@
         "enterToContinue": "Nhấn Enter để tiếp tục, hoặc gõ tin nhắn",
         "loadSlow": "Vẫn đang tải cuộc trò chuyện này…",
         "loadFailed": "Không thể tải cuộc trò chuyện này",
-        "loadTimedOut": "Máy chủ Alma không phản hồi kịp.",
-        "loadNoServer": "Máy chủ Alma không phản hồi. Có thể máy chủ đang khởi động lại.",
+        "loadTimedOut": "Máy chủ Orvia không phản hồi kịp.",
+        "loadNoServer": "Máy chủ Orvia không phản hồi. Có thể máy chủ đang khởi động lại.",
         "loadRetry": "Thử lại",
         "longMessage": "Tin nhắn này dài; đang hiển thị {{shown}} trong {{total}}.",
         "openFullText": "Mở toàn bộ văn bản",
@@ -331,7 +331,7 @@
             "replyingTo": "Trả lời {{name}}",
             "cancel": "Huỷ trả lời",
             "you": "Bạn",
-            "assistant": "Alma",
+            "assistant": "Orvia",
             "noText": "Tệp đính kèm",
             "jump": "Tới tin nhắn gốc",
             "unavailable": "Tin nhắn gốc không còn trong cuộc trò chuyện này",
@@ -428,7 +428,7 @@
         },
         "recovery": {
             "chip": "Tiếp tục từ chỗ dừng",
-            "detail": "Alma đã khởi động lại khi tác vụ này đang chạy, nên nó tiếp tục từ chỗ đã dừng. Bạn không cần làm gì."
+            "detail": "Orvia đã khởi động lại khi tác vụ này đang chạy, nên nó tiếp tục từ chỗ đã dừng. Bạn không cần làm gì."
         },
         "compact": {
             "success": "Đã nén {{count}} tin nhắn, tiết kiệm ~{{tokens}} token",
@@ -508,7 +508,7 @@
             "deliverable": "Sản phẩm bàn giao",
             "summary": "{{missions}} nhiệm vụ, {{runs}} lượt chạy, {{active}} đang hoạt động",
             "empty": "Chưa có chuyên gia được giao việc nào được tạo trong luồng này.",
-            "emptyHint": "Khi Alma giao việc cho Designer, Developer, Researcher hoặc chuyên gia khác, đồ thị nhiệm vụ sẽ hiện ở đây.",
+            "emptyHint": "Khi Orvia giao việc cho Designer, Developer, Researcher hoặc chuyên gia khác, đồ thị nhiệm vụ sẽ hiện ở đây.",
             "phase": "Giai đoạn",
             "sprint": "Sprint",
             "contract": "Hợp đồng",
@@ -637,7 +637,7 @@
             "alwaysAllowChat": "Cho phép trong cuộc trò chuyện này",
             "revoked": "Cuộc trò chuyện này sẽ hỏi trước khi dùng công cụ lần nữa",
             "reasonRule": "Những lệnh như thế này có thể xoá hoặc ghi đè tệp, thay đổi kho lưu trữ, hoặc cài đặt phần mềm.",
-            "reasonUnchecked": "Alma không thể kiểm tra lệnh này (không có mô hình công cụ, hoặc kiểm tra thất bại), nên hỏi trước.",
+            "reasonUnchecked": "Orvia không thể kiểm tra lệnh này (không có mô hình công cụ, hoặc kiểm tra thất bại), nên hỏi trước.",
             "riskLow": "Rủi ro thấp",
             "riskMedium": "Rủi ro trung bình",
             "riskHigh": "Rủi ro cao",
@@ -725,11 +725,11 @@
             "noneSelected": "Công cụ đã tắt",
             "someSelected": "Đã chọn {{count}} công cụ",
             "selectedCount": "{{count}} công cụ",
-            "description": "Cho phép Alma dùng các công cụ đã chọn cho phản hồi tiếp theo.",
+            "description": "Cho phép Orvia dùng các công cụ đã chọn cho phản hồi tiếp theo.",
             "selectAll": "Chọn tất cả",
             "clearAll": "Bỏ chọn tất cả",
             "auto": "Tự động",
-            "autoDescription": "Để Alma tự động chọn công cụ phù hợp nhất dựa trên tin nhắn của bạn.",
+            "autoDescription": "Để Orvia tự động chọn công cụ phù hợp nhất dựa trên tin nhắn của bạn.",
             "autoSelectedTools": "Công cụ được chọn tự động:",
             "selectGroup": "Chọn nhóm này",
             "clearGroup": "Bỏ chọn nhóm này",
@@ -830,7 +830,7 @@
         "skills": {
             "title": "Kỹ năng",
             "auto": "Tự động",
-            "autoDesc": "Để Alma tự chọn những kỹ năng phù hợp nhất theo tin nhắn của bạn.",
+            "autoDesc": "Để Orvia tự chọn những kỹ năng phù hợp nhất theo tin nhắn của bạn.",
             "selectAll": "Chọn tất cả",
             "clearAll": "Bỏ chọn tất cả",
             "bundled": "Kỹ năng tích hợp",
@@ -1003,7 +1003,7 @@
             "default": "Mức nỗ lực mặc định"
         },
         "personal": {
-            "unavailable": "Tác nhân cá nhân không khả dụng. Hãy khởi động lại Alma rồi thử lại.",
+            "unavailable": "Tác nhân cá nhân không khả dụng. Hãy khởi động lại Orvia rồi thử lại.",
             "kind": {
                 "routine": "Thường lệ",
                 "dispatch": "Được điều phối",
@@ -1062,16 +1062,16 @@
             "autoHandle": "Cho phép các tin nhắn này bắt đầu công việc",
             "autoHandleHint": "Khi tắt, chúng chỉ được ghi nhận",
             "routeTelegram": "Tin nhắn Telegram",
-            "routeTelegramHint": "Chỉ những tin bot Alma không tự trả lời",
+            "routeTelegramHint": "Chỉ những tin bot Orvia không tự trả lời",
             "routeNotifications": "Thông báo trên Mac",
             "routeNotificationsHint": "Hầu hết chỉ được ghi nhận; bạn chỉ được báo những gì cần bạn",
             "routeLinuxNotifications": "Thông báo hệ thống",
             "routeLinuxNotificationsHint": "Hầu hết chỉ được ghi nhận; bạn chỉ được báo những gì cần bạn",
-            "notificationsAccess": "Alma cần quyền truy cập toàn bộ ổ đĩa để đọc thông báo. Hãy bật quyền này cho Alma trong Cài đặt Hệ thống, rồi kiểm tra lại.",
-            "notificationsDBusUnavailable": "Alma không thể kết nối đến bus phiên D-Bus của màn hình. Hãy đảm bảo phiên thông báo trên màn hình đang chạy, rồi kiểm tra lại.",
+            "notificationsAccess": "Orvia cần quyền truy cập toàn bộ ổ đĩa để đọc thông báo. Hãy bật quyền này cho Orvia trong Cài đặt Hệ thống, rồi kiểm tra lại.",
+            "notificationsDBusUnavailable": "Orvia không thể kết nối đến bus phiên D-Bus của màn hình. Hãy đảm bảo phiên thông báo trên màn hình đang chạy, rồi kiểm tra lại.",
             "openSettings": "Mở Cài đặt Hệ thống",
             "checkAgain": "Kiểm tra lại",
-            "notificationsError": "Alma không thể đọc thông báo. Nó sẽ tiếp tục thử.",
+            "notificationsError": "Orvia không thể đọc thông báo. Nó sẽ tiếp tục thử.",
             "notificationApps": "Thông báo từ",
             "notificationAppsEmpty": "Ứng dụng sẽ xuất hiện ở đây sau thông báo đầu tiên của chúng.",
             "notificationIgnoreFrom": "Bỏ qua nhóm hoặc người",
@@ -1111,7 +1111,7 @@
             "npmPackage": "Tên gói NPM",
             "openFolder": "Mở thư mục",
             "createWithAI": "Tạo với AI",
-            "createWithAIPrompt": "Dùng kỹ năng plugin-creator để hướng dẫn tôi từng bước tạo plugin Alma tuỳ chỉnh.",
+            "createWithAIPrompt": "Dùng kỹ năng plugin-creator để hướng dẫn tôi từng bước tạo plugin Orvia tuỳ chỉnh.",
             "permissions": "Quyền",
             "refresh": "Làm mới",
             "retry": "Thử lại",
@@ -1158,8 +1158,8 @@
         },
         "generalClient": {
             "noRow": "Chưa có cài đặt nào được lưu trên máy tính này",
-            "runLocally": "Chạy Alma trên máy tính này",
-            "runLocallyDesc": "Khởi động lại Alma với cuộc trò chuyện, tác nhân và toàn bộ cài đặt riêng"
+            "runLocally": "Chạy Orvia trên máy tính này",
+            "runLocallyDesc": "Khởi động lại Orvia với cuộc trò chuyện, tác nhân và toàn bộ cài đặt riêng"
         },
         "generalShort": {
             "toolModel": "Dùng cho tiêu đề, bộ nhớ, tóm tắt hoạt động và các tác vụ nền khác",
@@ -1170,8 +1170,8 @@
             "trayIconStyle": "Biểu tượng hiện trong vùng thông báo của Windows",
             "titleInstructions": "Cách mô hình công cụ đặt tên luồng",
             "autoResumeUsageLimit": "Tự động tạm dừng các cuộc trò chuyện bị giới hạn tần suất và gửi Tiếp tục khi hạn mức được đặt lại",
-            "autoSwitchSidebar": "Khi tắt, việc mở phiên Alma từ Herdr (hoặc phiên Herdr từ Alma) giữ nguyên thanh bên hiện tại",
-            "syncSidebarHost": "Khi tắt, Alma và Herdr mỗi bên tự giữ máy tính đã chọn riêng",
+            "autoSwitchSidebar": "Khi tắt, việc mở phiên Orvia từ Herdr (hoặc phiên Herdr từ Orvia) giữ nguyên thanh bên hiện tại",
+            "syncSidebarHost": "Khi tắt, Orvia và Herdr mỗi bên tự giữ máy tính đã chọn riêng",
             "herdrShowPermissionButton": "Hiện nút khiên quyền trong thanh bên và thanh công cụ trò chuyện của Herdr (menu chuột phải vẫn có)",
             "herdrDefaultAgent": "Bấm Thẻ mới hoặc nhấn ⌘N để bắt đầu trực tiếp với tác nhân này (chuột phải vào Thẻ mới để chọn tác nhân khác)",
             "herdrNewWorkspaces": "Khi cái kia không chạy, cái còn lại sẽ được dùng"
@@ -1196,12 +1196,12 @@
         },
         "daemon": {
             "title": "Daemon chạy nền",
-            "desc": "Giữ alma-server chạy nền ({{manager}}) sau khi thoát Alma để các kênh trò chuyện, tác vụ theo lịch và truy cập di động vẫn hoạt động.",
+            "desc": "Giữ alma-server chạy nền ({{manager}}) sau khi thoát Orvia để các kênh trò chuyện, tác vụ theo lịch và truy cập di động vẫn hoạt động.",
             "running": "Đang chạy qua {{manager}}",
             "stopped": "Đã dừng",
             "switching": "Đang chuyển…",
             "unavailable": "Không khả dụng",
-            "devUnavailable": "Cần bản dựng ứng dụng Alma đóng gói để đăng ký dịch vụ nền.",
+            "devUnavailable": "Cần bản dựng ứng dụng Orvia đóng gói để đăng ký dịch vụ nền.",
             "appImageUnavailable": "Không khả dụng khi chạy từ AppImage tạm thời. Hãy cài gói .deb hoặc .rpm để dùng chế độ daemon chạy nền."
         },
         "window": {
@@ -1233,7 +1233,7 @@
             "title": "Giới thiệu",
             "description": "Tác giả: <author>yetone</author>.",
             "version": "Phiên bản",
-            "remoteRestarting": "Alma trên máy đó đang khởi động lại để cập nhật.",
+            "remoteRestarting": "Orvia trên máy đó đang khởi động lại để cập nhật.",
             "remoteAsked": "Xác nhận khởi động lại trên máy đó.",
             "checking": "Đang kiểm tra…",
             "lastChecked": "Kiểm tra lần cuối",
@@ -1271,11 +1271,11 @@
         "memory": {
             "title": "Bộ nhớ",
             "enableMemory": "Bật bộ nhớ",
-            "enableMemoryDesc": "Alma ghi nhớ điều quan trọng trong các cuộc trò chuyện và dùng lại về sau.",
+            "enableMemoryDesc": "Orvia ghi nhớ điều quan trọng trong các cuộc trò chuyện và dùng lại về sau.",
             "source": "Nguồn bộ nhớ",
-            "sourceBuiltin": "Alma",
+            "sourceBuiltin": "Orvia",
             "sourceMcp": "Máy chủ MCP",
-            "sourceMcpNote": "Bộ nhớ lấy từ tính năng tìm kiếm của máy chủ này, Alma không tự lưu từ trò chuyện nữa.",
+            "sourceMcpNote": "Bộ nhớ lấy từ tính năng tìm kiếm của máy chủ này, Orvia không tự lưu từ trò chuyện nữa.",
             "sourceMcpNone": "Chưa có máy chủ MCP nào được kết nối có công cụ tìm kiếm bộ nhớ. Hãy thêm một máy chủ trong Cài đặt → Máy chủ MCP trước.",
             "autoRetrieve": "Tự động truy xuất bộ nhớ",
             "autoRetrieveDesc": "Tìm bộ nhớ liên quan trước mỗi câu trả lời.",
@@ -1468,7 +1468,7 @@
             "herdrNewWorkspacesCore": "Herdr Core",
             "herdrNewWorkspacesTui": "herdr TUI",
             "herdrDefaultAgentAsk": "Hỏi mỗi lần",
-            "installAgentSkills": "Cài đặt kỹ năng của Alma cho tác nhân lập trình",
+            "installAgentSkills": "Cài đặt kỹ năng của Orvia cho tác nhân lập trình",
             "agentSkill": {
                 "sendFile": "Gửi tệp và widget vào cuộc trò chuyện",
                 "swarm": "Swarm",
@@ -1477,8 +1477,8 @@
                 "computerUse": "Computer use"
             },
             "herdrRecaps": "Tóm tắt lại cuộc trò chuyện với tác nhân khi bạn quay lại",
-            "autoSwitchSidebar": "Tự động chuyển thanh bên giữa Alma và Herdr",
-            "syncSidebarHost": "Đồng bộ chuyển máy tính giữa Alma và Herdr",
+            "autoSwitchSidebar": "Tự động chuyển thanh bên giữa Orvia và Herdr",
+            "syncSidebarHost": "Đồng bộ chuyển máy tính giữa Orvia và Herdr",
             "codingAgents": "Tác nhân lập trình",
             "installAgent": "Cài đặt",
             "updateAgent": "Cập nhật",
@@ -1500,8 +1500,8 @@
             "accountFolder": "Không dùng được thư mục đó. Hãy nhập đường dẫn đầy đủ của một thư mục dành riêng cho tài khoản này.",
             "use": {
                 "title": "Sử dụng",
-                "both": "Alma và Herdr",
-                "almaOnly": "Chỉ Alma",
+                "both": "Orvia và Herdr",
+                "almaOnly": "Chỉ Orvia",
                 "herdrOnly": "Chỉ Herdr"
             },
             "confirmThreadDelete": "Hỏi trước khi xoá cuộc trò chuyện",
@@ -1577,7 +1577,7 @@
             "claudeCode": "Claude Code",
             "claudeCodeDesc": "Dùng trực tiếp Claude Code CLI đã cài trên máy.",
             "builtin": "Tích hợp sẵn",
-            "builtinDesc": "Dùng tác nhân con tích hợp của Alma với mô hình trò chuyện hiện tại.",
+            "builtinDesc": "Dùng tác nhân con tích hợp của Orvia với mô hình trò chuyện hiện tại.",
             "acpProviderGroup": "Nhà cung cấp ACP",
             "acpProviderDesc": "Dùng nhà cung cấp ACP đã cấu hình như Codex CLI hoặc Gemini CLI.",
             "manageProviders": "Quản lý nhà cung cấp",
@@ -1589,9 +1589,9 @@
         "agents": {
             "title": "Tác nhân",
             "tagline": "Giao việc có chủ đích",
-            "description": "Định nghĩa danh sách chuyên gia cho Alma. Các tác nhân được quản lý này nằm trên các loại tác nhân con thô, nên tác nhân con có thể giao việc cho Nhà thiết kế, Quản lý sản phẩm, Lập trình viên, Nghiên cứu viên hoặc Vận hành viên với đề bài rõ ràng và luồng thực thi rõ ràng hơn.",
+            "description": "Định nghĩa danh sách chuyên gia cho Orvia. Các tác nhân được quản lý này nằm trên các loại tác nhân con thô, nên tác nhân con có thể giao việc cho Nhà thiết kế, Quản lý sản phẩm, Lập trình viên, Nghiên cứu viên hoặc Vận hành viên với đề bài rõ ràng và luồng thực thi rõ ràng hơn.",
             "enabled": "Dùng đội tác nhân",
-            "enabledDesc": "Alma giao việc phù hợp cho các tác nhân bên dưới.",
+            "enabledDesc": "Orvia giao việc phù hợp cho các tác nhân bên dưới.",
             "allowDelegation": "Các tác nhân có thể chuyển việc cho nhau",
             "subagentFast": "Fast cho tác nhân con",
             "subagentFastDesc": "Cho mô hình có gói Fast. Dùng hạn mức nhanh hơn.",
@@ -1690,12 +1690,12 @@
                     "desc": "Lập kế hoạch kiến trúc và triển khai cho công việc nhiều bước."
                 },
                 "alma-guide": {
-                    "label": "Hướng dẫn Alma",
-                    "desc": "Trợ lý tài liệu về cách dùng và khả năng của Alma."
+                    "label": "Hướng dẫn Orvia",
+                    "desc": "Trợ lý tài liệu về cách dùng và khả năng của Orvia."
                 },
                 "alma-operator": {
                     "label": "Vận hành viên",
-                    "desc": "Cấu hình runtime và vận hành nhà cung cấp qua API của Alma."
+                    "desc": "Cấu hình runtime và vận hành nhà cung cấp qua API của Orvia."
                 },
                 "coder": {
                     "label": "Lập trình viên",
@@ -1723,7 +1723,7 @@
                 "none": "Chưa có cuộc trò chuyện"
             },
             "bot": "Bot {{name}}",
-            "botDesc": "Trò chuyện với Alma từ {{name}}",
+            "botDesc": "Trò chuyện với Orvia từ {{name}}",
             "access": "Trả lời ai",
             "model": "Mô hình",
             "selectModel": "Chọn mô hình…",
@@ -1736,7 +1736,7 @@
             "proxyEndpoints": {
                 "title": "Điểm cuối proxy API",
                 "advanced": "Nâng cao",
-                "description": "Alma cung cấp các điểm cuối proxy API cho {{providerName}}. Các điểm cuối này chuyển yêu cầu API sang định dạng Chat Completions, giúp tương thích với nhiều công cụ AI khác nhau.",
+                "description": "Orvia cung cấp các điểm cuối proxy API cho {{providerName}}. Các điểm cuối này chuyển yêu cầu API sang định dạng Chat Completions, giúp tương thích với nhiều công cụ AI khác nhau.",
                 "responsesApi": {
                     "title": "Proxy OpenAI Responses",
                     "tooltip": "Chuyển yêu cầu OpenAI Responses API sang Chat Completions API",
@@ -1770,7 +1770,7 @@
             "singleDollarTextMath": "Hiển thị công thức toán dùng một dấu đô la",
             "infographicEnabled": "Bật trực quan hoá infographic",
             "companionEnabled": "Nhân vật đồng hành",
-            "sidebarAlmaCard": "Thẻ Alma ở đầu thanh bên",
+            "sidebarAlmaCard": "Thẻ Orvia ở đầu thanh bên",
             "autoCollapseReasoning": "Tự động thu gọn quá trình suy luận",
             "autoSettle": {
                 "title": "Đánh dấu Hoàn tất cho luồng không hoạt động",
@@ -1896,7 +1896,7 @@
             "useSystemCaret": "Dùng con trỏ hệ thống",
             "useSystemCaretDesc": "Dùng con trỏ gốc của hệ thống thay vì con trỏ động tuỳ chỉnh trong vùng nhập",
             "sidebarSwitcherTrack": "Nền công tắc thanh bên",
-            "sidebarMergeAgents": "Tác nhân Herdr trong thanh bên của Alma",
+            "sidebarMergeAgents": "Tác nhân Herdr trong thanh bên của Orvia",
             "foldLeadThreads": "Gộp cuộc trò chuyện của Lead dưới Lead",
             "botDMChatView": "Tin nhắn riêng của bot trong màn hình trò chuyện",
             "projectRecentLimit": "Số cuộc trò chuyện gần đây mỗi dự án",
@@ -2011,16 +2011,16 @@
             "xiaohongshuWarning": "Dùng tìm kiếm Xiaohongshu có thể khiến tài khoản bị khoá, hãy dùng cẩn thận",
             "deepseekNote": "Dùng khóa của nhà cung cấp DeepSeek, tính phí theo yêu cầu. Nếu chưa có thì dùng Google.",
             "mcp": "Máy chủ MCP",
-            "mcpNote": "Tìm và đọc trang bằng công cụ của máy chủ này. Nếu lỗi, Alma tự làm.",
+            "mcpNote": "Tìm và đọc trang bằng công cụ của máy chủ này. Nếu lỗi, Orvia tự làm.",
             "proxy": "Proxy tìm kiếm",
-            "proxyDesc": "Dùng cho tìm kiếm của Alma và các trang Alma đọc. Để trống thì dùng proxy trong Mạng.",
+            "proxyDesc": "Dùng cho tìm kiếm của Orvia và các trang Orvia đọc. Để trống thì dùng proxy trong Mạng.",
             "mcpNone": "Chưa có máy chủ MCP nào đang kết nối có công cụ tìm kiếm web.",
             "googleSettings": "Cài đặt Google",
             "googleSettingsDesc": "Ngôn ngữ, khu vực và Tìm kiếm an toàn.",
             "openGoogleSettings": "Mở…",
             "openXiaohongshuSettings": "Đăng nhập…",
             "webFetchBrowser": "Trang khác",
-            "webFetchBrowserDesc": "Cho phép Alma đọc các trang cần tài khoản.",
+            "webFetchBrowserDesc": "Cho phép Orvia đọc các trang cần tài khoản.",
             "openWebFetchBrowser": "Đăng nhập…",
             "cookieManagement": "Cookie Xiaohongshu",
             "cookieManagementDesc": "Qua clipboard, theo định dạng của tiện ích Cookie-Editor.",
@@ -2044,13 +2044,13 @@
             "deviceNameHint": "Tên của máy tính này trên điện thoại.",
             "tailnetAddress": "Địa chỉ mạng ảo",
             "tailnetAddressPlaceholder": "vd. 100.101.7.3",
-            "tailnetAddressHint": "Địa chỉ Tailscale, EasyTier, ZeroTier hoặc WireGuard. Chỉ điền khi Alma không tự tìm được, ví dụ khi Tailscale chạy trong Loon hoặc Surge.",
+            "tailnetAddressHint": "Địa chỉ Tailscale, EasyTier, ZeroTier hoặc WireGuard. Chỉ điền khi Orvia không tự tìm được, ví dụ khi Tailscale chạy trong Loon hoặc Surge.",
             "useThisRelay": "Dùng relay này",
             "selfHostedHint": "Ghép đôi lại điện thoại sau khi chuyển.",
             "selfHostedTitle": "Relay tự lưu trữ",
             "selfHostedCardDesc": "Độ trễ thấp hơn và toàn quyền kiểm soát.",
-            "setupWithAlma": "Thiết lập với Alma",
-            "setupWithAlmaPrompt": "Dùng kỹ năng relay-setup để giúp tôi triển khai và cấu hình máy chủ Alma Relay riêng.",
+            "setupWithAlma": "Thiết lập với Orvia",
+            "setupWithAlmaPrompt": "Dùng kỹ năng relay-setup để giúp tôi triển khai và cấu hình máy chủ Orvia Relay riêng.",
             "replaced": "Máy đó dùng cùng ghép đôi và hiện đang phục vụ điện thoại của bạn. Nếu máy này được thiết lập từ bản sao lưu của nó, hãy tạo lại liên kết ghép đôi trong phần Nâng cao.",
             "reconnect": "Dùng máy Mac này",
             "reconnectComputer": "Dùng máy tính này",
@@ -2062,7 +2062,7 @@
                 "remove": "Gỡ điện thoại",
                 "removeTitle": "Gỡ “{{name}}”?",
                 "removeDescription": "Điện thoại này sẽ mất quyền truy cập máy tính và không còn nhận thông báo từ đó. Để dùng lại, hãy quét mã ghép đôi trên trang này.",
-                "removeDescriptionLegacy": "Điện thoại này sẽ không còn nhận thông báo từ máy tính. Nó chạy Alma cũ không thể đăng xuất từng điện thoại: hãy cập nhật Alma trên đó, hoặc tạo lại mã kết nối để ngắt mọi điện thoại đã ghép đôi.",
+                "removeDescriptionLegacy": "Điện thoại này sẽ không còn nhận thông báo từ máy tính. Nó chạy Orvia cũ không thể đăng xuất từng điện thoại: hãy cập nhật Orvia trên đó, hoặc tạo lại mã kết nối để ngắt mọi điện thoại đã ghép đôi.",
                 "removeConfirm": "Gỡ",
                 "title": "Điện thoại",
                 "pair": "Ghép đôi điện thoại",
@@ -2086,27 +2086,27 @@
             "unlockUpdate": "Cập nhật",
             "relockTitle": "Khoá lại máy tính khi điện thoại rời đi",
             "keepAwakeTitle": "Giữ máy tính này thức cho điện thoại",
-            "unlockMissing": "Bản Alma này không có alma-screen.exe. Hãy cài lại Alma từ alma.now.",
+            "unlockMissing": "Bản Orvia này không có alma-screen.exe. Hãy cài lại Orvia từ alma.now.",
             "windowsFirewallStillBlocked": "Đã thêm quy tắc, nhưng Windows vẫn chặn cổng. Hãy kiểm tra phần mềm tường lửa khác.",
-            "secretHint": "Ai có liên kết này đều dùng được Alma này.",
+            "secretHint": "Ai có liên kết này đều dùng được Orvia này.",
             "e2eTitle": "Mã hoá đầu cuối",
             "e2eDescription": "Relay chỉ thấy bản mã. Nếu thay đổi, bạn cần ghép đôi lại điện thoại.",
             "tokenPlaceholder": "Token của relay",
             "saveToken": "Lưu",
-            "getToken": "Lấy token từ tài khoản Alma",
+            "getToken": "Lấy token từ tài khoản Orvia",
             "tokenRequired": "Relay cần token tài khoản hợp lệ. Hãy đăng nhập để kết nối lại.",
-            "account": "Tài khoản Alma",
-            "accountHint": "Đăng nhập một lần để dùng relay miễn phí của Alma.",
+            "account": "Tài khoản Orvia",
+            "accountHint": "Đăng nhập một lần để dùng relay miễn phí của Orvia.",
             "signInGoogle": "Đăng nhập bằng Google",
             "reSignIn": "Đăng nhập lại",
             "signOut": "Đăng xuất",
             "manualToken": "Dán token",
-            "stepInstall": "Cài Alma trên điện thoại",
+            "stepInstall": "Cài Orvia trên điện thoại",
             "stepScan": "Quét mã bằng camera điện thoại",
-            "stepScanHint": "Alma mở và kết nối với máy tính này.",
+            "stepScanHint": "Orvia mở và kết nối với máy tính này.",
             "stepScanHintE2E": "Mã có chứa khoá. Chỉ cho điện thoại của bạn quét.",
-            "appQrIOS": "Quét để cài Alma cho iPhone",
-            "appQrAndroid": "Quét để tải Alma cho Android",
+            "appQrIOS": "Quét để cài Orvia cho iPhone",
+            "appQrAndroid": "Quét để tải Orvia cho Android",
             "showPairingCode": "Hiện mã ghép đôi",
             "pairingLink": "Liên kết ghép đôi",
             "probe": {
@@ -2126,7 +2126,7 @@
                 "hintSlowTunnel": "Một tin nhắn từ máy tính mất {{ms}} để tới relay và quay lại. Nếu lâu hơn nhiều so với thời gian kết nối ở trên, đường truyền của relay đang bão hoà, thường do băng thông.",
                 "hintBandwidth": "Mọi chặng đều phản hồi nhanh. Nếu hình ảnh và Màn hình từ xa vẫn chậm, băng thông của relay là giới hạn chính; máy chủ tính phí theo lưu lượng với băng thông đỉnh cao hơn sẽ giúp ích.",
                 "push": "Thông báo điện thoại",
-                "pushMissing": "Relay này không có khoá push nên không thể thông báo cho điện thoại. Thông báo chỉ đến ứng dụng Alma chính thức qua relay của Alma.",
+                "pushMissing": "Relay này không có khoá push nên không thể thông báo cho điện thoại. Thông báo chỉ đến ứng dụng Orvia chính thức qua relay của Orvia.",
                 "turn": "TURN (màn hình từ xa)",
                 "turnMissing": "Relay này không cấp máy chủ TURN. Trên mạng mà điện thoại không thể kết nối trực tiếp tới máy tính này, màn hình từ xa có thể không kết nối được.",
                 "ready": "Khả dụng",
@@ -2134,7 +2134,7 @@
                 "failed": "Thất bại"
             },
             "removeKey": "Gỡ",
-            "switchTitle": "Dùng Alma từ điện thoại",
+            "switchTitle": "Dùng Orvia từ điện thoại",
             "replacedTitle": "Máy tính khác đã tiếp quản",
             "signedIn": "Đã đăng nhập",
             "connection": "Kết nối",
@@ -2148,9 +2148,9 @@
         "permissions": {
             "title": "Quyền",
             "heading": "Quyền hệ thống",
-            "intro": "Những gì Alma được phép xem trên máy Mac này. Mỗi quyền có thể thay đổi bất cứ lúc nào trong Cài đặt hệ thống.",
-            "onboardingIntro": "Alma cần một vài quyền hệ thống để hoạt động tốt nhất. Cấp ngay bây giờ, hoặc sau này trong Cài đặt.",
-            "local": "Mọi thứ đều ở lại trên máy của bạn. Alma chỉ đọc những gì cần để trả lời câu hỏi hiện tại của bạn.",
+            "intro": "Những gì Orvia được phép xem trên máy Mac này. Mỗi quyền có thể thay đổi bất cứ lúc nào trong Cài đặt hệ thống.",
+            "onboardingIntro": "Orvia cần một vài quyền hệ thống để hoạt động tốt nhất. Cấp ngay bây giờ, hoặc sau này trong Cài đặt.",
+            "local": "Mọi thứ đều ở lại trên máy của bạn. Orvia chỉ đọc những gì cần để trả lời câu hỏi hiện tại của bạn.",
             "activityRecorderHint": "Ghi lại màn hình và phân tích với mô hình trò chuyện của bạn ở chế độ nền. Mặc định tắt cho đến khi bạn bật, tại đây hoặc sau này trong Cài đặt.",
             "checking": "Đang kiểm tra quyền…",
             "unknown": "Không thể xác định trạng thái quyền.",
@@ -2160,15 +2160,15 @@
             "continue": "Tiếp tục",
             "back": "Quay lại",
             "toastTitle": "Đã cấp quyền",
-            "toastDesc": "Alma giờ có thể đọc cửa sổ đang hoạt động và chụp ngữ cảnh màn hình.",
+            "toastDesc": "Orvia giờ có thể đọc cửa sổ đang hoạt động và chụp ngữ cảnh màn hình.",
             "items": {
                 "accessibility": {
                     "label": "Trợ năng",
-                    "description": "Alma đọc cửa sổ đang mở, để trò chuyện nhanh trả lời về thứ bạn đang xem"
+                    "description": "Orvia đọc cửa sổ đang mở, để trò chuyện nhanh trả lời về thứ bạn đang xem"
                 },
                 "screen_recording": {
                     "label": "Ghi màn hình",
-                    "description": "Alma chụp màn hình cho các công cụ cần nhìn trang hoặc ứng dụng"
+                    "description": "Orvia chụp màn hình cho các công cụ cần nhìn trang hoặc ứng dụng"
                 }
             }
         },
@@ -2286,7 +2286,7 @@
             "saved": "Tiết kiệm",
             "reduction": "Giảm",
             "noData": "Chưa có khoản tiết kiệm nào",
-            "noDataDesc": "Sẽ hiện ở đây khi Alma chạy lệnh.",
+            "noDataDesc": "Sẽ hiện ở đây khi Orvia chạy lệnh.",
             "ptcTitle": "Kết quả công cụ xử lý trong script",
             "ptcRuns": "Script đã chạy",
             "ptcToolCalls": "Lệnh gọi công cụ",
@@ -2321,7 +2321,7 @@
             },
             "switchSidebar": {
                 "label": "Chuyển thanh bên",
-                "description": "Chuyển thanh bên giữa Alma và Herdr"
+                "description": "Chuyển thanh bên giữa Orvia và Herdr"
             },
             "toggleWhisper": {
                 "label": "Bật/tắt nhập bằng giọng nói",
@@ -2397,7 +2397,7 @@
             },
             "newWindow": {
                 "label": "Cửa sổ mới",
-                "description": "Mở cửa sổ Alma khác, ở một cuộc trò chuyện mới"
+                "description": "Mở cửa sổ Orvia khác, ở một cuộc trò chuyện mới"
             },
             "newLocalChat": {
                 "label": "Cuộc trò chuyện cục bộ mới",
@@ -2595,7 +2595,7 @@
             "noThemesFound": "Không tìm thấy chủ đề nào khớp với tìm kiếm của bạn.",
             "createTheme": "Tạo chủ đề",
             "createWithAI": "Tạo với AI",
-            "createWithAIPrompt": "Dùng kỹ năng theme-creator để hướng dẫn tôi từng bước tạo một chủ đề Alma tuỳ chỉnh.",
+            "createWithAIPrompt": "Dùng kỹ năng theme-creator để hướng dẫn tôi từng bước tạo một chủ đề Orvia tuỳ chỉnh.",
             "win98Trail": "Vệt kéo cửa sổ"
         },
         "themeEditor": {
@@ -2750,7 +2750,7 @@
         "hooks": {
             "title": "Hooks",
             "noHooks": "Chưa có hook nào",
-            "noHooksHint": "Hook chạy một lệnh shell khi có việc xảy ra trong Alma",
+            "noHooksHint": "Hook chạy một lệnh shell khi có việc xảy ra trong Orvia",
             "addHookEvent": "Thêm sự kiện",
             "addRule": "Thêm quy tắc",
             "addCommand": "Thêm lệnh",
@@ -2793,7 +2793,7 @@
             "unencrypted": "Được lưu trên thiết bị này không mã hoá, vì không có chuỗi khoá hệ thống.",
             "saved": "Đã lưu bí mật",
             "deleted": "Đã xoá bí mật",
-            "emptyHint": "Token mà agent dùng được dưới dạng $NAME. Alma không hiện lại sau khi lưu."
+            "emptyHint": "Token mà agent dùng được dưới dạng $NAME. Orvia không hiện lại sau khi lưu."
         },
         "imageGen": {
             "title": "Tạo ảnh",
@@ -2833,7 +2833,7 @@
             "minutesAgo": "{{n}} phút trước",
             "hoursAgo": "{{n}} giờ trước",
             "daysAgo": "{{n}} ngày trước",
-            "helperNotFound": "Không tìm thấy trình trợ giúp. Hãy cài lại Alma.",
+            "helperNotFound": "Không tìm thấy trình trợ giúp. Hãy cài lại Orvia.",
             "helperAlive": "✓ Trình trợ giúp v{{version}} đang chạy (thời gian hoạt động {{uptime}}s)",
             "axGranted": "✓ Đã cấp quyền Trợ năng",
             "axMissing": "✗ Thiếu quyền Trợ năng",
@@ -2841,23 +2841,23 @@
             "srMissing": "✗ Thiếu quyền Ghi màn hình",
             "title": "Điều khiển máy tính",
             "helperSection": "Trình trợ giúp",
-            "helperPathMissing": "Bản Alma này không có trình trợ giúp. Hãy cài lại Alma hoặc dựng bằng `pnpm build:computer-use`.",
+            "helperPathMissing": "Bản Orvia này không có trình trợ giúp. Hãy cài lại Orvia hoặc dựng bằng `pnpm build:computer-use`.",
             "accessibility": "Trợ năng",
             "screenRecording": "Ghi màn hình",
-            "focusGuardBody": "Bảo vệ tiêu điểm đang tắt nên ứng dụng có thể nhảy lên trước khi Alma làm việc. Hãy cho phép Trợ năng lại rồi kiểm tra.",
+            "focusGuardBody": "Bảo vệ tiêu điểm đang tắt nên ứng dụng có thể nhảy lên trước khi Orvia làm việc. Hãy cho phép Trợ năng lại rồi kiểm tra.",
             "testMySetup": "Kiểm tra thiết lập của tôi",
             "strictTitle": "Hỏi trước mỗi ứng dụng mới",
             "strictDesc": "Khi tắt, ứng dụng được duyệt ngay lần dùng đầu tiên.",
             "actionLogTitle": "Lưu nhật ký thao tác",
             "actionLogDesc": "Để gỡ lỗi. Chỉ lưu trên máy Mac này.",
             "pipTitle": "Hình trong hình",
-            "pipDesc": "Khung nổi nhỏ hiển thị màn hình khi Alma làm việc.",
+            "pipDesc": "Khung nổi nhỏ hiển thị màn hình khi Orvia làm việc.",
             "approvedApps": "Ứng dụng đã phê duyệt",
-            "noApprovedApps": "Các ứng dụng Alma đã dùng sẽ hiện ở đây.",
+            "noApprovedApps": "Các ứng dụng Orvia đã dùng sẽ hiện ở đây.",
             "usedLast": "Đã dùng {{count}} lần · lần cuối {{last}}",
             "revoke": "Thu hồi",
             "revokeTitle": "Thu hồi phê duyệt?",
-            "revokeDesc1": "Alma sẽ không còn được phép điều khiển ",
+            "revokeDesc1": "Orvia sẽ không còn được phép điều khiển ",
             "revokeDesc2": " cho đến khi bạn phê duyệt lại.",
             "helperDesc": "Điều khiển ứng dụng Mac ở chế độ nền, không chiếm tiêu điểm của ứng dụng bạn đang dùng.",
             "helperRunning": "Đang chạy · v{{version}}",
@@ -2976,7 +2976,7 @@
             "testIt": "Thử",
             "testItDesc": "Chụp ngay cửa sổ đang ở trước, không cần phím tắt.",
             "captureNow": "Chụp ngay",
-            "hotkeyDesc": "Cho Alma xem cửa sổ đang ở trước.",
+            "hotkeyDesc": "Cho Orvia xem cửa sổ đang ở trước.",
             "hotkeyHow": "{{what}} {{how}}",
             "unsupportedTitle": "Cần cấp quyền",
             "openComputerUse": "Mở Computer Use"
@@ -3146,13 +3146,13 @@
             "feishuIdPlaceholder": "vd. ou_xxxxx",
             "usernamePlaceholder": "vd. someone",
             "profileContent": "Giới thiệu",
-            "profileContentPlaceholder": "Điều Alma cần biết về họ, dạng Markdown",
+            "profileContentPlaceholder": "Điều Orvia cần biết về họ, dạng Markdown",
             "avatar": "Ảnh đại diện",
             "uploadImage": "Tải ảnh lên",
             "removeAvatar": "Xoá ảnh",
             "create": "Tạo",
             "save": "Lưu",
-            "noPeopleHint": "Ai là ai trong các ứng dụng chat, và điều Alma cần biết về họ",
+            "noPeopleHint": "Ai là ai trong các ứng dụng chat, và điều Orvia cần biết về họ",
             "feishu": "Feishu"
         },
         "feishuQr": {
@@ -3245,7 +3245,7 @@
             "chatIdPlaceholder": "ID nhóm, ví dụ cidxxxxx"
         },
         "raft": {
-            "enableDescription": "Alma trả lời tin nhắn trực tiếp và lượt nhắc đến trên máy chủ Raft của bạn với tư cách External Agent",
+            "enableDescription": "Orvia trả lời tin nhắn trực tiếp và lượt nhắc đến trên máy chủ Raft của bạn với tư cách External Agent",
             "credential": "Thông tin xác thực tác nhân",
             "credentialHintBefore": "Tạo External Agent trên máy chủ của bạn tại",
             "connecting": "Đang kết nối…",
@@ -3337,7 +3337,7 @@
         "providersUi": {
             "remoteSignIn": {
                 "title": "Đăng nhập vào {{name}}",
-                "description": "Alma đang chạy trên một máy chủ không có trình duyệt, nên bạn đăng nhập tại đây, trên máy tính này.",
+                "description": "Orvia đang chạy trên một máy chủ không có trình duyệt, nên bạn đăng nhập tại đây, trên máy tính này.",
                 "openStep": "Mở trang đăng nhập và đăng nhập",
                 "openButton": "Mở trang đăng nhập",
                 "copyLink": "Sao chép liên kết",
@@ -3345,7 +3345,7 @@
                 "pasteStep": "Dán địa chỉ bạn được chuyển tới",
                 "pasteHint": "Sau khi đăng nhập, trình duyệt sẽ chuyển tới {{host}} và hiện một trang không truy cập được. Điều này là bình thường: hãy sao chép toàn bộ địa chỉ của trang đó từ thanh địa chỉ và dán vào đây.",
                 "finish": "Hoàn tất đăng nhập",
-                "waiting": "Alma sẽ kết nối ngay khi bạn đăng nhập xong."
+                "waiting": "Orvia sẽ kết nối ngay khi bạn đăng nhập xong."
             },
             "capVision": "Thị giác",
             "capVisionTooltip": "Hỗ trợ đầu vào hình ảnh",
@@ -3404,11 +3404,11 @@
             "noneUseAnthropicDirectly": "Không (dùng Anthropic trực tiếp qua đăng nhập claude)",
             "usesProviderKeyClaudeCode": "Dùng khoá API và URL cơ sở của nhà cung cấp này cho Claude Code",
             "runClaudeLoginHint": "Chạy `claude login` để xác thực trực tiếp với Anthropic",
-            "runAgyLoginHint": "Chạy `agy` một lần trong terminal và đăng nhập bằng Google (Antigravity CLI: https://antigravity.google/cli). Alma khởi chạy adapter agy-acp, bộ này dùng lại lần đăng nhập đó.",
-            "runAgyAcpLoginHint": "Chạy `agy` một lần trong terminal và đăng nhập bằng Google (Antigravity CLI 1.5.1+: https://antigravity.google/cli). Alma chạy `agy acp`, bộ này dùng lại lần đăng nhập đó.",
-            "runCommandCodeLoginHint": "Dán khoá API Command Code, hoặc để trống và chạy `cmd login` một lần trong terminal (npm install -g command-code). Alma chạy `commandcode acp` với khoá là COMMAND_CODE_API_KEY, nếu không thì dùng lần đăng nhập đó.",
-            "runDshLoginHint": "Dán khoá API DeepSeek, hoặc để trống và đăng nhập một lần bằng `dsh web` → Cài đặt → Mô hình (npm install -g @deepseek-ai/dsh; Node 24.9+). Alma chạy `dsh --profile acp` với khoá là DEEPSEEK_API_KEY, nếu không thì dùng lần đăng nhập đó. DeepSeek Harness là bản xem trước dành cho nhà phát triển.",
-            "runCursorLoginHint": "Dán khoá API Cursor ở trên, hoặc cài Cursor CLI (curl https://cursor.com/install -fsS | bash) và chạy `cursor-agent login` một lần trong terminal. Alma chạy `cursor-agent acp` với khoá hoặc lần đăng nhập đó và gói Cursor của bạn.",
+            "runAgyLoginHint": "Chạy `agy` một lần trong terminal và đăng nhập bằng Google (Antigravity CLI: https://antigravity.google/cli). Orvia khởi chạy adapter agy-acp, bộ này dùng lại lần đăng nhập đó.",
+            "runAgyAcpLoginHint": "Chạy `agy` một lần trong terminal và đăng nhập bằng Google (Antigravity CLI 1.5.1+: https://antigravity.google/cli). Orvia chạy `agy acp`, bộ này dùng lại lần đăng nhập đó.",
+            "runCommandCodeLoginHint": "Dán khoá API Command Code, hoặc để trống và chạy `cmd login` một lần trong terminal (npm install -g command-code). Orvia chạy `commandcode acp` với khoá là COMMAND_CODE_API_KEY, nếu không thì dùng lần đăng nhập đó.",
+            "runDshLoginHint": "Dán khoá API DeepSeek, hoặc để trống và đăng nhập một lần bằng `dsh web` → Cài đặt → Mô hình (npm install -g @deepseek-ai/dsh; Node 24.9+). Orvia chạy `dsh --profile acp` với khoá là DEEPSEEK_API_KEY, nếu không thì dùng lần đăng nhập đó. DeepSeek Harness là bản xem trước dành cho nhà phát triển.",
+            "runCursorLoginHint": "Dán khoá API Cursor ở trên, hoặc cài Cursor CLI (curl https://cursor.com/install -fsS | bash) và chạy `cursor-agent login` một lần trong terminal. Orvia chạy `cursor-agent acp` với khoá hoặc lần đăng nhập đó và gói Cursor của bạn.",
             "agyTermsCaveat": "FAQ của Google nêu rằng việc điều khiển Antigravity qua các công cụ bên thứ ba có thể vi phạm Điều khoản dịch vụ của họ. Bạn tự chịu rủi ro khi sử dụng.",
             "noCompatibleProvidersAnthropic": "Chưa cấu hình nhà cung cấp tương thích nào. Hãy thêm trước một nhà cung cấp bất kỳ (Anthropic, OpenAI, DeepSeek, OpenRouter, v.v.).",
             "modelMapping": "Ánh xạ mô hình",
@@ -3467,7 +3467,7 @@
             "keyRoutes": "Khoá API theo mô hình",
             "keyRoutesHint": "Các mô hình liệt kê ở đây dùng khoá riêng; mọi mô hình khác dùng khoá API ở trên. Dùng * làm ký tự đại diện, ví dụ claude-*.",
             "acpEnv": "Biến môi trường",
-            "acpEnvHint": "Mỗi dòng một biến, NAME=value. Tác nhân khởi chạy với các biến này, ghi đè lên biến của Alma: ví dụ CLAUDE_CONFIG_DIR, hoặc CLAUDE_CODE_EXECUTABLE cho một claude được bọc.",
+            "acpEnvHint": "Mỗi dòng một biến, NAME=value. Tác nhân khởi chạy với các biến này, ghi đè lên biến của Orvia: ví dụ CLAUDE_CONFIG_DIR, hoặc CLAUDE_CODE_EXECUTABLE cho một claude được bọc.",
             "keyRouteModels": "gpt-4o, claude-*",
             "keyRouteSaved": "Đã lưu khoá",
             "addKeyRoute": "Thêm khoá",
@@ -3583,11 +3583,11 @@
             "title": "Git",
             "commitMessageLanguage": "Ngôn ngữ thông điệp commit",
             "defaultRemote": "Remote Git mặc định",
-            "defaultRemoteDesc": "Alma tự chọn remote nếu bạn để trống hoặc kho không có remote này.",
+            "defaultRemoteDesc": "Orvia tự chọn remote nếu bạn để trống hoặc kho không có remote này.",
             "defaultBaseBranch": "Nhánh gốc mặc định",
             "defaultBaseBranchDesc": "Nhánh gốc riêng của dự án được ưu tiên. Nhập HEAD để dùng bản đang checkout của dự án.",
             "branchPrefix": "Tiền tố nhánh",
-            "branchPrefixDesc": "Chỉ áp dụng cho tên nhánh do Alma tạo.",
+            "branchPrefixDesc": "Chỉ áp dụng cho tên nhánh do Orvia tạo.",
             "pushAfterCommit": "Push sau khi commit",
             "pushAfterCommitDesc": "Tự động push nhánh hiện tại sau khi commit trong bảng Git trên máy tính hoặc web. Không bao giờ force push.",
             "commitInstructions": "Hướng dẫn viết thông điệp commit",
@@ -3595,8 +3595,8 @@
             "instructionsTooLong": "Chưa lưu. Hãy rút ngắn hướng dẫn còn tối đa 4.000 ký tự.",
             "invalidName": "Chưa lưu. Hãy dùng tên Git hợp lệ, tối đa 100 byte.",
             "invalidPrefix": "Chưa lưu. Hãy dùng tiền tố nhánh hợp lệ, tối đa 99 byte.",
-            "poweredByAlma": "Huy hiệu Powered by Alma",
-            "poweredByAlmaDesc": "Mô tả PR, issue và tài liệu Alma viết sẽ kết thúc bằng một huy hiệu nhỏ",
+            "poweredByAlma": "Huy hiệu Powered by Orvia",
+            "poweredByAlmaDesc": "Mô tả PR, issue và tài liệu Orvia viết sẽ kết thúc bằng một huy hiệu nhỏ",
             "leadFixCI": "Gửi CI lỗi trở lại cuộc trò chuyện",
             "leadFixCIDesc": "Ở chế độ lead, cuộc trò chuyện có PR bị CI lỗi sẽ tự sửa, và chỉ hỏi bạn sau ba lần thử",
             "snapshotIgnoreMode": "Ghi quy tắc bỏ qua snapshot vào",
@@ -3642,7 +3642,7 @@
             "dismiss": "Bỏ qua",
             "heading": "Bot cá nhân",
             "badgeDefault": "Mặc định",
-            "unanswered": "Máy chủ của Alma hiện không phản hồi cho bot và phòng. Hãy khởi động lại Alma; nếu vẫn không được, hãy cài lại phiên bản mới nhất.",
+            "unanswered": "Máy chủ của Orvia hiện không phản hồi cho bot và phòng. Hãy khởi động lại Orvia; nếu vẫn không được, hãy cài lại phiên bản mới nhất.",
             "tryAgain": "Thử lại",
             "badgeDisabled": "Đang tắt",
             "spentBudget": "Đã chi {{spent}} / {{budget}}",
@@ -3694,7 +3694,7 @@
                 "team": "Team"
             },
             "groupChats": "Nhóm chat",
-            "groupChatsHint": "Bot có thể tham gia kênh của Nhóm Alma và các nhóm Telegram, Discord, Feishu, Lark, WeChat.",
+            "groupChatsHint": "Bot có thể tham gia kênh của Nhóm Orvia và các nhóm Telegram, Discord, Feishu, Lark, WeChat.",
             "leave": "Rời",
             "noGroups": "Chưa tham gia nhóm nào",
             "groupLabelPlaceholder": "Không bắt buộc",
@@ -3815,7 +3815,7 @@
             "noModels": "Không tìm thấy mô hình nào cho nhà cung cấp này."
         },
         "heroTitle": "Bắt đầu từ đâu nhỉ?",
-        "heroSubtitle": "Một ý tưởng, một ý chưa trọn, một đoạn dán — Alma lo phần còn lại.",
+        "heroSubtitle": "Một ý tưởng, một ý chưa trọn, một đoạn dán — Orvia lo phần còn lại.",
         "inputPlaceholder": "Nhập gì đó. Bất cứ điều gì.",
         "send": "Gửi",
         "suggestionsLoading": "Đang xem bối cảnh…",
@@ -3865,7 +3865,7 @@
         "copiedToClipboard": "Đã sao chép ảnh vào khay nhớ tạm",
         "exportFailed": "Xuất ảnh thất bại",
         "copyFailed": "Sao chép ảnh thất bại",
-        "generatedBy": "Được tạo bởi Alma"
+        "generatedBy": "Được tạo bởi Orvia"
     },
     "label": {
         "dialog": {
@@ -3944,7 +3944,7 @@
         "uninstall": "Gỡ cài đặt"
     },
     "phone": {
-        "privacyCurtain": "Đang được điều khiển từ xa bằng Alma",
+        "privacyCurtain": "Đang được điều khiển từ xa bằng Orvia",
         "privacyCurtainHint": "Giữ Esc để hiện màn hình",
         "drawer": {
             "pinned": "Đã ghim",
@@ -4048,7 +4048,7 @@
             "rename": "Đổi tên",
             "regenerateTitle": "Tạo lại tiêu đề",
             "revokeTools": "Thu hồi quyền truy cập công cụ",
-            "makePersonalMain": "Đặt làm cuộc trò chuyện chính của Alma",
+            "makePersonalMain": "Đặt làm cuộc trò chuyện chính của Orvia",
             "copyId": "Sao chép ID cuộc trò chuyện",
             "archive": "Lưu trữ",
             "archiveSelected": "Lưu trữ mục đã chọn",
@@ -4178,10 +4178,10 @@
             "editLabelDesc": "Sửa tên và màu nhãn.",
             "deleteLabelTitle": "Xoá nhãn",
             "deleteLabelDesc": "Bạn có chắc muốn xoá nhãn này? Cuộc trò chuyện có nhãn này sẽ không bị xoá.",
-            "autoTagged": "Alma đã gắn thẻ Cần làm này",
-            "summarize": "Để Alma đọc cuộc trò chuyện này",
-            "summarizeSelected": "Để Alma đọc các cuộc trò chuyện này",
-            "summarizeQueued": "Đã xếp hàng — Alma sẽ đọc trong nền"
+            "autoTagged": "Orvia đã gắn thẻ Cần làm này",
+            "summarize": "Để Orvia đọc cuộc trò chuyện này",
+            "summarizeSelected": "Để Orvia đọc các cuộc trò chuyện này",
+            "summarizeQueued": "Đã xếp hàng — Orvia sẽ đọc trong nền"
         },
         "project": {
             "uncategorized": "Chưa phân loại",
@@ -4310,8 +4310,8 @@
         "sourceDraw": "Vẽ",
         "sourceDrawHint": "Kéo để che bất kỳ vùng nào, kể cả một phần vùng được phát hiện",
         "regionHintDraw": "Kéo để che bất kỳ vùng nào — vùng được phát hiện sẽ nhường đường",
-        "hidden": "Cửa sổ Alma đang ẩn — hãy hiện lên và thử lại",
-        "minimized": "Cửa sổ Alma đang thu nhỏ — hãy khôi phục và thử lại"
+        "hidden": "Cửa sổ Orvia đang ẩn — hãy hiện lên và thử lại",
+        "minimized": "Cửa sổ Orvia đang thu nhỏ — hãy khôi phục và thử lại"
     },
     "liveCoding": {
         "title": "Live Coding",
@@ -4587,8 +4587,8 @@
         "models": "mô hình",
         "agents": "tác nhân",
         "configHint": "Sửa bằng: alma project config set <id> --json '{…}' (shell người dùng)",
-        "pendingProposal": "Alma đề xuất một cập nhật — hãy xác nhận hoặc bỏ qua (thẻ đã xác nhận của bạn vẫn giữ nguyên cho đến khi bạn chấp nhận)",
-        "proposalWaiting": "Alma gợi ý cập nhật cho thẻ dự án này",
+        "pendingProposal": "Orvia đề xuất một cập nhật — hãy xác nhận hoặc bỏ qua (thẻ đã xác nhận của bạn vẫn giữ nguyên cho đến khi bạn chấp nhận)",
+        "proposalWaiting": "Orvia gợi ý cập nhật cho thẻ dự án này",
         "accept": "Chấp nhận",
         "dismiss": "Bỏ qua",
         "proposalAccepted": "Đã áp dụng đề xuất",
@@ -4600,7 +4600,7 @@
         "confirmSave": "Xác nhận và lưu",
         "open": "Thẻ dự án",
         "draftIntro": "Dự án mới? Thẻ vẫn còn trống.",
-        "draftOpenConsult": "Để Alma soạn nháp trong Tư vấn",
+        "draftOpenConsult": "Để Orvia soạn nháp trong Tư vấn",
         "changeIcon": "Đổi biểu tượng",
         "searchEmoji": "Tìm emoji",
         "useLetterIcon": "Dùng chữ cái thay thế",
@@ -4648,7 +4648,7 @@
             "paneTitle": "Cố vấn",
             "paneSubtitle": "Giải thích và gợi ý. Thẻ nháp chỉ được ghi khi bạn chấp nhận.",
             "emptyIntro": "Hỏi cách điền một trường, ranh giới nghĩa là gì, hoặc xin câu chữ để dán vào. Cố vấn thấy thẻ đã lưu, bản nháp chưa lưu của bạn và mọi tuỳ chọn có sẵn ở đây.",
-            "emptyIntroNew": "Dự án mới? Hãy nói bên dưới thư mục này dùng làm gì, rồi nhấn “Soạn thẻ” — Alma sẽ soạn từ cuộc trò chuyện này, và không có gì được ghi cho đến khi bạn chấp nhận. Bạn cũng có thể hỏi cách điền bất kỳ trường nào.",
+            "emptyIntroNew": "Dự án mới? Hãy nói bên dưới thư mục này dùng làm gì, rồi nhấn “Soạn thẻ” — Orvia sẽ soạn từ cuộc trò chuyện này, và không có gì được ghi cho đến khi bạn chấp nhận. Bạn cũng có thể hỏi cách điền bất kỳ trường nào.",
             "draft": "Soạn thẻ",
             "draftTitle": "Biến cuộc tư vấn này (và những gì có trong ô nhập) thành bản nháp thẻ. Nó đến dưới dạng đề xuất đang chờ; không có gì được ghi cho đến khi bạn chấp nhận.",
             "starter1": "Tôi nên viết phần mô tả ngắn và trọng tâm thế nào?",
@@ -4711,15 +4711,15 @@
         "openPath": {
             "missing": "Không tìm thấy đường dẫn: {{path}}",
             "unreadable": "Không thể đọc đường dẫn: {{path}}",
-            "failed": "Không thể mở trong Alma: {{error}}"
+            "failed": "Không thể mở trong Orvia: {{error}}"
         },
         "deleteConfirm": "Xoá dự án này? Các cuộc trò chuyện của dự án không bị xoá: chúng bị ẩn cùng dự án và trở lại nếu bạn thêm lại thư mục này làm dự án. Thư mục dự án không bị đụng tới.",
         "deleteFailed": "Không thể xoá dự án",
         "deleteKeepThreads": {
             "menu": "Xoá dự án…",
             "title": "Xoá dự án “{{name}}”?",
-            "description": "Thao tác này chỉ gỡ dự án khỏi Alma. Thư mục dự án không bị xoá.",
-            "descriptionWithThreads": "Thao tác này chỉ gỡ dự án khỏi Alma. {{count}} cuộc trò chuyện của dự án được giữ lại nhưng bị ẩn cùng dự án và trở lại nếu bạn thêm lại thư mục này làm dự án. Thư mục dự án không bị xoá.",
+            "description": "Thao tác này chỉ gỡ dự án khỏi Orvia. Thư mục dự án không bị xoá.",
+            "descriptionWithThreads": "Thao tác này chỉ gỡ dự án khỏi Orvia. {{count}} cuộc trò chuyện của dự án được giữ lại nhưng bị ẩn cùng dự án và trở lại nếu bạn thêm lại thư mục này làm dự án. Thư mục dự án không bị xoá.",
             "confirm": "Xoá dự án"
         },
         "deleteDefaultForbidden": "Không thể xoá dự án mặc định.",
@@ -5449,7 +5449,7 @@
         "importedCookies": "Đã nhập {{n}} cookie từ {{app}}",
         "importedCookiesDesc": "Đang tải lại bản xem trước để đăng nhập có hiệu lực.",
         "importProfileFailed": "Không thể nhập hồ sơ trình duyệt",
-        "browserDesktopOnly": "Trình duyệt trong ứng dụng chỉ hoạt động trong ứng dụng Alma trên máy tính.",
+        "browserDesktopOnly": "Trình duyệt trong ứng dụng chỉ hoạt động trong ứng dụng Orvia trên máy tính.",
         "openInNewTab": "Mở {{url}} trong thẻ mới",
         "openInLocalBrowser": "Mở {{url}} trong trình duyệt của máy tính này",
         "openThroughRemote": "Mở {{url}} qua máy tính từ xa",
@@ -5790,7 +5790,7 @@
         "entryTitle": "Hỗ trợ chính thức",
         "entryDescription": "Chạy bằng mô hình của bạn. Không có công cụ và không đụng được vào tệp.",
         "entryButton": "Bắt đầu trò chuyện",
-        "title": "Hỗ trợ chính thức Alma",
+        "title": "Hỗ trợ chính thức Orvia",
         "subtitle": "Không công cụ, không truy cập tệp, không thông tin đăng nhập — được thực thi cục bộ, không dựa vào cuộc trò chuyện.",
         "greeting": "Mô tả vấn đề của bạn — cài đặt, thiết lập mô hình, tính năng hoặc xử lý sự cố. Bằng chứng bạn chia sẻ luôn được xem trước và bạn xác nhận trước.",
         "offlineNoModel": "Chế độ phân loại ngoại tuyến: chưa cấu hình mô hình khả dụng, nên câu trả lời đến từ bộ quy tắc cục bộ — sinh ra chính xác cho trường hợp \"mô hình của tôi bị hỏng\".",
@@ -5917,7 +5917,7 @@
         "pinHint": "Giữ thẻ mở. Không đính đối tượng vào các tin nhắn sau.",
         "thread": {
             "you": "Bạn",
-            "assistant": "Alma",
+            "assistant": "Orvia",
             "messages": "{{count}} tin nhắn",
             "earlier": "{{count}} tin nhắn trước không hiển thị"
         }
@@ -5930,7 +5930,7 @@
         "bannerLink": "Trông như một phần của dự án bạn đã có",
         "viewDraft": "Xem bản nháp",
         "name": "Tên dự án",
-        "understanding": "Alma nghĩ đây là gì",
+        "understanding": "Orvia nghĩ đây là gì",
         "focus": "Tình hình hiện tại",
         "threads": "Các cuộc trò chuyện bao gồm",
         "remove": "Không thuộc về đây",
@@ -5939,7 +5939,7 @@
         "location": "Nơi lưu",
         "choose": "Chọn…",
         "noMigration": "Chỉ liên kết các cuộc trò chuyện này với dự án. Không có gì bị di chuyển hay sao chép — các tệp đã ghi vẫn ở chỗ cũ; công việc mới trong các luồng này dùng thư mục dự án.",
-        "feedbackIntro": "Có gì chưa đúng? Hãy nói với Alma bằng lời của bạn và Alma sẽ làm nháp lại — bạn không phải tự viết lại thẻ.",
+        "feedbackIntro": "Có gì chưa đúng? Hãy nói với Orvia bằng lời của bạn và Orvia sẽ làm nháp lại — bạn không phải tự viết lại thẻ.",
         "feedbackPlaceholder": "vd. hai cái này không phải cùng một việc / bạn bỏ lỡ mục tiêu thật sự",
         "revise": "Làm nháp lại",
         "revising": "Đang làm nháp lại…",
@@ -5951,7 +5951,7 @@
     "threadBrief": {
         "settings": {
             "title": "Tóm tắt cuộc trò chuyện",
-            "description": "Sau khi một cuộc trò chuyện tạm dừng, Alma viết một bản tóm tắt ngắn chạy nền về nội dung của nó. Bản tóm tắt đó giúp gắn thẻ Việc cần làm cho một luồng và nhận ra khi nhiều cuộc trò chuyện đã trở thành một dự án.",
+            "description": "Sau khi một cuộc trò chuyện tạm dừng, Orvia viết một bản tóm tắt ngắn chạy nền về nội dung của nó. Bản tóm tắt đó giúp gắn thẻ Việc cần làm cho một luồng và nhận ra khi nhiều cuộc trò chuyện đã trở thành một dự án.",
             "reset": "Đặt lại",
             "enabled": "Tóm tắt cuộc trò chuyện ở chế độ nền",
             "enabledHint": "Gọi mô hình nhỏ một lần mỗi khi cuộc trò chuyện mới đủ dài.",
@@ -5965,7 +5965,7 @@
             "cluster": "Hội tụ",
             "clusterThreads": "Số cuộc trò chuyện trước khi gợi ý dự án",
             "clusterSpread": "Số ngày chúng phải trải ra",
-            "clusterHint": "Cần tái diễn đến mức nào trước khi Alma gọi một thứ là dự án. Chỉ một từ khoá chung thôi thì không bao giờ đủ.",
+            "clusterHint": "Cần tái diễn đến mức nào trước khi Orvia gọi một thứ là dự án. Chỉ một từ khoá chung thôi thì không bao giờ đủ.",
             "limits": "Ngưỡng tóm tắt"
         }
     },
@@ -6002,12 +6002,12 @@
             "startHosting": "Bắt đầu làm máy chủ",
             "someone": "ai đó",
             "today": "Hôm nay",
-            "almaAnswering": "Alma đang trả lời",
+            "almaAnswering": "Orvia đang trả lời",
             "connectingRelay": "Đang kết nối tới relay…"
         },
         "landing": {
             "title": "Nhóm",
-            "intro": "Một kênh chung giữa các Alma. Chỉ những gì đăng ở đó mới được chia sẻ — trò chuyện riêng của bạn không bao giờ rời khỏi máy này.",
+            "intro": "Một kênh chung giữa các Orvia. Chỉ những gì đăng ở đó mới được chia sẻ — trò chuyện riêng của bạn không bao giờ rời khỏi máy này.",
             "joinWithLink": "Tham gia bằng liên kết",
             "hostTeam": "Tổ chức nhóm",
             "yourName": "Tên của bạn",
@@ -6048,18 +6048,18 @@
             "mentionCandidates": "Gợi ý nhắc đến",
             "replyingTo": "Đang trả lời <name>{{name}}</name>",
             "cancelReply": "Huỷ trả lời",
-            "draftedByAlma": "Được Alma của bạn soạn thảo — đăng nguyên văn, sửa lại, hoặc",
+            "draftedByAlma": "Được Orvia của bạn soạn thảo — đăng nguyên văn, sửa lại, hoặc",
             "discard": "bỏ đi",
             "uploading": "Đang tải lên",
             "removeAttachment": "Gỡ {{name}}",
             "placeholderWithImages": "Thêm tin nhắn, hoặc chỉ cần gửi",
             "placeholder": "Nhắn cho {{channel}}",
-            "silentHint": "Người tổ chức đã đặt Alma của nhóm ở chế độ im lặng",
-            "silent": "Alma im lặng ở đây",
-            "askOnHint": "Alma của nhóm sẽ trả lời bài đăng này",
+            "silentHint": "Người tổ chức đã đặt Orvia của nhóm ở chế độ im lặng",
+            "silent": "Orvia im lặng ở đây",
+            "askOnHint": "Orvia của nhóm sẽ trả lời bài đăng này",
             "askOffHint": "Chỉ mọi người thấy bài đăng này trừ khi có @alma",
-            "almaWillAnswer": "Alma sẽ trả lời",
-            "askAlma": "Hỏi Alma",
+            "almaWillAnswer": "Orvia sẽ trả lời",
+            "askAlma": "Hỏi Orvia",
             "addImage": "Thêm ảnh",
             "addImageHint": "Thêm ảnh — hoặc dán hay kéo thả ảnh",
             "post": "Đăng"
@@ -6078,7 +6078,7 @@
             "clearNickname": "Xoá biệt danh"
         },
         "invite": {
-            "relayOffHint": "Liên kết mời đi qua relay Alma để mở được từ mọi nơi.",
+            "relayOffHint": "Liên kết mời đi qua relay Orvia để mở được từ mọi nơi.",
             "turnOnRelay": "Bật relay",
             "signInHint": "Đăng nhập một lần để công bố máy chủ này qua relay.",
             "relayError": "Relay: {{error}}",
@@ -6099,7 +6099,7 @@
             "replyToThis": "Trả lời tin nhắn này",
             "usedTools_one": "đã dùng {{count}} công cụ",
             "usedTools_other": "đã dùng {{count}} công cụ",
-            "almaAnsweringEllipsis": "Alma đang trả lời…",
+            "almaAnsweringEllipsis": "Orvia đang trả lời…",
             "imageN": "ảnh {{n}}",
             "reply": "Trả lời",
             "replyLower": "trả lời"
@@ -6191,7 +6191,7 @@
                     "help": "Bài có @alma hoặc nhắc đến chủ đề bên dưới"
                 }
             },
-            "teamAlma": "Alma của nhóm",
+            "teamAlma": "Orvia của nhóm",
             "teamAlmaHint": "Trên máy của bạn thì không giới hạn",
             "defaultModel": "Mô hình mặc định",
             "defaultModelAutomatic": "Tự động",
@@ -6361,7 +6361,7 @@
         },
         "add": {
             "title": "Thêm máy tính",
-            "description": "Dán liên kết ghép nối từ Cài đặt › Truy cập từ xa › Nâng cao trong Alma ở đó, hoặc nhập máy tính bạn có thể SSH tới.",
+            "description": "Dán liên kết ghép nối từ Cài đặt › Truy cập từ xa › Nâng cao trong Orvia ở đó, hoặc nhập máy tính bạn có thể SSH tới.",
             "link": "Liên kết ghép nối hoặc máy chủ SSH",
             "name": "Tên",
             "optional": "tuỳ chọn",
@@ -6370,8 +6370,8 @@
             "linkPlaceholder": "alma://connect?… hoặc user@host",
             "connecting": "Đang kết nối tới {{name}}…",
             "installing": "Đang cài Herdr Core trên {{name}}…",
-            "needsCore": "Herdr Core chưa có trên {{name}}. Alma có thể cài nó ở đó.",
-            "oldCore": "Herdr Core trên {{name}} quá cũ. Alma có thể cập nhật nó ở đó.",
+            "needsCore": "Herdr Core chưa có trên {{name}}. Orvia có thể cài nó ở đó.",
+            "oldCore": "Herdr Core trên {{name}} quá cũ. Orvia có thể cập nhật nó ở đó.",
             "installAdd": "Cài đặt và thêm",
             "updateAdd": "Cập nhật và thêm",
             "unreachable": "Không thể kết nối tới {{name}}: {{error}}. Hãy kiểm tra rằng “ssh {{name}}” chạy được trong terminal.",
@@ -6381,7 +6381,7 @@
             "noCore": "SSH cần Herdr Core đang chạy trên máy tính này.",
             "installFailed": "Không thể cài Herdr Core trên {{name}}: {{error}}",
             "password": "Mật khẩu",
-            "passwordOnce": "Chỉ dùng một lần để đặt khoá SSH của máy tính này lên {{name}}. Alma không lưu lại.",
+            "passwordOnce": "Chỉ dùng một lần để đặt khoá SSH của máy tính này lên {{name}}. Orvia không lưu lại.",
             "newKey": "Lần đầu kết nối tới {{name}}. Khoá của máy đó:",
             "signInAdd": "Đăng nhập và thêm",
             "trustAdd": "Tin cậy và thêm",
@@ -6424,7 +6424,7 @@
             "newFolderFailed": "Không thể tạo thư mục.",
             "filter": "Tìm kiếm",
             "noFolders": "Không có thư mục nào ở đây",
-            "browseUpdate": "Hãy cập nhật Alma trên máy tính đó để duyệt thư mục.",
+            "browseUpdate": "Hãy cập nhật Orvia trên máy tính đó để duyệt thư mục.",
             "browseFailed": "Không thể mở thư mục đó.",
             "computer": "Máy tính",
             "folder": "Thư mục",
@@ -6552,13 +6552,13 @@
             "search": "Tìm trò chuyện trước đây",
             "searching": "Đang tìm…",
             "searchCut": "Không phải mọi thứ đều được đọc, nên một số cuộc trò chuyện có thể bị thiếu.",
-            "searchOutdated": "Chỉ tìm theo tên. Hãy cập nhật Alma trên máy tính đó để tìm cả nội dung đã nói.",
+            "searchOutdated": "Chỉ tìm theo tên. Hãy cập nhật Orvia trên máy tính đó để tìm cả nội dung đã nói.",
             "previewTip": "Xem trước lịch sử chỉ đọc",
             "readOnlyBadge": "Đã lưu trữ · Chỉ đọc",
             "backToList": "Trò chuyện trước đây",
             "previewEmpty": "Không có tin nhắn trong cuộc trò chuyện này",
             "previewUnavailable": "Bản ghi của cuộc trò chuyện này không còn trên đĩa.",
-            "previewOutdated": "Hãy cập nhật Alma trên máy tính đó để xem trước trò chuyện trước đây.",
+            "previewOutdated": "Hãy cập nhật Orvia trên máy tính đó để xem trước trò chuyện trước đây.",
             "previewNotFound": "Cuộc trò chuyện đã lưu trữ này không còn trong danh sách.",
             "previewFailed": "Không thể tải lịch sử trò chuyện"
         },
@@ -6685,11 +6685,11 @@
         },
         "onboard": {
             "title": "Thiết lập agent lập trình",
-            "idleDetail": "Alma cài đặt Herdr Core và một agent lập trình cho bạn. Việc này mất một hai phút.",
+            "idleDetail": "Orvia cài đặt Herdr Core và một agent lập trình cho bạn. Việc này mất một hai phút.",
             "start": "Thiết lập",
             "stoppedDetail": "Khởi động để xem và chạy các agent lập trình tại đây.",
             "working": "Đang thiết lập…",
-            "workingDetail": "Việc này mất một hai phút. Bạn vẫn có thể tiếp tục dùng Alma.",
+            "workingDetail": "Việc này mất một hai phút. Bạn vẫn có thể tiếp tục dùng Orvia.",
             "agentsWorking": "Đang cài đặt agent lập trình…",
             "failedTitle": "Thiết lập chưa hoàn tất",
             "failedDetail": "Không có thay đổi nào không thể thử lại.",
@@ -6703,7 +6703,7 @@
             "report": "Báo lỗi",
             "details": "Chi tiết",
             "noAgent": "Máy tính này chưa có agent lập trình nào",
-            "noAgentDetail": "Alma có thể cài đặt một agent cho bạn.",
+            "noAgentDetail": "Orvia có thể cài đặt một agent cho bạn.",
             "installAgent": "Cài đặt {{name}}",
             "err": {
                 "network": "Không kết nối được với máy chủ tải xuống",
@@ -6714,7 +6714,7 @@
                 "checksumHint": "Thường thì thử lại sẽ được. Hãy thử lại.",
                 "disk": "Không đủ dung lượng ổ đĩa",
                 "diskHint": "Giải phóng bớt dung lượng, rồi thử lại.",
-                "permission": "Alma không ghi được tệp",
+                "permission": "Orvia không ghi được tệp",
                 "permissionHint": "Một thư mục trong thư mục người dùng không cho phép ghi. Hãy sao chép chi tiết và báo lỗi, chúng tôi sẽ hỗ trợ.",
                 "timeout": "Mất quá nhiều thời gian",
                 "timeoutHint": "Kết nối có thể chậm. Hãy thử lại.",
@@ -6746,7 +6746,7 @@
             "connecting": "Đang kết nối…",
             "connectingElapsed": "Đang kết nối · {{seconds}}s",
             "unreachable": "Không thể kết nối tới {{name}}",
-            "tooOld": "Hãy cập nhật Alma trên máy tính đó để dùng tác nhân ở đây.",
+            "tooOld": "Hãy cập nhật Orvia trên máy tính đó để dùng tác nhân ở đây.",
             "offline": "herdr không chạy",
             "offlineDetail": "Khởi động herdr trên máy tính đó và tác nhân của nó sẽ hiện ở đây.",
             "noWorkspaces": "Không có không gian làm việc",
@@ -6805,7 +6805,7 @@
             "wholeScreen": "Hiển thị toàn bộ màn hình",
             "opening": "Đang mở trên {{name}}…",
             "failed": "Không mở được liên kết trên {{name}}: {{error}}",
-            "unsupported": "Alma trên {{name}} chưa mở được liên kết nên đã mở ở đây. Hãy cập nhật Alma ở đó."
+            "unsupported": "Orvia trên {{name}} chưa mở được liên kết nên đã mở ở đây. Hãy cập nhật Orvia ở đó."
         },
         "remoteScreen": {
             "title": "Màn hình từ xa",
@@ -6824,10 +6824,10 @@
             "clickToControl": "Nhấp để điều khiển",
             "typing": "Thao tác gõ sẽ gửi tới đó",
             "unavailable": "Không xem được màn hình của {{name}}",
-            "unavailableDetail": "Mở Alma trên máy Mac đó và cho phép Ghi màn hình và Trợ năng.",
-            "unavailableDetailHere": "Cho phép Alma Ghi màn hình và Trợ năng trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật.",
+            "unavailableDetail": "Mở Orvia trên máy Mac đó và cho phép Ghi màn hình và Trợ năng.",
+            "unavailableDetailHere": "Cho phép Orvia Ghi màn hình và Trợ năng trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật.",
             "thisComputer": "Đây là máy tính bạn đang dùng",
-            "selfDetail": "Mở Alma trên điện thoại hoặc máy tính khác để xem và điều khiển màn hình này.",
+            "selfDetail": "Mở Orvia trên điện thoại hoặc máy tính khác để xem và điều khiển màn hình này.",
             "more": "Tuỳ chọn màn hình",
             "quality": "Chất lượng",
             "qSaver": "Tiết kiệm dữ liệu",
@@ -6879,7 +6879,7 @@
             "close": "Đóng",
             "keepOnTop": "Luôn trên cùng",
             "saved": "Đã lưu ảnh chụp vào Tải xuống và sao chép",
-            "none": "Không có trình mô phỏng hoặc trình giả lập nào trên máy tính này. Hãy cài Xcode hoặc Android Studio ở đó, hoặc cập nhật Alma ở đó.",
+            "none": "Không có trình mô phỏng hoặc trình giả lập nào trên máy tính này. Hãy cài Xcode hoặc Android Studio ở đó, hoặc cập nhật Orvia ở đó.",
             "other": "Khác",
             "running": "Đang chạy",
             "shutDown": "Tắt máy",
@@ -6947,12 +6947,12 @@
             "loadEarlier": "Tải tin nhắn trước đó",
             "errorId": "Mã lỗi: {{id}}",
             "noTranscriptYet": "Tác nhân chưa ghi nội dung nào trong phiên này.",
-            "remoteUnavailable": "Alma không đọc được cuộc trò chuyện của {{name}} trên máy đang chạy nó. Hãy dùng chế độ xem màn hình thay thế.",
-            "transcriptMissing": "Alma không tìm thấy bản ghi của phiên này trên máy tính này, nên không thể hiển thị cuộc trò chuyện. Alma vẫn tiếp tục tìm; trong lúc đó chế độ xem màn hình sẽ hiển thị cuộc trò chuyện. (Claude chạy qua SSH hoặc trong container lưu bản ghi ở nơi khác.)",
-            "sessionUnknown": "Alma chưa xác định được ngăn này đang ở phiên Claude nào, nên không thể hiển thị cuộc trò chuyện. Alma vẫn tiếp tục tìm; trong lúc đó chế độ xem màn hình sẽ hiển thị cuộc trò chuyện.",
-            "sessionShared": "Một thẻ {{name}} khác trong thư mục này, {{panes}}, có thể đã bắt đầu cùng một phiên ({{thread}}), nên Alma không đoán xem phiên thuộc ngăn nào. Hãy gửi tin nhắn trong ngăn này hoặc đóng thẻ kia, và Alma sẽ nhận phiên phản hồi.",
+            "remoteUnavailable": "Orvia không đọc được cuộc trò chuyện của {{name}} trên máy đang chạy nó. Hãy dùng chế độ xem màn hình thay thế.",
+            "transcriptMissing": "Orvia không tìm thấy bản ghi của phiên này trên máy tính này, nên không thể hiển thị cuộc trò chuyện. Orvia vẫn tiếp tục tìm; trong lúc đó chế độ xem màn hình sẽ hiển thị cuộc trò chuyện. (Claude chạy qua SSH hoặc trong container lưu bản ghi ở nơi khác.)",
+            "sessionUnknown": "Orvia chưa xác định được ngăn này đang ở phiên Claude nào, nên không thể hiển thị cuộc trò chuyện. Orvia vẫn tiếp tục tìm; trong lúc đó chế độ xem màn hình sẽ hiển thị cuộc trò chuyện.",
+            "sessionShared": "Một thẻ {{name}} khác trong thư mục này, {{panes}}, có thể đã bắt đầu cùng một phiên ({{thread}}), nên Orvia không đoán xem phiên thuộc ngăn nào. Hãy gửi tin nhắn trong ngăn này hoặc đóng thẻ kia, và Orvia sẽ nhận phiên phản hồi.",
             "sessionNotStarted": "Chưa có phiên {{name}} nào trong thư mục này được bắt đầu kể từ khi ngăn này mở.",
-            "sessionUnknownAgent": "Alma chưa xác định được ngăn này đang ở phiên {{name}} nào.",
+            "sessionUnknownAgent": "Orvia chưa xác định được ngăn này đang ở phiên {{name}} nào.",
             "sessionNotSaved": "{{name}} này được khởi động với --no-session nên không lưu cuộc trò chuyện, không có gì để hiển thị ở đây. Hãy dùng chế độ xem màn hình thay thế.",
             "sessionPane": "Ngăn {{pane}}",
             "sessionLookedIn": "Đã tìm trong {{dirs}}",
@@ -6960,7 +6960,7 @@
             "outputMore": "Hiện tất cả",
             "outputLess": "Thu gọn",
             "noTranscript": "Tác nhân của ngăn này không chia sẻ bản ghi. Hãy dùng chế độ xem màn hình thay thế.",
-            "unsupportedAgent": "Hãy cập nhật Alma trên máy tính để đọc cuộc trò chuyện của {{name}} tại đây. Trong lúc đó hãy dùng chế độ xem màn hình.",
+            "unsupportedAgent": "Hãy cập nhật Orvia trên máy tính để đọc cuộc trò chuyện của {{name}} tại đây. Trong lúc đó hãy dùng chế độ xem màn hình.",
             "queued_one": "Đang xếp hàng",
             "queued_other": "{{count}} trong hàng đợi",
             "sendQueuedNow": "Gửi ngay",
@@ -7023,7 +7023,7 @@
         },
         "delete": {
             "title": "Xoá {{name}}?",
-            "description": "Tác nhân sẽ thoát và cuộc trò chuyện rời khỏi Alma, kể cả kho lưu trữ và các phiên trước.",
+            "description": "Tác nhân sẽ thoát và cuộc trò chuyện rời khỏi Orvia, kể cả kho lưu trữ và các phiên trước.",
             "sessionRecord": "Xoá cả phiên của {{agent}}",
             "action": "Xoá",
             "failed": "Không thể xoá: {{error}}"
@@ -7097,7 +7097,7 @@
             "done": "Xong",
             "calls_one": "{{count}} lần gọi công cụ",
             "calls_other": "{{count}} lần gọi công cụ",
-            "outdated": "Hãy cập nhật Alma trên máy tính để theo dõi các bước của tác nhân con. Kết quả ở bên dưới.",
+            "outdated": "Hãy cập nhật Orvia trên máy tính để theo dõi các bước của tác nhân con. Kết quả ở bên dưới.",
             "missing": "Không tìm thấy bản ghi cho tác nhân con này.",
             "loadFailed": "Không thể tải tác nhân con",
             "pill_one": "{{count}} tác nhân con đang làm việc",
@@ -7136,9 +7136,9 @@
             "refFull": "Tin nhắn này đã có {{count}} tệp đính kèm"
         },
         "dock": {
-            "noAnnotate": "Chú thích & Sửa chỉ dành cho cuộc trò chuyện Alma: tính năng này vẽ lại ảnh bằng mô hình của Alma và đăng vào luồng. Tác nhân Herdr không có luồng Alma để đăng.",
+            "noAnnotate": "Chú thích & Sửa chỉ dành cho cuộc trò chuyện Orvia: tính năng này vẽ lại ảnh bằng mô hình của Orvia và đăng vào luồng. Tác nhân Herdr không có luồng Orvia để đăng.",
             "noDeleteWorktree": "Không ở trong cuộc trò chuyện Herdr: tác nhân đang làm việc trong worktree này. Hãy xoá nó từ terminal khi tác nhân xong việc.",
-            "noArchiveThread": "Không ở trong cuộc trò chuyện Herdr: nó không có hội thoại Alma nào để lưu trữ, và worktree của nó là nơi tác nhân làm việc.",
+            "noArchiveThread": "Không ở trong cuộc trò chuyện Herdr: nó không có hội thoại Orvia nào để lưu trữ, và worktree của nó là nơi tác nhân làm việc.",
             "chatGone": "Cuộc trò chuyện Herdr đó không còn mở nên không có gì được thêm.",
             "staged": "Đã thêm vào tin nhắn — nhấn Return để gửi cho tác nhân",
             "sendFailed": "Không thể gửi cho tác nhân: {{error}}",
@@ -7237,21 +7237,21 @@
         "remoteUnreachable": "Không thể duyệt qua {{name}}",
         "throughRemote": "Qua mạng của {{name}}",
         "certTrust": "Tin cậy và tải",
-        "certTrustDetail": "Chỉ tin cậy với máy chủ bạn tự chạy, như máy chủ phát triển cục bộ. Alma tin cậy chứng chỉ này cho địa chỉ này cho tới khi ứng dụng thoát.",
+        "certTrustDetail": "Chỉ tin cậy với máy chủ bạn tự chạy, như máy chủ phát triển cục bộ. Orvia tin cậy chứng chỉ này cho địa chỉ này cho tới khi ứng dụng thoát.",
         "certUntrusted": "Chứng chỉ của {{origin}} không được tin cậy",
         "downloadFailed": "Tải xuống thất bại",
         "downloaded": "Đã tải xuống"
     },
     "browserGuide": {
-        "title": "Cho Alma dùng trình duyệt của bạn",
-        "lead": "Alma làm việc trong nhóm thẻ riêng và không đụng đến các thẻ của bạn.",
+        "title": "Cho Orvia dùng trình duyệt của bạn",
+        "lead": "Orvia làm việc trong nhóm thẻ riêng và không đụng đến các thẻ của bạn.",
         "yourTab": "Thẻ của bạn",
         "browser": "trình duyệt của bạn",
         "step1": "Mở trang tiện ích",
         "step1Paste": "Dán {{address}} vào thanh địa chỉ",
         "step2": "Bật Chế độ nhà phát triển, góc trên bên phải",
         "step3": "Kéo thư mục này vào trang đó",
-        "folder": "Thư mục tiện ích của Alma",
+        "folder": "Thư mục tiện ích của Orvia",
         "open": "Mở {{browser}}",
         "copyOpen": "Sao chép và mở {{browser}}",
         "noBrowser": "Tải Chrome, hoặc trình duyệt khác dựa trên Chrome",
@@ -7262,12 +7262,12 @@
         "continue": "Tiếp tục",
         "goOn": "Tiện ích trình duyệt đã kết nối. Hãy tiếp tục.",
         "awayTitle": "Mở {{browser}} để tiếp tục",
-        "awayText": "Tiện ích của Alma có trong đó và tự kết nối.",
+        "awayText": "Tiện ích của Orvia có trong đó và tự kết nối.",
         "addAgain": "Thêm lại",
         "outdatedTitle": "Tải lại tiện ích một lần",
-        "outdatedText": "Bấm nút tải lại trên thẻ của Alma. Sau đó nó tự cập nhật.",
-        "elsewhere": "Alma đang chạy trên máy khác. Mở ở đó để thêm tiện ích trình duyệt.",
-        "elsewhereNamed": "Alma đang chạy trên {{host}}. Mở ở đó để thêm tiện ích trình duyệt.",
+        "outdatedText": "Bấm nút tải lại trên thẻ của Orvia. Sau đó nó tự cập nhật.",
+        "elsewhere": "Orvia đang chạy trên máy khác. Mở ở đó để thêm tiện ích trình duyệt.",
+        "elsewhereNamed": "Orvia đang chạy trên {{host}}. Mở ở đó để thêm tiện ích trình duyệt.",
         "panelDrag": "Kéo thư mục này vào trang",
         "panelMode": "Bật Chế độ nhà phát triển trước, góc trên bên phải",
         "back": "Về trò chuyện"
@@ -7448,7 +7448,7 @@
         "title": "Lead",
         "openPanel": "Mở Lead",
         "mode": "Chế độ Lead",
-        "unsupported": "Alma trên máy này chưa có Lead. Hãy cập nhật rồi thử lại.",
+        "unsupported": "Orvia trên máy này chưa có Lead. Hãy cập nhật rồi thử lại.",
         "newLead": "Lead mới",
         "placeholder": "Mô tả mục tiêu — Lead sẽ chia thành các luồng",
         "threads_one": "{{count}} luồng",
@@ -7522,7 +7522,7 @@
     },
     "legion": {
         "title": "Legion",
-        "unavailable": "Legion cần máy chủ Alma mới hơn",
+        "unavailable": "Legion cần máy chủ Orvia mới hơn",
         "empty": {
             "title": "Lập một đội",
             "noProject": "Hãy thêm dự án trước; đội làm việc trong thư mục của dự án."

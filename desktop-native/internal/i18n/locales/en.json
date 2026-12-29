@@ -1,6 +1,6 @@
 {
     "tray": {
-        "showApp": "Show Alma",
+        "showApp": "Show Orvia",
         "quickChat": "Quick Chat",
         "activityRecorder": "Activity Recorder",
         "recording": "recording",
@@ -9,7 +9,7 @@
         "showDigest": "Show recent activity digest",
         "recorderSettings": "Open recorder settings…",
         "settings": "Settings",
-        "quit": "Quit Alma"
+        "quit": "Quit Orvia"
     },
     "personal": {
         "notice": {
@@ -98,11 +98,11 @@
         "launchLocal": "This computer",
         "launchAsk": "Ask every time",
         "clientOnly": "Use this computer only as a client",
-        "clientOnlyHint": "Alma runs no agents here and goes straight to the other computer.",
+        "clientOnlyHint": "Orvia runs no agents here and goes straight to the other computer.",
         "clientOnlyNeedsHost": "Add a computer first.",
-        "restartToApply": "Restart Alma to apply",
+        "restartToApply": "Restart Orvia to apply",
         "restart": "Restart now",
-        "unreachable": "Couldn’t reach {{host}}, opened this computer’s Alma instead",
+        "unreachable": "Couldn’t reach {{host}}, opened this computer’s Orvia instead",
         "retry": "Retry",
         "retryFailed": "Still can’t reach {{host}}",
         "add": "Add a computer"
@@ -156,7 +156,7 @@
         "partialCoverage": "Conversation dates cover opened threads only; older unread threads are not yet indexed."
     },
     "app": {
-        "name": "Alma",
+        "name": "Orvia",
         "description": "An elegant desktop for AI provider orchestration",
         "updateBadge": {
             "label": "Update Available",
@@ -182,7 +182,7 @@
             "description": "Secure, affordable, and fast. Supports Alipay payments.",
             "affiliateNoteBefore": "Signing up through ",
             "affiliateLinkText": "this link",
-            "affiliateNoteAfter": " helps support Alma's continued development. Thank you!"
+            "affiliateNoteAfter": " helps support Orvia's continued development. Thank you!"
         },
         "volcengine": {
             "description": "Volcengine Ark (Doubao) models with chat and image generation support"
@@ -234,7 +234,7 @@
             "show": "Details ▸",
             "hide": "Hide details ▾"
         },
-        "notConnectedYet": "Not connected to the Alma server yet",
+        "notConnectedYet": "Not connected to the Orvia server yet",
         "startedInBackground": "Started in the background",
         "noWorkspaceToOpen": "This chat has no workspace to open",
         "workspaceNotHere": "This workspace isn't on this computer",
@@ -247,9 +247,9 @@
         "windowTitleNeedsInput": "Needs input",
         "settled": "Marked as Done",
         "unsettled": "Moved back to {{status}}",
-        "serverDidNotStart": "The Alma server didn't start",
-        "serverStarting": "Starting the Alma server…",
-        "serverNotAnswering": "The Alma server isn't answering",
+        "serverDidNotStart": "The Orvia server didn't start",
+        "serverStarting": "Starting the Orvia server…",
+        "serverNotAnswering": "The Orvia server isn't answering",
         "continueTurn": "Continue",
         "retryTurn": "Retry",
         "checkApiKey": "Check API key",
@@ -323,8 +323,8 @@
         "enterToContinue": "Press Enter to continue, or type a message",
         "loadSlow": "Still loading this conversation…",
         "loadFailed": "Couldn't load this conversation",
-        "loadTimedOut": "Alma's server didn't answer in time.",
-        "loadNoServer": "Alma's server isn't answering. It may be restarting.",
+        "loadTimedOut": "Orvia's server didn't answer in time.",
+        "loadNoServer": "Orvia's server isn't answering. It may be restarting.",
         "loadRetry": "Retry",
         "longMessage": "This message is long; showing the first {{shown}} of {{total}}.",
         "openFullText": "Open full text",
@@ -333,7 +333,7 @@
             "replyingTo": "Replying to {{name}}",
             "cancel": "Cancel reply",
             "you": "You",
-            "assistant": "Alma",
+            "assistant": "Orvia",
             "noText": "Attachment",
             "jump": "Jump to the original message",
             "unavailable": "The original message is no longer in this conversation",
@@ -431,7 +431,7 @@
         },
         "recovery": {
             "chip": "Picked up where it left off",
-            "detail": "Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do."
+            "detail": "Orvia restarted while this task was running, so it continued from where it stopped. Nothing you need to do."
         },
         "compact": {
             "success": "Compacted {{count}} messages, saved ~{{tokens}} tokens",
@@ -512,7 +512,7 @@
             "deliverable": "Deliverable",
             "summary": "{{missions}} missions, {{runs}} runs, {{active}} active",
             "empty": "No delegated specialists have been spawned in this thread yet.",
-            "emptyHint": "Once Alma delegates work to Designer, Developer, Researcher, or another specialist, the mission graph will show up here.",
+            "emptyHint": "Once Orvia delegates work to Designer, Developer, Researcher, or another specialist, the mission graph will show up here.",
             "phase": "Phase",
             "sprint": "Sprint",
             "contract": "Contract",
@@ -641,7 +641,7 @@
             "alwaysAllowChat": "Allow in This Chat",
             "revoked": "This chat asks before using tools again",
             "reasonRule": "Commands like this can delete or overwrite files, change the repository, or install software.",
-            "reasonUnchecked": "Alma couldn't check this command (no tool model, or the check failed), so it asks first.",
+            "reasonUnchecked": "Orvia couldn't check this command (no tool model, or the check failed), so it asks first.",
             "riskLow": "Low risk",
             "riskMedium": "Medium risk",
             "riskHigh": "High risk",
@@ -729,11 +729,11 @@
             "noneSelected": "Tools disabled",
             "someSelected": "{{count}} tools selected",
             "selectedCount": "{{count}} tools",
-            "description": "Allow Alma to use the selected tools for the next response.",
+            "description": "Allow Orvia to use the selected tools for the next response.",
             "selectAll": "Select all",
             "clearAll": "Clear all",
             "auto": "Auto",
-            "autoDescription": "Let Alma automatically select the most relevant tools based on your message.",
+            "autoDescription": "Let Orvia automatically select the most relevant tools based on your message.",
             "autoSelectedTools": "Auto-selected tools:",
             "selectGroup": "Select this category",
             "clearGroup": "Clear this category",
@@ -834,7 +834,7 @@
         "skills": {
             "title": "Skills",
             "auto": "Auto",
-            "autoDesc": "Let Alma automatically select the most relevant skills based on your message.",
+            "autoDesc": "Let Orvia automatically select the most relevant skills based on your message.",
             "selectAll": "Select all",
             "clearAll": "Clear all",
             "bundled": "Built-in skills",
@@ -1007,7 +1007,7 @@
             "default": "Default effort"
         },
         "personal": {
-            "unavailable": "The personal agent is not available. Restart Alma and try again.",
+            "unavailable": "The personal agent is not available. Restart Orvia and try again.",
             "kind": {
                 "routine": "Routine",
                 "dispatch": "Dispatched",
@@ -1066,16 +1066,16 @@
             "autoHandle": "Let these messages start work",
             "autoHandleHint": "When off, they are only noted",
             "routeTelegram": "Telegram messages",
-            "routeTelegramHint": "Only those the Alma bot won’t answer itself",
+            "routeTelegramHint": "Only those the Orvia bot won’t answer itself",
             "routeNotifications": "Mac notifications",
             "routeNotificationsHint": "Most are only noted; you hear about those that need you",
             "routeLinuxNotifications": "System notifications",
             "routeLinuxNotificationsHint": "Most are only noted; you hear about those that need you",
-            "notificationsAccess": "Alma needs Full Disk Access to read notifications. Turn it on for Alma in System Settings, then check again.",
-            "notificationsDBusUnavailable": "Alma couldn’t connect to the desktop D-Bus session bus. Make sure a desktop notification session is running, then check again.",
+            "notificationsAccess": "Orvia needs Full Disk Access to read notifications. Turn it on for Orvia in System Settings, then check again.",
+            "notificationsDBusUnavailable": "Orvia couldn’t connect to the desktop D-Bus session bus. Make sure a desktop notification session is running, then check again.",
             "openSettings": "Open System Settings",
             "checkAgain": "Check again",
-            "notificationsError": "Alma couldn’t read notifications. It will keep trying.",
+            "notificationsError": "Orvia couldn’t read notifications. It will keep trying.",
             "notificationApps": "Notifications from",
             "notificationAppsEmpty": "Apps show up here after their first notification.",
             "notificationIgnoreFrom": "Ignore groups or people",
@@ -1115,7 +1115,7 @@
             "npmPackage": "NPM package name",
             "openFolder": "Open folder",
             "createWithAI": "Create with AI",
-            "createWithAIPrompt": "Use the plugin-creator skill to guide me step by step through creating a custom Alma plugin.",
+            "createWithAIPrompt": "Use the plugin-creator skill to guide me step by step through creating a custom Orvia plugin.",
             "permissions": "Permissions",
             "refresh": "Refresh",
             "retry": "Retry",
@@ -1162,8 +1162,8 @@
         },
         "generalClient": {
             "noRow": "No settings are saved on this computer yet",
-            "runLocally": "Run Alma on this computer",
-            "runLocallyDesc": "Restarts Alma with its own chats, agents and all of its settings"
+            "runLocally": "Run Orvia on this computer",
+            "runLocallyDesc": "Restarts Orvia with its own chats, agents and all of its settings"
         },
         "generalShort": {
             "toolModel": "For titles, memory, activity summaries and other background tasks",
@@ -1174,8 +1174,8 @@
             "trayIconStyle": "Icon shown in the Windows notification area",
             "titleInstructions": "How the tool model names threads",
             "autoResumeUsageLimit": "Automatically snooze rate-limited chats and send Continue when the limit resets",
-            "autoSwitchSidebar": "When off, opening an Alma session from Herdr (or a Herdr session from Alma) keeps the current sidebar in place",
-            "syncSidebarHost": "When off, Alma and Herdr each keep their own selected computer independently",
+            "autoSwitchSidebar": "When off, opening an Orvia session from Herdr (or a Herdr session from Orvia) keeps the current sidebar in place",
+            "syncSidebarHost": "When off, Orvia and Herdr each keep their own selected computer independently",
             "herdrShowPermissionButton": "Show the permission shield button in the Herdr sidebar and chat toolbar (right-click menu stays available)",
             "herdrDefaultAgent": "Click New tab or press ⌘N to start directly with this agent (right-click New tab to pick another)",
             "herdrNewWorkspaces": "When that one isn't running, the other is used"
@@ -1200,12 +1200,12 @@
         },
         "daemon": {
             "title": "Background daemon",
-            "desc": "Keep alma-server running in the background ({{manager}}) after quitting Alma so chat channels, scheduled tasks, and mobile access stay active.",
+            "desc": "Keep alma-server running in the background ({{manager}}) after quitting Orvia so chat channels, scheduled tasks, and mobile access stay active.",
             "running": "Running via {{manager}}",
             "stopped": "Stopped",
             "switching": "Switching…",
             "unavailable": "Unavailable",
-            "devUnavailable": "Requires a packaged Alma app build to register a background service.",
+            "devUnavailable": "Requires a packaged Orvia app build to register a background service.",
             "appImageUnavailable": "Not available when running from a temporary AppImage. Install the .deb or .rpm package to use background daemon mode."
         },
         "window": {
@@ -1237,7 +1237,7 @@
             "title": "About",
             "description": "Made by <author>yetone</author>.",
             "version": "Version",
-            "remoteRestarting": "Alma on that computer is restarting into the update.",
+            "remoteRestarting": "Orvia on that computer is restarting into the update.",
             "remoteAsked": "Confirm the restart on that computer.",
             "checking": "Checking…",
             "lastChecked": "Last checked",
@@ -1275,11 +1275,11 @@
         "memory": {
             "title": "Memory",
             "enableMemory": "Enable memory",
-            "enableMemoryDesc": "Alma remembers what matters from your chats and uses it in later ones.",
+            "enableMemoryDesc": "Orvia remembers what matters from your chats and uses it in later ones.",
             "source": "Memory source",
-            "sourceBuiltin": "Alma",
+            "sourceBuiltin": "Orvia",
             "sourceMcp": "MCP server",
-            "sourceMcpNote": "Memories come from this server's own search, and Alma stops saving them from chats.",
+            "sourceMcpNote": "Memories come from this server's own search, and Orvia stops saving them from chats.",
             "sourceMcpNone": "No connected MCP server has a memory search tool yet. Add one in Settings → MCP servers first.",
             "autoRetrieve": "Auto retrieve memories",
             "autoRetrieveDesc": "Looks up related memories before each reply.",
@@ -1472,7 +1472,7 @@
             "herdrNewWorkspacesCore": "Herdr Core",
             "herdrNewWorkspacesTui": "herdr TUI",
             "herdrDefaultAgentAsk": "Ask every time",
-            "installAgentSkills": "Install Alma's skills for coding agents",
+            "installAgentSkills": "Install Orvia's skills for coding agents",
             "agentSkill": {
                 "sendFile": "Send files and widgets to the chat",
                 "swarm": "Swarm",
@@ -1481,8 +1481,8 @@
                 "computerUse": "Computer use"
             },
             "herdrRecaps": "Recap an agent chat when you come back to it",
-            "autoSwitchSidebar": "Auto-switch sidebar between Alma and Herdr",
-            "syncSidebarHost": "Sync computer switch between Alma and Herdr",
+            "autoSwitchSidebar": "Auto-switch sidebar between Orvia and Herdr",
+            "syncSidebarHost": "Sync computer switch between Orvia and Herdr",
             "codingAgents": "Coding agents",
             "installAgent": "Install",
             "updateAgent": "Update",
@@ -1504,8 +1504,8 @@
             "accountFolder": "That folder can't be used. Give the full path of a folder just for this account.",
             "use": {
                 "title": "Use",
-                "both": "Alma and Herdr",
-                "almaOnly": "Alma only",
+                "both": "Orvia and Herdr",
+                "almaOnly": "Orvia only",
                 "herdrOnly": "Herdr only"
             },
             "confirmThreadDelete": "Ask before deleting a chat",
@@ -1581,7 +1581,7 @@
             "claudeCode": "Claude Code",
             "claudeCodeDesc": "Use the locally installed Claude Code CLI directly.",
             "builtin": "Built-in",
-            "builtinDesc": "Use Alma's built-in subagent with the current chat model.",
+            "builtinDesc": "Use Orvia's built-in subagent with the current chat model.",
             "acpProviderGroup": "ACP providers",
             "acpProviderDesc": "Use a configured ACP provider such as Codex CLI or Gemini CLI.",
             "manageProviders": "Manage providers",
@@ -1593,9 +1593,9 @@
         "agents": {
             "title": "Agents",
             "tagline": "Delegate with intent",
-            "description": "Define a specialist roster for Alma. These managed agents sit above raw subagent types, so a subagent can hand work to Designer, Product Manager, Developer, Researcher, or Operator with a clearer brief and execution lane.",
+            "description": "Define a specialist roster for Orvia. These managed agents sit above raw subagent types, so a subagent can hand work to Designer, Product Manager, Developer, Researcher, or Operator with a clearer brief and execution lane.",
             "enabled": "Use the agent crew",
-            "enabledDesc": "Alma hands work to the agents below when it suits them.",
+            "enabledDesc": "Orvia hands work to the agents below when it suits them.",
             "allowDelegation": "Agents can pass work to each other",
             "subagentFast": "Fast for sub-agents",
             "subagentFastDesc": "On models with a fast tier. Uses plan limits faster.",
@@ -1694,12 +1694,12 @@
                     "desc": "Architecture and rollout planning for multi-step work."
                 },
                 "alma-guide": {
-                    "label": "Alma Guide",
-                    "desc": "Documentation-focused helper for Alma usage and capabilities."
+                    "label": "Orvia Guide",
+                    "desc": "Documentation-focused helper for Orvia usage and capabilities."
                 },
                 "alma-operator": {
                     "label": "Operator",
-                    "desc": "Runtime configuration and provider operations through Alma APIs."
+                    "desc": "Runtime configuration and provider operations through Orvia APIs."
                 },
                 "coder": {
                     "label": "Coder",
@@ -1727,7 +1727,7 @@
                 "none": "No chats yet"
             },
             "bot": "{{name}} bot",
-            "botDesc": "Chat with Alma from {{name}}",
+            "botDesc": "Chat with Orvia from {{name}}",
             "access": "Who it answers",
             "model": "Model",
             "selectModel": "Select a model…",
@@ -1740,7 +1740,7 @@
             "proxyEndpoints": {
                 "title": "API proxy endpoints",
                 "advanced": "Advanced",
-                "description": "Alma provides API proxy endpoints for {{providerName}}. These endpoints convert API requests to Chat Completions format, enabling compatibility with various AI tools.",
+                "description": "Orvia provides API proxy endpoints for {{providerName}}. These endpoints convert API requests to Chat Completions format, enabling compatibility with various AI tools.",
                 "responsesApi": {
                     "title": "OpenAI Responses proxy",
                     "tooltip": "Converts OpenAI Responses API requests to Chat Completions API",
@@ -1774,7 +1774,7 @@
             "singleDollarTextMath": "Render single dollar sign math",
             "infographicEnabled": "Enable infographic visualization",
             "companionEnabled": "Companion persona",
-            "sidebarAlmaCard": "Alma card at the top of the sidebar",
+            "sidebarAlmaCard": "Orvia card at the top of the sidebar",
             "autoCollapseReasoning": "Fold thinking",
             "autoSettle": {
                 "title": "Mark inactive threads Done",
@@ -1900,7 +1900,7 @@
             "useSystemCaret": "Use system caret",
             "useSystemCaretDesc": "Use native system caret instead of custom animated caret in the input area",
             "sidebarSwitcherTrack": "Sidebar switcher background",
-            "sidebarMergeAgents": "Herdr agents in Alma's sidebar",
+            "sidebarMergeAgents": "Herdr agents in Orvia's sidebar",
             "foldLeadThreads": "Fold a lead's chats under it",
             "botDMChatView": "Bot DMs in the chat view",
             "projectRecentLimit": "Recent chats per project",
@@ -2015,16 +2015,16 @@
             "xiaohongshuWarning": "Using Xiaohongshu search may result in account suspension, use at your own risk",
             "deepseekNote": "Uses your DeepSeek provider's key, billed per request. Without that provider, Google is used.",
             "mcp": "MCP server",
-            "mcpNote": "Searches and reads pages with this server's own tools. If one fails, Alma does it itself.",
+            "mcpNote": "Searches and reads pages with this server's own tools. If one fails, Orvia does it itself.",
             "proxy": "Search proxy",
-            "proxyDesc": "For Alma's own search and the pages it reads. Empty uses the proxy in Network.",
+            "proxyDesc": "For Orvia's own search and the pages it reads. Empty uses the proxy in Network.",
             "mcpNone": "No connected MCP server has a web search tool.",
             "googleSettings": "Google settings",
             "googleSettingsDesc": "Language, region and SafeSearch.",
             "openGoogleSettings": "Open…",
             "openXiaohongshuSettings": "Sign in…",
             "webFetchBrowser": "Another site",
-            "webFetchBrowserDesc": "Lets Alma read pages that need an account.",
+            "webFetchBrowserDesc": "Lets Orvia read pages that need an account.",
             "openWebFetchBrowser": "Sign in…",
             "cookieManagement": "Xiaohongshu cookies",
             "cookieManagementDesc": "Through the clipboard, in the format of the Cookie-Editor extension.",
@@ -2048,13 +2048,13 @@
             "deviceNameHint": "What your phone calls this computer.",
             "tailnetAddress": "Virtual network address",
             "tailnetAddressPlaceholder": "e.g. 100.101.7.3",
-            "tailnetAddressHint": "Tailscale, EasyTier, ZeroTier or WireGuard. Fill it in only when Alma can't find it, for example when Tailscale runs inside Loon or Surge.",
+            "tailnetAddressHint": "Tailscale, EasyTier, ZeroTier or WireGuard. Fill it in only when Orvia can't find it, for example when Tailscale runs inside Loon or Surge.",
             "useThisRelay": "Use this relay",
             "selfHostedHint": "Pair your phones again after switching.",
             "selfHostedTitle": "Self-hosted relay",
             "selfHostedCardDesc": "Lower latency and full control.",
-            "setupWithAlma": "Set up with Alma",
-            "setupWithAlmaPrompt": "Use the relay-setup skill to help me deploy and configure my own Alma Relay server.",
+            "setupWithAlma": "Set up with Orvia",
+            "setupWithAlmaPrompt": "Use the relay-setup skill to help me deploy and configure my own Orvia Relay server.",
             "replaced": "It uses the same pairing and serves your phone now. If this computer was set up from its backup, regenerate the pairing link under Advanced.",
             "reconnect": "Use this Mac",
             "reconnectComputer": "Use this computer",
@@ -2066,7 +2066,7 @@
                 "remove": "Remove phone",
                 "removeTitle": "Remove “{{name}}”?",
                 "removeDescription": "This phone loses access to this computer and stops getting notifications from it. To use it again, scan the pairing code on this page.",
-                "removeDescriptionLegacy": "This phone stops getting notifications from this computer. It runs an older Alma that cannot be signed out one by one: update Alma on it, or regenerate the connect code to cut off every paired phone.",
+                "removeDescriptionLegacy": "This phone stops getting notifications from this computer. It runs an older Orvia that cannot be signed out one by one: update Orvia on it, or regenerate the connect code to cut off every paired phone.",
                 "removeConfirm": "Remove",
                 "title": "Phones",
                 "pair": "Pair a phone",
@@ -2090,27 +2090,27 @@
             "unlockUpdate": "Update",
             "relockTitle": "Lock the computer again when the phone leaves",
             "keepAwakeTitle": "Keep this computer awake for the phone",
-            "unlockMissing": "This copy of Alma has no alma-screen.exe. Reinstall Alma from alma.now.",
+            "unlockMissing": "This copy of Orvia has no alma-screen.exe. Reinstall Orvia from alma.now.",
             "windowsFirewallStillBlocked": "The rule was added, but Windows still blocks the port. Check other firewall software.",
-            "secretHint": "Anyone with this link can use this Alma.",
+            "secretHint": "Anyone with this link can use this Orvia.",
             "e2eTitle": "End-to-end encryption",
             "e2eDescription": "The relay only sees ciphertext. Changing this pairs your phones again.",
             "tokenPlaceholder": "Relay token",
             "saveToken": "Save",
-            "getToken": "Get a token from your Alma account",
+            "getToken": "Get a token from your Orvia account",
             "tokenRequired": "The relay needs a valid account token. Sign in to reconnect.",
-            "account": "Alma account",
-            "accountHint": "Sign in once to use Alma's free relay.",
+            "account": "Orvia account",
+            "accountHint": "Sign in once to use Orvia's free relay.",
             "signInGoogle": "Sign in with Google",
             "reSignIn": "Sign in again",
             "signOut": "Sign out",
             "manualToken": "Paste a token",
-            "stepInstall": "Install Alma on your phone",
+            "stepInstall": "Install Orvia on your phone",
             "stepScan": "Scan the code with your phone's camera",
-            "stepScanHint": "Alma opens and connects to this computer.",
+            "stepScanHint": "Orvia opens and connects to this computer.",
             "stepScanHintE2E": "The code carries the key. Show it only to your own phone.",
-            "appQrIOS": "Scan to install Alma for iPhone",
-            "appQrAndroid": "Scan to download Alma for Android",
+            "appQrIOS": "Scan to install Orvia for iPhone",
+            "appQrAndroid": "Scan to download Orvia for Android",
             "showPairingCode": "Show the pairing code",
             "pairingLink": "Pairing link",
             "probe": {
@@ -2130,7 +2130,7 @@
                 "hintSlowTunnel": "A message from this computer takes {{ms}} to reach the relay and come back. If that is much more than the connect time above, the relay's link is saturated, usually by its bandwidth.",
                 "hintBandwidth": "Every hop answers quickly. If pictures and Remote Desktop are still slow, the relay's bandwidth is the likely limit; a server billed by traffic with a higher peak helps.",
                 "push": "Phone notifications",
-                "pushMissing": "This relay has no push keys, so it can't notify your phone. Notifications reach the official Alma apps only through the Alma relay.",
+                "pushMissing": "This relay has no push keys, so it can't notify your phone. Notifications reach the official Orvia apps only through the Orvia relay.",
                 "turn": "TURN (remote screen)",
                 "turnMissing": "This relay hands out no TURN servers. On networks where the phone can't reach this computer directly, the remote screen may not connect.",
                 "ready": "Available",
@@ -2138,7 +2138,7 @@
                 "failed": "Failed"
             },
             "removeKey": "Remove",
-            "switchTitle": "Use Alma from your phone",
+            "switchTitle": "Use Orvia from your phone",
             "replacedTitle": "Another computer took over",
             "signedIn": "Signed in",
             "connection": "Connection",
@@ -2152,9 +2152,9 @@
         "permissions": {
             "title": "Permissions",
             "heading": "System permissions",
-            "intro": "What Alma is allowed to see on this Mac. Each one can be changed any time in System Settings.",
-            "onboardingIntro": "Alma needs a couple of system permissions to do its best work. Grant them now, or later in Settings.",
-            "local": "Everything stays on your machine. Alma only reads what it needs to answer your current question.",
+            "intro": "What Orvia is allowed to see on this Mac. Each one can be changed any time in System Settings.",
+            "onboardingIntro": "Orvia needs a couple of system permissions to do its best work. Grant them now, or later in Settings.",
+            "local": "Everything stays on your machine. Orvia only reads what it needs to answer your current question.",
             "activityRecorderHint": "Records your screen and analyzes it with your chat model in the background. Off until you turn it on, here or later in Settings.",
             "checking": "Checking permissions…",
             "unknown": "Could not determine permission status.",
@@ -2164,15 +2164,15 @@
             "continue": "Continue",
             "back": "Back",
             "toastTitle": "Permissions granted",
-            "toastDesc": "Alma can now read your focused window and capture screen context.",
+            "toastDesc": "Orvia can now read your focused window and capture screen context.",
             "items": {
                 "accessibility": {
                     "label": "Accessibility",
-                    "description": "Lets Alma read the focused window, so quick chat can answer about what you’re looking at"
+                    "description": "Lets Orvia read the focused window, so quick chat can answer about what you’re looking at"
                 },
                 "screen_recording": {
                     "label": "Screen recording",
-                    "description": "Lets Alma capture the screen for tools that look at a page or an app"
+                    "description": "Lets Orvia capture the screen for tools that look at a page or an app"
                 }
             }
         },
@@ -2290,7 +2290,7 @@
             "saved": "Saved",
             "reduction": "Less",
             "noData": "No savings yet",
-            "noDataDesc": "They show up here once Alma runs commands.",
+            "noDataDesc": "They show up here once Orvia runs commands.",
             "ptcTitle": "Tool results handled in scripts",
             "ptcRuns": "Scripts run",
             "ptcToolCalls": "Tool calls",
@@ -2325,7 +2325,7 @@
             },
             "switchSidebar": {
                 "label": "Switch sidebar",
-                "description": "Switch the sidebar between Alma and Herdr"
+                "description": "Switch the sidebar between Orvia and Herdr"
             },
             "toggleWhisper": {
                 "label": "Toggle voice input",
@@ -2401,7 +2401,7 @@
             },
             "newWindow": {
                 "label": "New window",
-                "description": "Open another Alma window, on a new chat"
+                "description": "Open another Orvia window, on a new chat"
             },
             "newLocalChat": {
                 "label": "New local chat",
@@ -2599,7 +2599,7 @@
             "noThemesFound": "No themes match your search.",
             "createTheme": "Create theme",
             "createWithAI": "Create with AI",
-            "createWithAIPrompt": "Use the theme-creator skill to guide me step by step through creating a custom Alma theme.",
+            "createWithAIPrompt": "Use the theme-creator skill to guide me step by step through creating a custom Orvia theme.",
             "win98Trail": "Window drag trail"
         },
         "themeEditor": {
@@ -2754,7 +2754,7 @@
         "hooks": {
             "title": "Hooks",
             "noHooks": "No hooks yet",
-            "noHooksHint": "A hook runs a shell command when something happens in Alma",
+            "noHooksHint": "A hook runs a shell command when something happens in Orvia",
             "addHookEvent": "Add an event",
             "addRule": "Add rule",
             "addCommand": "Add command",
@@ -2797,7 +2797,7 @@
             "unencrypted": "Stored on this device without encryption, since no system keychain is available here.",
             "saved": "Secret saved",
             "deleted": "Secret deleted",
-            "emptyHint": "Tokens agents can use as $NAME. Alma never shows them again."
+            "emptyHint": "Tokens agents can use as $NAME. Orvia never shows them again."
         },
         "imageGen": {
             "title": "Image generation",
@@ -2837,7 +2837,7 @@
             "minutesAgo": "{{n}}m ago",
             "hoursAgo": "{{n}}h ago",
             "daysAgo": "{{n}}d ago",
-            "helperNotFound": "Helper not found. Reinstall Alma.",
+            "helperNotFound": "Helper not found. Reinstall Orvia.",
             "helperAlive": "✓ Helper v{{version}} alive (uptime {{uptime}}s)",
             "axGranted": "✓ Accessibility permission granted",
             "axMissing": "✗ Accessibility permission missing",
@@ -2845,23 +2845,23 @@
             "srMissing": "✗ Screen Recording permission missing",
             "title": "Computer use",
             "helperSection": "Helper",
-            "helperPathMissing": "This copy of Alma has no helper. Reinstall Alma, or build it with `pnpm build:computer-use`.",
+            "helperPathMissing": "This copy of Orvia has no helper. Reinstall Orvia, or build it with `pnpm build:computer-use`.",
             "accessibility": "Accessibility",
             "screenRecording": "Screen Recording",
-            "focusGuardBody": "Focus protection is off, so apps may jump to the front while Alma works. Allow Accessibility again, then test.",
+            "focusGuardBody": "Focus protection is off, so apps may jump to the front while Orvia works. Allow Accessibility again, then test.",
             "testMySetup": "Test my setup",
             "strictTitle": "Ask before each new app",
-            "strictDesc": "Off, an app is approved the first time Alma uses it.",
+            "strictDesc": "Off, an app is approved the first time Orvia uses it.",
             "actionLogTitle": "Keep a log of actions",
             "actionLogDesc": "For debugging. It stays on this Mac.",
             "pipTitle": "Picture-in-picture",
-            "pipDesc": "A small floating view of the screen while Alma works on it.",
+            "pipDesc": "A small floating view of the screen while Orvia works on it.",
             "approvedApps": "Approved apps",
-            "noApprovedApps": "Apps Alma has used show up here.",
+            "noApprovedApps": "Apps Orvia has used show up here.",
             "usedLast": "{{count}}× used · last {{last}}",
             "revoke": "Revoke",
             "revokeTitle": "Revoke approval?",
-            "revokeDesc1": "Alma will no longer be allowed to drive ",
+            "revokeDesc1": "Orvia will no longer be allowed to drive ",
             "revokeDesc2": " until you approve it again.",
             "helperDesc": "Works your Mac's apps in the background, without taking focus from the one you're in.",
             "helperRunning": "Running · v{{version}}",
@@ -2980,7 +2980,7 @@
             "testIt": "Try it",
             "testItDesc": "Captures the window in front now, without the hotkey.",
             "captureNow": "Capture now",
-            "hotkeyDesc": "Shows Alma the window in front.",
+            "hotkeyDesc": "Shows Orvia the window in front.",
             "hotkeyHow": "{{what}} {{how}}",
             "unsupportedTitle": "Permissions needed",
             "openComputerUse": "Open computer use"
@@ -3150,13 +3150,13 @@
             "feishuIdPlaceholder": "e.g. ou_xxxxx",
             "usernamePlaceholder": "e.g. someone",
             "profileContent": "About",
-            "profileContentPlaceholder": "What Alma should know about them, in Markdown",
+            "profileContentPlaceholder": "What Orvia should know about them, in Markdown",
             "avatar": "Avatar",
             "uploadImage": "Upload image",
             "removeAvatar": "Remove image",
             "create": "Create",
             "save": "Save",
-            "noPeopleHint": "Who is who across your chat apps, and what Alma should know about them",
+            "noPeopleHint": "Who is who across your chat apps, and what Orvia should know about them",
             "feishu": "Feishu"
         },
         "feishuQr": {
@@ -3249,7 +3249,7 @@
             "chatIdPlaceholder": "Group ID, e.g. cidxxxxx"
         },
         "raft": {
-            "enableDescription": "Alma answers its DMs and mentions on your Raft server as an External Agent",
+            "enableDescription": "Orvia answers its DMs and mentions on your Raft server as an External Agent",
             "credential": "Agent credential",
             "credentialHintBefore": "Create an External Agent on your server at",
             "connecting": "Connecting…",
@@ -3341,7 +3341,7 @@
         "providersUi": {
             "remoteSignIn": {
                 "title": "Sign in to {{name}}",
-                "description": "Alma is running on a server without a browser, so you sign in here, on this computer.",
+                "description": "Orvia is running on a server without a browser, so you sign in here, on this computer.",
                 "openStep": "Open the sign-in page and sign in",
                 "openButton": "Open sign-in page",
                 "copyLink": "Copy link",
@@ -3349,7 +3349,7 @@
                 "pasteStep": "Paste the address you land on",
                 "pasteHint": "After signing in, your browser goes to {{host}} and shows a page that can't be reached. That's expected: copy that page's full address from the address bar and paste it here.",
                 "finish": "Finish sign-in",
-                "waiting": "Alma connects as soon as you've signed in."
+                "waiting": "Orvia connects as soon as you've signed in."
             },
             "capVision": "Vision",
             "capVisionTooltip": "Supports image input",
@@ -3408,11 +3408,11 @@
             "noneUseAnthropicDirectly": "None (use Anthropic directly via claude login)",
             "usesProviderKeyClaudeCode": "Uses this provider's API key and base URL for Claude Code",
             "runClaudeLoginHint": "Run `claude login` to authenticate with Anthropic directly",
-            "runAgyLoginHint": "Run `agy` once in a terminal and sign in with Google (Antigravity CLI: https://antigravity.google/cli). Alma launches the agy-acp adapter, which reuses that login.",
-            "runAgyAcpLoginHint": "Run `agy` once in a terminal and sign in with Google (Antigravity CLI 1.5.1+: https://antigravity.google/cli). Alma runs `agy acp`, which reuses that login.",
-            "runCommandCodeLoginHint": "Paste a Command Code API key, or leave it empty and run `cmd login` once in a terminal (npm install -g command-code). Alma runs `commandcode acp` with the key as COMMAND_CODE_API_KEY, else with that login.",
-            "runDshLoginHint": "Paste a DeepSeek API key, or leave it empty and sign in once with `dsh web` → Settings → Models (npm install -g @deepseek-ai/dsh; Node 24.9+). Alma runs `dsh --profile acp` with the key as DEEPSEEK_API_KEY, else with that sign-in. DeepSeek Harness is a developer preview.",
-            "runCursorLoginHint": "Paste a Cursor API key above, or install the Cursor CLI (curl https://cursor.com/install -fsS | bash) and run `cursor-agent login` once in a terminal. Alma runs `cursor-agent acp` with that key or login and your Cursor plan.",
+            "runAgyLoginHint": "Run `agy` once in a terminal and sign in with Google (Antigravity CLI: https://antigravity.google/cli). Orvia launches the agy-acp adapter, which reuses that login.",
+            "runAgyAcpLoginHint": "Run `agy` once in a terminal and sign in with Google (Antigravity CLI 1.5.1+: https://antigravity.google/cli). Orvia runs `agy acp`, which reuses that login.",
+            "runCommandCodeLoginHint": "Paste a Command Code API key, or leave it empty and run `cmd login` once in a terminal (npm install -g command-code). Orvia runs `commandcode acp` with the key as COMMAND_CODE_API_KEY, else with that login.",
+            "runDshLoginHint": "Paste a DeepSeek API key, or leave it empty and sign in once with `dsh web` → Settings → Models (npm install -g @deepseek-ai/dsh; Node 24.9+). Orvia runs `dsh --profile acp` with the key as DEEPSEEK_API_KEY, else with that sign-in. DeepSeek Harness is a developer preview.",
+            "runCursorLoginHint": "Paste a Cursor API key above, or install the Cursor CLI (curl https://cursor.com/install -fsS | bash) and run `cursor-agent login` once in a terminal. Orvia runs `cursor-agent acp` with that key or login and your Cursor plan.",
             "agyTermsCaveat": "Google's FAQ states that driving Antigravity through third-party tools may violate its Terms of Service. Use at your own risk.",
             "noCompatibleProvidersAnthropic": "No compatible providers configured. Add any provider (Anthropic, OpenAI, DeepSeek, OpenRouter, etc.) first.",
             "modelMapping": "Model mapping",
@@ -3471,7 +3471,7 @@
             "keyRoutes": "Per-model API keys",
             "keyRoutesHint": "Models listed here use their own key; every other model uses the API key above. Use * as a wildcard, e.g. claude-*.",
             "acpEnv": "Environment variables",
-            "acpEnvHint": "One per line, NAME=value. The agent starts with them, over Alma's own: e.g. CLAUDE_CONFIG_DIR, or CLAUDE_CODE_EXECUTABLE for a wrapped claude.",
+            "acpEnvHint": "One per line, NAME=value. The agent starts with them, over Orvia's own: e.g. CLAUDE_CONFIG_DIR, or CLAUDE_CODE_EXECUTABLE for a wrapped claude.",
             "keyRouteModels": "gpt-4o, claude-*",
             "keyRouteSaved": "Saved key",
             "addKeyRoute": "Add key",
@@ -3587,11 +3587,11 @@
             "title": "Git",
             "commitMessageLanguage": "Commit message language",
             "defaultRemote": "Default Git remote",
-            "defaultRemoteDesc": "Alma chooses a remote if you leave this blank or the repository lacks this remote.",
+            "defaultRemoteDesc": "Orvia chooses a remote if you leave this blank or the repository lacks this remote.",
             "defaultBaseBranch": "Default base branch",
             "defaultBaseBranchDesc": "A project's base branch takes priority. Use HEAD for its current checkout.",
             "branchPrefix": "Branch prefix",
-            "branchPrefixDesc": "Only applies to branch names Alma generates.",
+            "branchPrefixDesc": "Only applies to branch names Orvia generates.",
             "pushAfterCommit": "Push after commit",
             "pushAfterCommitDesc": "Automatically push the current branch after a commit in the desktop or web Git panel. Never force push.",
             "commitInstructions": "Commit message instructions",
@@ -3599,8 +3599,8 @@
             "instructionsTooLong": "Not saved. Shorten the instructions to 4,000 characters.",
             "invalidName": "Not saved. Use a valid Git name of at most 100 bytes.",
             "invalidPrefix": "Not saved. Use a valid branch prefix of at most 99 bytes.",
-            "poweredByAlma": "Powered by Alma badge",
-            "poweredByAlmaDesc": "PR descriptions, issues and docs Alma writes end with a small badge",
+            "poweredByAlma": "Powered by Orvia badge",
+            "poweredByAlmaDesc": "PR descriptions, issues and docs Orvia writes end with a small badge",
             "leadFixCI": "Send failing CI back to the thread",
             "leadFixCIDesc": "In lead mode, a thread whose PR fails CI fixes it itself, and you are asked only after three tries",
             "snapshotIgnoreMode": "Ignore snapshots in",
@@ -3646,7 +3646,7 @@
             "dismiss": "Dismiss",
             "heading": "Personal bots",
             "badgeDefault": "Default",
-            "unanswered": "Alma's server doesn't answer for bots and rooms right now. Restart Alma; if that doesn't help, install the latest version again.",
+            "unanswered": "Orvia's server doesn't answer for bots and rooms right now. Restart Orvia; if that doesn't help, install the latest version again.",
             "tryAgain": "Try again",
             "badgeDisabled": "Off",
             "spentBudget": "Spent {{spent}} / {{budget}}",
@@ -3698,7 +3698,7 @@
                 "team": "Team"
             },
             "groupChats": "Group chats",
-            "groupChatsHint": "It can join channels of your Alma Team, and groups in Telegram, Discord, Feishu, Lark and WeChat.",
+            "groupChatsHint": "It can join channels of your Orvia Team, and groups in Telegram, Discord, Feishu, Lark and WeChat.",
             "leave": "Leave",
             "noGroups": "Not in any group yet",
             "groupLabelPlaceholder": "Optional",
@@ -3822,7 +3822,7 @@
             "enableModels": "Enable models in Settings"
         },
         "heroTitle": "Where shall we begin?",
-        "heroSubtitle": "An idea, a half-thought, a paste — Alma takes it from there.",
+        "heroSubtitle": "An idea, a half-thought, a paste — Orvia takes it from there.",
         "inputPlaceholder": "Type something. Anything.",
         "send": "Send",
         "suggestionsLoading": "Reading the room…",
@@ -3872,7 +3872,7 @@
         "copiedToClipboard": "Image copied to clipboard",
         "exportFailed": "Failed to export image",
         "copyFailed": "Failed to copy image",
-        "generatedBy": "Generated by Alma"
+        "generatedBy": "Generated by Orvia"
     },
     "label": {
         "dialog": {
@@ -3951,7 +3951,7 @@
         "uninstall": "Uninstall"
     },
     "phone": {
-        "privacyCurtain": "In use remotely with Alma",
+        "privacyCurtain": "In use remotely with Orvia",
         "privacyCurtainHint": "Hold Esc to show the screen",
         "drawer": {
             "pinned": "Pinned",
@@ -4055,7 +4055,7 @@
             "rename": "Rename",
             "regenerateTitle": "Regenerate title",
             "revokeTools": "Revoke Tool Access",
-            "makePersonalMain": "Make Alma's main chat",
+            "makePersonalMain": "Make Orvia's main chat",
             "copyId": "Copy thread ID",
             "archive": "Archive",
             "archiveSelected": "Archive Selected",
@@ -4185,10 +4185,10 @@
             "editLabelDesc": "Edit the label name and color.",
             "deleteLabelTitle": "Delete label",
             "deleteLabelDesc": "Are you sure you want to delete this label? Threads with this label will not be deleted.",
-            "autoTagged": "Alma tagged this To Do",
-            "summarize": "Have Alma read this conversation",
-            "summarizeSelected": "Have Alma read these conversations",
-            "summarizeQueued": "Queued — Alma will read them in the background"
+            "autoTagged": "Orvia tagged this To Do",
+            "summarize": "Have Orvia read this conversation",
+            "summarizeSelected": "Have Orvia read these conversations",
+            "summarizeQueued": "Queued — Orvia will read them in the background"
         },
         "project": {
             "uncategorized": "Uncategorized",
@@ -4317,8 +4317,8 @@
         "sourceDraw": "Draw",
         "sourceDrawHint": "Drag to mask any area, including part of a detected one",
         "regionHintDraw": "Drag to mask any area — detected areas stay out of the way",
-        "hidden": "The Alma window is hidden — show it and try again",
-        "minimized": "The Alma window is minimized — restore it and try again"
+        "hidden": "The Orvia window is hidden — show it and try again",
+        "minimized": "The Orvia window is minimized — restore it and try again"
     },
     "liveCoding": {
         "title": "Live Coding",
@@ -4594,8 +4594,8 @@
         "models": "models",
         "agents": "agents",
         "configHint": "Edit via: alma project config set <id> --json '{…}' (user shell)",
-        "pendingProposal": "Alma proposed an update — confirm or dismiss (your confirmed card is untouched until you accept)",
-        "proposalWaiting": "Alma suggested an update to this project card",
+        "pendingProposal": "Orvia proposed an update — confirm or dismiss (your confirmed card is untouched until you accept)",
+        "proposalWaiting": "Orvia suggested an update to this project card",
         "accept": "Accept",
         "dismiss": "Dismiss",
         "proposalAccepted": "Proposal applied",
@@ -4607,7 +4607,7 @@
         "confirmSave": "Confirm & save",
         "open": "Project card",
         "draftIntro": "New project? The card is still empty.",
-        "draftOpenConsult": "Have Alma draft it in Consult",
+        "draftOpenConsult": "Have Orvia draft it in Consult",
         "changeIcon": "Change icon",
         "searchEmoji": "Search emoji",
         "useLetterIcon": "Use the letter instead",
@@ -4655,7 +4655,7 @@
             "paneTitle": "Consultant",
             "paneSubtitle": "Explains and suggests. A drafted card is only written once you accept it.",
             "emptyIntro": "Ask how a field should be filled, what a boundary means, or for wording you can paste in. The consultant sees the saved card, your unsaved draft, and every option available here.",
-            "emptyIntroNew": "New project? Say below what this folder is for, then press “Draft card” — Alma drafts one from this conversation, and nothing is written until you accept it. You can also ask how any field should be filled.",
+            "emptyIntroNew": "New project? Say below what this folder is for, then press “Draft card” — Orvia drafts one from this conversation, and nothing is written until you accept it. You can also ask how any field should be filled.",
             "draft": "Draft card",
             "draftTitle": "Turn this consultation (and what's in the input) into a card draft. It arrives as a pending proposal; nothing is written until you accept it.",
             "starter1": "How should I write the brief and the focus?",
@@ -4718,15 +4718,15 @@
         "openPath": {
             "missing": "Path could not be found: {{path}}",
             "unreadable": "Cannot read path: {{path}}",
-            "failed": "Failed to open in Alma: {{error}}"
+            "failed": "Failed to open in Orvia: {{error}}"
         },
         "deleteConfirm": "Delete this project? Its conversations are not deleted: they are hidden with the project and come back if you add this folder as a project again. The project folder is not touched.",
         "deleteFailed": "Failed to delete project",
         "deleteKeepThreads": {
             "menu": "Delete project…",
             "title": "Delete project “{{name}}”?",
-            "description": "This only removes the project from Alma. The project folder is not deleted.",
-            "descriptionWithThreads": "This only removes the project from Alma. Its {{count}} conversations are kept but hidden with it, and come back if you add this folder as a project again. The project folder is not deleted.",
+            "description": "This only removes the project from Orvia. The project folder is not deleted.",
+            "descriptionWithThreads": "This only removes the project from Orvia. Its {{count}} conversations are kept but hidden with it, and come back if you add this folder as a project again. The project folder is not deleted.",
             "confirm": "Delete project"
         },
         "deleteDefaultForbidden": "The default project cannot be deleted.",
@@ -4772,7 +4772,7 @@
             "saving": "Saving…"
         },
         "autoWorktreeBaseBranch": "Base branch",
-        "autoWorktreeBaseBranchDescription": "Enter a branch or HEAD for the project's current checkout. Leave blank to use the default base branch in Advanced or let Alma choose.",
+        "autoWorktreeBaseBranchDescription": "Enter a branch or HEAD for the project's current checkout. Leave blank to use the default base branch in Advanced or let Orvia choose.",
         "refresh": "Refresh",
         "worktrees": "Worktrees"
     },
@@ -4864,8 +4864,8 @@
             "thread.created": "Thread created",
             "thread.deleted": "Thread deleted",
             "thread.activated": "Thread opened",
-            "app.ready": "Alma has started",
-            "app.willQuit": "Alma is about to quit"
+            "app.ready": "Orvia has started",
+            "app.willQuit": "Orvia is about to quit"
         },
         "discard": "Discard",
         "save": "Save",
@@ -5465,7 +5465,7 @@
         "importedCookies": "Imported {{n}} cookies from {{app}}",
         "importedCookiesDesc": "Reloading the preview so your logins take effect.",
         "importProfileFailed": "Could not import browser profile",
-        "browserDesktopOnly": "The in-app browser only works in the Alma desktop app.",
+        "browserDesktopOnly": "The in-app browser only works in the Orvia desktop app.",
         "openInNewTab": "Open {{url}} in a new tab",
         "openInLocalBrowser": "Open {{url}} in this computer's browser",
         "openThroughRemote": "Open {{url}} through the remote computer",
@@ -5806,7 +5806,7 @@
         "entryTitle": "Official support",
         "entryDescription": "Runs on your own model. It has no tools and can't touch your files.",
         "entryButton": "Start a chat",
-        "title": "Alma Official Support",
+        "title": "Orvia Official Support",
         "subtitle": "No tools, no file access, no credentials — enforced locally, not by the conversation.",
         "greeting": "Describe your problem — installation, model setup, features, or troubleshooting. Evidence you share is always previewed and confirmed by you first.",
         "offlineNoModel": "Offline triage mode: no usable model is configured, so replies come from the local rule engine — built exactly for the \"my model is broken\" case.",
@@ -5933,7 +5933,7 @@
         "pinHint": "Keeps the tab open. It does not attach the object to later messages.",
         "thread": {
             "you": "You",
-            "assistant": "Alma",
+            "assistant": "Orvia",
             "messages": "{{count}} messages",
             "earlier": "{{count}} earlier messages not shown"
         }
@@ -5946,7 +5946,7 @@
         "bannerLink": "This looks like part of a project you already have",
         "viewDraft": "See the draft",
         "name": "Project name",
-        "understanding": "What Alma thinks this is",
+        "understanding": "What Orvia thinks this is",
         "focus": "Where it stands",
         "threads": "Conversations included",
         "remove": "Not part of this",
@@ -5955,7 +5955,7 @@
         "location": "Save location",
         "choose": "Choose…",
         "noMigration": "Only links these conversations to the project. Nothing is moved or copied — files already written stay where they are; new work in these threads uses the project folder.",
-        "feedbackIntro": "Something off? Tell Alma in your own words and it will redraft — you don't have to rewrite the card yourself.",
+        "feedbackIntro": "Something off? Tell Orvia in your own words and it will redraft — you don't have to rewrite the card yourself.",
         "feedbackPlaceholder": "e.g. these two are not the same thing / you missed the actual goal",
         "revise": "Redraft",
         "revising": "Redrafting…",
@@ -5967,7 +5967,7 @@
     "threadBrief": {
         "settings": {
             "title": "Conversation briefs",
-            "description": "After a conversation pauses, Alma writes a short background summary of what it was about. That summary is what lets it tag a thread To Do and notice when several conversations have become one project.",
+            "description": "After a conversation pauses, Orvia writes a short background summary of what it was about. That summary is what lets it tag a thread To Do and notice when several conversations have become one project.",
             "reset": "Reset",
             "enabled": "Summarize conversations in the background",
             "enabledHint": "One small-model call each time a new conversation has grown enough.",
@@ -5981,7 +5981,7 @@
             "cluster": "Convergence",
             "clusterThreads": "Conversations before a project is suggested",
             "clusterSpread": "Days they have to span",
-            "clusterHint": "How much recurrence is required before Alma will call something a project. A shared keyword is never enough on its own.",
+            "clusterHint": "How much recurrence is required before Orvia will call something a project. A shared keyword is never enough on its own.",
             "limits": "Brief limits"
         }
     },
@@ -6018,7 +6018,7 @@
             "startHosting": "Start hosting",
             "someone": "someone",
             "today": "Today",
-            "almaAnswering": "Alma is answering",
+            "almaAnswering": "Orvia is answering",
             "connectingRelay": "Connecting to the relay…"
         },
         "landing": {
@@ -6064,18 +6064,18 @@
             "mentionCandidates": "Mention candidates",
             "replyingTo": "Replying to <name>{{name}}</name>",
             "cancelReply": "Cancel reply",
-            "draftedByAlma": "Drafted by your Alma — post it as is, edit it, or",
+            "draftedByAlma": "Drafted by your Orvia — post it as is, edit it, or",
             "discard": "discard",
             "uploading": "Uploading",
             "removeAttachment": "Remove {{name}}",
             "placeholderWithImages": "Add a message, or just send",
             "placeholder": "Message {{channel}}",
-            "silentHint": "The organizer set the team's Alma to silent",
-            "silent": "Alma is silent here",
-            "askOnHint": "The team's Alma will answer this post",
+            "silentHint": "The organizer set the team's Orvia to silent",
+            "silent": "Orvia is silent here",
+            "askOnHint": "The team's Orvia will answer this post",
             "askOffHint": "Only people see this post unless it says @alma",
-            "almaWillAnswer": "Alma will answer",
-            "askAlma": "Ask Alma",
+            "almaWillAnswer": "Orvia will answer",
+            "askAlma": "Ask Orvia",
             "addImage": "Add an image",
             "addImageHint": "Add an image — or paste or drop one",
             "post": "Post"
@@ -6094,7 +6094,7 @@
             "clearNickname": "Clear Nickname"
         },
         "invite": {
-            "relayOffHint": "Invite links go through the Alma relay so they open from anywhere.",
+            "relayOffHint": "Invite links go through the Orvia relay so they open from anywhere.",
             "turnOnRelay": "Turn on the relay",
             "signInHint": "Sign in once to publish this host through the relay.",
             "relayError": "Relay: {{error}}",
@@ -6115,7 +6115,7 @@
             "replyToThis": "Reply to this",
             "usedTools_one": "used {{count}} tool",
             "usedTools_other": "used {{count}} tools",
-            "almaAnsweringEllipsis": "Alma is answering…",
+            "almaAnsweringEllipsis": "Orvia is answering…",
             "imageN": "image {{n}}",
             "reply": "Reply",
             "replyLower": "reply"
@@ -6207,7 +6207,7 @@
                     "help": "Posts that say @alma or name a topic below"
                 }
             },
-            "teamAlma": "Team Alma",
+            "teamAlma": "Team Orvia",
             "teamAlmaHint": "You are never limited on your own machine",
             "defaultModel": "Default model",
             "defaultModelAutomatic": "Automatic",
@@ -6377,7 +6377,7 @@
         },
         "add": {
             "title": "Add a computer",
-            "description": "Paste the pairing link from Settings › Remote access › Advanced in Alma there, or type a computer you can SSH to.",
+            "description": "Paste the pairing link from Settings › Remote access › Advanced in Orvia there, or type a computer you can SSH to.",
             "link": "Pairing link or SSH host",
             "name": "Name",
             "optional": "optional",
@@ -6386,8 +6386,8 @@
             "linkPlaceholder": "alma://connect?… or user@host",
             "connecting": "Connecting to {{name}}…",
             "installing": "Installing Herdr Core on {{name}}…",
-            "needsCore": "Herdr Core isn't on {{name}} yet. Alma can install it there.",
-            "oldCore": "Herdr Core on {{name}} is too old. Alma can update it there.",
+            "needsCore": "Herdr Core isn't on {{name}} yet. Orvia can install it there.",
+            "oldCore": "Herdr Core on {{name}} is too old. Orvia can update it there.",
             "installAdd": "Install and add",
             "updateAdd": "Update and add",
             "unreachable": "Can't reach {{name}}: {{error}}. Check that “ssh {{name}}” works in a terminal.",
@@ -6397,7 +6397,7 @@
             "noCore": "SSH needs Herdr Core running on this computer.",
             "installFailed": "Couldn't install Herdr Core on {{name}}: {{error}}",
             "password": "Password",
-            "passwordOnce": "Used once, to put this computer's SSH key on {{name}}. Alma doesn't keep it.",
+            "passwordOnce": "Used once, to put this computer's SSH key on {{name}}. Orvia doesn't keep it.",
             "newKey": "First connection to {{name}}. Its key:",
             "signInAdd": "Sign in and add",
             "trustAdd": "Trust and add",
@@ -6440,7 +6440,7 @@
             "newFolderFailed": "Couldn't make the folder.",
             "filter": "Search",
             "noFolders": "No folders here",
-            "browseUpdate": "Update Alma on that computer to browse its folders.",
+            "browseUpdate": "Update Orvia on that computer to browse its folders.",
             "browseFailed": "Couldn't open that folder.",
             "computer": "Computer",
             "folder": "Folder",
@@ -6570,13 +6570,13 @@
             "search": "Search past chats",
             "searching": "Searching…",
             "searchCut": "Not everything was read, so some chats may be missing.",
-            "searchOutdated": "Only names were searched. Update Alma on that computer to search what was said.",
+            "searchOutdated": "Only names were searched. Update Orvia on that computer to search what was said.",
             "previewTip": "Preview read-only history",
             "readOnlyBadge": "Archived · Read-only",
             "backToList": "Past chats",
             "previewEmpty": "No messages in this conversation",
             "previewUnavailable": "This chat's transcript is no longer on disk.",
-            "previewOutdated": "Update Alma on that computer to preview past chats.",
+            "previewOutdated": "Update Orvia on that computer to preview past chats.",
             "previewNotFound": "This archived chat is no longer in the list.",
             "previewFailed": "Couldn't load chat history"
         },
@@ -6725,11 +6725,11 @@
         },
         "onboard": {
             "title": "Set up coding agents",
-            "idleDetail": "Alma installs Herdr Core and a coding agent for you. It takes a minute or two.",
+            "idleDetail": "Orvia installs Herdr Core and a coding agent for you. It takes a minute or two.",
             "start": "Set up",
             "stoppedDetail": "Start it to see and run your coding agents here.",
             "working": "Setting things up…",
-            "workingDetail": "This takes a minute or two. You can keep using Alma.",
+            "workingDetail": "This takes a minute or two. You can keep using Orvia.",
             "agentsWorking": "Installing coding agents…",
             "failedTitle": "Setup didn't finish",
             "failedDetail": "Nothing was changed that can't be tried again.",
@@ -6743,7 +6743,7 @@
             "report": "Report",
             "details": "Details",
             "noAgent": "No coding agent on this computer yet",
-            "noAgentDetail": "Alma can install one for you.",
+            "noAgentDetail": "Orvia can install one for you.",
             "installAgent": "Install {{name}}",
             "err": {
                 "network": "Couldn't reach the download server",
@@ -6754,7 +6754,7 @@
                 "checksumHint": "This usually passes. Try again.",
                 "disk": "Not enough disk space",
                 "diskHint": "Free up some space, then try again.",
-                "permission": "Alma couldn't write the files",
+                "permission": "Orvia couldn't write the files",
                 "permissionHint": "A folder in your home isn't writable. Copy details and report it, and we'll help.",
                 "timeout": "It took too long",
                 "timeoutHint": "The connection may be slow. Try again.",
@@ -6795,7 +6795,7 @@
             "connecting": "Connecting…",
             "connectingElapsed": "Connecting · {{seconds}}s",
             "unreachable": "Can't reach {{name}}",
-            "tooOld": "Update Alma on that computer to use its agents here.",
+            "tooOld": "Update Orvia on that computer to use its agents here.",
             "offline": "herdr isn't running",
             "offlineDetail": "Start herdr on that computer and its agents show up here.",
             "noWorkspaces": "No workspaces yet",
@@ -6854,7 +6854,7 @@
             "wholeScreen": "Show the whole screen",
             "opening": "Opening on {{name}}…",
             "failed": "Couldn't open the link on {{name}}: {{error}}",
-            "unsupported": "{{name}}'s Alma can't open links yet, so it opened here. Update Alma there."
+            "unsupported": "{{name}}'s Orvia can't open links yet, so it opened here. Update Orvia there."
         },
         "remoteScreen": {
             "title": "Remote Screen",
@@ -6873,10 +6873,10 @@
             "clickToControl": "Click to control",
             "typing": "Typing goes there",
             "unavailable": "Can't see {{name}}'s screen",
-            "unavailableDetail": "Open Alma on that Mac and allow Screen Recording and Accessibility.",
-            "unavailableDetailHere": "Allow Screen Recording and Accessibility for Alma in System Settings → Privacy & Security.",
+            "unavailableDetail": "Open Orvia on that Mac and allow Screen Recording and Accessibility.",
+            "unavailableDetailHere": "Allow Screen Recording and Accessibility for Orvia in System Settings → Privacy & Security.",
             "thisComputer": "This is the computer you're on",
-            "selfDetail": "Open Alma on your phone or another computer to see and control this screen.",
+            "selfDetail": "Open Orvia on your phone or another computer to see and control this screen.",
             "more": "Screen options",
             "quality": "Quality",
             "qSaver": "Data Saver",
@@ -6928,7 +6928,7 @@
             "close": "Close",
             "keepOnTop": "Keep on top",
             "saved": "Screenshot saved to Downloads and copied",
-            "none": "No simulators or emulators on this computer. Install Xcode or Android Studio there, or update its Alma.",
+            "none": "No simulators or emulators on this computer. Install Xcode or Android Studio there, or update its Orvia.",
             "other": "Other",
             "running": "Running",
             "shutDown": "Shut Down",
@@ -6996,12 +6996,12 @@
             "loadEarlier": "Load earlier messages",
             "errorId": "Error ID: {{id}}",
             "noTranscriptYet": "The agent hasn't written anything in this session yet.",
-            "remoteUnavailable": "Alma can't read {{name}}'s chat on the computer it runs on. Use the screen view instead.",
-            "transcriptMissing": "Alma can't find this session's transcript on this computer, so the chat can't show it. It keeps looking; until then the screen view shows the conversation. (A Claude running over SSH or in a container keeps its transcript elsewhere.)",
-            "sessionUnknown": "Alma can't tell which Claude session this pane is in yet, so the chat can't show it. It keeps looking; until then the screen view shows the conversation.",
-            "sessionShared": "Another {{name}} tab in this folder, {{panes}}, could have started the same session ({{thread}}), so Alma won't guess which pane it belongs to. Send a message in this pane, or close the other tab, and Alma will pick up the session that answers.",
+            "remoteUnavailable": "Orvia can't read {{name}}'s chat on the computer it runs on. Use the screen view instead.",
+            "transcriptMissing": "Orvia can't find this session's transcript on this computer, so the chat can't show it. It keeps looking; until then the screen view shows the conversation. (A Claude running over SSH or in a container keeps its transcript elsewhere.)",
+            "sessionUnknown": "Orvia can't tell which Claude session this pane is in yet, so the chat can't show it. It keeps looking; until then the screen view shows the conversation.",
+            "sessionShared": "Another {{name}} tab in this folder, {{panes}}, could have started the same session ({{thread}}), so Orvia won't guess which pane it belongs to. Send a message in this pane, or close the other tab, and Orvia will pick up the session that answers.",
             "sessionNotStarted": "No {{name}} session in this folder has started since this pane opened.",
-            "sessionUnknownAgent": "Alma can't tell which {{name}} session this pane is in yet.",
+            "sessionUnknownAgent": "Orvia can't tell which {{name}} session this pane is in yet.",
             "sessionNotSaved": "This {{name}} was started with --no-session, so it saves no conversation to show here. Use the screen view instead.",
             "sessionPane": "Pane {{pane}}",
             "sessionLookedIn": "Looked in {{dirs}}",
@@ -7009,7 +7009,7 @@
             "outputMore": "Show all",
             "outputLess": "Show less",
             "noTranscript": "This pane's agent doesn't share a transcript. Use the screen view instead.",
-            "unsupportedAgent": "Update Alma on your computer to read {{name}}'s chats here. Use the screen view until then.",
+            "unsupportedAgent": "Update Orvia on your computer to read {{name}}'s chats here. Use the screen view until then.",
             "queued_one": "Queued",
             "queued_other": "{{count}} queued",
             "sendQueuedNow": "Send now",
@@ -7074,7 +7074,7 @@
         },
         "delete": {
             "title": "Delete {{name}}?",
-            "description": "The agent quits and the chat leaves Alma, its archive and past sessions included.",
+            "description": "The agent quits and the chat leaves Orvia, its archive and past sessions included.",
             "sessionRecord": "Also delete {{agent}}'s session",
             "action": "Delete",
             "failed": "Couldn't delete it: {{error}}"
@@ -7148,7 +7148,7 @@
             "done": "Done",
             "calls_one": "{{count}} tool call",
             "calls_other": "{{count}} tool calls",
-            "outdated": "Update Alma on your computer to follow the subagent's own steps. Its result is below.",
+            "outdated": "Update Orvia on your computer to follow the subagent's own steps. Its result is below.",
             "missing": "No transcript was found for this subagent.",
             "loadFailed": "Couldn't load the subagent",
             "pill_one": "{{count}} subagent working",
@@ -7187,9 +7187,9 @@
             "refFull": "This message already has {{count}} attachments"
         },
         "dock": {
-            "noAnnotate": "Annotate & Edit is for Alma chats: it redraws the image with Alma's model and posts it to the thread. A Herdr agent has no Alma thread to post to.",
+            "noAnnotate": "Annotate & Edit is for Orvia chats: it redraws the image with Orvia's model and posts it to the thread. A Herdr agent has no Orvia thread to post to.",
             "noDeleteWorktree": "Not in a Herdr chat: the agent is working in this worktree. Remove it from a terminal once the agent is done with it.",
-            "noArchiveThread": "Not in a Herdr chat: it has no Alma conversations to archive, and its worktree is where the agent works.",
+            "noArchiveThread": "Not in a Herdr chat: it has no Orvia conversations to archive, and its worktree is where the agent works.",
             "chatGone": "That Herdr chat is no longer open, so nothing was added.",
             "staged": "Added to the message — press Return to send it to the agent",
             "sendFailed": "Couldn't send it to the agent: {{error}}",
@@ -7288,21 +7288,21 @@
         "remoteUnreachable": "Can't browse through {{name}}",
         "throughRemote": "Through {{name}}'s network",
         "certTrust": "Trust and Load",
-        "certTrustDetail": "Trust it only for a server you run, such as a local dev server. Alma trusts this certificate for this address until it quits.",
+        "certTrustDetail": "Trust it only for a server you run, such as a local dev server. Orvia trusts this certificate for this address until it quits.",
         "certUntrusted": "{{origin}}'s certificate isn't trusted",
         "downloadFailed": "Download failed",
         "downloaded": "Downloaded"
     },
     "browserGuide": {
-        "title": "Let Alma use your browser",
-        "lead": "Alma works in a tab group of its own and leaves your tabs alone.",
+        "title": "Let Orvia use your browser",
+        "lead": "Orvia works in a tab group of its own and leaves your tabs alone.",
         "yourTab": "Your tab",
         "browser": "your browser",
         "step1": "Open the extensions page",
         "step1Paste": "Paste {{address}} into the address bar",
         "step2": "Turn on Developer mode, top right",
         "step3": "Drag this folder onto that page",
-        "folder": "Alma's extension folder",
+        "folder": "Orvia's extension folder",
         "open": "Open {{browser}}",
         "copyOpen": "Copy and Open {{browser}}",
         "noBrowser": "Get Chrome, or another browser built on it",
@@ -7313,12 +7313,12 @@
         "continue": "Continue",
         "goOn": "The browser extension is connected now. Please go on.",
         "awayTitle": "Open {{browser}} to go on",
-        "awayText": "Alma's extension is in it and connects by itself.",
+        "awayText": "Orvia's extension is in it and connects by itself.",
         "addAgain": "Add It Again",
         "outdatedTitle": "Reload the extension once",
-        "outdatedText": "Press the reload button on Alma's card. After that it updates by itself.",
-        "elsewhere": "Alma is running on another computer. Open it there to add the browser extension.",
-        "elsewhereNamed": "Alma is running on {{host}}. Open it there to add the browser extension.",
+        "outdatedText": "Press the reload button on Orvia's card. After that it updates by itself.",
+        "elsewhere": "Orvia is running on another computer. Open it there to add the browser extension.",
+        "elsewhereNamed": "Orvia is running on {{host}}. Open it there to add the browser extension.",
         "panelDrag": "Drag this folder onto the page",
         "panelMode": "Turn on Developer mode first, top right",
         "back": "Back to Chat"
@@ -7505,7 +7505,7 @@
         "title": "Lead",
         "openPanel": "Open the lead",
         "mode": "Lead mode",
-        "unsupported": "The Alma on this computer doesn't have Lead yet. Update it, then try again.",
+        "unsupported": "The Orvia on this computer doesn't have Lead yet. Update it, then try again.",
         "newLead": "New lead",
         "placeholder": "Describe the goal — the lead splits it into threads",
         "threads_one": "{{count}} thread",
@@ -7583,7 +7583,7 @@
             "update": "Operation update"
         },
         "title": "Legion",
-        "unavailable": "Legion needs a newer Alma server",
+        "unavailable": "Legion needs a newer Orvia server",
         "empty": {
             "title": "Assemble a squad",
             "noProject": "Add a project first; a squad works in its folder."
@@ -7933,9 +7933,9 @@
     },
     "serverProblem": {
         "staleTitle": "The update didn't finish",
-        "stale": "Alma's server is still {{version}}. Quit Alma and install the latest version over it.",
-        "missingTitle": "Alma's server is missing",
-        "missing": "An antivirus may have removed it. Quit Alma and install the latest version over it.",
+        "stale": "Orvia's server is still {{version}}. Quit Orvia and install the latest version over it.",
+        "missingTitle": "Orvia's server is missing",
+        "missing": "An antivirus may have removed it. Quit Orvia and install the latest version over it.",
         "download": "Download"
     },
     "bots": {
