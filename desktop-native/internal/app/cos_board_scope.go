@@ -10,10 +10,65 @@ package app
 import (
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
 const cosBoardBase = "承诺 OS 跟进"
+
+// 默认运行位置解析依赖以下可注入变量，测试不依赖真实 home / 仓库目录。
+var (
+	cosBoardGetwd       = os.Getwd
+	cosBoardUserHomeDir = os.UserHomeDir
+	cosBoardDirExists   = func(p string) bool {
+		fi, err := os.Stat(p)
+		return err == nil && fi.IsDir()
+	}
+	cosBoardGitCommonDir = func(dir string) (string, error) {
+		out, err := exec.Command("git", "-C", dir, "rev-parse", "--git-common-dir").Output()
+		return strings.TrimSpace(string(out)), err
+	}
+)
+
+// cosBoardDefaultRunCtx 解析默认运行位置（cwd, agent=pi）。
+// 多租户 Alma 用独立数据目录，租户 store 里没有历史板可继承 cwd，需要兜底：
+// 优先当前进程所在 git 仓库的主仓库根（进程 cwd 可能是 worktree：--git-common-dir
+// 指向主仓库的 .git，相对路径先拼 cwd，取父目录即主仓库根）；拿不到就退回进程
+// cwd；再不行退回 home+commitment-os（存在时）。解析不出 cwd 返回空串，调用方不得写空 cwd。
+func cosBoardDefaultRunCtx() (cwd, agent string) {
+	if wd, err := cosBoardGetwd(); err == nil {
+		wd = strings.TrimSpace(wd)
+		if wd != "" {
+			if common, gerr := cosBoardGitCommonDir(wd); gerr == nil {
+				common = strings.TrimSpace(common)
+				if common != "" {
+					if !filepath.IsAbs(common) {
+						common = filepath.Join(wd, common)
+					}
+					root := filepath.Dir(filepath.Clean(common))
+					if root != "" && root != "." && root != string(filepath.Separator) {
+						return root, "pi"
+					}
+				}
+			}
+			if cosBoardDirExists(wd) {
+				return wd, "pi"
+			}
+		}
+	}
+	if home, err := cosBoardUserHomeDir(); err == nil {
+		home = strings.TrimSpace(home)
+		if home != "" {
+			p := filepath.Join(home, "commitment-os")
+			if cosBoardDirExists(p) {
+				return p, "pi"
+			}
+		}
+	}
+	return "", ""
+}
 
 func cosBoardShortLabel(tname, tenant string) string {
 	n := strings.TrimSpace(tname)
@@ -82,30 +137,47 @@ func (a *App) cosBoardEnsureTenantBoard(bd *bdState, tenant, tname string) (*bdB
 	}
 	// 看板必须有运行位置（workspace 或 cwd），否则卡片点开始会报
 	// 「Say where it runs: set the board's workspace or folder (or the card's)」。
-	// 新建/已存在但缺 cwd 的租户板自动继承历史板的 cwd/agent。
+	// 新建/已存在但缺 cwd 的租户板自动继承历史板的 cwd/agent；同 store 没有板可继承
+	// （多租户 Alma 独立数据目录）时用默认运行位置兜底。
+	var defaultCwd, defaultAgent string
+	defaultResolved := false
+	defaultRunCtx := func() (string, string) {
+		if !defaultResolved {
+			defaultCwd, defaultAgent = cosBoardDefaultRunCtx()
+			defaultResolved = true
+		}
+		return defaultCwd, defaultAgent
+	}
 	ensureRunCtx := func(b bdBoard) (bdBoard, error) {
 		if strings.TrimSpace(b.Cwd) != "" || strings.TrimSpace(b.Workspace) != "" {
 			return b, nil
 		}
-		if runCwd == "" {
-			return b, nil
+		cwd, agent := runCwd, runAgent
+		if strings.TrimSpace(cwd) == "" {
+			cwd, agent = defaultRunCtx()
 		}
-		patch := map[string]any{"cwd": runCwd}
-		if strings.TrimSpace(b.Agent) == "" && runAgent != "" {
-			patch["agent"] = runAgent
+		if strings.TrimSpace(agent) == "" {
+			agent = "pi"
+		}
+		if strings.TrimSpace(cwd) == "" {
+			return b, fmt.Errorf("看板 %q 缺少运行位置，且未找到默认工作目录", b.Name)
+		}
+		patch := map[string]any{"cwd": cwd}
+		if strings.TrimSpace(b.Agent) == "" && strings.TrimSpace(agent) != "" {
+			patch["agent"] = agent
 		}
 		var out struct {
 			Board bdBoard `json:"board"`
 		}
 		if err := a.bdCall(bd, http.MethodPatch, bdPath(b.ID), patch, &out); err != nil {
-			return b, err
+			return b, fmt.Errorf("补看板 %q 运行位置失败：%w", b.Name, err)
 		}
 		if out.Board.ID != "" {
 			return out.Board, nil
 		}
-		b.Cwd = runCwd
-		if b.Agent == "" {
-			b.Agent = runAgent
+		b.Cwd = cwd
+		if strings.TrimSpace(b.Agent) == "" {
+			b.Agent = agent
 		}
 		return b, nil
 	}
@@ -141,14 +213,19 @@ func (a *App) cosBoardEnsureTenantBoard(bd *bdState, tenant, tname string) (*bdB
 		}
 		return &b, nil
 	}
-	// 其他租户（含无人车）：新建自己的板，不共享 legacy；继承 cwd/agent 让卡片能开始。
-	req := map[string]any{"name": target, "parallel": 0}
-	if runCwd != "" {
-		req["cwd"] = runCwd
+	// 其他租户（含无人车）：新建自己的板，不共享 legacy；继承 cwd/agent 让卡片能开始，
+	// 无继承板时带默认运行位置兜底。
+	createCwd, createAgent := runCwd, runAgent
+	if strings.TrimSpace(createCwd) == "" {
+		createCwd, createAgent = defaultRunCtx()
 	}
-	if runAgent != "" {
-		req["agent"] = runAgent
+	if strings.TrimSpace(createAgent) == "" {
+		createAgent = "pi"
 	}
+	if strings.TrimSpace(createCwd) == "" {
+		return nil, fmt.Errorf("新建看板 %q 缺少运行位置：未找到默认工作目录", target)
+	}
+	req := map[string]any{"name": target, "parallel": 0, "cwd": createCwd, "agent": createAgent}
 	var created struct {
 		Board bdBoard `json:"board"`
 	}
