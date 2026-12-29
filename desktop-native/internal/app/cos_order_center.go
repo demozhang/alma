@@ -168,7 +168,7 @@ func (a *App) cosOrderCenterActionBar(c *ui.Context, s *cosPanel, p *theme.Palet
 			// 搜索框：边打边防抖（500ms，cosOrderSearchDebounce），回车/点搜索立即查；走真实 q 参数。
 			qPrev, qSeen := cosListTextPrev[&lst.q]
 			qIn := ui.TextInput(c.Key(s.key("oc-q")), &lst.q).Grow(1).MinWidth(160).
-				Placeholder("搜索单号 / 客户 / 商品 / 状态")
+				Placeholder("搜索源单号 / 内部行号 / 客户 / 商品")
 			if qSeen && qPrev != lst.q {
 				cosListTextPrev[&lst.q] = lst.q
 				a.cosOrderListKickDebounced(s, lst)
@@ -225,7 +225,7 @@ func (a *App) cosOrderCenterActionBar(c *ui.Context, s *cosPanel, p *theme.Palet
 		if cosordersSt != nil && cosordersSt.err != "" && cosordersSt.board == nil {
 			hints = append(hints, "阶段总览数据拉取失败："+cosHumanErrorText(cosordersSt.err))
 		}
-		hints = append(hints, "搜索 q=单号/客户/商品 · 状态用「状态」筛选")
+		hints = append(hints, "搜索 q=源单号/内部行号/客户/商品 · 状态用「状态」筛选")
 		if len(hints) > 0 {
 			ui.Text(c, strings.Join(hints, " · ")).FontSize(textXs).TextColor(p.MutedForeground).
 				Margin(4, 0, 0, 0).MaxLines(2).Wrap()
@@ -532,8 +532,12 @@ func (a *App) cosOrderCenterRetryRow(c *ui.Context, s *cosPanel, p *theme.Palett
 // cosOrderCenterRow 左侧一行：单号 + 状态 + 客户 + 首条规则命中 + 商品 + 业务日/账龄/规则数。
 func (a *App) cosOrderCenterRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOrderCenterState, o cosOrderRow) {
 	selected := st.selectedID == o.ExternalID
+	title := strings.TrimSpace(o.OrderNo)
+	if title == "" {
+		title = orDash(o.ExternalID)
+	}
 	b := ui.ButtonBase(c.Key(s.key("oc-row-"+o.ExternalID))).FillWidth().Shrink(0).
-		Radius(radiusSm).Padding(7, 8).AlignItems(ui.Start).Label(o.ExternalID)
+		Radius(radiusSm).Padding(7, 8).AlignItems(ui.Start).Label(title)
 	if selected {
 		b.Background(cosOCSelBg(p))
 	} else if b.Hovered() {
@@ -542,7 +546,7 @@ func (a *App) cosOrderCenterRow(c *ui.Context, s *cosPanel, p *theme.Palette, st
 	b.Children(func() {
 		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, orDash(o.ExternalID)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 				g2Badge(c, cosFSLabel(o.FulfillmentStatus), cosFSInk(p, o.FulfillmentStatus), ui.Color{}, p.Border)
 			})
@@ -570,6 +574,9 @@ func (a *App) cosOrderCenterRow(c *ui.Context, s *cosPanel, p *theme.Palette, st
 					MaxLines(1).Ellipsis("…")
 			}
 			meta := "业务日 " + orDash(o.BusinessDate)
+			if on := strings.TrimSpace(o.OrderNo); on != "" && on != strings.TrimSpace(o.ExternalID) {
+				meta = "行号 " + orDash(o.ExternalID) + " · " + meta
+			}
 			if o.AgeDays > 0 {
 				meta += fmt.Sprintf(" · 账龄 %d 天", o.AgeDays)
 			}
@@ -746,7 +753,9 @@ func (a *App) cosOrderCenterDetailBody(c *ui.Context, s *cosPanel, p *theme.Pale
 	lc := st.lc
 	obj := st.obj
 	displayNo := st.selectedID
-	if lc != nil && strings.TrimSpace(lc.ExternalID) != "" {
+	if row != nil && strings.TrimSpace(row.OrderNo) != "" {
+		displayNo = strings.TrimSpace(row.OrderNo)
+	} else if lc != nil && strings.TrimSpace(lc.ExternalID) != "" {
 		displayNo = strings.TrimSpace(lc.ExternalID)
 	}
 	cust := ""
@@ -1209,8 +1218,9 @@ func (a *App) cosOrderCenterRuleHitCard(c *ui.Context, s *cosPanel, p *theme.Pal
 		}
 		if r := strings.TrimSpace(al.Rule); r != "" {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				gb := ui.ButtonBase(c.Key(s.key("oc-hit-go-" + r))).Shrink(0).Label("去流程看板处理 ›")
-				gb.Children(func() { ui.Text(c, "去流程看板处理 ›").FontSize(textXs).TextColor(p.Primary) })
+				// 无流程实例时没有可推进的看板任务：明确去「任务」页签按规则筛选，而不是落进空白看板。
+				gb := ui.ButtonBase(c.Key(s.key("oc-hit-go-" + r))).Shrink(0).Label("查看该规则任务 ›")
+				gb.Children(func() { ui.Text(c, "查看该规则任务 ›").FontSize(textXs).TextColor(p.Primary) })
 				if gb.Clicked() {
 					a.cosboardOpenRule(s, r)
 				}
@@ -1219,25 +1229,29 @@ func (a *App) cosOrderCenterRuleHitCard(c *ui.Context, s *cosPanel, p *theme.Pal
 	})
 }
 
-// cosOCGoBoard 去流程看板处理：带规则 + 单号（订单检索）过滤进已有看板；看板自己按权限
-// 决定推进/催办按钮。清掉无关筛选（负责人/我的/日期）避免把目标任务过滤掉。
+// cosOCGoBoard 去流程看板处理：带规则 + 单号（订单检索）过滤进「全部任务 · 流程看板」页签；
+// 看板自己按权限决定推进/催办按钮。清掉无关筛选（负责人/我的/日期）避免把目标任务过滤掉。
 func (a *App) cosOCGoBoard(s *cosPanel, in cosBoardInstance) {
+	a.cosOCGoBoardFiltered(s, cosOCTaskRule(in), strings.TrimSpace(cosBoardSubject(in)))
+}
+
+// cosOCGoBoardFiltered 显式落到「流程看板」页签并保留目标单号 + 规则过滤。
+// 注意：cosEnterSection(cosSecBoard) 会经 IA 默认回到「任务」页签，所以进入后再切到 board；
+// 看板请求使用刚设置的 filters.Search（后端 /workflows q 已支持源单号 order_no）。
+func (a *App) cosOCGoBoardFiltered(s *cosPanel, rule, search string) {
 	bst := cosboardGetState()
 	if bst == nil {
 		a.cosEnterSection(s, cosSecBoard)
 		return
 	}
-	bst.filters.Search = strings.TrimSpace(cosBoardSubject(in))
+	bst.rule = strings.TrimSpace(rule)
+	bst.filters.Search = strings.TrimSpace(search)
 	bst.ownerIn = ""
 	bst.mine = false
 	bst.filters.DateFrom, bst.filters.DateTo = "", ""
-	if rule := cosOCTaskRule(in); rule != "" {
-		a.cosboardOpenRule(s, rule)
-		return
-	}
-	bst.rule = ""
 	bst.data = nil
 	a.cosEnterSection(s, cosSecBoard)
+	cosIAGetState().tasksTab = "board"
 }
 
 // ---- 生命周期（真实节点/时间 + 折叠证据） ----

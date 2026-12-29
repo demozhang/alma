@@ -41,6 +41,7 @@ type cosOrderHit struct {
 
 type cosOrderRow struct {
 	ExternalID        string        `json:"external_id"`
+	OrderNo           string        `json:"order_no"`
 	Customer          string        `json:"customer"`
 	Goods             string        `json:"goods"`
 	FulfillmentStatus string        `json:"fulfillment_status"`
