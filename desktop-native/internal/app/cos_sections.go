@@ -274,6 +274,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			who, _, _ := s.client.cosWhoAmI()
 			rl := s.client.cosRoleDisplay()
 			ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(7).Children(func() {
+				a.cosScopePill(c, p, false)
 				if strings.TrimSpace(tname) != "" {
 					ui.Text(c, tname).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 					ui.Text(c, "·").FontSize(textXs).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)

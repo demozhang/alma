@@ -71,8 +71,8 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 				a.tdPage(c, p)
 				return
 			}
-			a.botRoomBanner(c, p, ts) // bots_chat.go: multi-bot room header & Goal Board
-			a.chatOrBotIM(c, p, ts)   // bots_im.go: a bot room's or a bot DM's bubble stream
+			a.botRoomBanner(c, p, ts)                                 // bots_chat.go: multi-bot room header & Goal Board
+			a.chatOrBotIM(c, p, ts)                                   // bots_im.go: a bot room's or a bot DM's bubble stream
 			col := ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75) // p1: pb-3 is 9.75 (was 9.8)
 			if !a.qwQuickChat() {
 				split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
@@ -109,6 +109,10 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 			if a.cvNavButton(c, p, luChevronRight, false).Clicked() {
 				a.goForward()
 			}
+		}
+		if a.cvRoute() != cosRoute {
+			ui.Box(c).Width(4).Shrink(0)
+			a.cosScopePill(c, p, true)
 		}
 		a.tbStrip(c, p, nav) // tb_strip.go: the breadcrumb, the meta, the dock's tools
 		a.cvTitleCenter(c, p)
@@ -251,7 +255,7 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 	split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
 	dockChat := a.ux34DockBuilding()
 	ls := a.chatListState(ts)
-	atEnd := ls.AtEnd() && jumpRow < 0 // msg_toolcull.go: rows above stay above
+	atEnd := ls.AtEnd() && jumpRow < 0                                    // msg_toolcull.go: rows above stay above
 	lt, lrDef, lb, ll := a.qwQcListPad(8.25, cgListPadR, 6.5, cgListPadL) // cg_align.go
 	if dockChat {
 		lrDef, ll = 4, 4

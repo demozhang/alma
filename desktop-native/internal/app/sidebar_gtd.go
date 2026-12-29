@@ -421,10 +421,15 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 	}
 	card.Children(func() {
 		ui.Box(c).Height(39).Shrink(0).DragWindow()
+		inWorkspace := a.cvRoute() == cosRoute
 		if !collapsed {
-			a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
-			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
-			a.cosEntry(c, p)     // cos_page.go: 承诺 OS，三种侧栏形态都要在（GTD 模式）
+			a.cosScopeSwitch(c, p)
+			if inWorkspace {
+				a.cosWorkspaceSidebarHeader(c, p)
+			} else {
+				a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
+				a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
+			}
 		}
 		if collapsed {
 			ui.Box(c).Grow(1)
@@ -432,7 +437,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 			return
 		}
 		// COS 视图活跃：左工作区让给分区菜单（同项目模式，2026-12-27）。
-		if a.cv.page == cosRoute {
+		if inWorkspace {
 			a.cosSidebarNav(c, p)
 			a.sbResizeHandle(c, p)
 			return

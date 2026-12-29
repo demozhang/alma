@@ -45,12 +45,17 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	card.Children(func() {
 		// The h-12 drag strip; the button cluster floats over it (sbChrome).
 		ui.Box(c).Height(39).Shrink(0).DragWindow()
+		inWorkspace := a.cvRoute() == cosRoute
 		if !collapsed {
-			a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
-			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
-			a.cosEntry(c, p)     // cos_page.go: 承诺 OS，与 Boards/Legion 并列
+			a.cosScopeSwitch(c, p)
+			if inWorkspace {
+				a.cosWorkspaceSidebarHeader(c, p)
+			} else {
+				a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
+				a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
+			}
 		}
-		if !collapsed && a.cv.page == cosRoute && !a.hdsSidebarOn() {
+		if !collapsed && inWorkspace && !a.hdsSidebarOn() {
 			a.cosSidebarNav(c, p) // 左工作区分区菜单（创始人 2026-12-27）
 		} else {
 			a.threadListView(c, p, collapsed)

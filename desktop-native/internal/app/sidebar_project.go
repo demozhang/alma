@@ -1087,14 +1087,19 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	dropOver := !collapsed && a.w8ProjFolderDrop(card) // w8_dnd.go: folders dropped add projects
 	card.Children(func() {
 		ui.Box(c).Height(sbProjStrip).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(divider).DragWindow()
+		inWorkspace := a.cvRoute() == cosRoute
 		if !collapsed {
-			a.rcHostBar(c, p, 9.25) // whose chat: this computer or another (rc_host.go); m3: pt-[calc(1.25rem-7px)]
-			a.hdsToggle(c, p, 0)    // Alma/Herdr (hds_toggle.go)
-			a.cosEntry(c, p)        // cos_page.go: 承诺 OS，三种侧栏形态都要在（项目模式创始人真机反馈）
+			a.cosScopeSwitch(c, p)
+			if inWorkspace {
+				a.cosWorkspaceSidebarHeader(c, p)
+			} else {
+				a.rcHostBar(c, p, 9.25) // whose chat: this computer or another (rc_host.go); m3: pt-[calc(1.25rem-7px)]
+				a.hdsToggle(c, p, 0)    // Alma/Herdr (hds_toggle.go)
+			}
 		}
 		// COS 视图活跃：左工作区让给分区菜单（创始人 2026-12-27 真机「左边没看到」——
 		// 项目模式是独立渲染路径，cosSidebarNav 钩子在默认侧栏 sidebar() 里挂过一次漏了这里）。
-		if !collapsed && a.cv.page == cosRoute {
+		if !collapsed && inWorkspace {
 			a.cosSidebarNav(c, p)
 			a.sbResizeHandle(c, p)
 			return
