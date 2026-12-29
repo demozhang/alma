@@ -18,3 +18,14 @@ func cosDefaultBaseURL() string {
 	}
 	return "http://127.0.0.1:8010"
 }
+
+// cosWebGoLogin Web 构建：整页回独立登录页（不在 Alma 壳内渲染登录视图）。
+func cosWebGoLogin() {
+	if cosWebGoLoginHook != nil {
+		cosWebGoLoginHook()
+		return
+	}
+	if loc := js.Global().Get("location"); loc.Truthy() {
+		loc.Call("assign", "/console/login.html")
+	}
+}

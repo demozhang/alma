@@ -906,7 +906,38 @@ func (a *App) cosDecide(s *cosPanel, id string, approve bool) {
 	}()
 }
 
+// Web 构建专属登录跳转：顶层 Web 登录守卫由网关处理；Web 下退出/401 必须整页回独立登录页，
+// 不能停在 Alma 壳内登录视图（桌面端保持 in-app 登录视图）。cosWebModeOverride/cosWebGoLoginHook
+// 供桌面 go test 模拟 Web 分支。
+var cosWebModeOverride bool
+var cosWebGoLoginHook func()
+
+func cosWebMode() bool { return webBuild || cosWebModeOverride }
+
 func (a *App) cosLogout(s *cosPanel) {
+	if cosWebMode() {
+		// Web：先本地清 cookie/租户/session 文件（不改 s.authed，避免壳内登录视图闪一帧），
+		// 后台同源 POST /auth/logout 清 HttpOnly 会话 cookie，完成后整页跳独立登录页。
+		cosAvailReset()
+		if s != nil && s.client != nil {
+			s.client.mu.Lock()
+			s.client.cookie, s.client.tenant = "", ""
+			s.client.mu.Unlock()
+		}
+		_ = os.Remove(cosSessionFile())
+		client := s.client
+		if client == nil {
+			client = newCosClient()
+		}
+		go func() {
+			if resp, err := client.do(http.MethodPost, "/auth/logout", nil); err == nil && resp != nil {
+				_, _ = io.Copy(io.Discard, resp.Body)
+				_ = resp.Body.Close()
+			}
+			cosWebGoLogin()
+		}()
+		return
+	}
 	a.cosMutateState(s, func() {
 		s.authed, s.approvals, s.err, s.note = false, nil, "", ""
 		cosAvailReset() // 退出清可用性缓存（换账号重新探；换租户不真清——按租户键控）
@@ -927,6 +958,18 @@ func (a *App) cosAuthGone(s *cosPanel, err error) bool {
 	var he *cosHTTPError
 	if !errors.As(err, &he) || he.Status != 401 {
 		return false
+	}
+	if cosWebMode() {
+		// Web 401：不留壳内登录视图；清本地态并整页回独立登录页（由网关负责后续登录）。
+		cosAvailReset()
+		if s != nil && s.client != nil {
+			s.client.mu.Lock()
+			s.client.cookie, s.client.tenant = "", ""
+			s.client.mu.Unlock()
+		}
+		_ = os.Remove(cosSessionFile())
+		cosWebGoLogin()
+		return true
 	}
 	a.cosMutateState(s, func() {
 		s.authed = false
