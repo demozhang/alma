@@ -604,6 +604,12 @@ func (a *App) cosWbTodoRow(c *ui.Context, s *cosPanel, p *theme.Palette, it cosI
 
 // cosWbMentionRow 提及队列行：单行=[提及] 发送人 @频道 + 计时；hover 出展开/控制台。
 func (a *App) cosWbMentionRow(c *ui.Context, s *cosPanel, p *theme.Palette, m cosMention) {
+	// 带 digest 的提及（财务日报）：工作台只画紧凑短卡，完整底稿进右侧抽屉；
+	// 外层队列行 + J/K 选中高亮（mention-<id>）保持原样。
+	if m.Digest != nil {
+		a.cosWbMentionDigestRow(c, s, p, m)
+		return
+	}
 	key := "wb-mention-" + m.ID
 	row := cosWbRowBase(c, key, p)
 	if cosapprUI().wbSel == "mention-"+m.ID {
@@ -653,6 +659,19 @@ func (a *App) cosWbMentionRow(c *ui.Context, s *cosPanel, p *theme.Palette, m co
 			ui.Text(c, m.Text).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 				Margin(2, 0, 0, 0).Wrap()
 		}
+	})
+}
+
+// cosWbMentionDigestRow 财务日报提示提及的队列行：外框/选中沿用 cosWbRowBase，
+// 内容只画紧凑短卡（不铺整篇报告）；无 digest 的旧提及仍走 cosWbMentionRow 原文折叠。
+func (a *App) cosWbMentionDigestRow(c *ui.Context, s *cosPanel, p *theme.Palette, m cosMention) {
+	key := "wb-mention-" + m.ID
+	row := cosWbRowBase(c, key, p)
+	if cosapprUI().wbSel == "mention-"+m.ID {
+		row.Background(p.Primary.Alpha(0.08))
+	}
+	row.Children(func() {
+		a.cosFinanceDigestCardBody(c, s, p, cosFinanceDigestPanelKey(s, "finance-digest-wb-"+m.ID), m.Digest)
 	})
 }
 
@@ -897,6 +916,18 @@ func (a *App) cosWbFocusTodo(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 
 // cosWbFocusMention 逐条处理的提及大卡：全文 + 原生查看。
 func (a *App) cosWbFocusMention(c *ui.Context, s *cosPanel, p *theme.Palette, m cosMention) {
+	if m.Digest != nil {
+		ui.Column(c).FillWidth().Padding(16).Radius(radiusMd).Border(1, p.Border).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				g2Badge(c, "提及", p.MutedForeground, ui.Color{}, p.Border)
+				ui.Text(c, orDash(m.Sender)+" 在 "+orDash(m.Channel)+" @了你").FontSize(textSm).FontWeight(600).
+					TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+				ui.Text(c, cosalertsTime(m.CreatedAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			})
+			a.cosFinanceDigestCardBody(c, s, p, cosFinanceDigestPanelKey(s, "finance-digest-focus-"+m.ID), m.Digest)
+		})
+		return
+	}
 	ui.Column(c).FillWidth().Padding(16).Radius(radiusMd).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			g2Badge(c, "提及", p.MutedForeground, ui.Color{}, p.Border)
