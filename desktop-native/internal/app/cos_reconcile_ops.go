@@ -766,7 +766,7 @@ func (a *App) cosReconClaimsMore(s *cosPanel) {
 	if st.claimBusy != "" || st.claims == nil || st.claimMoreEnded {
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	st.claimBusy = "more"
 	off := st.claimOffset
 	go func() {
