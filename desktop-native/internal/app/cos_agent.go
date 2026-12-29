@@ -620,9 +620,14 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				a.cosAskClose()
 			})
 		})
-		if cs := cosCoachGet(); cs.enabled && s.client != nil && cs.tenant == s.client.tenant {
+		if cs := cosCoachGet(); s.client != nil && ((cs.enabled && cs.tenant == s.client.tenant) || (s.client.platform && cs.err != "")) {
 			coachLine := "教练模式已开启：顶部教练条可点「去这一步」或「问教练」。"
+			coachColor := p.Primary
 			switch {
+			case s.client.platform && cs.err != "":
+				// 平台管理员没有租户岗位课程：明确说明原因，不再静默无反应。
+				coachLine = cs.err
+				coachColor = p.Destructive
 			case cs.loading:
 				coachLine = "教练模式：正在加载你的课程…"
 			case cs.err != "":
@@ -635,7 +640,7 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					coachLine = "教练模式：当前角色的 P0 课程已完成。"
 				}
 			}
-			ui.Text(c, coachLine).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).Margin(0, 12, 2, 12).Wrap()
+			ui.Text(c, coachLine).FontSize(textXs).LineHeight(lhXs).TextColor(coachColor).Margin(0, 12, 2, 12).Wrap()
 		}
 		if st.err != "" {
 			cosErrLine(c, p, st.err)

@@ -78,3 +78,11 @@ func TestCosCoachSectionNames(t *testing.T) {
 		}
 	}
 }
+
+func TestCosCoachPlatformNoticeExplainsTenantOnly(t *testing.T) {
+	for _, want := range []string{"平台管理员", "租户账号", "运营/财务/所有者"} {
+		if !strings.Contains(cosCoachPlatformNotice, want) {
+			t.Fatalf("platform notice must explain account requirement %q: %q", want, cosCoachPlatformNotice)
+		}
+	}
+}
