@@ -93,12 +93,15 @@ type cosOrderLifecycle struct {
 	Nodes             []cosLifecycleNode  `json:"nodes"`
 	Alerts            []cosLifecycleAlert `json:"alerts"`
 	Breakpoint        *struct {
-		Rule       string `json:"rule"`
-		NodeLabel  string `json:"node_label"`
-		Severity   string `json:"severity"`
-		Reason     string `json:"reason"`
-		Owner      string `json:"owner"`
-		NextAction string `json:"next_action"`
+		Rule            string `json:"rule"`
+		NodeLabel       string `json:"node_label"`
+		Severity        string `json:"severity"`
+		Reason          string `json:"reason"`
+		Owner           string `json:"owner"`
+		NextAction      string `json:"next_action"`
+		CurrentStep     string `json:"current_step"`
+		CurrentStepName string `json:"current_step_name"`
+		WorkflowStatus  string `json:"workflow_status"`
 	} `json:"breakpoint"`
 }
 
@@ -998,14 +1001,51 @@ func (a *App) cosOrderRowView(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 				return
 			}
 			if st.detail != nil {
-				a.cosOrderLifecycleView(c, s, p, st.detail, st.detailObj)
+				a.cosOrderLifecycleView(c, s, p, st.detail, st.detailObj, "ord")
 			}
 		})
 	}
 }
 
-// cosOrderLifecycleView 单笔生命周期：当前节点/路径/建议动作/断点/节点时间线/命中告警。
-func (a *App) cosOrderLifecycleView(c *ui.Context, s *cosPanel, p *theme.Palette, lc *cosOrderLifecycle, obj map[string]any) {
+// cosLifecycleActionRedundant 推荐动作与断点的下一步是同一件事时不再重复显示：
+// 后端 recommended_action 常是「责任人：<next_action>」。
+func cosLifecycleActionRedundant(rec, next string) bool {
+	r := strings.Join(strings.Fields(strings.TrimSpace(rec)), " ")
+	n := strings.Join(strings.Fields(strings.TrimSpace(next)), " ")
+	if r == "" || n == "" {
+		return false
+	}
+	return r == n || strings.HasSuffix(r, n) || strings.HasSuffix(n, r)
+}
+
+// cosLifecycleSelfOwned 断点责任人是否就是当前登录账号（只用于说明“归你处理”，不推断权限）。
+func cosLifecycleSelfOwned(owner, self string) bool {
+	owner, self = strings.TrimSpace(owner), strings.TrimSpace(self)
+	if owner == "" || self == "" {
+		return false
+	}
+	return len(cosAlertMentionTargets(owner, self)) == 0
+}
+
+// cosLifecycleBreakpointTitle 断点标题：归当前账号处理时直说，否则给出责任人。
+func cosLifecycleBreakpointTitle(rule, owner, self string) string {
+	r := strings.TrimSpace(rule)
+	if r == "" {
+		r = "异常"
+	}
+	if cosLifecycleSelfOwned(owner, self) {
+		return "归你处理 · " + r
+	}
+	if o := strings.TrimSpace(owner); o != "" {
+		return "卡点 " + r + " · 责任 " + o
+	}
+	return "卡点 " + r
+}
+
+// cosOrderLifecycleView 单笔生命周期：先给「卡在哪 + 怎么处理」，规则命中/节点时间线
+// 默认收起，不再把同一段说明重复铺三遍；「照这单再下一单」收成底部次要入口。
+// scope 区分同一单出现在不同容器（订单列表行 ord / 只读弹层 due）时的状态 key。
+func (a *App) cosOrderLifecycleView(c *ui.Context, s *cosPanel, p *theme.Palette, lc *cosOrderLifecycle, obj map[string]any, scope string) {
 	// 单号行（创始人 2026-12-28「显示单号」+「想复制单号粘贴到对话，复制不了」）：
 	// 文本 Selectable（可拖选）+ 挨着放小复制钮（同抽屉消息复制 ghostIcon+
 	// WriteClipboard，点一下进剪贴板）；父单号同款。缺父单号不显示不编。
@@ -1031,48 +1071,135 @@ func (a *App) cosOrderLifecycleView(c *ui.Context, s *cosPanel, p *theme.Palette
 	if lc.SyncAbnormal {
 		ui.Text(c, "同步异常（源端状态待核）").FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0)
 	}
-	if lc.Breakpoint != nil && strings.TrimSpace(lc.Breakpoint.Reason) != "" {
-		ui.Text(c, fmt.Sprintf("断点 %s · 责任 %s：%s", orDash(lc.Breakpoint.Rule), orDash(lc.Breakpoint.Owner), lc.Breakpoint.Reason)).
-			FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
-		if na := strings.TrimSpace(lc.Breakpoint.NextAction); na != "" {
-			ui.Text(c, "下一步："+na).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+	bp := lc.Breakpoint
+	var reason, next string
+	if bp != nil {
+		reason = strings.TrimSpace(bp.Reason)
+		next = strings.TrimSpace(bp.NextAction)
+	}
+	rec := strings.TrimSpace(lc.RecommendedAction)
+	self := cosAlertMentionSelfName(s)
+	hasBP := bp != nil && (reason != "" || next != "" || strings.TrimSpace(bp.Rule) != "" || strings.TrimSpace(bp.Owner) != "")
+	if hasBP {
+		// 卡点块：谁负责 + 卡在哪 + 怎么处理，各说一次。
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			if strings.TrimSpace(bp.Severity) != "" {
+				cosStatusPill(c, p, cosOMFocusSeverityLabel(bp.Severity))
+			}
+			ui.Text(c, cosLifecycleBreakpointTitle(bp.Rule, bp.Owner, self)).FontSize(textSm).FontWeight(600).
+				TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+		})
+		if reason != "" {
+			ui.Text(c, reason).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
+		switch {
+		case next != "":
+			ui.Text(c, "怎么处理："+next).FontSize(textSm).TextColor(p.Foreground).FontWeight(500).
+				Margin(4, 0, 0, 0).Wrap()
+			if rec != "" && !cosLifecycleActionRedundant(rec, next) {
+				ui.Text(c, "补充建议："+rec).FontSize(textXs).TextColor(p.MutedForeground).
+					Margin(2, 0, 0, 0).Wrap()
+			}
+		case rec != "":
+			ui.Text(c, "怎么处理："+rec).FontSize(textSm).TextColor(p.Foreground).FontWeight(500).
+				Margin(4, 0, 0, 0).Wrap()
+		}
+		// 有进行中的流程实例时给出当前步骤和入口：真正的人工推进（如 R10「已确认拆批/补发」）
+		// 在流程看板里人点确认；本详情卡只读，不代点。
+		if step := strings.TrimSpace(bp.CurrentStepName); step != "" && strings.EqualFold(strings.TrimSpace(bp.WorkflowStatus), "in_progress") {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+				ui.Text(c, "当前步骤："+step).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+				jb := ui.ButtonBase(c.Key(s.key("ord-life-board-" + scope + "-" + lc.ExternalID))).Shrink(0).Label("去流程看板处理 ›")
+				jb.Children(func() {
+					ui.Text(c, "去流程看板处理 ›").FontSize(textXs).TextColor(p.Primary)
+				})
+				if jb.Clicked() {
+					// 从只读弹层点去流程看板时先关弹层，避免之后回到订单页又弹出旧详情。
+					if st := cosOrdersDueDetailSt; st != nil && st.open {
+						a.cosOrdersDueDetailClose()
+					}
+					if cosAskRuleJump(bp.Rule) == cosSecBoard {
+						a.cosboardOpenRule(s, bp.Rule)
+					} else {
+						a.cosEnterSection(s, cosSecBoard)
+					}
+				}
+			})
+		}
+	} else if rec != "" {
+		ui.Text(c, "建议动作："+rec).FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
 	}
-	if s := strings.TrimSpace(lc.RecommendedAction); s != "" {
-		ui.Text(c, "建议动作："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-	}
+	// 过程与规则命中默认收起：上面已经给过卡点原因和怎么处理，这里保留完整证据与时间线。
+	var foldLines []string
 	if len(lc.Alerts) > 0 {
+		foldLines = append(foldLines, "规则命中")
 		for _, al := range lc.Alerts {
-			ui.Text(c, fmt.Sprintf("命中 %s（%s）%s", orDash(al.Rule), orDash(al.Verdict), orDash(al.Note))).
-				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			parts := make([]string, 0, 5)
+			if r := strings.TrimSpace(al.Rule); r != "" {
+				parts = append(parts, r)
+			}
+			if v := strings.TrimSpace(cosHumanOrderMonitorText(al.Verdict)); v != "" {
+				parts = append(parts, v)
+			}
+			if n := strings.TrimSpace(cosHumanOrderMonitorText(al.Note)); n != "" {
+				parts = append(parts, n)
+			}
+			if ow := strings.TrimSpace(al.Owner); ow != "" {
+				parts = append(parts, "负责人 "+ow)
+			}
+			if len(parts) > 0 {
+				foldLines = append(foldLines, "• "+strings.Join(parts, " · "))
+			}
 		}
 	}
 	if len(lc.Nodes) > 0 {
-		var parts []string
+		foldLines = append(foldLines, "节点")
 		for _, n := range lc.Nodes {
-			mark := ""
-			switch n.State {
-			case "done":
+			mark := "·"
+			switch strings.ToLower(strings.TrimSpace(n.State)) {
+			case "done", "completed", "ok":
 				mark = "✓"
-			case "warn":
+			case "warn", "warning":
 				mark = "⚠"
 			}
-			t := n.Label
-			if mark != "" {
-				t = mark + " " + t
+			label := strings.TrimSpace(n.Label)
+			if label == "" {
+				label = cosOMNodeLabel(n.Node)
 			}
-			if n.EnteredAt != "" {
-				t += "（" + n.EnteredAt + "）"
+			line := "  " + mark + " " + orDash(label)
+			state := cosOMNodeStateLabel(n.State)
+			if strings.EqualFold(strings.TrimSpace(n.State), "current") {
+				state = "当前"
 			}
-			parts = append(parts, t)
+			if state != "" {
+				line += " · " + state
+			}
+			if r := strings.TrimSpace(n.Rule); r != "" {
+				line += " · 规则 " + r
+			}
+			if ts := strings.TrimSpace(n.EnteredAt); ts != "" {
+				line += " · " + cosalertsTime(ts)
+			}
+			foldLines = append(foldLines, line)
 		}
-		ui.Text(c, "节点："+strings.Join(parts, " → ")).FontSize(textXs).TextColor(p.MutedForeground).
-			Margin(2, 0, 0, 0).Wrap()
 	}
-	// 「照这单再下一单」（创始人 2026-12-28）：从对象字段带出 客户/商品/数量/交货/收货人
-	// /电话/地址 → 拼成与 Web 控制台「生成下单语句」同一格式的句子 → 人点确认 → 直接
-	// 发到 #上线·下单（fulfillment）频道（与 Web 表单「发送」同一个接口，不跳 Web）。
-	// 也可只复制；缺对象字段不画（不编）。
+	if len(foldLines) > 0 {
+		label := "查看过程与规则明细"
+		meta := make([]string, 0, 2)
+		if len(lc.Nodes) > 0 {
+			meta = append(meta, fmt.Sprintf("节点 %d 个", len(lc.Nodes)))
+		}
+		if len(lc.Alerts) > 0 {
+			meta = append(meta, fmt.Sprintf("规则命中 %d 条", len(lc.Alerts)))
+		}
+		if len(meta) > 0 {
+			label += "（" + strings.Join(meta, " · ") + "）"
+		}
+		cosOMFold(c, p, "life-"+scope+"-"+lc.ExternalID, label, "收起过程与规则明细", strings.Join(foldLines, "\n"))
+	}
+	// 「照这单再下一单」（创始人 2026-12-28 的能力保留）：给这单再开一张新单，不是处理
+	// 当前卡点的动作。收到详情底部，默认只留一行次要入口；点了才展开下单语句/复制/确认发送。
+	// 缺对象字段不画（不编）。
 	if len(obj) > 0 {
 		cust := cosStrField(obj, "customer_name")
 		if cust == "" {
@@ -1088,37 +1215,41 @@ func (a *App) cosOrderLifecycleView(c *ui.Context, s *cosPanel, p *theme.Palette
 		}
 		sent := cosReorderSentence(cust, goods, cosQuantityText(obj["quantity"]), date,
 			cosStrField(obj, "receiver_name"), cosStrField(obj, "receiver_phone"), cosStrField(obj, "dropoff_address"))
-		key := "reorder-" + lc.ExternalID
+		key := "reorder-" + scope + "-" + lc.ExternalID
 		if !cosapprUI().expanded[key] {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
-				rb := ui.PrimaryButton(c, "照这单再下一单（发到 #上线·下单）").Key(s.key("ord-reorder-" + lc.ExternalID))
-				rb.Shrink(0)
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(8, 0, 0, 0).Children(func() {
+				rb := ui.ButtonBase(c.Key(s.key("ord-reorder-" + scope + "-" + lc.ExternalID))).Shrink(0).Label("照这单再下一单 ›")
+				rb.Children(func() {
+					ui.Text(c, "照这单再下一单 ›").FontSize(textXs).TextColor(p.MutedForeground)
+				})
 				if rb.Clicked() {
 					cosapprUI().expanded[key] = true
 				}
-				cp := ui.ButtonBase(c.Key(s.key("ord-reorder-copy-" + lc.ExternalID))).Shrink(0).Label("复制")
-				cp.Children(func() { ui.Text(c, "复制").FontSize(textXs).TextColor(p.MutedForeground) })
-				if cp.Clicked() {
-					c.WriteClipboard(sent)
-					a.cosMutateState(s, func() { s.note = "已复制下单语句" })
-				}
 			})
-			ui.Text(c, sent).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
 		} else {
-			ui.Text(c, "将发送到 #上线·下单（发送人=当前登录账号；发送后仍要人在 waylink 录单）：").
-				FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
-			ui.Text(c, sent).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-				ok := ui.PrimaryButton(c, "确认发送").Key(s.key("ord-reorder-ok-" + lc.ExternalID))
-				ok.Shrink(0)
-				if ok.Clicked() {
-					a.cosOrderReorderSend(s, lc.ExternalID, sent)
-				}
-				cc := ui.ButtonBase(c.Key(s.key("ord-reorder-cancel-" + lc.ExternalID))).Shrink(0).Label("取消")
-				cc.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
-				if cc.Clicked() {
-					delete(cosapprUI().expanded, key)
-				}
+			ui.Column(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
+				ui.Text(c, "照这单再下一单（发到 #上线·下单）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
+				ui.Text(c, "发送人=当前登录账号；发送后仍要人在 waylink 录单：").
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				ui.Text(c, sent).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+					ok := ui.PrimaryButton(c, "确认发送").Key(s.key("ord-reorder-ok-" + scope + "-" + lc.ExternalID))
+					ok.Shrink(0)
+					if ok.Clicked() {
+						a.cosOrderReorderSend(s, scope, lc.ExternalID, sent)
+					}
+					cp := ui.ButtonBase(c.Key(s.key("ord-reorder-copy-" + scope + "-" + lc.ExternalID))).Shrink(0).Label("复制")
+					cp.Children(func() { ui.Text(c, "复制").FontSize(textXs).TextColor(p.MutedForeground) })
+					if cp.Clicked() {
+						c.WriteClipboard(sent)
+						a.cosMutateState(s, func() { s.note = "已复制下单语句" })
+					}
+					cc := ui.ButtonBase(c.Key(s.key("ord-reorder-cancel-" + scope + "-" + lc.ExternalID))).Shrink(0).Label("取消")
+					cc.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
+					if cc.Clicked() {
+						delete(cosapprUI().expanded, key)
+					}
+				})
 			})
 		}
 	}
@@ -1128,9 +1259,9 @@ func (a *App) cosOrderLifecycleView(c *ui.Context, s *cosPanel, p *theme.Palette
 // 与控制台「盛包下单 → 生成下单语句 → 发送」同一个接口（POST /slack/channels/{slug}/messages），
 // 客户端里一步到位不用跳 Web。人点「确认发送」才发；发送人=当前登录租户账号
 // （平台管理员在 RLS 下只读→ 500，会显示人话提示：换租户账号登录）。
-func (a *App) cosOrderReorderSend(s *cosPanel, id, sent string) {
+func (a *App) cosOrderReorderSend(s *cosPanel, scope, id, sent string) {
 	client := s.client
-	key := "reorder-" + id
+	key := "reorder-" + scope + "-" + id
 	go func() {
 		err := client.cosBoardPostMessage("fulfillment", sent)
 		a.cosMutateState(s, func() {

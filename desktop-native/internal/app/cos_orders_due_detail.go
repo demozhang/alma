@@ -170,7 +170,7 @@ func (a *App) cosOrdersDueDetailOverlay(c *ui.Context, s *cosPanel, p *theme.Pal
 					case st.lc != nil:
 						ui.Scroll(c).FillWidth().MaxHeight(560).Children(func() {
 							// obj=nil：只展示只读生命周期，不触发「照这单再下一单」。
-							a.cosOrderLifecycleView(c, s, p, st.lc, nil)
+							a.cosOrderLifecycleView(c, s, p, st.lc, nil, "due")
 						})
 					}
 				})
