@@ -573,7 +573,7 @@ func (a *App) cosAutomationRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette
 			ui.Text(c, strings.Join(parts, " · ")).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
 			raw := map[string]any{"condition": r.Condition, "rate_limit": r.RateLimit, "output": r.Output}
-			cosHumanTechFoldWithLabel(c, p, "auto-raw-"+r.ID, "查看技术详情（JSON）", cosHumanJSON(raw))
+			cosHumanTechFoldWithLabel(c, p, "auto-raw-"+r.ID, "查看技术详情", cosHumanJSON(raw))
 		}
 		if canWrite {
 			if st.confirm == "delete:"+r.ID {

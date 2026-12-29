@@ -289,7 +289,7 @@ func cosSourceAuthText(a cosDataSourceAuth) string {
 	}
 	out := "认证：失败"
 	if d := strings.TrimSpace(a.Detail); d != "" {
-		if s, _ := cosHumanDetailSummary(d); s != "" {
+		if s, _ := cosHumanSourceSummary(d); s != "" && s != "详情见技术详情" {
 			out += "（" + s + "）"
 		}
 	}
@@ -504,7 +504,7 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			if icon == "" {
 				icon = "🧩"
 			}
-			ui.Text(c, icon+" "+strings.TrimSpace(pl.Name+" · "+pl.ID)).FontSize(textSm).FontWeight(600).
+			ui.Text(c, icon+" "+cosHumanSourcePluginName(pl.ID, pl.Name)).FontSize(textSm).FontWeight(600).
 				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if strings.EqualFold(pl.Status, "active") {
 				g2Badge(c, "启用", cosIndGreen(p), ui.Color{}, p.Border)
@@ -529,7 +529,12 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			}
 		})
 		if desc := strings.TrimSpace(pl.Description); desc != "" {
-			ui.Text(c, desc).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			if ds, fold := cosHumanSourceSummary(desc); ds != "" {
+				ui.Text(c, ds).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+				if fold {
+					cosHumanTechFoldWithLabel(c, p, "source-desc-"+pl.ID, "查看技术详情", desc)
+				}
+			}
 		}
 		// 摘要行：类型 / 更新时间 / 自动同步 / 新鲜窗口。
 		meta := make([]string, 0, 4)
@@ -560,7 +565,7 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			}
 			ui.Text(c, auth).FontSize(textXs).TextColor(authInk).Margin(3, 0, 0, 0).Wrap()
 			if d := strings.TrimSpace(ps.Status.Auth.Detail); d != "" {
-				if _, fold := cosHumanDetailSummary(d); fold {
+				if _, fold := cosHumanSourceSummary(d); fold {
 					cosHumanTechFoldWithLabel(c, p, "source-auth-"+pl.ID, "查看技术详情", d)
 				}
 			}
@@ -581,7 +586,7 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			ui.Text(c, fmt.Sprintf("对象同步状态 · %d 项", len(ps.Sync.Objects))).FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(8, 0, 2, 0)
 			if reason := strings.TrimSpace(ps.Sync.LastIncompleteReason); reason != "" {
-				s, fold := cosHumanDetailSummary(reason)
+				s, fold := cosHumanSourceSummary(reason)
 				ui.Text(c, "最近一次不完整原因："+s).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
 				if fold {
 					cosHumanTechFoldWithLabel(c, p, "source-last-inc-"+pl.ID, "查看技术详情", reason)
@@ -603,7 +608,7 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					}
 				})
 				if r := strings.TrimSpace(ob.IncompleteReason); r != "" {
-					s, fold := cosHumanDetailSummary(r)
+					s, fold := cosHumanSourceSummary(r)
 					ui.Text(c, "　原因："+s).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(1, 0, 0, 0).Wrap()
 					if fold {
 						cosHumanTechFoldWithLabel(c, p, fmt.Sprintf("source-obj-inc-%s-%d", pl.ID, oi), "查看技术详情", r)
@@ -628,7 +633,7 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 						TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 				})
 				if r := strings.TrimSpace(b.IncompleteReason); r != "" {
-					s, fold := cosHumanDetailSummary(r)
+					s, fold := cosHumanSourceSummary(r)
 					ui.Text(c, "　不完整原因："+s).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(1, 0, 0, 0).Wrap()
 					if fold {
 						cosHumanTechFoldWithLabel(c, p, fmt.Sprintf("source-batch-inc-%s-%d", pl.ID, bi), "查看技术详情", r)
@@ -636,6 +641,8 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				}
 			}
 		}
+		// 原始插件清单/ID 只放默认收起的技术详情。
+		cosHumanTechFoldWithLabel(c, p, "source-plugin-raw-"+pl.ID, "查看技术详情", cosHumanJSON(pl))
 	})
 }
 
@@ -681,7 +688,13 @@ func (a *App) cosSourceHealthSection(c *ui.Context, p *theme.Palette, d *cosSour
 		})
 	}
 	if len(h.Notes) > 0 {
-		ui.Text(c, strings.Join(h.Notes, "；")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 2, 0).Wrap()
+		rawNotes := strings.Join(h.Notes, "；")
+		if ns, fold := cosHumanSourceSummary(rawNotes); ns != "" {
+			ui.Text(c, ns).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 2, 0).Wrap()
+			if fold {
+				cosHumanTechFoldWithLabel(c, p, "source-health-notes", "查看技术详情", rawNotes)
+			}
+		}
 	}
 }
 

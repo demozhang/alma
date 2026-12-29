@@ -189,6 +189,23 @@ var cosHumanTermDict = map[string]string{
 	"deleted":                 "已删除",
 	"approved":                "已批准",
 	"manual_edit":             "人工修改",
+	// 订单监控/学习闭环/决策账/专有智能账（第二批 B2-B1）
+	"low_battery":            "电量低",
+	"task_delay":             "任务延误",
+	"EXCEPTION":              "异常",
+	"MANUAL_SIGN_SKIP":       "人工跳过签收",
+	"MANUAL_SIGN":            "人工签收",
+	"PRESALE":                "预售",
+	"IN_PROGRESS":            "进行中",
+	"ERROR":                  "错误",
+	"low_medium":             "中低",
+	"warn":                   "警告",
+	"warning":                "警告",
+	"error":                  "严重",
+	"factory_direct":         "工厂直发",
+	"execution_verification": "执行核验",
+	"langbot":                "聊天机器人",
+	"shengbao_cleanup":       "盛包清理",
 	// 数据源/连接器/能力/自动化（第二批 B1）
 	"customer":   "客户",
 	"vehicle":    "车辆",
@@ -499,6 +516,47 @@ var cosHumanKeyDict = map[string]string{
 	"profile":                   "配置详情",
 	"categories":                "分类",
 	"events":                    "事件",
+	// 订单监控/学习闭环/决策账/专有智能账（第二批 B2-B1）
+	"decision_id":       "决策编号",
+	"case_id":           "案例编号",
+	"source_kind":       "来源类型",
+	"agent":             "执行账号",
+	"outcome_status":    "结果状态",
+	"outcome":           "结果",
+	"outcome_data":      "结果回写",
+	"quality":           "质量",
+	"passed":            "是否通过",
+	"score":             "评分",
+	"completeness":      "留痕完整度",
+	"elements":          "留痕要素",
+	"missing":           "缺失项",
+	"writeback_count":   "回写次数",
+	"duration_seconds":  "完成时长（秒）",
+	"evidence_ref":      "证据引用",
+	"object_ref":        "关联对象",
+	"severity":          "严重程度",
+	"current_step":      "当前步骤",
+	"stage_name":        "阶段",
+	"entity":            "对象类型",
+	"entity_id":         "对象编号",
+	"op":                "动作",
+	"source_system":     "来源系统",
+	"storage":           "存储位置",
+	"primary_key":       "主键",
+	"business_key":      "业务键",
+	"decision_link":     "决策关联",
+	"available_fields":  "可用字段",
+	"missing_fields":    "缺失字段",
+	"tenant_count":      "本租户数量",
+	"decision_id_rules": "决策编号规则",
+	"dedupe_rules":      "去重规则",
+	"schema_version":    "结构版本",
+	"delivery_date":     "业务日期",
+	"sign_status":       "签收状态",
+	"rule":              "规则",
+	"verdict":           "结论",
+	"node":              "节点",
+	"label_short":       "简称",
 	// 规则字段/工作流/开通向导/可观测总览（第二批 B2-A）
 	"fulfillment_status":     "履约状态",
 	"row_state":              "行状态",
@@ -620,6 +678,11 @@ var cosHumanRuleTokenDict = map[string]string{
 	"parent_order_no":       "父订单号",
 	"last_sync_at":          "最近同步时间",
 	"data_fresh":            "数据是否新鲜",
+	"external_id":           "外部单号",
+	"delivery_date":         "业务日期",
+	"sign_status":           "签收状态",
+	"danger":                "风险",
+	"severity":              "严重程度",
 }
 
 var cosHumanFlowDict = map[string]string{
@@ -1886,7 +1949,7 @@ func cosHumanConnectorSetupItemLabel(item string) string {
 	}
 	switch strings.ToLower(s) {
 	case "base_url":
-		return "基础地址"
+		return "接口地址"
 	case "env", "environment":
 		return "服务端环境变量"
 	case "token", "access_token", "secret":
@@ -3213,21 +3276,727 @@ func cosHumanOpsText(raw, model string) string {
 	return strings.TrimSpace(t)
 }
 
-// ---- 技术详情折叠区（默认收起；点「查看技术详情（JSON）」展开） ----
+// ---- 第二批 B2-B1：数据源/连接器/订单监控/学习闭环/决策账/专有智能账 ----
+
+var cosHumanLangBotRe = regexp.MustCompile(`(?i)\blangbot\b`)
+var cosHumanWebhookRe = regexp.MustCompile(`(?i)\bwebhook\b`)
+var cosHumanShadowRe = regexp.MustCompile(`(?i)\bshadow\b`)
+var cosHumanEnforceRe = regexp.MustCompile(`(?i)\benforce\b`)
+var cosHumanShadowSwitchRe = regexp.MustCompile(`\s*[，,；;…~\-]*\s*(?:切|切换至|切换为|切成|切到|->|→)\s*强制拦截`)
+var cosHumanOrderTagRe = regexp.MustCompile(`\[(?:WLZT|WL)\]`)
+var cosHumanSlashCodeRe = regexp.MustCompile(`\b[A-Z][A-Z0-9_]*(?:/[A-Z][A-Z0-9_]*)+\b`)
+var cosHumanLowerSeverityRe = regexp.MustCompile(`\b(?:low_medium|warning|warn|high|medium|low|error|critical|info)\b`)
+var cosHumanKVAsciiRe = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_]*)=([^\s·,，;；]+)`)
+var cosHumanKVHanRe = regexp.MustCompile(`([\p{Han}]+)=([^\s·,，;；]+)`)
+var cosHumanDottedWordRe = regexp.MustCompile(`\b[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+\b`)
+var cosHumanUSRIDRe = regexp.MustCompile(`\bUSR-[A-Za-z0-9]+\b`)
+
+var cosHumanLowerSeverityDict = map[string]string{
+	"low_medium": "中低",
+	"low":        "低",
+	"medium":     "中",
+	"high":       "高",
+	"warn":       "警告",
+	"warning":    "警告",
+	"error":      "严重",
+	"critical":   "紧急",
+	"info":       "提示",
+}
+
+// cosHumanSourcePluginName 插件 ID → 中文业务名（原 ID 只放技术详情）。
+func cosHumanSourcePluginName(id, name string) string {
+	pid := strings.ToLower(strings.TrimSpace(id))
+	switch pid {
+	case "aichat":
+		return "AI 对话插件"
+	case "shengbao-waylink":
+		return "盛包 WayLink 同步"
+	case "langbot":
+		return "聊天机器人"
+	}
+	n := cosHumanSourceMixedText(name)
+	if n != "" && cosHumanHasHan(n) {
+		return n
+	}
+	return "其他插件"
+}
+
+// cosHumanSourceMixedText 数据源/连接器说明里的中英混排 → 中文白话（原文留给技术详情）。
+func cosHumanSourceMixedText(raw string) string {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return ""
+	}
+	t = strings.NewReplacer(
+		"shengbao-waylink", "盛包 WayLink 同步",
+		"aichat", "AI 对话插件",
+		"PACKAGING_BASE_URL", "包装服务接口地址",
+		"PACKAGING_TIMEOUT_SECONDS", "包装服务超时秒数",
+		"base_url", "接口地址",
+		"Work Ledger", "工作账本",
+		"work ledger", "工作账本",
+		"work-ledger", "工作账本",
+	).Replace(t)
+	t = cosHumanLangBotRe.ReplaceAllString(t, "聊天机器人")
+	t = cosHumanWebhookRe.ReplaceAllString(t, "回调通知")
+	t = cosHumanShadowRe.ReplaceAllString(t, "影子运行")
+	t = cosHumanEnforceRe.ReplaceAllString(t, "强制拦截")
+	t = strings.ReplaceAll(t, "影子运行 对账", "影子对账")
+	t = strings.ReplaceAll(t, "影子运行对账", "影子对账")
+	t = cosHumanShadowSwitchRe.ReplaceAllString(t, "后切换为强制拦截")
+	t = cosHumanLabelText(t)
+	return strings.TrimSpace(t)
+}
+
+// cosHumanSourceSummary 说明文字的中文主文案摘要；有技术原文/混排时 fold=true（原文放技术详情）。
+func cosHumanSourceSummary(raw string) (string, bool) {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return "", false
+	}
+	low := strings.ToLower(t)
+	if strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+		return cosHumanDetailSummary(t)
+	}
+	if strings.Contains(low, "http://") || strings.Contains(low, "https://") {
+		return cosHumanDetailSummary(t)
+	}
+	tr := strings.TrimSpace(cosHumanSourceMixedText(t))
+	if tr != "" && tr != t && cosHumanHasHan(tr) {
+		return tr, true
+	}
+	if tr != "" && tr != t && !cosHumanHasHan(tr) {
+		return cosHumanDetailSummary(t)
+	}
+	return cosHumanDetailSummary(t)
+}
+
+// cosHumanWorkLedgerReasonText 工作账本灰度原因的人话中文（原值留给技术详情）。
+func cosHumanWorkLedgerReasonText(raw string) string {
+	t := strings.TrimSpace(cosHumanSourceMixedText(raw))
+	if t == "" {
+		return ""
+	}
+	return t
+}
+
+// cosHumanConnectorCardName 连接器卡片主标题（中文名；原连接器 ID 放技术详情）。
+func cosHumanConnectorCardName(id, name string) string {
+	n := strings.TrimSpace(cosHumanSourceMixedText(name))
+	if n != "" && cosHumanHasHan(n) {
+		return n
+	}
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "packaging-source":
+		return "包装客户源"
+	case "langbot":
+		return "聊天机器人"
+	}
+	return "连接器"
+}
+
+// cosHumanOperatorLabel 操作人/执行账号显示：可读成员名，否则把 USR 编号弱化成「操作人编号…」。
+func cosHumanOperatorLabel(id string) string {
+	s := strings.TrimSpace(id)
+	if s == "" {
+		return ""
+	}
+	if it, ok := cosMemberCache.items[s]; ok {
+		if n := strings.TrimSpace(it.DisplayName); n != "" {
+			return n
+		}
+		if e := strings.TrimSpace(it.Email); e != "" {
+			return e
+		}
+	}
+	switch strings.ToLower(s) {
+	case "bot":
+		return "自动任务"
+	case "system":
+		return "系统"
+	case "console":
+		return "控制台"
+	case "owner":
+		return "所有者"
+	case "ops", "operations":
+		return "运营"
+	case "viewer":
+		return "只读"
+	}
+	if strings.HasPrefix(strings.ToLower(s), "usr-") {
+		return "操作人编号…"
+	}
+	if strings.Contains(s, "@") && !strings.Contains(s, " ") {
+		return s
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if cosHumanIDLike(s) {
+		return s
+	}
+	return "其他人员"
+}
+
+// cosHumanDecisionActionDict 决策账/专有智能账点分动作 → 中文业务名（原值只放技术详情）。
+var cosHumanDecisionActionDict = map[string]string{
+	"shengbao.purge_objects":                     "清理盛包对象",
+	"shengbao.rule_settings":                     "审批规则设置",
+	"shengbao.business_action":                   "业务操作",
+	"shengbao.business_action.receivable_adjust": "补应收/改账",
+	"shengbao.business_action.external_followup": "对外发送/跟进",
+	"rule_set.change":                            "规则集变更",
+	"reconcile.backfill_missing":                 "补漏补账",
+	"decision.outcome.recorded":                  "决策结果回写",
+	"decision.outcome":                           "决策结果回写",
+	"platform.capability.invoke":                 "能力/工具调用",
+	"platform.reconcile.backfill_missing":        "平台补漏补账",
+	"platform.group_swap":                        "整组换车",
+	"platform.align_day":                         "对账对齐",
+	"platform.plan_tune":                         "计划调整",
+	"platform.retire_vehicle":                    "车辆退役",
+	"platform.change_vehicle":                    "车辆变更",
+	"slack.workflows.update":                     "工作流程变更",
+	"workflow.custom":                            "自定义流程",
+	"workflow.reconcile":                         "对账流程",
+}
+
+var cosHumanCapabilityNameDict = map[string]string{
+	"shengbao.change_order_decide": "改交期决策能力",
+	"shengbao.purge_decide":        "清理判定能力",
+	"shengbao.change_order":        "改交期能力",
+}
+
+// cosHumanDecisionActionLabel 动作名中文业务名；未知点分动作给中文概述（不露英文 code）。
+func cosHumanDecisionActionLabel(action string) string {
+	s := strings.TrimSpace(action)
+	if s == "" {
+		return "业务操作"
+	}
+	if v, ok := cosHumanDecisionActionDict[s]; ok {
+		return v
+	}
+	low := strings.ToLower(s)
+	if v, ok := cosHumanDecisionActionDict[low]; ok {
+		return v
+	}
+	if strings.Contains(low, ".") {
+		switch {
+		case strings.HasPrefix(low, "shengbao."):
+			return "盛包业务操作"
+		case strings.HasPrefix(low, "platform."):
+			return "平台操作"
+		case strings.HasPrefix(low, "reconcile."):
+			return "对账处理"
+		case strings.HasPrefix(low, "rule_set."), strings.HasPrefix(low, "rules."):
+			return "规则变更"
+		case strings.HasPrefix(low, "decision."):
+			return "决策记录"
+		case strings.HasPrefix(low, "workflow."):
+			return "流程操作"
+		case strings.HasPrefix(low, "slack."):
+			return "协作变更"
+		}
+		return "业务动作"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "业务操作"
+}
+
+// cosHumanCapabilityName 能力标识 → 中文名（版本另显示；原标识放技术详情）。
+func cosHumanCapabilityName(name string) string {
+	s := strings.TrimSpace(name)
+	if s == "" {
+		return "决策能力"
+	}
+	if v, ok := cosHumanCapabilityNameDict[s]; ok {
+		return v
+	}
+	if v, ok := cosHumanCapabilityNameDict[strings.ToLower(s)]; ok {
+		return v
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "决策能力"
+}
+
+// cosHumanCapabilityStatusText 能力状态：优先用后端中文 status_label，否则中文映射。
+func cosHumanCapabilityStatusText(status, label string) string {
+	if l := strings.TrimSpace(label); l != "" && cosHumanHasHan(l) {
+		return l
+	}
+	return cosHumanCapabilityStatusLabel(status)
+}
+
+// cosHumanDecisionStatusLabel 决策结果状态中文（approved→已通过 等）。
+func cosHumanDecisionStatusLabel(status string) string {
+	s := strings.TrimSpace(status)
+	if s == "" {
+		return "无结果状态"
+	}
+	switch strings.ToLower(s) {
+	case "approved", "accepted":
+		return "已通过"
+	case "rejected":
+		return "已驳回"
+	case "pending":
+		return "待审批"
+	case "failed":
+		return "失败"
+	case "expired":
+		return "已过期"
+	case "cancelled", "canceled":
+		return "已取消"
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "其他状态"
+}
+
+// cosHumanExceptionLabel 异常类别/斜杠 code（EXCEPTION/MANUAL_SIGN_SKIP 等）→ 中文业务名。
+func cosHumanExceptionLabel(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	parts := strings.Split(s, "/")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if v, ok := cosHumanExceptionDict[p]; ok {
+			out = append(out, v)
+			continue
+		}
+		if v := cosHumanTerm(p); v != "" {
+			out = append(out, v)
+			continue
+		}
+		if cosHumanHasHan(p) {
+			out = append(out, p)
+			continue
+		}
+		out = append(out, "其他异常")
+	}
+	if len(out) == 0 {
+		return "其他异常"
+	}
+	return strings.Join(out, " · ")
+}
+
+var cosHumanExceptionDict = map[string]string{
+	"EXCEPTION":        "异常",
+	"MANUAL_SIGN_SKIP": "人工跳过签收",
+	"MANUAL_SIGN":      "人工签收",
+	"SIGN_SKIP":        "跳过签收",
+	"SIGN_TIMEOUT":     "签收超时",
+	"OVERDUE":          "超期",
+	"LOW_STOCK":        "库存不足",
+	"PRESALE":          "预售",
+	"DELAY":            "延误",
+	"TASK_DELAY":       "任务延误",
+	"LOW_BATTERY":      "电量低",
+	"WLZT":             "物流状态",
+	"WL":               "物流",
+}
+
+// cosHumanKVValueText k=v 里的值 → 中文（不露 USR/英文状态、执行核验等内部码）。
+func cosHumanKVValueText(key, v string) string {
+	s := strings.TrimSpace(v)
+	if s == "" {
+		return ""
+	}
+	if strings.HasPrefix(s, "USR-") {
+		return cosHumanOperatorLabel(s)
+	}
+	if strings.Contains(s, ".") && cosHumanDottedWordRe.MatchString(s) {
+		if v2, ok := cosHumanDecisionActionDict[s]; ok {
+			return v2
+		}
+		if v2, ok := cosHumanCapabilityNameDict[s]; ok {
+			return v2
+		}
+		if cosHumanHasHan(s) {
+			return s
+		}
+		return cosHumanDecisionActionLabel(s)
+	}
+	switch strings.ToLower(s) {
+	case "approved":
+		return "已通过"
+	case "rejected":
+		return "已驳回"
+	case "pending":
+		return "待审批"
+	case "failed":
+		return "失败"
+	case "execution_verification":
+		return "执行核验"
+	case "approval":
+		return "审批决策"
+	case "auto_dispatch":
+		return "非例行自动派车"
+	case "true":
+		return "是"
+	case "false":
+		return "否"
+	case "null", "<nil>", "nil":
+		return "暂无"
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if cosHumanHasHan(s) {
+		return cosHumanLabelText(s)
+	}
+	if cosHumanIDLike(s) {
+		return s
+	}
+	if strings.Contains(s, "/") {
+		return cosHumanExceptionLabel(s)
+	}
+	if strings.Contains(s, "_") || cosHumanUpperTokenRe.MatchString(s) {
+		return "详见技术详情"
+	}
+	return s
+}
+
+// cosHumanKVText 把文案里的 k=v 片段转成「中文标签：中文值」（不吐原始 key）。
+func cosHumanKVText(raw string) string {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return ""
+	}
+	conv := func(key, val string) (string, bool) {
+		lbl := cosHumanKeyLabel(key)
+		if lbl == "" {
+			lbl = cosHumanTerm(key)
+		}
+		v := cosHumanKVValueText(key, val)
+		if lbl != "" {
+			if v == "" {
+				return lbl, true
+			}
+			return lbl + "：" + v, true
+		}
+		if v != "" && cosHumanHasHan(v) {
+			return v, true
+		}
+		if v != "" && v != "详见技术详情" && cosHumanIDLike(v) {
+			return v, true
+		}
+		return "详见技术详情", true
+	}
+	t = cosHumanKVAsciiRe.ReplaceAllStringFunc(t, func(m string) string {
+		sub := cosHumanKVAsciiRe.FindStringSubmatch(m)
+		if len(sub) < 3 {
+			return m
+		}
+		out, _ := conv(sub[1], sub[2])
+		return out
+	})
+	t = cosHumanKVHanRe.ReplaceAllStringFunc(t, func(m string) string {
+		sub := cosHumanKVHanRe.FindStringSubmatch(m)
+		if len(sub) < 3 {
+			return m
+		}
+		v := cosHumanKVValueText(sub[1], sub[2])
+		if v == "" {
+			return sub[1]
+		}
+		return sub[1] + "：" + v
+	})
+	return t
+}
+
+// cosHumanOrderMonitorText 订单监控页面文案：去内部标记、异常类别/严重级/字段名/枚举全部中文。
+func cosHumanOrderMonitorText(raw string) string {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return ""
+	}
+	t = cosHumanOrderTagRe.ReplaceAllString(t, " ")
+	t = strings.NewReplacer(
+		"delivery_date/sign_status", "业务日期 / 签收状态",
+		"delivery_date", "业务日期",
+		"sign_status", "签收状态",
+		"low_medium", "中低",
+	).Replace(t)
+	t = cosHumanSlashCodeRe.ReplaceAllStringFunc(t, cosHumanExceptionLabel)
+	t = cosHumanKVText(t)
+	t = cosHumanLowerSeverityRe.ReplaceAllStringFunc(t, func(w string) string {
+		if v, ok := cosHumanLowerSeverityDict[w]; ok {
+			return v
+		}
+		return w
+	})
+	t = cosHumanUpperTokenRe.ReplaceAllStringFunc(t, func(tok string) string {
+		if cosHumanAllowedUpperRe.MatchString(tok) {
+			return tok
+		}
+		if v, ok := cosHumanTermDict[tok]; ok {
+			return v
+		}
+		if v, ok := cosHumanTermDict[strings.ToLower(tok)]; ok {
+			return v
+		}
+		if len(tok) >= 4 && strings.Contains(tok, "_") {
+			return "其他状态"
+		}
+		return tok
+	})
+	t = cosHumanSnakeTokenRe.ReplaceAllStringFunc(t, func(tok string) string {
+		if v := cosHumanTerm(tok); v != "" {
+			return v
+		}
+		if strings.Contains(tok, "_") {
+			return "其他状态"
+		}
+		return tok
+	})
+	t = cosHumanLabelText(t)
+	t = strings.Join(strings.Fields(t), " ")
+	return strings.TrimSpace(t)
+}
+
+// cosHumanDecisionText 决策账/专有智能账/学习闭环里的技术文案 → 中文业务语言（原值留给技术详情）。
+func cosHumanDecisionText(raw string) string {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return ""
+	}
+	t = strings.NewReplacer(
+		"shengbao-waylink", "盛包 WayLink 同步",
+		"aichat", "AI 对话插件",
+	).Replace(t)
+	t = cosHumanDottedWordRe.ReplaceAllStringFunc(t, func(tok string) string {
+		if v, ok := cosHumanDecisionActionDict[tok]; ok {
+			return v
+		}
+		if v, ok := cosHumanCapabilityNameDict[tok]; ok {
+			return v
+		}
+		return cosHumanDecisionActionLabel(tok)
+	})
+	t = cosHumanUSRIDRe.ReplaceAllStringFunc(t, cosHumanOperatorLabel)
+	t = regexp.MustCompile(`\bbot\b`).ReplaceAllString(t, "自动任务")
+	t = cosHumanSnakeTokenRe.ReplaceAllStringFunc(t, func(tok string) string {
+		if v := cosHumanTerm(tok); v != "" {
+			return v
+		}
+		if strings.Contains(tok, "_") {
+			return "其他事项"
+		}
+		return tok
+	})
+	t = cosHumanKVText(t)
+	t = cosHumanOrderMonitorText(t)
+	return strings.TrimSpace(t)
+}
+
+// cosHumanLedgerCompletenessText 留痕完整度：中文标签 + 解释（50% → 留痕完整度 50%（部分留痕））。
+func cosHumanLedgerCompletenessText(pct float64) string {
+	p := int(pct*100 + 0.5)
+	if p < 0 {
+		p = 0
+	}
+	if p > 100 {
+		p = 100
+	}
+	level := "留痕齐全"
+	switch {
+	case p <= 0:
+		level = "未见留痕"
+	case p < 50:
+		level = "留痕较少"
+	case p < 95:
+		level = "部分留痕"
+	}
+	return fmt.Sprintf("留痕完整度 %d%%（%s）", p, level)
+}
+
+// cosHumanLedgerMissingLabel 缺失要素 key → 中文名（不露 rationale/alternatives 等英文字段）。
+func cosHumanLedgerMissingLabel(key string) string {
+	k := strings.ToLower(strings.TrimSpace(key))
+	switch k {
+	case "context":
+		return "当时需求与资源状态"
+	case "rationale":
+		return "决策理由"
+	case "process":
+		return "执行过程"
+	case "outcome":
+		return "实际结果"
+	case "feedback":
+		return "人工处理与反馈"
+	case "alternatives":
+		return "替代方案"
+	case "cost_cents":
+		return "成本"
+	case "duration_seconds":
+		return "完成时长"
+	case "quality":
+		return "质量"
+	}
+	if v := cosHumanKeyLabel(k); v != "" {
+		return v
+	}
+	if cosHumanHasHan(key) {
+		return key
+	}
+	return "其他要素"
+}
+
+// cosHumanLedgerMissingText 缺失列表 → 中文顿号串。
+func cosHumanLedgerMissingText(missing []string) string {
+	parts := make([]string, 0, len(missing))
+	seen := map[string]bool{}
+	for _, m := range missing {
+		lbl := cosHumanLedgerMissingLabel(m)
+		if lbl == "" || seen[lbl] {
+			continue
+		}
+		seen[lbl] = true
+		parts = append(parts, lbl)
+	}
+	return strings.Join(parts, "、")
+}
+
+// cosHumanLedgerNoteText 决策账口径/说明文案中文化（excluded.expired_approvals 等字段不改写原文）。
+func cosHumanLedgerNoteText(raw string) string {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return ""
+	}
+	t = strings.NewReplacer(
+		"未回写为 null，不编造。", "未回写项留空，不编造数字。",
+		"null 不编造", "留空不编造",
+		"excluded.expired_approvals", "已排除的过期审批数",
+		"excluded.auto_dispatch_routine_runs", "已排除的例行派车空跑数",
+		"element_coverage", "六要素覆盖",
+		"outcome_writeback", "结果回写",
+		"decision_cases", "决策案例",
+		"decision.outcome.recorded", "决策结果回写",
+		"by_action", "按动作",
+		"by_source", "按来源",
+		"coverage_note", "口径说明",
+		"completeness", "留痕完整度",
+		"outcome_status", "结果状态",
+		"writeback_count", "回写次数",
+		"cost_cents", "成本",
+		"duration_seconds", "完成时长",
+		"exists", "存在",
+	).Replace(t)
+	t = regexp.MustCompile(`\bnull\b`).ReplaceAllString(t, "空值")
+	t = cosHumanDecisionText(t)
+	return strings.TrimSpace(t)
+}
+
+// cosHumanLearningScopeTitle 学习场景标题中文（场景 label 里的插件/动作 ID 不裸英文）。
+func cosHumanLearningScopeTitle(label string) string {
+	t := cosHumanDecisionText(label)
+	if t == "" {
+		return "学习场景"
+	}
+	return t
+}
+
+// cosHumanLearningFeatureValueText 学习特征值 → 中文业务值（8d+→8 天以上、factory_direct→工厂直发）。
+func cosHumanLearningFeatureValueText(key string, v any) string {
+	switch x := v.(type) {
+	case bool:
+		return cosHumanBool(x)
+	case string:
+		s := strings.TrimSpace(x)
+		if s == "" {
+			return "暂无"
+		}
+		switch strings.ToLower(key) {
+		case "delay_bucket":
+			if strings.HasSuffix(s, "d+") {
+				return strings.TrimSuffix(s, "d+") + " 天以上"
+			}
+			if strings.HasSuffix(s, "d") {
+				return strings.TrimSuffix(s, "d") + " 天"
+			}
+		}
+		if t := cosHumanTerm(s); t != "" {
+			return t
+		}
+		if v2, ok := cosHumanDecisionActionDict[s]; ok {
+			return v2
+		}
+		if cosHumanHasHan(s) {
+			return cosHumanLabelText(s)
+		}
+		if cosHumanIDLike(s) {
+			return s
+		}
+		return "详见技术详情"
+	}
+	if s := cosHumanDataText(v); s != "" && s != "暂无" {
+		return s
+	}
+	return "详见技术详情"
+}
+
+// cosHumanLearningFeaturesText 学习试算特征 → 中文摘要（不出现 k=v）。
+func cosHumanLearningFeaturesText(fs map[string]any) string {
+	keys := make([]string, 0, len(fs))
+	for k := range fs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		lbl := cosHumanKeyLabel(k)
+		if lbl == "" {
+			lbl = cosHumanTerm(k)
+		}
+		if lbl == "" {
+			switch strings.ToLower(k) {
+			case "rule_id":
+				lbl = "规则"
+			case "mode_class":
+				lbl = "模式分类"
+			case "delay_bucket":
+				lbl = "延期档位"
+			default:
+				lbl = "其他特征"
+			}
+		}
+		parts = append(parts, lbl+" "+cosHumanLearningFeatureValueText(k, fs[k]))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// ---- 技术详情折叠区（默认收起；点「查看技术详情」展开） ----
 
 var cosTechOpenSt = map[string]bool{}
 
 func cosHumanTechFold(c *ui.Context, p *theme.Palette, key, raw string) {
-	cosHumanTechFoldWithLabel(c, p, key, "查看技术详情（JSON）", raw)
+	cosHumanTechFoldWithLabel(c, p, key, "查看技术详情", raw)
 }
 
-// cosHumanTechFoldWithLabel 技术详情折叠区（默认收起）；label 为空用默认 JSON 文案。
+// cosHumanTechFoldWithLabel 技术详情折叠区（默认收起）；label 为空用默认「查看技术详情」。
 func cosHumanTechFoldWithLabel(c *ui.Context, p *theme.Palette, key, label, raw string) {
 	k := "tech-" + key
 	open := cosTechOpenSt[k]
 	lbl := label
 	if lbl == "" {
-		lbl = "查看技术详情（JSON）"
+		lbl = "查看技术详情"
 	}
 	if open {
 		lbl = "收起技术详情"

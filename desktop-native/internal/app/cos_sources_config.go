@@ -278,7 +278,7 @@ func (a *App) cosSourcePluginEditCard(c *ui.Context, s *cosPanel, p *theme.Palet
 				credHint = "并覆盖写入新凭据（旧凭据失效）"
 			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				ui.Text(c, "确认保存插件 "+pl.ID+"？"+credHint+"；仅提交改动内容，其他配置不受影响，并写入审计。").FontSize(textXs).
+				ui.Text(c, "确认保存插件「"+cosHumanSourcePluginName(pl.ID, pl.Name)+"」？"+credHint+"；仅提交改动内容，其他配置不受影响，并写入审计。").FontSize(textXs).
 					TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("source-edit-cancel-confirm-" + pl.ID)).Shrink(0).OnClick(func() { e.confirm = false })
 				ui.Button(c, "确认保存").Key(s.key("source-edit-confirm-" + pl.ID)).Shrink(0).OnClick(func() {

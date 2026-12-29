@@ -150,20 +150,20 @@ func (a *App) cosSourceWorkLedgerCard(c *ui.Context, s *cosPanel, p *theme.Palet
 		}
 	})
 	meta := make([]string, 0, 2)
-	if strings.TrimSpace(wl.Reason) != "" {
-		meta = append(meta, "原因："+strings.TrimSpace(wl.Reason))
+	if reason := strings.TrimSpace(wl.Reason); reason != "" {
+		meta = append(meta, "原因："+cosHumanWorkLedgerReasonText(reason))
 	}
 	if strings.TrimSpace(wl.UpdatedAt) != "" {
 		ts := "更新 " + cosalertsTime(wl.UpdatedAt)
 		if strings.TrimSpace(wl.UpdatedBy) != "" {
-			ts += " · " + cosHumanActorLabel(wl.UpdatedBy)
+			ts += " · " + cosHumanOperatorLabel(wl.UpdatedBy)
 		}
 		meta = append(meta, ts)
 	}
 	if len(meta) > 0 {
 		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
-	cosHumanTechFoldWithLabel(c, p, "wl-mode-raw-"+pl.ID, "查看技术详情（JSON）", cosHumanJSON(wl))
+	cosHumanTechFoldWithLabel(c, p, "wl-mode-raw-"+pl.ID, "查看技术详情", cosHumanJSON(wl))
 	if !cosIsOwner(s) {
 		return
 	}

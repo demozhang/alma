@@ -369,7 +369,7 @@ func (a *App) cosNoticeCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 			meta = append(meta, cosHumanActorLabel(nt.UpdatedBy))
 		}
 		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-		cosHumanTechFoldWithLabel(c, p, "notice-raw-"+nt.ID, "查看技术详情（JSON）", cosHumanJSON(nt))
+		cosHumanTechFoldWithLabel(c, p, "notice-raw-"+nt.ID, "查看技术详情", cosHumanJSON(nt))
 		if !canWrite {
 			return
 		}

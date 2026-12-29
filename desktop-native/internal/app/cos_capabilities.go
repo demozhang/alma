@@ -501,7 +501,7 @@ func (a *App) cosCapabilityVersionCard(c *ui.Context, s *cosPanel, p *theme.Pale
 		if note := strings.TrimSpace(v.ChangeNote); note != "" {
 			ui.Text(c, "变更："+note).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
-		cosHumanTechFoldWithLabel(c, p, "cap-raw-"+v.ID, "查看技术详情（JSON）", cosHumanJSON(v))
+		cosHumanTechFoldWithLabel(c, p, "cap-raw-"+v.ID, "查看技术详情", cosHumanJSON(v))
 		if acc := st.lastAccept[v.ID]; acc != nil {
 			ui.Text(c, cosCapabilityAcceptanceSummary(acc)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}

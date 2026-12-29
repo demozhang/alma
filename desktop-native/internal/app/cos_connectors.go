@@ -186,7 +186,7 @@ func cosConnectorChannelTitle(ch cosConnectorChannel) string {
 	if channelLabel == "" {
 		channelLabel = "渠道"
 	}
-	if l := strings.TrimSpace(ch.Label); l != "" {
+	if l := strings.TrimSpace(cosHumanSourceMixedText(ch.Label)); l != "" {
 		return l + " · " + channelLabel
 	}
 	return channelLabel
@@ -462,7 +462,7 @@ func (a *App) cosConnectorCard(c *ui.Context, p *theme.Palette, card cosConnecto
 	ui.Column(c.Key("cos-connector-"+card.ID)).FillWidth().Padding(9).Margin(0, 0, 6, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, strings.TrimSpace(card.Name+" · "+card.ID)).FontSize(textXs).FontWeight(600).
+			ui.Text(c, cosHumanConnectorCardName(card.ID, card.Name)).FontSize(textXs).FontWeight(600).
 				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if cat := strings.TrimSpace(card.Category); cat != "" {
 				g2Badge(c, cosHumanConnectorCategoryLabel(cat), p.MutedForeground, ui.Color{}, p.Border)
@@ -474,21 +474,21 @@ func (a *App) cosConnectorCard(c *ui.Context, p *theme.Palette, card cosConnecto
 			}
 		})
 		if d := strings.TrimSpace(card.Desc); d != "" {
-			s, fold := cosHumanDetailSummary(d)
+			s, fold := cosHumanSourceSummary(d)
 			ui.Text(c, s).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 			if fold {
 				cosHumanTechFoldWithLabel(c, p, "conn-desc-"+card.ID, "查看技术详情", d)
 			}
 		}
 		if d := strings.TrimSpace(card.Detail); d != "" {
-			s, fold := cosHumanDetailSummary(d)
+			s, fold := cosHumanSourceSummary(d)
 			ui.Text(c, "状态："+s).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
 			if fold {
 				cosHumanTechFoldWithLabel(c, p, "conn-detail-"+card.ID, "查看技术详情", d)
 			}
 		}
 		if h := strings.TrimSpace(card.Hint); h != "" {
-			s, fold := cosHumanDetailSummary(h)
+			s, fold := cosHumanSourceSummary(h)
 			ui.Text(c, "提示："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			if fold {
 				cosHumanTechFoldWithLabel(c, p, "conn-hint-"+card.ID, "查看技术详情", h)
@@ -504,15 +504,16 @@ func (a *App) cosConnectorCard(c *ui.Context, p *theme.Palette, card cosConnecto
 			ui.Text(c, "配置位置："+cosHumanConnectorSetupItems(card.Setup.Where)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 		if v := strings.TrimSpace(card.Setup.Verify); v != "" {
-			s, fold := cosHumanDetailSummary(v)
+			s, fold := cosHumanSourceSummary(v)
 			ui.Text(c, "验证："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			if fold {
 				cosHumanTechFoldWithLabel(c, p, "conn-verify-"+card.ID, "查看技术详情", v)
 			}
 		}
 		if o := strings.TrimSpace(card.Setup.Owner); o != "" {
-			ui.Text(c, "负责人/责任方："+cosHumanActorLabel(o)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "负责人/责任方："+cosHumanOperatorLabel(o)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
+		cosHumanTechFoldWithLabel(c, p, "conn-card-raw-"+card.ID, "查看技术详情", cosHumanJSON(card))
 	})
 }
 
@@ -543,15 +544,19 @@ func (a *App) cosConnectorChannelCard(c *ui.Context, s *cosPanel, p *theme.Palet
 			g2Badge(c, label, ink, ui.Color{}, p.Border)
 		})
 		if w := strings.TrimSpace(ch.What); w != "" {
-			s, fold := cosHumanDetailSummary(w)
+			s, fold := cosHumanSourceSummary(w)
 			ui.Text(c, s).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 			if fold {
 				cosHumanTechFoldWithLabel(c, p, "conn-what-"+ch.Channel, "查看技术详情", w)
 			}
 		}
 		meta := make([]string, 0, 3)
-		if ch.Endpoint != "" {
-			meta = append(meta, "地址 "+ch.Endpoint)
+		if ep := strings.TrimSpace(ch.Endpoint); ep != "" {
+			if low := strings.ToLower(ep); strings.Contains(low, "http://") || strings.Contains(low, "https://") {
+				meta = append(meta, "地址 已配置（详见技术详情）")
+			} else {
+				meta = append(meta, "地址 "+ep)
+			}
 		}
 		if ch.SecretMasked != "" {
 			meta = append(meta, "密钥 "+ch.SecretMasked)
@@ -569,6 +574,7 @@ func (a *App) cosConnectorChannelCard(c *ui.Context, s *cosPanel, p *theme.Palet
 				cosHumanTechFoldWithLabel(c, p, "conn-test-detail-"+ch.Channel, "查看技术详情", d)
 			}
 		}
+		cosHumanTechFoldWithLabel(c, p, "conn-channel-raw-"+ch.Channel, "查看技术详情", cosHumanJSON(ch))
 		if !canWrite {
 			ui.Text(c, "当前角色只读：渠道地址、密钥和测试需所有者或运营操作。").FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()

@@ -26,6 +26,22 @@ func cosBatch2Want(t *testing.T, label, texts string, want []string) {
 	}
 }
 
+// cosBatch2OpenTechFoldUntil 点击「查看技术详情」直到目标原文展开（多个折叠并存时逐一点开）。
+func cosBatch2OpenTechFoldUntil(t *testing.T, tt *ui.Tester, want string) string {
+	t.Helper()
+	for i := 0; i < 16; i++ {
+		joined := strings.Join(tt.Texts(), "\n")
+		if strings.Contains(joined, want) {
+			return joined
+		}
+		if err := tt.Click("查看技术详情"); err != nil {
+			break
+		}
+		tt.Frame()
+	}
+	return strings.Join(tt.Texts(), "\n")
+}
+
 func TestCosWorkLedgerBatch2LegacyHumanizedRender(t *testing.T) {
 	cosTechOpenSt = map[string]bool{}
 	friendly := cosHumanDateTime("2026-12-27T07:29:05.413308+00:00")
@@ -62,13 +78,13 @@ func TestCosWorkLedgerBatch2LegacyHumanizedRender(t *testing.T) {
 	cosBatch2Want(t, "wl legacy", texts, []string{
 		"其他说明：工作台待办", "其他说明：订单履约渠道", "订单已签收回读",
 		"下一环节 已关单（订单已签收回读）", "创建时间：" + friendly, "来源：工作账本补录", "编号：详见技术详情",
-		"查看技术详情（JSON）",
+		"查看技术详情",
 	})
 	cosBatch2NoLeak(t, "wl legacy", texts, []string{
 		"workbench_todo", "orders_channel", "SIGNED", "2026-12-27T07:29:05",
 		"system:work-ledger-backfill", "WCON-877669CBADE54305", "其他条款：—",
 	})
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
+	if err := tt.Click("查看技术详情"); err != nil {
 		t.Fatalf("click tech fold: %v", err)
 	}
 	tt.Frame()
@@ -161,12 +177,12 @@ func TestCosReconcileOpsBatch2HumanizedRender(t *testing.T) {
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "reconcile appeals", texts, []string{
-			"摘要：数量：1 · 差额合计：¥12.34", "订单编号：O1", "差额：¥12.34", "原因：价差", "查看技术详情（JSON）",
+			"摘要：数量：1 · 差额合计：¥12.34", "订单编号：O1", "差额：¥12.34", "原因：价差", "查看技术详情",
 		})
 		cosBatch2NoLeak(t, "reconcile appeals", texts, []string{
 			"total_delta_cents", "order_id", "delta_cents", "\"count\"", "{", "}",
 		})
-		if err := tt.Click("查看技术详情（JSON）"); err != nil {
+		if err := tt.Click("查看技术详情"); err != nil {
 			t.Fatalf("click appeals tech fold: %v", err)
 		}
 		tt.Frame()
@@ -214,16 +230,13 @@ func TestCosReconcileOpsBatch2HumanizedRender(t *testing.T) {
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "reconcile fix", texts, []string{
 			"提交补漏审批失败：服务暂时不可用，请稍后重试", "摘要：符合条数：1 · 总金额：¥100.00",
-			"幂等重放", "只读预览：已完成、已计费且有运价", "查看技术详情（JSON）",
+			"幂等重放", "只读预览：已完成、已计费且有运价", "查看技术详情",
 		})
 		cosBatch2NoLeak(t, "reconcile fix", texts, []string{
 			"HTTP 502", "eligible_count", "total_cents", "read_only=", "eligible", "{", "}",
 		})
-		if err := tt.Click("查看技术详情（JSON）"); err != nil {
-			t.Fatalf("click fix tech fold: %v", err)
-		}
-		tt.Frame()
-		if opened := strings.Join(tt.Texts(), "\n"); !strings.Contains(opened, "eligible_count") || !strings.Contains(opened, "idempotent_replay") {
+		opened := cosBatch2OpenTechFoldUntil(t, tt, "eligible_count")
+		if !strings.Contains(opened, "eligible_count") || !strings.Contains(opened, "idempotent_replay") {
 			t.Errorf("fix tech fold missing raw JSON:\n%s", opened)
 		}
 	})
@@ -253,12 +266,12 @@ func TestCosSystemSecurityBatch2HumanizedRender(t *testing.T) {
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "security audit", texts, []string{
 			"安全策略（保存后写入审计记录）", "双重认证强制：是", "单点登录强制：否",
-			"插件更新", "操作人 所有者", "对象 应用插件", "编号 p1", "来源 控制台", "查看技术详情（JSON）",
+			"插件更新", "操作人 所有者", "对象 应用插件", "编号 p1", "来源 控制台", "查看技术详情",
 		})
 		cosBatch2NoLeak(t, "security audit", texts, []string{
 			"plugin.updated", "app_plugin", "console", "owner", "enabled=", "PATCH /", "GET /", "{", "}",
 		})
-		if err := tt.Click("查看技术详情（JSON）"); err != nil {
+		if err := tt.Click("查看技术详情"); err != nil {
 			t.Fatalf("click security tech fold: %v", err)
 		}
 		tt.Frame()
@@ -282,10 +295,10 @@ func TestCosSystemSecurityBatch2HumanizedRender(t *testing.T) {
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "security devices", texts, []string{
-			"会话 SESS-1 · 登录方式 密码登录 · IP 1.2.3.4", "owner@x.com · 所有者", "有效", "查看技术详情（JSON）",
+			"会话 SESS-1 · 登录方式 密码登录 · IP 1.2.3.4", "owner@x.com · 所有者", "有效", "查看技术详情",
 		})
 		cosBatch2NoLeak(t, "security devices", texts, []string{"session=", "method=", "ip=", "active", "password", "\"role\"", "Mozilla"})
-		if err := tt.Click("查看技术详情（JSON）"); err != nil {
+		if err := tt.Click("查看技术详情"); err != nil {
 			t.Fatalf("click devices tech fold: %v", err)
 		}
 		tt.Frame()
@@ -317,12 +330,12 @@ func TestCosSystemSecurityBatch2HumanizedRender(t *testing.T) {
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "security retention", texts, []string{
 			"留存方式：保留 90 天", "到期预览：消息 3 条 · 文件 1 个 · 按渠道：微信 1、企业微信 2",
-			"格式 压缩包（ZIP）", "状态 已完成", "摘要：消息数：5", "下载压缩包", "查看技术详情（JSON）",
+			"格式 压缩包（ZIP）", "状态 已完成", "摘要：消息数：5", "下载压缩包", "查看技术详情",
 		})
 		cosBatch2NoLeak(t, "security retention", texts, []string{
 			"eligible=", "files=", "by_channel=", "eligible_count", "by_channel", "\"done\"", "zip", "messages", "EventLog", "{", "}",
 		})
-		if err := tt.Click("查看技术详情（JSON）"); err != nil {
+		if err := tt.Click("查看技术详情"); err != nil {
 			t.Fatalf("click retention tech fold: %v", err)
 		}
 		tt.Frame()
@@ -370,12 +383,12 @@ func TestCosSystemExtraBatch2HumanizedRender(t *testing.T) {
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "extra digest", texts, []string{
-			"启用：是", "执行时间：09:00", "时区：北京时间", "渠道：企业微信", "上次状态：正常", "查看技术详情（JSON）",
+			"启用：是", "执行时间：09:00", "时区：北京时间", "渠道：企业微信", "上次状态：正常", "查看技术详情",
 		})
 		cosBatch2NoLeak(t, "extra digest", texts, []string{
 			"enabled=", "time=", "timezone=", "last_status=", "wecom", "ok", "{", "}",
 		})
-		if err := tt.Click("查看技术详情（JSON）"); err != nil {
+		if err := tt.Click("查看技术详情"); err != nil {
 			t.Fatalf("click digest tech fold: %v", err)
 		}
 		tt.Frame()
@@ -400,7 +413,7 @@ func TestCosSystemExtraBatch2HumanizedRender(t *testing.T) {
 		}, 1020, 620)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
-		cosBatch2Want(t, "extra models", texts, []string{"提供方：OpenAI", "最大输出：8192", "查看技术详情（JSON）"})
+		cosBatch2Want(t, "extra models", texts, []string{"提供方：OpenAI", "最大输出：8192", "查看技术详情"})
 		cosBatch2NoLeak(t, "extra models", texts, []string{"provider=", "max_tokens=", "openai", "{", "}"})
 	})
 
@@ -421,12 +434,12 @@ func TestCosSystemExtraBatch2HumanizedRender(t *testing.T) {
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "extra residency", texts, []string{
 			"当前区域：华北节点", "存储声明：本地", "更新人：所有者",
-			"可选区域：华北节点、华东节点", "支持能力：登录流程：是", "查看技术详情（JSON）",
+			"可选区域：华北节点、华东节点", "支持能力：登录流程：是", "查看技术详情",
 		})
 		cosBatch2NoLeak(t, "extra residency", texts, []string{
 			"region=", "storage_declaration=", "capabilities", "cn-north", "login_flow", "{", "}",
 		})
-		if err := tt.Click("查看技术详情（JSON）"); err != nil {
+		if err := tt.Click("查看技术详情"); err != nil {
 			t.Fatalf("click residency tech fold: %v", err)
 		}
 		tt.Frame()
@@ -477,12 +490,12 @@ func TestCosSsoGroupsBatch2HumanizedRender(t *testing.T) {
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "sso oidc", texts, []string{
 			"已启用：否", "客户端密钥：未配置", "测试结果：", "JWKS 密钥数：2", "延迟（毫秒）：10",
-			"密钥已配置：否", "是否通过：是", "备注：正常", "查看技术详情（JSON）",
+			"密钥已配置：否", "是否通过：是", "备注：正常", "查看技术详情",
 		})
 		cosBatch2NoLeak(t, "sso oidc", texts, []string{
 			"enabled=", "secret_configured=", "jwks_keys", "latency_ms", "\"ok\"", "{", "}", "display_name\"",
 		})
-		if err := tt.Click("查看技术详情（JSON）"); err != nil {
+		if err := tt.Click("查看技术详情"); err != nil {
 			t.Fatalf("click oidc test fold: %v", err)
 		}
 		tt.Frame()
@@ -505,7 +518,7 @@ func TestCosSsoGroupsBatch2HumanizedRender(t *testing.T) {
 		}, 1020, 1120)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
-		cosBatch2Want(t, "sso saml", texts, []string{"已启用：是", "支持能力：登录流程：是", "查看技术详情（JSON）"})
+		cosBatch2Want(t, "sso saml", texts, []string{"已启用：是", "支持能力：登录流程：是", "查看技术详情"})
 		cosBatch2NoLeak(t, "sso saml", texts, []string{"enabled=", "capabilities", "login_flow", "{", "}"})
 	})
 }
@@ -538,13 +551,13 @@ func TestCosOpsIntelBatch2HumanizedRender(t *testing.T) {
 		cosBatch2Want(t, "ops observability", texts, []string{
 			"未结错例：2", "按状态：已判别 1", "OBS-1", "状态：待处理", "严重程度：高",
 			"分类：自动判断", "错误类型：超时", "来源：人工记录", "症状：金额不对", "证据材料 2 项",
-			"查看技术详情（JSON）",
+			"查看技术详情",
 		})
 		cosBatch2NoLeak(t, "ops observability", texts, []string{
 			"open_cases", "by_status", "triaged", "status=", "severity=", "category=", "error_kind=",
 			"source=", "new", "high", "timeout", "manual", "{", "}",
 		})
-		if err := tt.Click("查看技术详情（JSON）"); err != nil {
+		if err := tt.Click("查看技术详情"); err != nil {
 			t.Fatalf("click obs tech fold: %v", err)
 		}
 		tt.Frame()
@@ -575,7 +588,7 @@ func TestCosOpsIntelBatch2HumanizedRender(t *testing.T) {
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "ops health", texts, []string{
 			"调度健康 · 窗口 24 小时", "任务 1", "同步 · 状态：正常 · 运行 3 次（成功 3 / 失败 0）",
-			"说明：只读", "统计天数：7", "今日：费用 ¥0.10", "总 Token 数：100", "查看技术详情（JSON）",
+			"说明：只读", "统计天数：7", "今日：费用 ¥0.10", "总 Token 数：100", "查看技术详情",
 		})
 		cosBatch2NoLeak(t, "ops health", texts, []string{
 			"status=", "runs=", "ok=", "failed=", "last=", "jobs", "cost_cents", "total_tokens", "{", "}",
@@ -601,12 +614,12 @@ func TestCosMy2FABatch2HumanizedRender(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	cosBatch2Want(t, "my 2fa", texts, []string{
-		"状态：已启用 · 设置：已完成 · 恢复码剩余 3 个", "仅租户管理员可操作", "查看技术详情（JSON）",
+		"状态：已启用 · 设置：已完成 · 恢复码剩余 3 个", "仅租户管理员可操作", "查看技术详情",
 	})
 	cosBatch2NoLeak(t, "my 2fa", texts, []string{
 		"enabled=", "setup_pending=", "HTTP 403", "TENANT_ADMIN_ONLY", "{", "}",
 	})
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
+	if err := tt.Click("查看技术详情"); err != nil {
 		t.Fatalf("click 2fa tech fold: %v", err)
 	}
 	tt.Frame()
@@ -674,7 +687,7 @@ func TestCosPlatformAdminBatch2HumanizedRender(t *testing.T) {
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "platform governance", texts, []string{
 			"内置", "安装需审批：是", "申请需原因：否", "可授权权限：读取工作区、发送消息",
-			"APRQ-1 · AI 助手 · 安装申请", "授权范围：读取工作区", "申请人：老板", "查看技术详情（JSON）",
+			"APRQ-1 · AI 助手 · 安装申请", "授权范围：读取工作区", "申请人：老板", "查看技术详情",
 		})
 		cosBatch2NoLeak(t, "platform governance", texts, []string{
 			"workspace:read", "chat:write", "install", "internal", "scopes：", "{", "}",

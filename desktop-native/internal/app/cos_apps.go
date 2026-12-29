@@ -665,7 +665,7 @@ func (a *App) cosAppCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAp
 		if len(it.Actions) > 0 {
 			ui.Text(c, fmt.Sprintf("可用动作：%d 个", len(it.Actions))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
-		cosHumanTechFoldWithLabel(c, p, "apps-raw-"+it.AppID, "查看技术详情（JSON）", cosHumanJSON(it))
+		cosHumanTechFoldWithLabel(c, p, "apps-raw-"+it.AppID, "查看技术详情", cosHumanJSON(it))
 		if it.Kind != "custom" {
 			ui.Text(c, "内置或外部应用：安装、撤销与治理策略需平台管理员操作，此处只读展示。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 			return

@@ -146,14 +146,14 @@ func TestCosRulesB2HumanizedRender(t *testing.T) {
 		"业务日期 距业务今天 大于 30 天",
 		"履约状态 为 已签收，且 应收金额 有值且 ≤ 0",
 		"客户名称 · 匹配客户名称",
-		"查看技术详情（JSON）",
+		"查看技术详情",
 	})
 	cosBatch2NoLeak(t, "rules", texts, []string{
 		"2026-12-28T07:54:15", "row.status", "row_state", "delete_candidate", "SHIPPED", "SIGNED",
 		"business_date", "customer_name", "matched_customer_name", "fulfillment_status",
 		"receivable_amount", "warehouse_mode", "data_fresh", `{"`,
 	})
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
+	if err := tt.Click("查看技术详情"); err != nil {
 		t.Fatalf("click rules tech fold: %v", err)
 	}
 	tt.Frame()
@@ -255,7 +255,7 @@ func TestCosOnboardingB2HumanizedRender(t *testing.T) {
 		"闸门条件（建议）：影子匹配率 ≥ 90%",
 		"影子匹配率：95%", "来源：控制台", "操作人：owner@x.com",
 		"角色：运营", "所有者：t@t", "角色：财务",
-		"查看技术详情（JSON）", "查看技术详情",
+		"查看技术详情", "查看技术详情",
 	})
 	cosBatch2NoLeak(t, "onboarding", texts, []string{
 		"ready=", "AgentJob", "AgentPolicy", "Skill）", "Agent 编制",
@@ -264,7 +264,7 @@ func TestCosOnboardingB2HumanizedRender(t *testing.T) {
 		"role=", "owner=", "agent=", "reconciliation", "fulfillment",
 		`{"day"`, `"diff_count"`, `"diff_kinds"`, "0.95", "data_fresh",
 	})
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
+	if err := tt.Click("查看技术详情"); err != nil {
 		t.Fatalf("click onboarding overview fold: %v", err)
 	}
 	tt.Frame()
@@ -322,17 +322,13 @@ func TestCosWorkflowsB2HumanizedRender(t *testing.T) {
 		"创建时间：" + friendly, "同步数据地址",
 		"校验结果：流程暂时无法执行：缺少同步数据配置",
 		"提交工作流程变更审批失败：加载超时，请稍后重试",
-		"查看技术详情（JSON）", "查看技术详情",
+		"查看技术详情", "查看技术详情",
 	})
 	cosBatch2NoLeak(t, "workflows", texts, []string{
 		"1798186792855", "WorkflowNotExecutable", "Builder", "编辑 JSON（Builder）",
 		"data_url", "aichat", "http://", "context deadline", `{"`,
 	})
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
-		t.Fatalf("click workflow card tech fold: %v", err)
-	}
-	tt.Frame()
-	opened := strings.Join(tt.Texts(), "\n")
+	opened := cosBatch2OpenTechFoldUntil(t, tt, `"data_url"`)
 	if !strings.Contains(opened, `"created_at": 1798186792855`) || !strings.Contains(opened, `"data_url"`) {
 		t.Errorf("workflow card tech fold missing raw JSON:\n%s", opened)
 	}
@@ -407,14 +403,14 @@ func TestCosOpsIntelOverviewB2Readable(t *testing.T) {
 		"运行成功率", "80%", "工具调用 失败 2 次",
 		"常用工具：联网搜索 2 次、其他工具 1 次",
 		"请补链路编号并回看评测失败记录，其他项暂缓（模型）",
-		"查看技术详情（JSON）",
+		"查看技术详情",
 	})
 	cosBatch2NoLeak(t, "ops overview", texts, []string{
 		"trace_id", "Qwen4-35B", "evals/harness", "failures.jsonl",
 		"open_cases", "by_status", "by_category", "by_severity", "by_error_kind",
 		"other", "tool_call", "weird_tool", "Qwen4-35B-A3B-oQe-mtp", `{"`,
 	})
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
+	if err := tt.Click("查看技术详情"); err != nil {
 		t.Fatalf("click ops overview tech fold: %v", err)
 	}
 	tt.Frame()
@@ -465,14 +461,14 @@ func TestCosPlatformAdminB2ChineseAppsAndScopes(t *testing.T) {
 		"可授权权限：读取频道、读取数据",
 		"可授权权限：读取代码仓库、写入工单",
 		"APRQ-1 · AI 助手 · 安装申请", "授权范围：读取工作区",
-		"查看技术详情（JSON）",
+		"查看技术详情",
 	})
 	cosBatch2NoLeak(t, "platform apps", texts, []string{
 		"(ai)", "wfadmin", "langbot", "github", "workspace:read", "chat:write",
 		"workflow:read", "workflow:write", "channels:read", "data:read",
 		"repo:read", "issue:write", "app_id", "available_scopes", `{"`,
 	})
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
+	if err := tt.Click("查看技术详情"); err != nil {
 		t.Fatalf("click platform apps tech fold: %v", err)
 	}
 	tt.Frame()

@@ -528,7 +528,7 @@ func (a *App) cosPluginDiscoverView(c *ui.Context, s *cosPanel, p *theme.Palette
 	if len(r.Unmapped) > 0 {
 		ui.Text(c, "未映射字段："+strings.Join(r.Unmapped, "、")).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 	}
-	cosHumanTechFoldWithLabel(c, p, "pt-discover-raw", "查看技术详情（JSON）", cosHumanJSON(r))
+	cosHumanTechFoldWithLabel(c, p, "pt-discover-raw", "查看技术详情", cosHumanJSON(r))
 }
 
 func (a *App) cosPluginPreviewView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cospluginToolsState) {
@@ -596,7 +596,7 @@ func (a *App) cosPluginPreviewView(c *ui.Context, s *cosPanel, p *theme.Palette,
 		}
 		ui.Text(c, fmt.Sprintf("样例行 %d 行：%s", len(r.SampleRows), sample)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
-	cosHumanTechFoldWithLabel(c, p, "pt-preview-raw", "查看技术详情（JSON）", cosHumanJSON(r))
+	cosHumanTechFoldWithLabel(c, p, "pt-preview-raw", "查看技术详情", cosHumanJSON(r))
 }
 
 func (a *App) cosPluginSkillView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cospluginToolsState) {

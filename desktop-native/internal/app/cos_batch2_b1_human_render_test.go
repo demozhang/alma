@@ -94,18 +94,14 @@ func TestCosSourcesB1HumanizedRender(t *testing.T) {
 		"凭据：已配置 · 类型 令牌认证 · 前缀 wl_abc",
 		"定时任务", "最近成功", "最近错误：加载超时，请稍后重试",
 		"认证探测失败：无法连接服务，请检查网络后重试",
-		"同步完成：拉取 42 条 · 完整扫描", "查看技术详情（JSON）",
+		"同步完成：拉取 42 条 · 完整扫描", "查看技术详情",
 	})
 	cosBatch2NoLeak(t, "sources", texts, []string{
 		"read_only", "custom", "bearer_token", "enforce", "shadow", "weird_state", "success",
 		"shengbao_workflow", "context deadline", "dial tcp", "connection refused", "http://",
 		"auto_sync", "interval_seconds", "enabled\":", `{"`,
 	})
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
-		t.Fatalf("click sources tech fold: %v", err)
-	}
-	tt.Frame()
-	opened := strings.Join(tt.Texts(), "\n")
+	opened := cosBatch2OpenTechFoldUntil(t, tt, `"mode": "enforce"`)
 	cosBatch2Want(t, "sources tech", opened, []string{`"mode": "enforce"`, `"config_mode"`, `"env_mode"`, "收起技术详情"})
 
 	// 页面级错误：主文案中文，技术详情默认收起，点开可见原始 HTTP 错误。
@@ -174,7 +170,7 @@ func TestCosConnectorsB1HumanizedRender(t *testing.T) {
 	cosBatch2Want(t, "connectors", texts, []string{
 		"连接器与渠道 · 连接器 2 个（已连 1 / 可接入 2）· 渠道 2 个",
 		"数据类", "渠道类", "已连接", "可接入",
-		"状态：详情见技术详情", "接入方式：我们去拉它", "需要：基础地址", "配置位置：服务端环境变量",
+		"状态：详情见技术详情", "接入方式：我们去拉它", "需要：接口地址", "配置位置：服务端环境变量",
 		"验证：详情见技术详情", "负责人/责任方：运维",
 		"企微群 · 企业微信", "智能机器人 · 企业微信",
 		"测试详情：说明：发送成功 · 是否通过：是",
@@ -221,12 +217,12 @@ func TestCosCapabilitiesB1HumanizedRender(t *testing.T) {
 	cosBatch2Want(t, "capabilities", texts, []string{
 		"能力版本 · 插件 1 个", "当前插件：数据源一", "草稿", "初始版本", "老板",
 		"验收失败：当前状态不允许该操作", "登记失败：能力标识与版本号必填",
-		"已登记能力版本草稿", "查看技术详情（JSON）",
+		"已登记能力版本草稿", "查看技术详情",
 	})
 	cosBatch2NoLeak(t, "capabilities", texts, []string{
 		"draft", "BAD_TRANSITION", "HTTP 422", `"status"`, "capability_id", "created_by", `{"`,
 	})
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
+	if err := tt.Click("查看技术详情"); err != nil {
 		t.Fatalf("click capability tech fold: %v", err)
 	}
 	tt.Frame()
@@ -269,12 +265,12 @@ func TestCosPluginToolsB1HumanizedRender(t *testing.T) {
 			"拉取 2 行 · 识别 1 个字段 · 建议映射 1 个 · 未映射 1 个",
 			"说明：正常", "主键检查：重复行数：0 · 是否唯一：是",
 			"建议映射：cust_code → code", "置信 高", "样例：C001", "类型：文本 · 原因：同名",
-			"查看技术详情（JSON）",
+			"查看技术详情",
 		})
 		cosBatch2NoLeak(t, "ptools discover", texts, []string{
 			"type=", "type：string", "id_check", "dup_count", `{"`, "note=", "suggested_map", "discover-fields",
 		})
-		if err := tt.Click("查看技术详情（JSON）"); err != nil {
+		if err := tt.Click("查看技术详情"); err != nil {
 			t.Fatalf("click discover tech fold: %v", err)
 		}
 		tt.Frame()
@@ -307,13 +303,13 @@ func TestCosPluginToolsB1HumanizedRender(t *testing.T) {
 			"预览对齐 · 插件 p1（只读试读，不写入）",
 			"只读：是 · 将同步：是 · 行数：2 · 接入方式：只读接入",
 			"说明：正常", "主键检查：是否唯一：是", "字段映射：cust_code → code（客户编码） · 单位 分",
-			"对齐报告：摘要：已对齐 2", "样例行 1 行：订单号：O1", "查看技术详情（JSON）",
+			"对齐报告：摘要：已对齐 2", "样例行 1 行：订单号：O1", "查看技术详情",
 		})
 		cosBatch2NoLeak(t, "ptools preview", texts, []string{
 			"read_only=", "will_sync", "access_mode", "只读=true", "aligned", "sample_rows",
 			"alignment_report", `{"`, "id_check", "unique",
 		})
-		if err := tt.Click("查看技术详情（JSON）"); err != nil {
+		if err := tt.Click("查看技术详情"); err != nil {
 			t.Fatalf("click preview tech fold: %v", err)
 		}
 		tt.Frame()
@@ -414,7 +410,7 @@ func TestCosAppsB1HumanizedRender(t *testing.T) {
 			})
 		}, 1020, 1420)
 		tt2.Frame()
-		if err := tt2.Click("查看技术详情（JSON）"); err != nil {
+		if err := tt2.Click("查看技术详情"); err != nil {
 			t.Fatalf("click app tech fold: %v", err)
 		}
 		tt2.Frame()
@@ -553,18 +549,14 @@ func TestCosAutomationsB1HumanizedRender(t *testing.T) {
 		"触发条件：金额上限：¥10.00 · 频率限制：每小时上限：10 · 输出：渠道：企业微信",
 		"停用", "来源：应用 全部", "定时触发", "任务类型：流程任务", "处理角色：所有者",
 		"触发条件：详见技术详情", "保存自动化规则失败：服务暂时不可用，请稍后重试",
-		"查看技术详情（JSON）",
+		"查看技术详情",
 	})
 	cosBatch2NoLeak(t, "automations", texts, []string{
 		"condition=", "rate_limit=", "output=", "workflow.custom", "workflow.reconcile",
 		"operations", "channel", "weird_key", "internal_enum", "max_per_hour", "wecom",
 		"HTTP 500", "boom", `{"`,
 	})
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
-		t.Fatalf("click automation tech fold: %v", err)
-	}
-	tt.Frame()
-	opened := strings.Join(tt.Texts(), "\n")
+	opened := cosBatch2OpenTechFoldUntil(t, tt, `"max_per_hour"`)
 	cosBatch2Want(t, "automations tech", opened, []string{`"condition"`, `"rate_limit"`, `"max_per_hour"`, "收起技术详情"})
 }
 
@@ -594,16 +586,12 @@ func TestCosNoticesB1HumanizedRender(t *testing.T) {
 		"维护通知", "今晚 23:00 维护", "置顶",
 		"NTC-1 · 更新于 12-29 09:00 · 所有者",
 		"删除通知失败：服务暂时不可用，请稍后重试",
-		"查看技术详情（JSON）",
+		"查看技术详情",
 	})
 	cosBatch2NoLeak(t, "notices", texts, []string{
 		"pinned", "true", "created_by", "updated_by", "owner", "HTTP 500", "boom", `{"`,
 	})
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
-		t.Fatalf("click notice tech fold: %v", err)
-	}
-	tt.Frame()
-	opened := strings.Join(tt.Texts(), "\n")
+	opened := cosBatch2OpenTechFoldUntil(t, tt, `"created_by"`)
 	cosBatch2Want(t, "notices tech", opened, []string{`"pinned": true`, `"created_by"`, "收起技术详情"})
 
 	t.Run("form chinese", func(t *testing.T) {

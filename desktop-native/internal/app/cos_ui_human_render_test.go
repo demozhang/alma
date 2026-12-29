@@ -55,7 +55,7 @@ func TestCosWorkLedgerDetailHumanizedRender(t *testing.T) {
 		"验收标准", "订单已签收回读", "订单状态属于：已签收",
 		"证据来源：来源回读", "确认人：尚未确认", "是否必需：是",
 		"签收催办流程", "等待条件 · 订单条目 3602 · 对象状态：等待中",
-		"已提交", "企业微信", "已投递", "查看技术详情（JSON）",
+		"已提交", "企业微信", "已投递", "查看技术详情",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("detail render missing %q\n--- texts ---\n%s", want, texts)
@@ -70,7 +70,7 @@ func TestCosWorkLedgerDetailHumanizedRender(t *testing.T) {
 			t.Errorf("detail main copy leaked %q\n--- texts ---\n%s", bad, texts)
 		}
 	}
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
+	if err := tt.Click("查看技术详情"); err != nil {
 		t.Fatalf("click tech fold: %v", err)
 	}
 	tt.Frame()
@@ -130,7 +130,7 @@ func TestCosApprovalDetailHumanizedRender(t *testing.T) {
 	if strings.Contains(expanded, "\"payload\"") {
 		t.Fatalf("raw payload should be collapsed by default")
 	}
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
+	if err := tt.Click("查看技术详情"); err != nil {
 		t.Fatalf("click approval tech fold: %v", err)
 	}
 	tt.Frame()
@@ -160,7 +160,7 @@ func TestCosApprovalCenterActionCardHumanizedRender(t *testing.T) {
 	}, 920, 900)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"规则参数变更", "批准后自动应用并回读", "必审（锁定）", "查看技术详情（JSON）"} {
+	for _, want := range []string{"规则参数变更", "批准后自动应用并回读", "必审（锁定）", "查看技术详情"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("action card missing %q\n%s", want, texts)
 		}
@@ -170,7 +170,7 @@ func TestCosApprovalCenterActionCardHumanizedRender(t *testing.T) {
 			t.Errorf("action card main copy leaked %q\n%s", bad, texts)
 		}
 	}
-	if err := tt.Click("查看技术详情（JSON）"); err != nil {
+	if err := tt.Click("查看技术详情"); err != nil {
 		t.Fatalf("click action tech fold: %v", err)
 	}
 	tt.Frame()
