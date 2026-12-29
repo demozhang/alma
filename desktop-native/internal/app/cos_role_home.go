@@ -46,7 +46,25 @@ import (
 // cosRoleHomeContent 工作台分区按岗位分流（底座契约，cos_sections.go cosMainShell 调用）。
 func (a *App) cosRoleHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	switch cosRoleProfileOf(s) {
-	case cosProfileOwner, cosProfilePlatform:
+	case cosProfileOwner:
+		// 原型 v1：owner 的「我的工作」默认也进订单任务台三栏；保留「全局工作台」页签（审批/待办/
+		// 提及的全局视图不丢）。平台管理员仍直接进全局工作台。
+		st := cosRoleHomeGet()
+		tab := strings.TrimSpace(st.ownerTab)
+		if tab == "" {
+			tab = "tasks"
+		}
+		ui.Column(c).Key("cos-owner-home").FillWidth().Grow(1).MinHeight(0).Children(func() {
+			cosIATabBar(c, s, p, "rh-owner", tab, []cosIATab{
+				{"tasks", "订单任务"}, {"global", "全局工作台"},
+			}, func(id string) { st.ownerTab = id })
+			if tab == "global" {
+				a.cosWorkbenchContent(c, s, p)
+			} else {
+				a.cosMyWorkHomeContent(c, s, p)
+			}
+		})
+	case cosProfilePlatform:
 		a.cosWorkbenchContent(c, s, p)
 	default:
 		a.cosMyWorkHomeContent(c, s, p)
@@ -86,6 +104,7 @@ type cosRoleHomeState struct {
 	// 任务详情：选中的卡（"flow:<id>" / "ap:<id>" / "r5"）+ 团队 tab。
 	selected string
 	teamTab  string // session | start | team
+	ownerTab string // owner 的「我的工作」页签：tasks(默认) | global(全局工作台)
 	// 本地动作记录（人点确认/推进/催办/批准后追加到会话时间线；刷新重拉后保留本页记忆）。
 	sessionLog map[string][]cosRoleHomeSessionEntry
 	// R5 已核对并通知 IT（本地记忆：点过后本页移到「等源端回读」；刷新后回到待处理，如实不冒充持久化）。
@@ -141,6 +160,7 @@ func (a *App) cosRoleHomeEnsure(s *cosPanel) {
 		st.sessionLog = map[string][]cosRoleHomeSessionEntry{}
 		st.r5Notified, st.r5NotifiedAt, st.r5Busy, st.r5Err = false, time.Time{}, false, ""
 		st.selected, st.teamTab = "", ""
+		st.ownerTab = ""
 		st.advBusy, st.advErr = map[string]bool{}, map[string]string{}
 		st.decBusy = map[string]bool{}
 	}
