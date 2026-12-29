@@ -191,11 +191,20 @@ func (c *cosClient) cosCoachCompleteFor(tenant, taskID, stepID string, out any) 
 	return c.cosJSONDoFor(tenant, "POST", cosCoachEventsPath, body, out, 30*time.Second)
 }
 
+// cosCoachPlatformNotice 平台管理员客户端没有岗位角色；教练模式只对当前租户账号开放。
+// 不能静默 return：用户点了开关必须知道为什么没有进入课程、该换哪个账号。
+const cosCoachPlatformNotice = "教练模式只支持租户账号（运营/财务/所有者）；当前是平台管理员，请退出并改用盛包租户账号登录。"
+
 func (a *App) cosCoachEnable(s *cosPanel) {
-	if s == nil || s.client == nil || s.client.platform {
+	if s == nil || s.client == nil {
 		return
 	}
 	st := cosCoachGet()
+	if s.client.platform {
+		*st = cosCoachState{err: cosCoachPlatformNotice, progress: map[string]cosCoachTaskProgress{}}
+		a.cosMutateState(s, func() {})
+		return
+	}
 	tenant := s.client.tenant
 	if tenant == "" {
 		st.err = "未登录，无法加载教练课程"
