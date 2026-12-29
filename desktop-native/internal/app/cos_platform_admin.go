@@ -391,37 +391,8 @@ func cosPlatformRequestKindLabel(k string) string {
 }
 
 func cosPlatformScopeLabel(scope string) string {
-	s := strings.TrimSpace(scope)
-	if s == "" {
-		return ""
-	}
-	switch strings.ToLower(s) {
-	case "workspace:read":
-		return "读取工作区"
-	case "workspace:write":
-		return "管理工作区"
-	case "chat:read":
-		return "读取消息"
-	case "chat:write":
-		return "发送消息"
-	case "files:read":
-		return "读取文件"
-	case "files:write":
-		return "写入文件"
-	case "channels:read":
-		return "读取频道"
-	case "channels:write":
-		return "管理频道"
-	case "apps:manage":
-		return "管理应用"
-	}
-	if cosHumanHasHan(s) {
-		return s
-	}
-	if t := cosHumanTerm(s); t != "" {
-		return t
-	}
-	return "其他权限"
+	// 复用全界面共用的 scope 中文映射（一处维护，避免两套口径）。
+	return cosHumanScopeLabel(scope)
 }
 
 func cosPlatformScopesText(scopes []string) string {
@@ -653,16 +624,17 @@ func (a *App) cosPlatformAdminAppAction(s *cosPanel, app cosAppItem, install boo
 		return
 	}
 	tid := st.govTenant
+	appName := cosHumanAppName(app.AppID, app.Name)
 	if install {
 		scopes := append([]string(nil), app.AvailableScopes...)
 		a.cosPlatformAdminRun(s, "install:"+app.AppID, tid, func() error {
 			return s.client.cosPlatformInstallAppFor(tid, app.AppID, scopes)
-		}, "安装内置应用 "+app.AppID)
+		}, "安装内置应用 "+appName)
 		return
 	}
 	a.cosPlatformAdminRun(s, "revoke:"+app.AppID, tid, func() error {
 		return s.client.cosPlatformRevokeAppFor(tid, app.AppID)
-	}, "撤销内置应用 "+app.AppID)
+	}, "撤销内置应用 "+appName)
 }
 
 func (a *App) cosPlatformAdminRequestAction(s *cosPanel, req cosAppRequest, approve bool) {
@@ -808,6 +780,9 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 	if len(st.tenants) == 0 && st.loaded {
 		ui.Text(c, "暂无租户。").FontSize(textXs).TextColor(p.MutedForeground)
 	}
+	if len(st.tenants) > 0 {
+		cosHumanTechFold(c, p, "plat-tenants", cosHumanJSON(st.tenants))
+	}
 }
 
 func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPlatformAdminState) {
@@ -918,6 +893,7 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 		}
 		shown++
 		app := app
+		appName := cosHumanAppName(app.AppID, app.Name)
 		ui.Column(c.Key("plat-app-"+app.AppID)).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).Radius(radiusSm).
 			Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
 			act := "install:" + app.AppID
@@ -926,7 +902,7 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				act, label = "revoke:"+app.AppID, "撤销"
 			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, app.Icon+" "+app.Name+" ("+app.AppID+")").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+				ui.Text(c, app.Icon+" "+appName).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 				g2Badge(c, cosAppKindLabel(app.Kind), p.MutedForeground, ui.Color{}, p.Border)
 				if app.Installed {
 					g2Badge(c, "已安装", cosIndGreen(p), ui.Color{}, p.Border)
@@ -942,8 +918,8 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 					})
 				}
 			})
-			if app.Description != "" {
-				ui.Text(c, app.Description).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			if desc := cosHumanWorkbenchText(app.Description); desc != "" {
+				ui.Text(c, desc).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			}
 			scopesLine := "可授权权限：" + cosPlatformScopesText(app.AvailableScopes)
 			if app.Installed && len(app.Scopes) > 0 {
@@ -952,7 +928,7 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 			ui.Text(c, scopesLine).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			if st.confirm == "install:"+app.AppID {
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "确认安装「"+app.Name+"」？将授予权限："+cosPlatformScopesText(app.AvailableScopes)+"（写审计）").
+					ui.Text(c, "确认安装「"+appName+"」？将授予权限："+cosPlatformScopesText(app.AvailableScopes)+"（写审计）").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 					ui.Button(c, "取消").Key(s.key("plat-app-cancel-" + app.AppID)).Shrink(0).OnClick(func() { st.confirm = "" })
 					ui.Button(c, "确认安装").Key(s.key("plat-app-ok-" + app.AppID)).Shrink(0).OnClick(func() {
@@ -961,7 +937,7 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				})
 			} else if st.confirm == "revoke:"+app.AppID {
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "确认撤销「"+app.Name+"」安装？已授权权限将被收回（写审计）").
+					ui.Text(c, "确认撤销「"+appName+"」安装？已授权权限将被收回（写审计）").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 					ui.Button(c, "取消").Key(s.key("plat-app-cancel-" + app.AppID)).Shrink(0).OnClick(func() { st.confirm = "" })
 					ui.Button(c, "确认撤销").Key(s.key("plat-app-ok-" + app.AppID)).Shrink(0).OnClick(func() {
@@ -982,13 +958,16 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 		FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 4, 0)
 	if len(st.requests) == 0 {
 		ui.Text(c, "暂无待审批治理申请。").FontSize(textXs).TextColor(p.MutedForeground)
+	} else {
+		cosHumanTechFold(c, p, "plat-requests", cosHumanJSON(st.requests))
 	}
 	for _, rq := range st.requests {
 		rq := rq
 		ui.Column(c.Key("plat-rq-"+rq.ID)).FillWidth().Padding(8).Margin(0, 0, 5, 0).Radius(radiusSm).
 			Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
+			rqAppName := cosHumanAppName(rq.AppID, "")
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				line := rq.ID + " · " + rq.AppID
+				line := rq.ID + " · " + rqAppName
 				if rq.Kind != "" {
 					line += " · " + cosPlatformRequestKindLabel(rq.Kind)
 				}
@@ -1015,7 +994,7 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
 			case st.confirm == actApprove:
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "确认批准申请 "+rq.ID+"（"+rq.AppID+"）？将执行安装并写审计。").
+					ui.Text(c, "确认批准申请 "+rq.ID+"（"+rqAppName+"）？将执行安装并写审计。").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 					ui.Button(c, "取消").Key(s.key("plat-rq-cancel-" + rq.ID)).Shrink(0).OnClick(func() { st.confirm = "" })
 					ui.Button(c, "确认批准").Key(s.key("plat-rq-ok-" + rq.ID)).Shrink(0).OnClick(func() {
@@ -1024,7 +1003,7 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				})
 			case st.confirm == actReject:
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "确认驳回申请 "+rq.ID+"（"+rq.AppID+"）？（写审计）").
+					ui.Text(c, "确认驳回申请 "+rq.ID+"（"+rqAppName+"）？（写审计）").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 					ui.Button(c, "取消").Key(s.key("plat-rq-cancel-" + rq.ID)).Shrink(0).OnClick(func() { st.confirm = "" })
 					ui.Button(c, "确认驳回").Key(s.key("plat-rq-ok-" + rq.ID)).Shrink(0).OnClick(func() {

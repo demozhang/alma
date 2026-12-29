@@ -9,6 +9,8 @@ package app
 
 import (
 	"fmt"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -403,16 +405,24 @@ func cosCaseStatusLabel(st string) string {
 	switch strings.ToLower(s) {
 	case "new", "open":
 		return "待处理"
+	case "investigating":
+		return "排查中"
 	case "triaged":
 		return "已判别"
 	case "in_review", "reviewing":
 		return "复核中"
-	case "closed", "resolved":
+	case "fixed", "resolved":
+		return "已修复"
+	case "closed":
 		return "已关闭"
+	case "dismissed":
+		return "已忽略"
 	case "rejected":
 		return "已驳回"
 	case "failed":
 		return "失败"
+	case "passed", "ok":
+		return "正常"
 	}
 	if s == "" {
 		return "未知状态"
@@ -455,8 +465,20 @@ func cosCaseCategoryLabel(v string) string {
 	switch strings.ToLower(s) {
 	case "auto":
 		return "自动判断"
+	case "prompt_structure":
+		return "提示结构问题"
+	case "domain_ambiguity":
+		return "领域知识歧义"
+	case "model_derivation":
+		return "模型推导错误"
+	case "tool_pipeline":
+		return "工具数据链错误"
+	case "source_gap":
+		return "上游数据缺口"
+	case "permission_scope":
+		return "权限范围问题"
 	case "other":
-		return "其他"
+		return "其他待归因"
 	}
 	if s == "" {
 		return "—"
@@ -616,6 +638,466 @@ func cosMapLines(m map[string]any, max int) []string {
 	return cosHumanMapLines(m, max)
 }
 
+type cosOpsStat struct {
+	label string
+	value string
+}
+
+type cosOpsOverviewModel struct {
+	summary   []string
+	metrics   []cosOpsStat
+	bullets   []string
+	narrative string
+}
+
+func cosOpsMapOf(v any) map[string]any {
+	if m, ok := v.(map[string]any); ok {
+		return m
+	}
+	return nil
+}
+
+func cosOpsSortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func cosOpsAIStatusLabel(status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "ok":
+		return "已生成"
+	case "stale":
+		return "已过期"
+	case "no_data":
+		return "暂无数据"
+	case "not_generated":
+		return "尚未生成"
+	case "cooldown":
+		return "冷却中"
+	}
+	if cosHumanHasHan(status) {
+		return status
+	}
+	return "其他状态"
+}
+
+func cosOpsPercentText(v any) string {
+	f, ok := cosHumanFloat(v)
+	if !ok {
+		return cosHumanScalarText(v)
+	}
+	if f >= 0 && f <= 1 {
+		f = f * 100
+	}
+	if f == float64(int64(f)) {
+		return strconv.FormatInt(int64(f), 10) + "%"
+	}
+	return strconv.FormatFloat(f, 'f', 1, 64) + "%"
+}
+
+func cosOpsBreakdownText(m map[string]any, labelFn func(string) string) string {
+	if len(m) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(m))
+	for _, k := range cosOpsSortedKeys(m) {
+		s := cosHumanScalarText(m[k])
+		if s == "" || s == "0" {
+			continue
+		}
+		lbl := ""
+		if labelFn != nil {
+			lbl = labelFn(k)
+		}
+		if lbl == "" {
+			lbl = cosHumanKeyLabelOrTerm(k)
+		}
+		if lbl == "" {
+			lbl = "其他"
+		}
+		parts = append(parts, lbl+" "+s)
+	}
+	return strings.Join(parts, "、")
+}
+
+func cosHumanOpsStepNameLabel(name string) string {
+	s := strings.TrimSpace(name)
+	switch strings.ToLower(s) {
+	case "tool", "tool_call", "tools", "tool_use":
+		return "工具调用"
+	case "model", "llm", "model_call", "completion":
+		return "模型调用"
+	case "chat", "dialog":
+		return "对话"
+	case "plan", "planning":
+		return "规划"
+	case "retrieve", "search", "web_search", "retrieval":
+		return "检索"
+	case "validate", "verify", "check":
+		return "校验"
+	case "summarize", "summary":
+		return "总结"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if v := cosHumanKeyLabel(s); v != "" {
+		return v
+	}
+	if v := cosHumanTerm(s); v != "" && v != "成员" {
+		return v
+	}
+	return "其他步骤"
+}
+
+func cosHumanOpsToolLabel(name string) string {
+	s := strings.TrimSpace(name)
+	switch strings.ToLower(s) {
+	case "web_search", "search", "web":
+		return "联网搜索"
+	case "sql", "query", "data_query", "db_query":
+		return "数据查询"
+	case "kb", "knowledge", "knowledge_search", "doc_search":
+		return "知识库检索"
+	case "calendar", "schedule":
+		return "日程"
+	case "chat", "message", "send_message", "post_message":
+		return "消息发送"
+	case "file", "files", "read_file", "write_file":
+		return "文件操作"
+	case "ask", "ask_agent":
+		return "询问助手"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if v := cosHumanKeyLabel(s); v != "" {
+		return v
+	}
+	if v := cosHumanTerm(s); v != "" {
+		return v
+	}
+	return "其他工具"
+}
+
+// cosOpsOverviewModelFor 可观测总览 map → 可读卡片模型：状态摘要 / 关键指标 / 可读条目 / AI 复盘段落。
+// 主文案全部中文业务语言，模型 ID/路径/原始 JSON 留在技术详情。
+func cosOpsOverviewModelFor(ov map[string]any) cosOpsOverviewModel {
+	var out cosOpsOverviewModel
+	if len(ov) == 0 {
+		return out
+	}
+	tenant := cosOpsMapOf(ov["tenant"])
+	harness := cosOpsMapOf(ov["harness"])
+	runtime := cosOpsMapOf(ov["runtime"])
+	learning := cosOpsMapOf(ov["learning"])
+	ai := cosOpsMapOf(ov["ai_summary"])
+	combined := cosOpsMapOf(ov["combined"])
+	modelID := ""
+	if ai != nil {
+		modelID = strings.TrimSpace(cosHumanScalarText(ai["model"]))
+	}
+	window := ""
+	if wd, ok := cosHumanFloat(ov["window_days"]); ok && wd > 0 {
+		window = cosHumanScalarText(ov["window_days"])
+	}
+	if window == "" && learning != nil {
+		if d, ok := cosHumanFloat(learning["days"]); ok && d > 0 {
+			window = cosHumanScalarText(learning["days"])
+		}
+	}
+	if window != "" {
+		out.summary = append(out.summary, "统计窗口：近 "+window+" 天")
+	}
+	if gen := strings.TrimSpace(cosHumanScalarText(ov["generated_at"])); gen != "" {
+		if iso := cosHumanDateTime(gen); iso != "" {
+			gen = iso
+		}
+		out.summary = append(out.summary, "生成时间："+gen)
+	}
+	if ai != nil {
+		if status := strings.TrimSpace(cosHumanScalarText(ai["status"])); status != "" {
+			out.summary = append(out.summary, "AI 复盘："+cosOpsAIStatusLabel(status))
+		}
+		if txt := strings.TrimSpace(cosHumanScalarText(ai["text"])); txt != "" {
+			out.narrative = cosHumanOpsText(txt, modelID)
+		}
+	}
+	addStat := func(label string, v any) {
+		s := cosHumanScalarText(v)
+		if s == "" {
+			return
+		}
+		out.metrics = append(out.metrics, cosOpsStat{label: label, value: s})
+	}
+	addStatRaw := func(label, value string) {
+		if strings.TrimSpace(value) == "" {
+			return
+		}
+		out.metrics = append(out.metrics, cosOpsStat{label: label, value: value})
+	}
+	addBreakdown := func(m map[string]any, label string, fn func(string) string) {
+		if len(m) == 0 {
+			return
+		}
+		if txt := cosOpsBreakdownText(m, fn); txt != "" {
+			out.bullets = append(out.bullets, label+"："+txt)
+		}
+	}
+	if tenant != nil {
+		if _, ok := tenant["total"]; ok {
+			line := "状态摘要："
+			if window != "" {
+				line += "近 " + window + " 天"
+			}
+			line += "错例 " + cosHumanScalarText(tenant["total"]) + " 条"
+			parts := make([]string, 0, 4)
+			for _, p := range []struct{ key, label string }{
+				{"open", "待处理"}, {"investigating", "排查中"}, {"fixed", "已修复"}, {"dismissed", "已忽略"},
+			} {
+				if _, ok := tenant[p.key]; ok {
+					parts = append(parts, p.label+" "+cosHumanScalarText(tenant[p.key])+" 条")
+				}
+			}
+			if len(parts) > 0 {
+				line += "（" + strings.Join(parts, " · ") + "）"
+			}
+			out.summary = append(out.summary, line)
+		}
+		for _, p := range []struct{ key, label string }{
+			{"total", "错例总数"}, {"open", "待处理"}, {"investigating", "排查中"},
+			{"fixed", "已修复"}, {"dismissed", "已忽略"}, {"auto_count", "自动采集"}, {"manual_count", "人工录入"},
+		} {
+			if v, ok := tenant[p.key]; ok {
+				addStat(p.label, v)
+			}
+		}
+		addBreakdown(cosOpsMapOf(tenant["by_status"]), "按状态", cosCaseStatusLabel)
+		addBreakdown(cosOpsMapOf(tenant["by_severity"]), "按严重程度", cosCaseSeverityLabel)
+		addBreakdown(cosOpsMapOf(tenant["by_error_kind"]), "按错误类型", cosCaseErrorKindLabel)
+		addBreakdown(cosOpsMapOf(tenant["by_category"]), "按分类", cosCaseCategoryLabel)
+	}
+	if v, ok := ov["open_cases"]; ok {
+		out.summary = append(out.summary, "未结错例："+cosHumanScalarText(v))
+		addStat("未结错例", v)
+	}
+	addBreakdown(cosOpsMapOf(ov["by_status"]), "按状态", cosCaseStatusLabel)
+	addBreakdown(cosOpsMapOf(ov["by_severity"]), "按严重程度", cosCaseSeverityLabel)
+	addBreakdown(cosOpsMapOf(ov["by_category"]), "按分类", cosCaseCategoryLabel)
+	addBreakdown(cosOpsMapOf(ov["by_error_kind"]), "按错误类型", cosCaseErrorKindLabel)
+	if combined != nil {
+		if v, ok := combined["total"]; ok {
+			addStat("合计错例", v)
+		}
+	}
+	if harness != nil {
+		if v, ok := harness["available"]; ok {
+			if b, okb := v.(bool); okb {
+				addStat("评测数据可用", cosHumanBool(b))
+			} else {
+				addStat("评测数据可用", v)
+			}
+		}
+		if v, ok := harness["total"]; ok {
+			addStat("评测错例", v)
+		}
+		if v, ok := harness["guarded"]; ok {
+			addStat("已加回归保护", v)
+		}
+		addBreakdown(cosOpsMapOf(harness["by_category"]), "评测按分类", cosCaseCategoryLabel)
+		addBreakdown(cosOpsMapOf(harness["by_status"]), "评测按状态", cosCaseStatusLabel)
+	}
+	if learning != nil {
+		if v, ok := learning["signal_count"]; ok {
+			addStat("学习信号数", v)
+		}
+	}
+	if runtime != nil {
+		runs := cosOpsMapOf(runtime["runs"])
+		if runs != nil {
+			for _, p := range []struct{ key, label string }{
+				{"total", "运行次数"}, {"ok", "运行成功"}, {"failed", "运行失败"},
+			} {
+				if v, ok := runs[p.key]; ok {
+					addStat(p.label, v)
+				}
+			}
+			if v, ok := runs["success_rate"]; ok {
+				addStatRaw("运行成功率", cosOpsPercentText(v))
+			}
+			if v, ok := runs["avg_latency_ms"]; ok {
+				addStatRaw("平均延迟", cosHumanScalarText(v)+" 毫秒")
+			}
+			if v, ok := runs["p95_latency_ms"]; ok {
+				addStatRaw("P95 延迟", cosHumanScalarText(v)+" 毫秒")
+			}
+			if v, ok := runs["warnings"]; ok {
+				addStat("运行告警", v)
+			}
+		}
+		steps := cosOpsMapOf(runtime["steps"])
+		if steps != nil {
+			addStat("步骤总数", steps["total"])
+			addStat("失败步骤", steps["failed"])
+			if list, ok := steps["by_name"].([]any); ok {
+				parts := make([]string, 0)
+				for _, raw := range list {
+					m := cosOpsMapOf(raw)
+					if m == nil {
+						continue
+					}
+					failed := cosHumanScalarText(m["failed"])
+					if failed == "" || failed == "0" {
+						continue
+					}
+					parts = append(parts, cosHumanOpsStepNameLabel(cosHumanScalarText(m["name"]))+" 失败 "+failed+" 次")
+				}
+				if len(parts) > 0 {
+					out.bullets = append(out.bullets, "失败步骤分布："+strings.Join(parts, "、"))
+				}
+			}
+		}
+		chat := cosOpsMapOf(runtime["chat"])
+		if chat != nil {
+			addStat("对话轮次", chat["turns"])
+			addStat("工具调用", chat["tool_calls"])
+			addStat("平均对话轮次", chat["avg_rounds"])
+			if v, ok := chat["avg_latency_ms"]; ok {
+				addStatRaw("对话平均延迟", cosHumanScalarText(v)+" 毫秒")
+			}
+			if models := cosOpsMapOf(chat["models"]); len(models) > 0 {
+				total := 0.0
+				for _, v := range models {
+					if f, ok := cosHumanFloat(v); ok {
+						total += f
+					}
+				}
+				out.bullets = append(out.bullets, fmt.Sprintf("对话模型调用：共 %s 次（模型名称见技术详情）", cosHumanScalarText(total)))
+			}
+			if tools, ok := chat["tools"].([]any); ok {
+				parts := make([]string, 0)
+				for _, raw := range tools {
+					m := cosOpsMapOf(raw)
+					if m == nil {
+						continue
+					}
+					cnt := cosHumanScalarText(m["count"])
+					if cnt == "" || cnt == "0" {
+						continue
+					}
+					parts = append(parts, cosHumanOpsToolLabel(cosHumanScalarText(m["name"]))+" "+cnt+" 次")
+				}
+				if len(parts) > 0 {
+					out.bullets = append(out.bullets, "常用工具："+strings.Join(parts, "、"))
+				}
+			}
+		}
+	}
+	if learning != nil {
+		if list, ok := learning["patterns"].([]any); ok {
+			shown := 0
+			for _, raw := range list {
+				if shown >= 5 {
+					break
+				}
+				m := cosOpsMapOf(raw)
+				if m == nil {
+					continue
+				}
+				label := strings.TrimSpace(cosHumanOpsText(cosHumanScalarText(m["label"]), modelID))
+				if label == "" || !cosHumanHasHan(label) {
+					if t := cosCaseCategoryLabel(cosHumanScalarText(m["category"])); t != "" && t != "其他分类" {
+						label = t
+					}
+				}
+				if label == "" || !cosHumanHasHan(label) {
+					label = "错例模式"
+				}
+				cnt := cosHumanScalarText(m["count"])
+				if cnt == "" {
+					continue
+				}
+				line := "模式「" + label + "」：共 " + cnt + " 条"
+				details := make([]string, 0, 2)
+				if a := cosHumanScalarText(m["active_count"]); a != "" && a != "0" {
+					details = append(details, "待处理 "+a+" 条")
+				}
+				if f := cosHumanScalarText(m["fixed_count"]); f != "" && f != "0" {
+					details = append(details, "已修复 "+f+" 条")
+				}
+				if len(details) > 0 {
+					line += "（" + strings.Join(details, " · ") + "）"
+				}
+				if rec := strings.TrimSpace(cosHumanOpsText(cosHumanScalarText(m["recommendation"]), modelID)); rec != "" && cosHumanHasHan(rec) {
+					line += " · 建议：" + rec
+				}
+				out.bullets = append(out.bullets, line)
+				shown++
+			}
+		}
+		if list, ok := learning["actions"].([]any); ok {
+			shown := 0
+			for _, raw := range list {
+				if shown >= 5 {
+					break
+				}
+				s := strings.TrimSpace(cosHumanOpsText(cosHumanScalarText(raw), modelID))
+				if s == "" || !cosHumanHasHan(s) {
+					continue
+				}
+				out.bullets = append(out.bullets, "行动建议："+s)
+				shown++
+			}
+		}
+		if len(out.bullets) == 0 {
+			if h := strings.TrimSpace(cosHumanOpsText(cosHumanScalarText(learning["headline"]), modelID)); h != "" && cosHumanHasHan(h) {
+				out.bullets = append(out.bullets, h)
+			}
+		}
+	}
+	return out
+}
+
+func cosObsOverviewView(c *ui.Context, p *theme.Palette, ov map[string]any) {
+	v := cosOpsOverviewModelFor(ov)
+	if len(v.summary) == 0 && len(v.metrics) == 0 && len(v.bullets) == 0 && v.narrative == "" {
+		return
+	}
+	if len(v.summary) > 0 || v.narrative != "" {
+		ui.Column(c).FillWidth().Padding(9).Margin(0, 0, 6, 0).Radius(radiusSm).
+			Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
+			ui.Text(c, "状态摘要").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
+			for _, line := range v.summary {
+				ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			}
+			if v.narrative != "" {
+				ui.Text(c, "AI 复盘："+v.narrative).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			}
+		})
+	}
+	if len(v.metrics) > 0 {
+		ui.Text(c, "关键指标").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(4, 0, 0, 0)
+		ui.Row(c).FillWidth().Wrap().Gap(6).Margin(3, 0, 4, 0).Children(func() {
+			for _, m := range v.metrics {
+				cosStatTile(c, p, m.label, m.value, ui.Color{})
+			}
+		})
+	}
+	if len(v.bullets) > 0 {
+		ui.Text(c, "可读条目").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(4, 0, 0, 0)
+		ui.Column(c).FillWidth().Padding(8).Margin(3, 0, 0, 0).Radius(radiusSm).
+			Border(1, p.Border.Alpha(0.7)).Children(func() {
+			for _, b := range v.bullets {
+				ui.Text(c, "· "+b).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+			}
+		})
+	}
+}
+
 func (a *App) cosOpsIntelObsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOpsIntelState, canWrite bool) {
 	if st.obsErr != "" {
 		cosHumanErrorBlock(c, p, "obs-err", st.obsErr)
@@ -624,10 +1106,7 @@ func (a *App) cosOpsIntelObsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 		ui.Text(c, st.obsNote).FontSize(textXs).TextColor(cosIndGreen(p)).Wrap()
 	}
 	if st.obsOverview != nil {
-		ui.Text(c, "总览：").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
-		for _, line := range cosMapLines(st.obsOverview, 10) {
-			ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
-		}
+		cosObsOverviewView(c, p, st.obsOverview)
 		cosHumanTechFold(c, p, "obs-overview", cosHumanJSON(st.obsOverview))
 	}
 	if canWrite {
@@ -696,7 +1175,7 @@ func (a *App) cosOpsIntelObsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 		if id == "" {
 			id = cosSysStr(cs, "id")
 		}
-		title := cosSysStr(cs, "title")
+		title := cosHumanOpsText(cosSysStr(cs, "title"), "")
 		if title == "" {
 			title = id
 		}
@@ -725,7 +1204,7 @@ func (a *App) cosOpsIntelObsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				meta = append(meta, "来源："+cosCaseSourceLabel(v))
 			}
 			ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			if sym := cosSysStr(cs, "symptom"); sym != "" {
+			if sym := cosHumanOpsText(cosSysStr(cs, "symptom"), ""); sym != "" {
 				ui.Text(c, "症状："+sym).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
 			}
 			if len(mats) > 0 {
@@ -846,7 +1325,7 @@ func (a *App) cosOpsIntelProTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 		if i >= 10 {
 			break
 		}
-		line := cosHumanMapText(pl)
+		line := cosHumanOpsText(cosHumanMapText(pl), "")
 		if line == "" || line == "暂无" {
 			line = "规划明细（详见技术详情）"
 		}

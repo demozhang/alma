@@ -272,9 +272,9 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		}
 	}
 	if strings.TrimSpace(s.err) != "" && counts[""] > 0 {
-		// 审批动作失败/平台管理员只读：常驻错误行（不再被列表刷新吞掉 → 不再是「点击没反应」）。
-		ui.Row(c).FillWidth().Shrink(0).Padding(8, 12, 0, 12).Children(func() {
-			ui.Text(c, "审批："+s.err).FontSize(textXs).TextColor(p.Destructive).Grow(1).MinWidth(0).Wrap()
+		// 审批动作失败/平台管理员只读：常驻错误行（中文主文案 + 原始错误默认收起折叠）。
+		ui.Column(c).FillWidth().Shrink(0).Padding(8, 12, 0, 12).Children(func() {
+			cosHumanErrorBlock(c, p, "wb-err", "审批："+s.err)
 		})
 	}
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Children(func() {
@@ -440,9 +440,10 @@ func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap 
 		row.Background(p.Primary.Alpha(0.08)) // J/K 选中高亮
 	}
 	row.Children(func() {
+		rawTitle := firstLine(ap.describe())
+		title := cosHumanWorkbenchText(rawTitle)
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 			g2Badge(c, "审批", cvIndAmber(p), ui.Color{}, p.Border)
-			title := firstLine(ap.describe())
 			if title == "" {
 				title = "待批审批" // 不拿 raw action 顶（基准）
 			}
@@ -471,6 +472,9 @@ func (a *App) cosWbApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap 
 		} else if act := cosApprovalActionText(*ap); act != "" {
 			ui.Text(c, act).FontSize(textXs).TextColor(p.MutedForeground).
 				Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+		}
+		if rawReason := strings.TrimSpace(ap.describe()); rawReason != "" && cosHumanWorkbenchText(rawReason) != rawReason {
+			cosHumanTechFoldWithLabel(c, p, "wb-ap-raw-"+ap.ID, "查看技术详情", rawReason)
 		}
 		// hover 才出动作（Linear）：批准 / 驳回（两步确认+可填理由）/ 诊断 / 详情。
 		if true { // 2026-12-27 创始人「这些功能在哪儿」：动作行常显（不再 hover 才出），hover 只做高亮
@@ -541,16 +545,30 @@ func (a *App) cosWbTodoRow(c *ui.Context, s *cosPanel, p *theme.Palette, it cosI
 		row.Background(p.Primary.Alpha(0.08))
 	}
 	row.Children(func() {
+		rawTitle := strings.TrimSpace(it.Title)
+		title := cosHumanWorkbenchText(rawTitle)
+		if title == "" {
+			title = "待办事项"
+		}
+		rawSum := strings.TrimSpace(it.Summary)
+		sum := cosHumanWorkbenchText(rawSum)
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 			g2Badge(c, badge, badgeCol, ui.Color{}, p.Border)
-			ui.Text(c, it.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			ui.Text(c, cosAgeLabel(it.AgeMinutes)+"前").FontSize(textXs).
 				TextColor(cosSLAInk(p, it.AgeMinutes)).Shrink(0).MaxLines(1)
 		})
-		if sum := strings.TrimSpace(it.Summary); sum != "" {
+		if sum != "" {
 			ui.Text(c, cosTodoBucketLabel(it.Bucket)+" · "+firstLine(sum)).FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+		}
+		if title != rawTitle || sum != rawSum {
+			raw := rawTitle
+			if rawSum != "" {
+				raw += "\n" + rawSum
+			}
+			cosHumanTechFoldWithLabel(c, p, "wb-todo-raw-"+it.RefID, "查看技术详情", raw)
 		}
 		if true { // 动作行常显（同上）；统一 Gap(6) 排（同审批行动作行）
 			ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
@@ -767,13 +785,17 @@ func (a *App) cosWbFocusApproval(c *ui.Context, s *cosPanel, p *theme.Palette, a
 				g2Badge(c, "已过期", p.MutedForeground, ui.Color{}, p.Border)
 			}
 		})
-		title := firstLine(ap.describe())
+		rawDesc := strings.TrimSpace(ap.describe())
+		title := cosHumanWorkbenchText(firstLine(rawDesc))
 		if title == "" {
 			title = "待批审批"
 		}
 		ui.Text(c, title).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap()
-		if d := strings.TrimSpace(ap.describe()); d != "" && d != title {
+		if d := cosHumanWorkbenchText(rawDesc); d != "" && d != title {
 			ui.Text(c, d).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
+		if rawDesc != "" && cosHumanWorkbenchText(rawDesc) != rawDesc {
+			cosHumanTechFoldWithLabel(c, p, "wb-fc-ap-raw-"+ap.ID, "查看技术详情", rawDesc)
 		}
 		why := cosApprovalActionText(*ap)
 		if f := cosApprovalFacts(*ap); f != "" {
@@ -834,9 +856,18 @@ func (a *App) cosWbFocusTodo(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 			ui.Text(c, cosTodoBucketLabel(it.Bucket)+" · "+cosAgeLabel(it.AgeMinutes)+"前").
 				FontSize(textXs).TextColor(cosSLAInk(p, it.AgeMinutes)).Grow(1).MinWidth(0).MaxLines(1)
 		})
-		ui.Text(c, it.Title).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap()
-		if d := strings.TrimSpace(it.Summary); d != "" {
+		rawTitle := strings.TrimSpace(it.Title)
+		rawSum := strings.TrimSpace(it.Summary)
+		ui.Text(c, cosHumanWorkbenchText(rawTitle)).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap()
+		if d := cosHumanWorkbenchText(rawSum); d != "" {
 			ui.Text(c, d).FontSize(textSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
+		if cosHumanWorkbenchText(rawTitle) != rawTitle || cosHumanWorkbenchText(rawSum) != rawSum {
+			raw := rawTitle
+			if rawSum != "" {
+				raw += "\n" + rawSum
+			}
+			cosHumanTechFoldWithLabel(c, p, "wb-fc-todo-raw-"+it.RefID, "查看技术详情", raw)
 		}
 		ui.Row(c).FillWidth().Margin(10, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 			a.cosInboxActionButtons(c, s, p, it)
@@ -903,7 +934,7 @@ func (a *App) cosWbGroupCard(c *ui.Context, s *cosPanel, p *theme.Palette, g cos
 		if !open {
 			// 折叠态一行摘要（最久一条的摘要首句，帮判断要不要展开）。
 			if sum := strings.TrimSpace(g.items[0].Summary); sum != "" {
-				ui.Text(c, firstLine(sum)).FontSize(textXs).TextColor(p.MutedForeground).
+				ui.Text(c, firstLine(cosHumanWorkbenchText(sum))).FontSize(textXs).TextColor(p.MutedForeground).
 					Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 			}
 		}
@@ -1012,7 +1043,7 @@ func (a *App) cosWbBulkApprove(s *cosPanel, list []cosApproval) {
 			if err != nil {
 				failN++
 				if firstErr == "" {
-					firstErr = ap.ID + "：" + err.Error()
+					firstErr = ap.ID + "：" + cosHumanErrorText(err.Error())
 				}
 				continue
 			}

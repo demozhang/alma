@@ -487,14 +487,21 @@ func (a *App) cosSystemExtraContent(c *ui.Context, s *cosPanel, p *theme.Palette
 }
 
 func (a *App) cosSysExtraDigestTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosSysExtraState, canWrite bool) {
-	ui.Text(c, "每日应收底稿定时（云端 worker 按北京时间执行；需启用 shengbao-waylink 插件）").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+	unavail := st.dgErr != "" && cosHumanTenantUnavailable(st.dgErr)
+	ui.Text(c, "每日应收底稿定时（云端定时任务按北京时间执行；需启用盛包数据源插件）").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 	if st.dgErr != "" {
-		cosHumanErrorBlock(c, p, "syx-dg-err", st.dgErr)
+		if unavail {
+			// 租户专属（盛包）功能未启用：降噪为中性说明，不抢眼红错；原错误默认收起。
+			ui.Text(c, cosHumanTenantUnavailableNotice("每日应收底稿")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			cosHumanTechFoldWithLabel(c, p, "syx-dg-unavail", "查看技术详情", st.dgErr)
+		} else {
+			cosHumanErrorBlock(c, p, "syx-dg-err", st.dgErr)
+		}
 	}
 	if st.dgNote != "" && st.dgErr == "" {
 		ui.Text(c, st.dgNote).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0).Wrap()
 	}
-	if st.dgView != nil {
+	if st.dgView != nil && !unavail {
 		channel := cosHumanChannelLabel(cosSysStr(st.dgView, "channel"))
 		if channel == "" {
 			channel = "默认渠道"
@@ -511,6 +518,10 @@ func (a *App) cosSysExtraDigestTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 			ui.Text(c, "当前为默认设置（09:00 启用）。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 		}
 		cosHumanTechFold(c, p, "syx-digest", cosHumanJSON(st.dgView))
+	}
+	if unavail {
+		ui.Text(c, "当前租户无需配置此项。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		return
 	}
 	if canWrite {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {

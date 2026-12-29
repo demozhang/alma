@@ -30,14 +30,15 @@ func cosWbTitlePrefix(title string) string {
 
 // cosWbGroupKey 归一化分组键 + 显示名（纯函数）。
 func cosWbGroupKey(it cosInboxItem) (key, label string) {
-	prefix := cosWbTitlePrefix(it.Title)
+	title := cosHumanWorkbenchText(it.Title)
+	prefix := cosWbTitlePrefix(title)
 	if prefix == "" {
 		prefix = cosTodoBucketLabel(it.Bucket)
 	}
 	// 「孤儿行程规则」按建议类型归两簇（建议收费 / 建议不收费）。
 	if strings.HasPrefix(prefix, "孤儿行程规则") {
 		cluster := ""
-		for _, seg := range strings.Split(it.Title, " · ") {
+		for _, seg := range strings.Split(title, " · ") {
 			seg = strings.TrimSpace(seg)
 			if strings.HasPrefix(seg, "建议") {
 				cluster = seg

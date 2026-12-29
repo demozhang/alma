@@ -96,11 +96,11 @@ func cosWorkflowsPretty(items []map[string]any) string {
 func cosWorkflowsParseDraft(text string) ([]map[string]any, error) {
 	t := strings.TrimSpace(text)
 	if t == "" {
-		return nil, fmt.Errorf("工作流程 JSON 不能为空（至少一个工作流或 []）")
+		return nil, fmt.Errorf("工作流程内容不能为空（至少保留一个工作流）")
 	}
 	var raw []any
 	if err := json.Unmarshal([]byte(t), &raw); err != nil {
-		return nil, fmt.Errorf("不是合法 JSON 数组：%v", err)
+		return nil, fmt.Errorf("不是合法的 JSON 内容，请检查括号、引号与逗号")
 	}
 	if len(raw) > 100 {
 		return nil, fmt.Errorf("最多保存 100 个工作流（当前 %d）", len(raw))
@@ -115,7 +115,7 @@ func cosWorkflowsParseDraft(text string) ([]map[string]any, error) {
 	}
 	encoded, err := json.Marshal(out)
 	if err != nil {
-		return nil, fmt.Errorf("无法序列化：%v", err)
+		return nil, fmt.Errorf("内容格式无法保存，请检查后重试")
 	}
 	if len(encoded) > 200000 {
 		return nil, fmt.Errorf("工作流程内容超过 200KB 上限（当前 %d 字节）", len(encoded))
@@ -148,12 +148,12 @@ func cosWorkflowMetaLines(m map[string]any) []string {
 			if t := cosHumanTerm(text); t != "" {
 				text = t
 			} else {
-				text = cosHumanLabelText(text)
+				text = cosHumanWorkbenchText(text)
 			}
 		case bool:
 			text = cosHumanBool(x)
 		default:
-			text = cosHumanValue(v)
+			text = cosHumanWorkbenchText(cosHumanValue(v))
 		}
 		if text == "" || text == "<nil>" || text == "暂无" {
 			return
@@ -175,6 +175,13 @@ func cosWorkflowMetaLines(m map[string]any) []string {
 	if v, ok := m["nodes"].([]any); ok {
 		out = append(out, fmt.Sprintf("节点数量：%d", len(v)))
 	}
+	for _, tk := range []struct{ key, label string }{{"created_at", "创建时间"}, {"updated_at", "更新时间"}} {
+		if v, ok := m[tk.key]; ok && v != nil {
+			if txt := cosHumanKeyValueText(tk.key, v); txt != "" && txt != "暂无" {
+				out = append(out, tk.label+"："+txt)
+			}
+		}
+	}
 	return out
 }
 
@@ -189,7 +196,7 @@ func cosWorkflowSummaryLine(m map[string]any) string {
 		}
 	}
 	if s := strings.TrimSpace(fmt.Sprint(m["description"])); s != "" && s != "<nil>" {
-		parts = append(parts, cosHumanLabelText(s))
+		parts = append(parts, cosHumanWorkbenchText(s))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -292,7 +299,7 @@ func (a *App) cosWorkflowsSubmit(s *cosPanel) {
 				return
 			}
 			if err != nil {
-				st.actErr = "提交工作流程变更审批失败：" + cosHumanError(err)
+				st.actErr = "提交工作流程变更审批失败：" + err.Error()
 				return
 			}
 			st.change = resp
@@ -329,13 +336,13 @@ func (a *App) cosWorkflowsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 			ui.Button(c, "刷新").Key(s.key("wf-refresh")).Shrink(0).OnClick(func() { a.cosWorkflowsFetch(s) })
 			if canWrite && !st.editing {
-				ui.Button(c, "编辑 JSON（Builder）").Key(s.key("wf-edit")).Shrink(0).OnClick(func() { a.cosWorkflowsOpenEditor(s) })
+				ui.Button(c, "高级编辑（JSON）").Key(s.key("wf-edit")).Shrink(0).OnClick(func() { a.cosWorkflowsOpenEditor(s) })
 			}
 		})
 		ui.Text(c, "保存必须经审批（最多 100 条、单份不超过 200KB）；只读角色仅查看；在审批中心批准后生效并自动回读。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 12, 4, 6).Wrap()
 		if st.actErr != "" {
-			ui.Text(c, cosHumanErrorText(st.actErr)).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "wf-act-err", st.actErr)
 		}
 		if st.note != "" && st.actErr == "" {
 			ui.Text(c, st.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 0, 0).Wrap()
@@ -344,10 +351,10 @@ func (a *App) cosWorkflowsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			ui.Column(c.Key("cos-wf-change")).FillWidth().Padding(8).Margin(0, 12, 8, 12).Radius(radiusSm).Border(1, p.Border).Children(func() {
 				ui.Text(c, "变更审批："+st.change.ApprovalID+" · 状态 "+cosHumanStatus(st.change.Status)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 				if st.change.Title != "" {
-					ui.Text(c, cosHumanLabelText(st.change.Title)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+					ui.Text(c, cosHumanWorkbenchText(st.change.Title)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 				}
 				if st.change.Message != "" {
-					ui.Text(c, cosHumanLabelText(st.change.Message)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+					ui.Text(c, cosHumanWorkbenchText(st.change.Message)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 				}
 				if st.change.BaselineSeq > 0 {
 					ui.Text(c, fmt.Sprintf("变更基线版本 %d", st.change.BaselineSeq)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
@@ -412,6 +419,7 @@ func (a *App) cosWorkflowsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 						if metas := cosWorkflowMetaLines(wf); len(metas) > 0 {
 							ui.Text(c, strings.Join(metas, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
 						}
+						cosHumanTechFold(c, p, fmt.Sprintf("wf-raw-%d", i), cosHumanJSON(wf))
 					})
 				}
 			})

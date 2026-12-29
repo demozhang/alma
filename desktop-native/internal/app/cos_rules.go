@@ -132,7 +132,19 @@ func cosRuleThresholdText(r cosBusinessRule) string {
 	}
 	if len(parts) == 0 {
 		if state := strings.TrimSpace(r.ThresholdState); state != "" {
-			return state
+			switch strings.ToLower(state) {
+			case "proposed":
+				return "阈值待确认"
+			case "system":
+				return "系统规则"
+			}
+			if t := cosHumanTerm(state); t != "" {
+				return t
+			}
+			if cosHumanHasHan(state) {
+				return state
+			}
+			return "阈值未设置"
 		}
 	}
 	return strings.Join(parts, " · ")
@@ -307,6 +319,13 @@ func (a *App) cosrulesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	if st.tenant == cur && st.err != "" {
 		ui.Column(c).Children(func() {
+			if cosHumanTenantUnavailable(st.err) {
+				// 租户专属功能未启用：中性说明，不放红字/重试（原错误默认收起）。
+				ui.Text(c, cosHumanTenantUnavailableNotice("业务规则")).FontSize(textBody).
+					TextColor(p.MutedForeground).Padding(10, 12).Wrap()
+				cosHumanTechFoldWithLabel(c, p, "rules-unavail", "查看技术详情", st.err)
+				return
+			}
 			cosErrLine(c, p, st.err)
 			ui.Row(c).FillWidth().Padding(0, 12, 0, 0).Children(func() {
 				ui.Button(c, "重试").Key(s.key("rules-retry")).Shrink(0).OnClick(func() { a.cosrulesFetch(s) })
@@ -338,7 +357,11 @@ func (a *App) cosrulesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 		if br.RuleSettings != nil {
 			if ts := strings.TrimSpace(br.RuleSettings.UpdatedAt); ts != "" {
-				meta := "规则参数上次修改 " + ts
+				friendly := cosHumanDateTime(ts)
+				if friendly == "" {
+					friendly = cosHumanTimeOrText(ts)
+				}
+				meta := "规则参数上次修改 " + friendly
 				if by := strings.TrimSpace(br.RuleSettings.UpdatedBy); by != "" {
 					meta += " · " + by
 				}
@@ -360,7 +383,7 @@ func (a *App) cosrulesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, st.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 4, 4).Wrap()
 		}
 		if st.submitErr != "" && st.submitErrRule == "" {
-			ui.Text(c, cosHumanErrorText(st.submitErr)).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 4, 4).Wrap()
+			cosHumanErrorBlock(c, p, "rules-submit-err", st.submitErr)
 		}
 		// 从异常卡跳来：提示当前聚焦的规则 + 一键看全部。
 		if st.focus != "" {
@@ -473,7 +496,7 @@ func (a *App) cosRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, br *cosB
 	ui.Column(c.Key("cos-rule-"+r.ID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, strings.TrimSpace(r.ID+" "+r.Title)).FontSize(textSm).FontWeight(600).
+			ui.Text(c, strings.TrimSpace(r.ID+" "+cosHumanLabelText(r.Title))).FontSize(textSm).FontWeight(600).
 				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if cosRuleEnabled(r) {
 				g2Badge(c, "启用", cosIndGreen(p), ui.Color{}, p.Border)
@@ -503,7 +526,7 @@ func (a *App) cosRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, br *cosB
 			meta = append(meta, v)
 		}
 		if v := strings.TrimSpace(r.WorkflowName); v != "" {
-			meta = append(meta, "流程 "+v)
+			meta = append(meta, "流程 "+cosHumanLabelText(v))
 		}
 		if len(meta) > 0 {
 			ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).
@@ -511,7 +534,7 @@ func (a *App) cosRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, br *cosB
 		}
 		if r.HitCount > 0 {
 			if sum := strings.TrimSpace(r.HitSummary); sum != "" {
-				ui.Text(c, "命中："+sum).FontSize(textXs).TextColor(p.MutedForeground).
+				ui.Text(c, "命中："+cosHumanRuleText(sum)).FontSize(textXs).TextColor(p.MutedForeground).
 					Margin(3, 0, 0, 0).Wrap()
 			}
 		}

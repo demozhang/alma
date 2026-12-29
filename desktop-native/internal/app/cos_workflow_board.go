@@ -686,7 +686,7 @@ func (a *App) cosboardColumn(c *ui.Context, s *cosPanel, p *theme.Palette, col c
 						a.cosboardColMore(s, col.Key)
 					}
 					if e := st.colErr[col.Key]; e != "" {
-						ui.Text(c, e).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
+						cosHumanErrorBlock(c, p, "board-col-err-"+col.Key, e)
 					}
 				}
 			})
@@ -708,9 +708,13 @@ func (a *App) cosboardCard(c *ui.Context, s *cosPanel, p *theme.Palette, in cosB
 	case "amber":
 		ageInk = cvIndAmber(p)
 	}
-	name := in.WorkflowName
-	if strings.TrimSpace(name) == "" {
-		name = in.RuleID + " " + in.WorkflowID
+	name := strings.TrimSpace(cosHumanWorkbenchText(in.WorkflowName))
+	if name == "" {
+		if rid := strings.TrimSpace(in.RuleID); rid != "" {
+			name = cosHumanFlowLabel(rid)
+		} else {
+			name = "流程实例"
+		}
 	}
 	subject := orDash(in.ObjectID)
 	if in.Order != nil && strings.TrimSpace(in.Order.OrderNo) != "" {
@@ -735,10 +739,14 @@ func (a *App) cosboardCard(c *ui.Context, s *cosPanel, p *theme.Palette, in cosB
 				ui.Text(c, cosBoardAgeText(age)).FontSize(textXs).FontWeight(600).
 					TextColor(ageInk).Shrink(0).MaxLines(1)
 			})
-			ui.Text(c, fmt.Sprintf("对象 %s · %s · %s", subject, owner, orDash(in.StatusLabel))).
+			statusText := strings.TrimSpace(cosHumanWorkbenchText(in.StatusLabel))
+			if statusText == "" {
+				statusText = cosHumanStatus(in.Status)
+			}
+			ui.Text(c, fmt.Sprintf("对象 %s · %s · %s", subject, cosHumanWorkbenchText(owner), statusText)).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
-			if !open && strings.TrimSpace(in.CurrentStepName) != "" {
-				ui.Text(c, "当前："+in.CurrentStepName).FontSize(textXs).
+			if stepNow := strings.TrimSpace(cosHumanWorkbenchText(in.CurrentStepName)); !open && stepNow != "" {
+				ui.Text(c, "当前："+stepNow).FontSize(textXs).
 					TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 			}
 			if open {
@@ -759,8 +767,8 @@ func (a *App) cosboardCard(c *ui.Context, s *cosPanel, p *theme.Palette, in cosB
 // 推进（manual 步骤人点+备注+两步确认）。
 func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in cosBoardInstance) {
 	ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
-		if strings.TrimSpace(in.CurrentStepName) != "" {
-			ui.Text(c, "当前步骤："+in.CurrentStepName).FontSize(textXs).
+		if stepNow := strings.TrimSpace(cosHumanWorkbenchText(in.CurrentStepName)); stepNow != "" {
+			ui.Text(c, "当前步骤："+stepNow).FontSize(textXs).
 				TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
 		}
 		if len(in.Steps) > 0 {
@@ -769,31 +777,36 @@ func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in co
 				if st.Key == in.CurrentStep {
 					mark = "▶"
 				}
-				line := fmt.Sprintf("%s %s（%s）", mark, st.Name, orDash(st.Owner))
+				stepOwner := strings.TrimSpace(cosHumanWorkbenchText(st.Owner))
+				if stepOwner == "" {
+					stepOwner = "—"
+				}
+				line := fmt.Sprintf("%s %s（%s）", mark, cosHumanWorkbenchText(st.Name), stepOwner)
 				if strings.TrimSpace(st.Hint) != "" {
-					line += " — " + st.Hint
+					line += " — " + cosHumanWorkbenchText(st.Hint)
 				}
 				ui.Text(c, line).FontSize(textXs).
 					TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
 			}
 		}
 		if br := in.BreakInfo; br != nil {
-			txt := "断点：" + orDash(br.Reason)
+			reason := orDash(cosHumanWorkbenchText(br.Reason))
+			txt := "断点：" + reason
 			if strings.TrimSpace(br.Rule) != "" {
-				txt = "断点（" + br.Rule + "）：" + orDash(br.Reason)
+				txt = "断点（" + br.Rule + "）：" + reason
 			}
 			ui.Text(c, txt).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).MaxLines(3).Wrap()
 		}
-		if cr := strings.TrimSpace(in.CloseReasonLabel); cr != "" {
+		if cr := strings.TrimSpace(cosHumanWorkbenchText(in.CloseReasonLabel)); cr != "" {
 			ui.Text(c, "关闭条件："+cr).FontSize(textXs).TextColor(p.MutedForeground).
 				Margin(2, 0, 0, 0).Wrap()
 		} else if in.Status == "closed" || in.Status == "superseded" {
 			// 没写关闭原因如实说，不编。
-			ui.Text(c, "关闭条件：—（后端未给 close_reason）").FontSize(textXs).
+			ui.Text(c, "关闭条件：—（后端未提供关闭原因）").FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1)
 		}
-		if strings.TrimSpace(in.AgentStateLabel) != "" {
-			ui.Text(c, "Agent："+in.AgentStateLabel).FontSize(textXs).
+		if ag := strings.TrimSpace(cosHumanWorkbenchText(in.AgentStateLabel)); ag != "" {
+			ui.Text(c, "Agent："+ag).FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
 		}
 		// 最近动态 3 条（history 尾=最新）。
@@ -803,7 +816,7 @@ func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in co
 				from = n - 3
 			}
 			for _, h := range in.History[from:] {
-				ui.Text(c, fmt.Sprintf("%s %s", cosalertsTime(h.At), orDash(h.Note))).
+				ui.Text(c, fmt.Sprintf("%s %s", cosalertsTime(h.At), orDash(cosHumanWorkbenchText(h.Note)))).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
 			}
 		}
@@ -916,7 +929,7 @@ func (a *App) cosboardMentionBox(c *ui.Context, s *cosPanel, p *theme.Palette, i
 		ui.Text(c, "发到 #订单·履约 · 提及：盛包仓管 · 发布人=你（人点才发）").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1)
 		if mt.err != "" {
-			ui.Text(c, mt.err).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "board-mention-err-"+in.ID, mt.err)
 		}
 	})
 }
@@ -997,11 +1010,11 @@ func (a *App) cosboardAdvanceBox(c *ui.Context, s *cosPanel, p *theme.Palette, i
 	}
 	st := cosboardGetState()
 	adv := st.advFor(in.ID)
-	lbl := strings.TrimSpace(in.AdvanceLabel)
+	lbl := strings.TrimSpace(cosHumanWorkbenchText(in.AdvanceLabel))
 	if lbl == "" {
 		lbl = "标记本步已完成"
 	}
-	nextName := cosboardNextStepName(in.Steps, in.CurrentStep)
+	nextName := cosHumanWorkbenchText(cosboardNextStepName(in.Steps, in.CurrentStep))
 	if adv.busy {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 			ui.Spinner(c).FontSize(textXs)
@@ -1020,7 +1033,7 @@ func (a *App) cosboardAdvanceBox(c *ui.Context, s *cosPanel, p *theme.Palette, i
 			}
 		})
 		if adv.err != "" {
-			ui.Text(c, adv.err).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "board-adv-err-"+in.ID, adv.err)
 		}
 		return
 	}
@@ -1049,7 +1062,7 @@ func (a *App) cosboardAdvanceBox(c *ui.Context, s *cosPanel, p *theme.Palette, i
 		}
 	})
 	if adv.err != "" {
-		ui.Text(c, adv.err).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		cosHumanErrorBlock(c, p, "board-adv-err-"+in.ID, adv.err)
 	}
 }
 
@@ -1074,7 +1087,7 @@ func (a *App) cosboardAdvanceSubmit(s *cosPanel, in cosBoardInstance, adv *cosbo
 			}
 			next := ""
 			if res != nil && res.Instance != nil {
-				next = res.Instance.CurrentStepName
+				next = cosHumanWorkbenchText(res.Instance.CurrentStepName)
 			}
 			delete(cosboardGetState().adv, id)
 			if next != "" {
@@ -1165,7 +1178,7 @@ func (a *App) cosboardBulkAdvance(s *cosPanel, colKey string, ids []cosBoardInst
 			if err != nil {
 				failN++
 				if firstErr == "" {
-					firstErr = in.ObjectID + "：" + err.Error()
+					firstErr = in.ObjectID + "：" + cosHumanErrorText(err.Error())
 				}
 				continue
 			}

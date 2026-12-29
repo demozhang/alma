@@ -221,18 +221,7 @@ func cosOnboardingNextStage(stage string) string {
 }
 
 func cosOnboardingStageLabel(stage string) string {
-	switch strings.TrimSpace(stage) {
-	case "observe":
-		return "观察（observe）"
-	case "propose":
-		return "建议（propose）"
-	case "execute":
-		return "执行（execute）"
-	case "autonomous":
-		return "自治（autonomous）"
-	default:
-		return strings.TrimSpace(stage)
-	}
+	return cosHumanOnboardingStageLabel(stage)
 }
 
 // cosOnboardingGate 返回某阶段所需证据键、阈值与方向（>= 或 <=）。
@@ -252,17 +241,18 @@ func cosOnboardingGate(stage string) (key string, threshold float64, op string, 
 func cosOnboardingEvidence(stage, raw, actor string) (map[string]any, error) {
 	key, threshold, op, ok := cosOnboardingGate(stage)
 	if !ok {
-		return nil, fmt.Errorf("未知阶段：%s", stage)
+		return nil, fmt.Errorf("当前阶段不支持推进")
 	}
 	var v float64
 	if _, err := fmt.Sscanf(strings.TrimSpace(raw), "%f", &v); err != nil {
-		return nil, fmt.Errorf("证据 %s 需填写数值", key)
+		return nil, fmt.Errorf("%s需填写数值（例如 0.95）", cosHumanOnboardingGateKeyLabel(key))
 	}
+	need := cosHumanGateOpLabel(op) + " " + cosHumanOnboardingRatePct(threshold)
 	if op == ">=" && v < threshold {
-		return nil, fmt.Errorf("%s=%g 未达门槛（需 %s %g）", key, v, op, threshold)
+		return nil, fmt.Errorf("%s未达门槛（需 %s）", cosHumanOnboardingGateKeyLabel(key), need)
 	}
 	if op == "<=" && v > threshold {
-		return nil, fmt.Errorf("%s=%g 未达门槛（需 %s %g）", key, v, op, threshold)
+		return nil, fmt.Errorf("%s未达门槛（需 %s）", cosHumanOnboardingGateKeyLabel(key), need)
 	}
 	act := strings.TrimSpace(actor)
 	if act == "" {
@@ -451,21 +441,25 @@ func (a *App) cosOnboardingQuickCreate(s *cosPanel) {
 			a.cosMutateState(s, func() { st.busy = "" })
 			return
 		}
+		jobName := strings.TrimSpace(tmpl.Title)
+		if jobName == "" {
+			jobName = cosHumanJobKeyLabel(key)
+		}
 		a.cosMutateState(s, func() {
 			st.busy = ""
 			if st.tenant != cur {
 				return
 			}
 			if jobErr != nil && !jobExists {
-				st.actErr = "一键创建失败（创建 AgentJob）：" + jobErr.Error()
+				st.actErr = "一键创建失败（创建 Agent 岗位）：" + jobErr.Error()
 				return
 			}
 			if jobExists {
-				st.note = "Agent 与岗位已存在（409 已忽略）：" + agentID + " / " + key
+				st.note = "Agent 与岗位已存在，已忽略重复创建：" + agentID + " / " + jobName
 			} else if agentErr != nil {
-				st.note = "Agent 已存在（409 已忽略），已创建岗位：" + key + " ← " + agentID
+				st.note = "Agent 已存在（已忽略重复创建），已创建岗位：" + jobName + "（负责 Agent " + agentID + "）"
 			} else {
-				st.note = "已创建值班 Agent 与岗位：" + agentID + " / " + key
+				st.note = "已创建值班 Agent 与岗位：" + jobName + "（负责 Agent " + agentID + "）"
 			}
 			st.formOpen = false
 		})
@@ -480,7 +474,7 @@ func (a *App) cosOnboardingAdvance(s *cosPanel, job *cosAgentJobRow) {
 	}
 	next := cosOnboardingNextStage(job.OnboardingStage)
 	if next == "" {
-		st.actErr, st.note = "该岗位已到最终阶段（autonomous）", ""
+		st.actErr, st.note = "该岗位已到最终阶段（自治）", ""
 		return
 	}
 	evidence, err := cosOnboardingEvidence(next, st.advValue, st.actor)
@@ -536,7 +530,7 @@ func (a *App) cosOnboardingContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 	canWrite := cosRoleCanManageConsole(s)
 	ui.Column(c.Key("cos-onboarding")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, fmt.Sprintf("开通向导 · 四件套盘点 + Agent 编制阶段（ready=%v）", ov.Ready)).
+			ui.Text(c, fmt.Sprintf("开通向导 · 四件套盘点 + Agent 岗位配置 · 就绪状态：%s", cosHumanReadyLabel(ov.Ready))).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 			ui.Button(c, "刷新").Key(s.key("onb-refresh")).Shrink(0).OnClick(func() { a.cosOnboardingFetch(s) })
 			if canWrite {
@@ -549,7 +543,7 @@ func (a *App) cosOnboardingContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 			}
 		})
 		if st.actErr != "" {
-			ui.Text(c, st.actErr).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "onb-act-err", st.actErr)
 		}
 		if st.note != "" && st.actErr == "" {
 			ui.Text(c, st.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 0, 0).Wrap()
@@ -563,7 +557,7 @@ func (a *App) cosOnboardingContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 						if ck.OK {
 							mark = "✓"
 						}
-						ui.Text(c, mark+" "+ck.Label).FontSize(textXs).TextColor(func() ui.Color {
+						ui.Text(c, mark+" "+cosHumanOnboardingChecklistLabel(ck.Key, ck.Label)).FontSize(textXs).TextColor(func() ui.Color {
 							if ck.OK {
 								return cosIndGreen(p)
 							}
@@ -572,7 +566,7 @@ func (a *App) cosOnboardingContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 							Padding(3, 8).Border(1, p.Border).Radius(999)
 					}
 					if len(ov.Checklist) == 0 {
-						ui.Text(c, "暂无 checklist 数据。").FontSize(textXs).TextColor(p.MutedForeground)
+						ui.Text(c, "暂无盘点项数据。").FontSize(textXs).TextColor(p.MutedForeground)
 					}
 				})
 				// 阶段分布
@@ -591,19 +585,20 @@ func (a *App) cosOnboardingContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 				if st.connectors != nil && st.connectors.Cards != nil {
 					connLine = fmt.Sprintf("连接器：%d 个（已连 %d · 可接入 %d）", len(st.connectors.Cards.Connectors), st.connectors.Cards.Connected, st.connectors.Cards.Available)
 				} else if st.connErr != "" {
-					connLine = "连接器：读取失败（" + st.connErr + "）"
+					connLine = "连接器：读取失败（" + cosHumanErrorText(st.connErr) + "）"
 				}
 				ui.Text(c, connLine).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 				if st.tmplErr != "" {
-					ui.Text(c, "岗位模板读取失败："+st.tmplErr).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+					cosHumanErrorBlock(c, p, "onb-tmpl-err", "岗位模板读取失败："+st.tmplErr)
 				}
+				cosHumanTechFold(c, p, "onb-overview", cosHumanJSON(ov))
 
 				if canWrite && st.formOpen {
 					a.cosOnboardingQuickForm(c, s, p, st)
 				}
 
 				// jobs 阶段推进
-				ui.Text(c, fmt.Sprintf("Agent 岗位（%d）", len(st.jobs))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 4, 0)
+				ui.Text(c, fmt.Sprintf("Agent 岗位配置（%d）", len(st.jobs))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 4, 0)
 				if st.jobErr != "" {
 					cosErrLine(c, p, "岗位读取失败："+st.jobErr)
 				}
@@ -612,35 +607,47 @@ func (a *App) cosOnboardingContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 				}
 				for i := range st.jobs {
 					job := &st.jobs[i]
+					jobTitle := strings.TrimSpace(job.Title)
+					if jobTitle == "" {
+						jobTitle = cosHumanJobKeyLabel(job.JobKey)
+					}
 					ui.Column(c.Key("cos-onb-job-"+job.ID)).FillWidth().Padding(9).Margin(0, 0, 6, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
 						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-							ui.Text(c, job.Title+" · "+job.JobKey).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+							ui.Text(c, jobTitle).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 							g2Badge(c, cosOnboardingStageLabel(job.OnboardingStage), p.MutedForeground, ui.Color{}, p.Border)
 						})
-						meta := []string{job.ID, "agent=" + job.AgentID}
+						meta := []string{"编号 " + orDash(job.ID)}
+						if strings.TrimSpace(job.AgentID) != "" {
+							meta = append(meta, "负责 Agent："+job.AgentID)
+						}
 						if job.HumanOwner != "" {
-							meta = append(meta, "负责人="+job.HumanOwner)
+							meta = append(meta, "负责人："+job.HumanOwner)
 						}
 						if job.Status != "" {
-							meta = append(meta, job.Status)
+							meta = append(meta, "状态："+cosHumanStatus(job.Status))
 						}
 						ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 						if len(job.OnboardingEvidence) > 0 {
-							ui.Text(c, "已记录证据："+cosWLCompact(job.OnboardingEvidence)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+							ui.Text(c, "已记录证据：").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+							for _, line := range cosHumanOnboardingEvidenceLines(job.OnboardingEvidence) {
+								ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 12, 0, 0).Wrap()
+							}
+							cosHumanTechFoldWithLabel(c, p, "onb-ev-"+job.ID, "查看技术详情", cosHumanJSON(job.OnboardingEvidence))
 						}
 						next := cosOnboardingNextStage(job.OnboardingStage)
 						if next == "" {
-							ui.Text(c, "已到最终阶段 autonomous。").FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0)
+							ui.Text(c, "已到最终阶段「自治」。").FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0)
 							return
 						}
 						key, threshold, op, _ := cosOnboardingGate(next)
+						gateText := cosHumanOnboardingGateText(key, op, threshold)
 						if !canWrite {
-							ui.Text(c, fmt.Sprintf("下一阶段 %s 需证据 %s %s %g", cosOnboardingStageLabel(next), key, op, threshold)).
+							ui.Text(c, fmt.Sprintf("下一阶段「%s」：需满足 %s", cosOnboardingStageLabel(next), gateText)).
 								FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 							return
 						}
 						if st.advJob != job.ID {
-							ui.Text(c, fmt.Sprintf("下一阶段 %s：证据门槛 %s %s %g", cosOnboardingStageLabel(next), key, op, threshold)).
+							ui.Text(c, fmt.Sprintf("下一阶段「%s」：证据门槛 %s", cosOnboardingStageLabel(next), gateText)).
 								FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 							ui.Row(c).FillWidth().Margin(3, 0, 0, 0).Children(func() {
 								ui.Box(c).Grow(1)
@@ -649,11 +656,12 @@ func (a *App) cosOnboardingContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 								})
 							})
 						} else {
-							ui.Text(c, fmt.Sprintf("推进到 %s：请填写证据 %s（门槛 %s %g）与操作人（写审计）", cosOnboardingStageLabel(next), key, op, threshold)).
+							gateShort := cosHumanGateOpLabel(op) + " " + cosHumanOnboardingRatePct(threshold)
+							ui.Text(c, fmt.Sprintf("推进到「%s」：请填写 %s（门槛 %s）与操作人（写审计）", cosOnboardingStageLabel(next), cosHumanOnboardingGateKeyLabel(key), gateShort)).
 								FontSize(textXs).TextColor(p.Foreground).Margin(3, 0, 0, 0).Wrap()
 							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-								ui.TextInput(c.Key(s.key("onb-adv-val-"+job.ID)), &st.advValue).Width(120).Placeholder(key)
-								ui.TextInput(c.Key(s.key("onb-actor-"+job.ID)), &st.actor).Grow(1).MinWidth(0).Placeholder("操作人 email（actor）")
+								ui.TextInput(c.Key(s.key("onb-adv-val-"+job.ID)), &st.advValue).Width(120).Placeholder(cosHumanOnboardingGateKeyLabel(key) + "（如 0.95）")
+								ui.TextInput(c.Key(s.key("onb-actor-"+job.ID)), &st.actor).Grow(1).MinWidth(0).Placeholder("操作人邮箱或账号（写审计）")
 							})
 							if st.busy == "advance:"+job.ID {
 								ui.Text(c, "推进中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
@@ -681,7 +689,7 @@ func (a *App) cosOnboardingContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 				}
 
 				// agents
-				ui.Text(c, fmt.Sprintf("Agent（%d）", len(st.agents))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 4, 0)
+				ui.Text(c, fmt.Sprintf("值班 Agent（%d）", len(st.agents))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 4, 0)
 				if st.agentErr != "" {
 					cosErrLine(c, p, "Agent 读取失败："+st.agentErr)
 				}
@@ -689,12 +697,12 @@ func (a *App) cosOnboardingContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 					ui.Text(c, "还没有 Agent。").FontSize(textXs).TextColor(p.MutedForeground)
 				}
 				for _, ag := range st.agents {
-					line := ag.AgentID + " · " + ag.Name + " · role=" + ag.Role
+					line := orDash(ag.AgentID) + " · " + orDash(ag.Name) + " · 角色：" + cosHumanOnboardingRoleLabel(ag.Role)
 					if ag.Owner != "" {
-						line += " · owner=" + ag.Owner
+						line += " · 所有者：" + ag.Owner
 					}
 					if ag.Status != "" {
-						line += " · " + ag.Status
+						line += " · 状态：" + cosHumanStatus(ag.Status)
 					}
 					ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 				}
@@ -702,9 +710,13 @@ func (a *App) cosOnboardingContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 				// templates
 				ui.Text(c, fmt.Sprintf("岗位模板（%d）", len(st.templates))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 4, 0)
 				for _, tp := range st.templates {
-					line := tp.Title + "（" + tp.JobKey + "）· role=" + tp.Role
+					tpTitle := strings.TrimSpace(tp.Title)
+					if tpTitle == "" {
+						tpTitle = cosHumanJobKeyLabel(tp.JobKey)
+					}
+					line := tpTitle + " · 角色：" + cosHumanOnboardingRoleLabel(tp.Role)
 					if tp.Scope != "" {
-						line += " · " + tp.Scope
+						line += " · 职责：" + tp.Scope
 					}
 					ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
 				}
@@ -727,37 +739,43 @@ func (a *App) cosOnboardingQuickForm(c *ui.Context, s *cosPanel, p *theme.Palett
 			}
 		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			tmplLabel := func(tp cosJobTemplate) string {
+				if t := strings.TrimSpace(tp.Title); t != "" {
+					return t
+				}
+				return cosHumanJobKeyLabel(tp.JobKey)
+			}
 			ui.PopoverMenuButton(c, func() string {
 				if tmpl != nil {
-					return tmpl.Title + "（" + tmpl.JobKey + "）"
+					return tmplLabel(*tmpl)
 				}
 				if st.quickTemplate != "" {
-					return st.quickTemplate
+					return cosHumanJobKeyLabel(st.quickTemplate)
 				}
 				return "选择岗位模板"
 			}(), func(m *ui.Menu) {
 				for _, tp := range st.templates {
-					if m.Item(tp.Title + "（" + tp.JobKey + "）").Checked(st.quickTemplate == tp.JobKey).Chosen() {
+					if m.Item(tmplLabel(tp)).Checked(st.quickTemplate == tp.JobKey).Chosen() {
 						st.quickTemplate = tp.JobKey
 						st.quickAgentID = "bot-" + tp.JobKey
-						st.quickName = tp.Title + "值班 Agent"
+						st.quickName = tmplLabel(tp) + "值班 Agent"
 					}
 				}
 			})
 			if tmpl != nil {
-				ui.Text(c, "role="+tmpl.Role).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+				ui.Text(c, "角色："+cosHumanOnboardingRoleLabel(tmpl.Role)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			}
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("onb-q-agent")), &st.quickAgentID).Grow(1).MinWidth(0).Placeholder("agent_id（默认 bot-<job_key>）")
-			ui.TextInput(c.Key(s.key("onb-q-name")), &st.quickName).Grow(1).MinWidth(0).Placeholder("Agent 名称（默认 <岗位>值班 Agent）")
-			ui.TextInput(c.Key(s.key("onb-q-owner")), &st.quickOwner).Width(140).Placeholder("owner（可空）")
+			ui.TextInput(c.Key(s.key("onb-q-agent")), &st.quickAgentID).Grow(1).MinWidth(0).Placeholder("Agent 标识（可留空，默认自动生成）")
+			ui.TextInput(c.Key(s.key("onb-q-name")), &st.quickName).Grow(1).MinWidth(0).Placeholder("Agent 名称（默认 岗位名+值班 Agent）")
+			ui.TextInput(c.Key(s.key("onb-q-owner")), &st.quickOwner).Width(140).Placeholder("负责人（可留空）")
 		})
 		ui.Row(c).FillWidth().Margin(5, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 			if st.busy == "quick" {
 				ui.Text(c, "创建中…").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
 			} else if st.confirm == "quick" {
-				ui.Text(c, "确认创建 Agent 与岗位？409 已存在会忽略；写审计。").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+				ui.Text(c, "确认创建 Agent 与岗位？已存在会自动忽略；写审计。").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("onb-q-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认创建").Key(s.key("onb-q-ok")).Shrink(0).OnClick(func() { a.cosOnboardingQuickCreate(s) })
 			} else {

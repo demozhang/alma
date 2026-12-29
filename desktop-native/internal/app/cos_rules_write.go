@@ -421,7 +421,7 @@ func (a *App) cosRuleEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, r co
 			}
 		})
 		if st.submitErr != "" && st.submitErrRule == r.ID {
-			ui.Text(c, cosHumanErrorText(st.submitErr)).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "rules-edit-err-"+r.ID, st.submitErr)
 		}
 	})
 }

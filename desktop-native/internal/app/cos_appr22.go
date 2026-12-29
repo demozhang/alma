@@ -553,17 +553,27 @@ func cosApprovalFacts(ap cosApproval) string {
 		sort.Strings(keys)
 		var parts []string
 		for _, k := range keys {
-			if v, ok := sum[k].(string); ok && strings.TrimSpace(v) != "" {
-				label := cosHumanKeyLabel(k)
-				if label == "" {
-					label = "其他信息"
+			raw, isStr := sum[k].(string)
+			var anyVal any = sum[k]
+			if _, ok := sum[k].(string); !ok {
+				if !cosHumanTimeKey(k) {
+					continue
 				}
-				val := cosHumanValue(v)
-				if val == "" || val == "暂无" {
-					val = v
-				}
-				parts = append(parts, label+"："+val)
+			} else if strings.TrimSpace(raw) == "" {
+				continue
 			}
+			label := cosHumanKeyLabel(k)
+			if label == "" {
+				label = "其他信息"
+			}
+			val := cosHumanKeyValueText(k, anyVal)
+			if (val == "" || val == "暂无") && isStr {
+				val = cosHumanWorkbenchText(raw)
+			}
+			if val == "" || val == "暂无" {
+				continue
+			}
+			parts = append(parts, label+"："+val)
 		}
 		return strings.Join(parts, " · ")
 	}

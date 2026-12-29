@@ -213,6 +213,26 @@ var cosHumanTermDict = map[string]string{
 	"reconcile":  "对账",
 	"read_only":  "只读接入",
 	"read_write": "读写接入",
+	// 规则/同步/开通向导/可观测（第二批 B2-A）
+	"delete_candidate": "待删除候选",
+	"investigating":    "排查中",
+	"fixed":            "已修复",
+	"dismissed":        "已忽略",
+	"status_mismatch":  "状态不一致",
+	"amount_mismatch":  "金额不一致",
+	"time_mismatch":    "时间不一致",
+	"field_mismatch":   "字段不一致",
+	"observe":          "观察",
+	"propose":          "建议",
+	"execute":          "执行",
+	"autonomous":       "自治",
+	"auth":             "认证",
+	"sync":             "同步",
+	"reconciliation":   "对账",
+	"fulfillment":      "履约",
+	"supply":           "供应",
+	"warehouse":        "仓管",
+	"dispatch":         "调度",
 }
 
 // cosHumanKeyDict 常见技术字段名 → 中文标签；未知字段不原样吐英文 key。
@@ -405,7 +425,7 @@ var cosHumanKeyDict = map[string]string{
 	"files":               "文件数",
 	// 数据源/插件工具/应用市场/映射权限/自动化/通知（第二批 B1）
 	"icon":                      "图标",
-	"data_url":                  "数据地址",
+	"data_url":                  "同步数据地址",
 	"actions_url":               "动作地址",
 	"credential":                "凭据",
 	"config":                    "扩展配置",
@@ -479,25 +499,127 @@ var cosHumanKeyDict = map[string]string{
 	"profile":                   "配置详情",
 	"categories":                "分类",
 	"events":                    "事件",
+	// 规则字段/工作流/开通向导/可观测总览（第二批 B2-A）
+	"fulfillment_status":     "履约状态",
+	"row_state":              "行状态",
+	"sync_status":            "同步状态",
+	"receivable_amount":      "应收金额",
+	"warehouse_mode":         "仓库模式",
+	"customer_name":          "客户名称",
+	"matched_customer_name":  "匹配客户名称",
+	"parent_order_no":        "父订单号",
+	"data_fresh":             "数据是否新鲜",
+	"shipped_at":             "发货时间",
+	"signed_at":              "签收时间",
+	"submitted_by":           "提交方",
+	"rule_id":                "规则编号",
+	"status_label":           "状态说明",
+	"workflow_version":       "流程版本",
+	"current_step_name":      "当前步骤",
+	"close_reason_label":     "关闭原因",
+	"advance_label":          "推进动作",
+	"agent_state_label":      "Agent 状态",
+	"shadow_match_rate":      "影子匹配率",
+	"approval_rate":          "审批通过率",
+	"exception_rate":         "异常率",
+	"diff_count":             "差异数",
+	"diff_kinds":             "差异分布",
+	"gate":                   "闸门条件",
+	"actor":                  "操作人",
+	"agent_jobs":             "Agent 岗位配置",
+	"agent_policies":         "权限策略",
+	"skills":                 "技能库",
+	"skill_names":            "使用技能",
+	"job_key":                "岗位标识",
+	"human_owner":            "负责人",
+	"agent_id":               "Agent 标识",
+	"reports_to":             "汇报对象",
+	"scope":                  "职责范围",
+	"systems":                "涉及系统",
+	"onboarding_stage":       "开通阶段",
+	"onboarding_evidence":    "阶段证据",
+	"stage_distribution":     "阶段分布",
+	"checklist":              "盘点清单",
+	"ready":                  "是否就绪",
+	"connectors":             "连接器",
+	"templates":              "岗位模板",
+	"by_error_kind":          "按错误类型",
+	"window_days":            "统计窗口（天）",
+	"tenant":                 "租户错例",
+	"harness":                "评测错例",
+	"combined":               "合计",
+	"runtime":                "运行遥测",
+	"learning":               "系统学习",
+	"ai_summary":             "AI 复盘",
+	"taxonomy":               "分类口径",
+	"cases":                  "错例列表",
+	"harness_cases":          "评测错例列表",
+	"open_count":             "待处理数",
+	"investigating_count":    "排查中数",
+	"active_count":           "未结数",
+	"fixed_count":            "已修复数",
+	"dismissed_count":        "已忽略数",
+	"auto_total":             "自动采集数",
+	"auto_active_count":      "自动采集未结数",
+	"other_total":            "其他分类数",
+	"recurring_patterns":     "复发模式数",
+	"recurring_active_cases": "复发未结数",
+	"trace_linked":           "已关联链路数",
+	"run_total":              "运行总数",
+	"run_ok":                 "运行成功数",
+	"run_failed":             "运行失败数",
+	"run_success_rate":       "运行成功率",
+	"step_total":             "步骤总数",
+	"step_failed":            "失败步骤数",
+	"chat_turns":             "对话轮次",
+	"chat_tool_calls":        "工具调用数",
+	"chat_avg_rounds":        "平均对话轮次",
+	"harness_available":      "评测数据可用",
+	"harness_total":          "评测错例数",
+	"harness_guarded":        "已加回归保护数",
+	"success_rate":           "成功率",
+	"avg_latency_ms":         "平均延迟（毫秒）",
+	"p95_latency_ms":         "P95 延迟（毫秒）",
+	"turns":                  "对话轮次",
+	"tool_calls":             "工具调用",
+	"avg_rounds":             "平均轮次",
+	"signal_count":           "学习信号数",
+	"patterns":               "复发模式",
+	"actions":                "建议动作",
+	"headline":               "要点摘要",
+	"metrics":                "关键指标",
+	"coverage":               "覆盖率",
+	"model":                  "模型",
+	"text":                   "内容",
 }
 
 // cosHumanRuleTokenDict 规则条件里的英文字段名 → 中文（只用于展示，原值留给技术详情）。
 var cosHumanRuleTokenDict = map[string]string{
-	"fulfillment_status": "履约状态",
-	"business_date":      "业务日期",
-	"shipped_at":         "发货时间",
-	"signed_at":          "签收时间",
-	"created_at":         "创建时间",
-	"updated_at":         "更新时间",
-	"order_status":       "订单状态",
-	"task_type":          "任务类型",
-	"order_no":           "订单号",
-	"customer":           "客户",
-	"status":             "状态",
-	"owner":              "负责人",
-	"threshold_days":     "阈值天数",
-	"data_quality_only":  "仅数据质量",
-	"workflow_id":        "流程编号",
+	"fulfillment_status":    "履约状态",
+	"business_date":         "业务日期",
+	"shipped_at":            "发货时间",
+	"signed_at":             "签收时间",
+	"created_at":            "创建时间",
+	"updated_at":            "更新时间",
+	"order_status":          "订单状态",
+	"task_type":             "任务类型",
+	"order_no":              "订单号",
+	"customer":              "客户",
+	"status":                "状态",
+	"owner":                 "负责人",
+	"threshold_days":        "阈值天数",
+	"data_quality_only":     "仅数据质量",
+	"workflow_id":           "流程编号",
+	"row_state":             "行状态",
+	"row.status":            "行状态",
+	"sync_status":           "同步状态",
+	"receivable_amount":     "应收金额",
+	"warehouse_mode":        "仓库模式",
+	"customer_name":         "客户名称",
+	"matched_customer_name": "匹配客户名称",
+	"parent_order_no":       "父订单号",
+	"last_sync_at":          "最近同步时间",
+	"data_fresh":            "数据是否新鲜",
 }
 
 var cosHumanFlowDict = map[string]string{
@@ -538,6 +660,9 @@ func cosHumanErrorText(msg string) string {
 		strings.Contains(low, "dial tcp") || strings.Contains(low, "tls:") ||
 		strings.Contains(low, "connect:") || strings.Contains(low, "network") || strings.HasSuffix(low, "eof") {
 		return cosHumanWithPrefix(raw, "无法连接服务，请检查网络后重试")
+	}
+	if strings.Contains(low, "workflownotexecutable") {
+		return cosHumanWithPrefix(raw, cosHumanWorkflowErrorSummary(raw))
 	}
 	status := 0
 	if m := cosHumanHTTPStatusRe.FindStringSubmatch(raw); len(m) > 1 {
@@ -888,6 +1013,83 @@ func cosHumanBlank(v any) bool {
 	return false
 }
 
+// cosHumanEpochMsText 毫秒级时间戳 → 本地友好时间（仅 2000–2100 范围内才转换，防误判普通数字）。
+func cosHumanEpochMsText(n int64) string {
+	if n < 946684800000 || n > 4102444800000 {
+		return ""
+	}
+	return time.UnixMilli(n).Local().Format("01-02 15:04")
+}
+
+// cosHumanEpochMsValue 任意数值/13 位数字串按毫秒时间戳转友好本地时间；不是时间返回 false。
+func cosHumanEpochMsValue(v any) (string, bool) {
+	switch x := v.(type) {
+	case int:
+		if s := cosHumanEpochMsText(int64(x)); s != "" {
+			return s, true
+		}
+	case int64:
+		if s := cosHumanEpochMsText(x); s != "" {
+			return s, true
+		}
+	case float64:
+		if x == float64(int64(x)) {
+			if s := cosHumanEpochMsText(int64(x)); s != "" {
+				return s, true
+			}
+		}
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			if s := cosHumanEpochMsText(n); s != "" {
+				return s, true
+			}
+		}
+	case string:
+		t := strings.TrimSpace(x)
+		if len(t) == 13 {
+			if n, err := strconv.ParseInt(t, 10, 64); err == nil {
+				if s := cosHumanEpochMsText(n); s != "" {
+					return s, true
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+// cosHumanTimeKey 常见时间字段名（用于识别毫秒时间戳/ISO 时间并转本地友好时间）。
+func cosHumanTimeKey(key string) bool {
+	k := strings.ToLower(strings.TrimSpace(key))
+	if k == "" {
+		return false
+	}
+	if k == "time" || k == "day" {
+		return false
+	}
+	return strings.HasSuffix(k, "_at") || strings.HasSuffix(k, "_ms") || strings.HasSuffix(k, "_time") ||
+		k == "timestamp" || k == "createdat" || k == "updatedat" || k == "created" || k == "updated"
+}
+
+// cosHumanKeyValueText 带字段名语境的值展示：金额分转元、时间字段转本地友好时间、其余走安全中文。
+func cosHumanKeyValueText(key string, v any) string {
+	if strings.HasSuffix(strings.ToLower(strings.TrimSpace(key)), "_cents") {
+		if n, ok := cosHumanCentsInt(v); ok {
+			return cosMoneyCentsText(n)
+		}
+	}
+	if cosHumanTimeKey(key) {
+		if s, ok := cosHumanEpochMsValue(v); ok {
+			return s
+		}
+		if s, ok := v.(string); ok {
+			if iso := cosHumanDateTime(s); iso != "" {
+				return iso
+			}
+		}
+	}
+	return cosHumanDataText(v)
+}
+
 // cosHumanValue 任意 payload 值的人类可读中文（空值显示「暂无」，不露 {} [] null <nil>）。
 func cosHumanValue(v any) string {
 	if cosHumanBlank(v) {
@@ -964,6 +1166,16 @@ func cosHumanMapValue(m map[string]any) string {
 				continue
 			}
 		}
+		if cosHumanTimeKey(k) {
+			if s, ok := cosHumanEpochMsValue(m[k]); ok {
+				if label != "" {
+					parts = append(parts, label+"："+s)
+				} else {
+					others = append(others, s)
+				}
+				continue
+			}
+		}
 		v := cosHumanValue(m[k])
 		if label != "" {
 			parts = append(parts, label+"："+v)
@@ -1030,26 +1242,91 @@ func cosHumanLabelText(s string) string {
 
 var cosHumanHanSpaceRe = regexp.MustCompile("([\\p{Han}])\\s+([\\p{Han}])")
 
-// cosHumanRuleText 规则条件白话化（英文 snake 字段名与比较符换中文；原值留给技术详情）。
+var cosHumanRuleOpRe = regexp.MustCompile(`\s*(∈|∉|==|!=|>=|<=|≥|≤|>|<|=)\s*`)
+var cosHumanBoolWordRe = regexp.MustCompile(`\b(true|false)\b`)
+
+// cosHumanRuleText 规则条件白话化：字段名/操作符/枚举值换中文业务语言（原表达式/JSON 留给技术详情）。
 func cosHumanRuleText(s string) string {
 	t := strings.TrimSpace(s)
 	if t == "" {
 		return ""
 	}
+	t = strings.NewReplacer(
+		"row.status", "行状态",
+		"matched_customer_name", "匹配客户名称",
+		"customer_name", "客户名称",
+		"receivable_amount", "应收金额",
+		"warehouse_mode", "仓库模式",
+		"fulfillment_status", "履约状态",
+		"business_date", "业务日期",
+		"parent_order_no", "父订单号",
+		"last_sync_at", "最近同步时间",
+		"data_fresh", "数据是否新鲜",
+		"delete_candidate", "待删除候选",
+		"waylink 源系统", "源系统",
+		"waylink 同步任务", "同步任务",
+		"waylink", "源系统",
+		"有值并", "有值且",
+	).Replace(t)
 	t = cosHumanSnakeTokenRe.ReplaceAllStringFunc(t, func(tok string) string {
 		if v, ok := cosHumanRuleTokenDict[tok]; ok {
+			return v
+		}
+		if v := cosHumanKeyLabel(tok); v != "" {
 			return v
 		}
 		if v := cosHumanTerm(tok); v != "" {
 			return v
 		}
+		if strings.Contains(tok, "_") {
+			return "其他字段"
+		}
 		return tok
 	})
-	t = strings.NewReplacer(
-		" >= ", "不小于 ", " <= ", "不大于 ", " > ", "大于 ", " < ", "小于 ", " = ", "为 ", " != ", "不等于 ",
-	).Replace(t)
-	t = cosHumanLabelText(t)
-	t = strings.ReplaceAll(t, "  ", " ")
+	t = cosHumanRuleOpRe.ReplaceAllStringFunc(t, func(m string) string {
+		op := strings.TrimSpace(m)
+		switch op {
+		case "∈":
+			return " 属于 "
+		case "∉":
+			return " 不属于 "
+		case "==":
+			return " 等于 "
+		case "!=":
+			return " 不等于 "
+		case "=":
+			return " 为 "
+		case ">=", "≥":
+			return " ≥ "
+		case "<=", "≤":
+			return " ≤ "
+		case ">":
+			return " 大于 "
+		case "<":
+			return " 小于 "
+		}
+		return " " + op + " "
+	})
+	t = strings.NewReplacer("{", "", "}", "", ", ", "、", ",", "、", "\"", "").Replace(t)
+	t = strings.ReplaceAll(t, " 且 ", " 且 ")
+	t = cosHumanUpperTokenRe.ReplaceAllStringFunc(t, func(tok string) string {
+		if v := cosHumanTerm(tok); v != "" {
+			return v
+		}
+		if len(tok) >= 4 && strings.Contains(tok, "_") {
+			return "状态"
+		}
+		return tok
+	})
+	t = cosHumanBoolWordRe.ReplaceAllStringFunc(t, func(w string) string {
+		if w == "true" {
+			return "是"
+		}
+		return "否"
+	})
+	t = strings.Join(strings.Fields(t), " ")
+	t = strings.ReplaceAll(t, "（ ", "（")
+	t = strings.ReplaceAll(t, " ）", "）")
 	return strings.TrimSpace(t)
 }
 
@@ -1403,10 +1680,7 @@ func cosHumanMapInline(m map[string]any) string {
 	for _, k := range keys {
 		v := m[k]
 		lbl := cosHumanKeyLabelOrTerm(k)
-		val := cosHumanDataText(v)
-		if strings.HasSuffix(k, "_cents") {
-			val = cosHumanCentsValueText(v)
-		}
+		val := cosHumanKeyValueText(k, v)
 		if val == "" || val == "暂无" {
 			continue
 		}
@@ -1438,10 +1712,7 @@ func cosHumanMapText(m map[string]any) string {
 	for _, k := range keys {
 		v := m[k]
 		lbl := cosHumanKeyLabelOrTerm(k)
-		val := cosHumanDataText(v)
-		if strings.HasSuffix(k, "_cents") {
-			val = cosHumanCentsValueText(v)
-		}
+		val := cosHumanKeyValueText(k, v)
 		if val == "" || val == "暂无" {
 			continue
 		}
@@ -1473,10 +1744,7 @@ func cosHumanMapLines(m map[string]any, max int) []string {
 		}
 		v := m[k]
 		lbl := cosHumanKeyLabelOrTerm(k)
-		val := cosHumanDataText(v)
-		if strings.HasSuffix(k, "_cents") {
-			val = cosHumanCentsValueText(v)
-		}
+		val := cosHumanKeyValueText(k, v)
 		if val == "" || val == "暂无" {
 			continue
 		}
@@ -2231,6 +2499,718 @@ func cosHumanErrorBlock(c *ui.Context, p *theme.Palette, key, raw string) {
 	if msg != raw {
 		cosHumanTechFoldWithLabel(c, p, key, "查看技术详情", raw)
 	}
+}
+
+// ---- 第二批 B2-A：工作台/工作流混合文案、平台应用名、租户专属降噪、开通向导、运维总览 ----
+
+var cosHumanDottedActionRe = regexp.MustCompile(`\b(?:workflow|slack|platform|shengbao|reconcile)\.[a-z][a-z0-9_.]*`)
+
+// cosHumanWorkflowErrorSummary WorkflowNotExecutable 类后端错误 → 中文概述（原文留给技术详情）。
+func cosHumanWorkflowErrorSummary(raw string) string {
+	low := strings.ToLower(raw)
+	if strings.Contains(low, "data_url") || strings.Contains(raw, "同步数据") ||
+		strings.Contains(raw, "对象定义") || strings.Contains(low, "aichat") {
+		return "流程暂时无法执行：缺少同步数据配置"
+	}
+	return "流程暂时无法执行：流程配置有误，请检查后重试"
+}
+
+// cosHumanWorkbenchText 工作台/审批卡/工作流列表里夹带的 workflow/action 技术串 → 中文业务语言。
+func cosHumanWorkbenchText(raw string) string {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return ""
+	}
+	if strings.Contains(strings.ToLower(t), "workflownotexecutable") {
+		return cosHumanWorkflowErrorSummary(t)
+	}
+	t = strings.NewReplacer(
+		"提交方 workflow-validator", "提交方：流程校验器",
+		"提交方：workflow-validator", "提交方：流程校验器",
+		"Workflow 实例验证", "流程实例验证",
+		"Workflow实例验证", "流程实例验证",
+		"workflow-validator", "流程校验器",
+		"workflow.custom", "自定义工作流",
+		"workflow.reconcile", "对账流程",
+		"data_url", "同步数据地址",
+		"盛包 waylink", "盛包数据源",
+		"waylink", "数据源",
+		"aichat", "AI 助手",
+	).Replace(t)
+	t = cosHumanDottedActionRe.ReplaceAllStringFunc(t, func(tok string) string {
+		if v, ok := cosApprovalActionLabels[tok]; ok {
+			return v
+		}
+		switch {
+		case strings.HasPrefix(tok, "workflow."):
+			return "流程任务"
+		case strings.HasPrefix(tok, "slack."):
+			return "工作流程变更"
+		case strings.HasPrefix(tok, "shengbao."):
+			return "业务操作"
+		case strings.HasPrefix(tok, "platform."):
+			return "平台变更"
+		case strings.HasPrefix(tok, "reconcile."):
+			return "对账处理"
+		}
+		return "业务操作"
+	})
+	return strings.TrimSpace(cosHumanLabelText(t))
+}
+
+// cosHumanTenantUnavailable 是否「租户未开通该盛包专属功能」类预期内错误（用于降噪为中性提示）。
+func cosHumanTenantUnavailable(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false
+	}
+	low := strings.ToLower(raw)
+	if strings.Contains(raw, "盛包插件专属") || strings.Contains(raw, "盛包专属") {
+		return true
+	}
+	if strings.Contains(low, "plugin_not_found") || strings.Contains(low, "shengbao-waylink") {
+		return true
+	}
+	if strings.Contains(raw, "当前租户没有") && (strings.Contains(raw, "数据源") || strings.Contains(raw, "插件")) {
+		return true
+	}
+	if strings.Contains(raw, "需要启用") && strings.Contains(raw, "插件") {
+		return true
+	}
+	if strings.Contains(low, "feature_not_available") && cosHumanHasHan(raw) {
+		return true
+	}
+	return false
+}
+
+// cosHumanTenantUnavailableNotice 租户专属功能未启用的中性提示（不放重试/红字）。
+func cosHumanTenantUnavailableNotice(feature string) string {
+	f := strings.TrimSpace(feature)
+	if f == "" {
+		return "盛包专属功能，当前租户未启用"
+	}
+	return "盛包专属功能，当前租户未启用（" + f + "）"
+}
+
+// cosHumanAppNameDict 平台管理内置应用中文业务名（原 app_id 只放技术详情）。
+var cosHumanAppNameDict = map[string]string{
+	"ai":      "AI 助手",
+	"wfadmin": "流程管理",
+	"langbot": "LangBot",
+	"github":  "GitHub 集成",
+	"ops":     "运营应用",
+}
+
+// cosHumanAppName 应用中文业务名：内置应用按 app_id 映射；其他应用用中文名，空给中性兜底。
+func cosHumanAppName(appID, name string) string {
+	id := strings.ToLower(strings.TrimSpace(appID))
+	if v, ok := cosHumanAppNameDict[id]; ok {
+		return v
+	}
+	n := strings.TrimSpace(name)
+	if n != "" && !strings.EqualFold(n, id) && cosHumanHasHan(n) {
+		return n
+	}
+	if n != "" && !strings.EqualFold(n, id) && !strings.Contains(n, " ") && !cosHumanIDLike(n) {
+		return n
+	}
+	return "其他应用"
+}
+
+// ---- 开通向导中文映射 ----
+
+func cosHumanReadyLabel(ready bool) string {
+	if ready {
+		return "已就绪"
+	}
+	return "未就绪"
+}
+
+var cosHumanChecklistParenRe = regexp.MustCompile(`\s*[（(][A-Za-z][A-Za-z0-9_.-]*[)）]`)
+
+var cosHumanChecklistKeyDict = map[string]string{
+	"agent_jobs":      "Agent 岗位配置",
+	"agent_job":       "Agent 岗位配置",
+	"agentjob":        "Agent 岗位配置",
+	"agent_policies":  "权限策略",
+	"agent_policy":    "权限策略",
+	"agentpolicy":     "权限策略",
+	"skills":          "技能库",
+	"skill":           "技能库",
+	"skill_library":   "技能库",
+	"agents":          "Agent",
+	"connectors":      "连接器",
+	"connector":       "连接器",
+	"objects":         "数据对象",
+	"object_types":    "数据对象",
+	"any_job_execute": "至少一个岗位进入执行阶段",
+}
+
+// cosHumanOnboardingChecklistLabel 四件套盘点项：去掉英文括号标识，Agent 编制 → Agent 岗位配置。
+func cosHumanOnboardingChecklistLabel(key, label string) string {
+	clean := strings.TrimSpace(cosHumanChecklistParenRe.ReplaceAllString(strings.TrimSpace(label), ""))
+	clean = strings.NewReplacer(
+		"Agent 编制", "Agent 岗位配置",
+		"Agent编制", "Agent 岗位配置",
+		"至少一个 job 到达 execute", "至少一个岗位进入执行阶段",
+		"job", "岗位",
+		"execute", "执行",
+		"propose", "建议",
+		"observe", "观察",
+		"autonomous", "自治",
+	).Replace(clean)
+	clean = strings.TrimSpace(clean)
+	if clean != "" && (cosHumanHasHan(clean) || strings.Contains(strings.ToLower(clean), "agent")) {
+		return clean
+	}
+	if v, ok := cosHumanChecklistKeyDict[strings.ToLower(strings.TrimSpace(key))]; ok {
+		return v
+	}
+	if clean != "" && !cosHumanIDLike(clean) && !strings.Contains(clean, "_") {
+		return clean
+	}
+	return "盘点项"
+}
+
+// cosHumanOnboardingStageLabel 阶段中文名（不露 observe/propose/execute/autonomous）。
+func cosHumanOnboardingStageLabel(stage string) string {
+	switch strings.ToLower(strings.TrimSpace(stage)) {
+	case "observe":
+		return "观察"
+	case "propose":
+		return "建议"
+	case "execute":
+		return "执行"
+	case "autonomous":
+		return "自治"
+	case "":
+		return "未开始"
+	}
+	s := strings.TrimSpace(stage)
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他阶段"
+}
+
+// cosHumanOnboardingGateKeyLabel 证据门槛指标中文名（不露 shadow_match_rate 等键名）。
+func cosHumanOnboardingGateKeyLabel(key string) string {
+	k := strings.ToLower(strings.TrimSpace(key))
+	switch k {
+	case "shadow_match_rate":
+		return "影子匹配率"
+	case "approval_rate":
+		return "审批通过率"
+	case "exception_rate":
+		return "异常率"
+	}
+	if v, ok := cosHumanKeyDict[k]; ok {
+		return v
+	}
+	if cosHumanHasHan(key) {
+		return key
+	}
+	return "证据指标"
+}
+
+func cosHumanGateOpLabel(op string) string {
+	switch strings.TrimSpace(op) {
+	case ">=", "≥":
+		return "≥"
+	case "<=", "≤":
+		return "≤"
+	case ">":
+		return ">"
+	case "<":
+		return "<"
+	case "=", "==":
+		return "="
+	}
+	return "需满足"
+}
+
+func cosHumanOnboardingRatePct(v float64) string {
+	p := v * 100
+	if p == float64(int64(p)) {
+		return strconv.FormatInt(int64(p), 10) + "%"
+	}
+	return strconv.FormatFloat(p, 'f', -1, 64) + "%"
+}
+
+// cosHumanOnboardingGateText 门槛一句：影子匹配率 ≥ 90% / 异常率 ≤ 5%。
+func cosHumanOnboardingGateText(key, op string, threshold float64) string {
+	return cosHumanOnboardingGateKeyLabel(key) + " " + cosHumanGateOpLabel(op) + " " + cosHumanOnboardingRatePct(threshold)
+}
+
+var cosHumanGateExprRe = regexp.MustCompile(`\b(shadow_match_rate|approval_rate|exception_rate)\b\s*(>=|<=|≥|≤|>|<)\s*([0-9]+(?:\.[0-9]+)?)`)
+var cosHumanGateKeyWordRe = regexp.MustCompile(`\b(shadow_match_rate|approval_rate|exception_rate)\b`)
+
+// cosHumanOnboardingGateExprText 闸门表达式串 → 中文（shadow_match_rate >= 0.9 → 影子匹配率 ≥ 90%）。
+func cosHumanOnboardingGateExprText(s string) string {
+	t := strings.TrimSpace(s)
+	if t == "" {
+		return ""
+	}
+	t = cosHumanGateExprRe.ReplaceAllStringFunc(t, func(m string) string {
+		sub := cosHumanGateExprRe.FindStringSubmatch(m)
+		if len(sub) < 4 {
+			return m
+		}
+		v, err := strconv.ParseFloat(sub[3], 64)
+		if err != nil {
+			return cosHumanOnboardingGateKeyLabel(sub[1]) + " " + cosHumanGateOpLabel(sub[2]) + " " + sub[3]
+		}
+		if v <= 1 {
+			return cosHumanOnboardingGateKeyLabel(sub[1]) + " " + cosHumanGateOpLabel(sub[2]) + " " + cosHumanOnboardingRatePct(v)
+		}
+		return cosHumanOnboardingGateKeyLabel(sub[1]) + " " + cosHumanGateOpLabel(sub[2]) + " " + sub[3]
+	})
+	t = cosHumanGateKeyWordRe.ReplaceAllStringFunc(t, cosHumanOnboardingGateKeyLabel)
+	t = strings.NewReplacer(">=", "≥", "<=", "≤", "{", "", "}", "", "\"", "").Replace(t)
+	t = cosHumanBoolWordRe.ReplaceAllStringFunc(t, func(w string) string {
+		if w == "true" {
+			return "是"
+		}
+		return "否"
+	})
+	return strings.TrimSpace(cosHumanLabelText(t))
+}
+
+func cosHumanGateMetricBase(key string) (base, op string, ok bool) {
+	k := strings.ToLower(strings.TrimSpace(key))
+	switch {
+	case strings.HasPrefix(k, "min_"):
+		base, op = strings.TrimPrefix(k, "min_"), ">="
+	case strings.HasPrefix(k, "max_"):
+		base, op = strings.TrimPrefix(k, "max_"), "<="
+	default:
+		base = k
+	}
+	switch base {
+	case "shadow_match_rate", "approval_rate":
+		if op == "" {
+			op = ">="
+		}
+		return base, op, true
+	case "exception_rate":
+		if op == "" {
+			op = "<="
+		}
+		return base, op, true
+	}
+	return "", "", false
+}
+
+func cosHumanFloat(v any) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case int:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case json.Number:
+		if f, err := x.Float64(); err == nil {
+			return f, true
+		}
+	case string:
+		if f, err := strconv.ParseFloat(strings.TrimSpace(x), 64); err == nil {
+			return f, true
+		}
+	}
+	return 0, false
+}
+
+func cosHumanScalarText(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return strings.TrimSpace(x)
+	case bool:
+		return cosHumanBool(x)
+	case float64:
+		if x == float64(int64(x)) && x < 1e15 && x > -1e15 {
+			return strconv.FormatInt(int64(x), 10)
+		}
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	case int:
+		return strconv.Itoa(x)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case json.Number:
+		return x.String()
+	}
+	return ""
+}
+
+func cosHumanMapOf(v any) map[string]any {
+	if m, ok := v.(map[string]any); ok && len(m) > 0 {
+		return m
+	}
+	return nil
+}
+
+func cosHumanIsStageKey(k string) bool {
+	switch strings.ToLower(strings.TrimSpace(k)) {
+	case "observe", "propose", "execute", "autonomous":
+		return true
+	}
+	return false
+}
+
+func cosHumanOnboardingGateValueText(key string, v any) string {
+	if m := cosHumanMapOf(v); m != nil {
+		return cosHumanOnboardingGateMapText(m)
+	}
+	if f, ok := cosHumanFloat(v); ok {
+		if base, op, okm := cosHumanGateMetricBase(key); okm {
+			return cosHumanOnboardingGateKeyLabel(base) + " " + cosHumanGateOpLabel(op) + " " + cosHumanOnboardingRatePct(f)
+		}
+		if f >= 0 && f <= 1 {
+			return cosHumanOnboardingRatePct(f)
+		}
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	if s, ok := v.(string); ok {
+		return cosHumanOnboardingGateExprText(s)
+	}
+	if s := cosHumanScalarText(v); s != "" {
+		return cosHumanOnboardingGateExprText(s)
+	}
+	return ""
+}
+
+func cosHumanOnboardingGateMapText(m map[string]any) string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		kl := strings.ToLower(strings.TrimSpace(k))
+		if cosHumanIsStageKey(kl) {
+			if txt := cosHumanOnboardingGateValueText(kl, m[k]); txt != "" {
+				parts = append(parts, cosHumanOnboardingStageLabel(kl)+"："+txt)
+			}
+			continue
+		}
+		if base, op, ok := cosHumanGateMetricBase(kl); ok {
+			if f, okf := cosHumanFloat(m[k]); okf {
+				parts = append(parts, cosHumanOnboardingGateKeyLabel(base)+" "+cosHumanGateOpLabel(op)+" "+cosHumanOnboardingRatePct(f))
+				continue
+			}
+			if txt := cosHumanOnboardingGateValueText(kl, m[k]); txt != "" {
+				parts = append(parts, cosHumanOnboardingGateKeyLabel(base)+"："+txt)
+			}
+			continue
+		}
+		lbl := cosHumanKeyLabelOrTerm(k)
+		if lbl == "" {
+			continue
+		}
+		if txt := cosHumanOnboardingGateValueText(kl, m[k]); txt != "" && txt != "暂无" {
+			parts = append(parts, lbl+"："+txt)
+		}
+	}
+	return strings.Join(parts, "；")
+}
+
+func cosHumanOnboardingGateLines(g any) []string {
+	if m := cosHumanMapOf(g); m != nil {
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		out := make([]string, 0, len(keys))
+		for _, k := range keys {
+			kl := strings.ToLower(strings.TrimSpace(k))
+			if cosHumanIsStageKey(kl) {
+				if txt := cosHumanOnboardingGateValueText(kl, m[k]); txt != "" {
+					out = append(out, "闸门条件（"+cosHumanOnboardingStageLabel(kl)+"）："+txt)
+				}
+				continue
+			}
+			if base, op, ok := cosHumanGateMetricBase(kl); ok {
+				if f, okf := cosHumanFloat(m[k]); okf {
+					out = append(out, "闸门条件："+cosHumanOnboardingGateKeyLabel(base)+" "+cosHumanGateOpLabel(op)+" "+cosHumanOnboardingRatePct(f))
+				} else if txt := cosHumanOnboardingGateValueText(kl, m[k]); txt != "" {
+					out = append(out, "闸门条件（"+cosHumanOnboardingGateKeyLabel(base)+"）："+txt)
+				}
+				continue
+			}
+			lbl := cosHumanKeyLabelOrTerm(k)
+			if lbl == "" {
+				continue
+			}
+			if txt := cosHumanOnboardingGateValueText(kl, m[k]); txt != "" && txt != "暂无" {
+				out = append(out, "闸门条件（"+lbl+"）："+txt)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+		if s := cosHumanOnboardingGateMapText(m); s != "" {
+			return []string{"闸门条件：" + s}
+		}
+		return nil
+	}
+	if s, ok := g.(string); ok {
+		if t := strings.TrimSpace(s); t != "" {
+			return []string{"闸门条件：" + cosHumanOnboardingGateExprText(t)}
+		}
+		return nil
+	}
+	if s := cosHumanScalarText(g); s != "" {
+		return []string{"闸门条件：" + s}
+	}
+	return nil
+}
+
+var cosHumanDiffKindDict = map[string]string{
+	"missing_in_source": "源端缺失",
+	"missing_in_os":     "系统缺失",
+	"extra_in_source":   "源端多出",
+	"extra_in_os":       "系统多出",
+	"status_mismatch":   "状态不一致",
+	"amount_mismatch":   "金额不一致",
+	"time_mismatch":     "时间不一致",
+	"field_mismatch":    "字段不一致",
+	"content_mismatch":  "内容不一致",
+	"missing":           "缺失",
+	"mismatch":          "不一致",
+	"other":             "其他差异",
+}
+
+func cosHumanDiffKindLabel(k string) string {
+	key := strings.ToLower(strings.TrimSpace(k))
+	if v, ok := cosHumanDiffKindDict[key]; ok {
+		return v
+	}
+	if cosHumanHasHan(k) {
+		return k
+	}
+	if v := cosHumanTerm(key); v != "" {
+		return v
+	}
+	return "其他差异"
+}
+
+// cosHumanOnboardingEvidenceLines 阶段证据 map → 结构化中文摘要行（日期/差异数/差异分布/闸门条件等）。
+func cosHumanOnboardingEvidenceLines(ev map[string]any) []string {
+	if len(ev) == 0 {
+		return nil
+	}
+	lines := make([]string, 0, 8)
+	seen := map[string]bool{}
+	if v, ok := ev["day"]; ok {
+		seen["day"] = true
+		if s, ok := cosHumanEpochMsValue(v); ok {
+			lines = append(lines, "日期："+s)
+		} else if s := cosHumanScalarText(v); s != "" {
+			if iso := cosHumanDateTime(s); iso != "" {
+				s = iso
+			}
+			lines = append(lines, "日期："+s)
+		}
+	}
+	if v, ok := ev["diff_count"]; ok {
+		seen["diff_count"] = true
+		if s := cosHumanScalarText(v); s != "" {
+			lines = append(lines, "差异数："+s+" 条")
+		}
+	}
+	if v, ok := ev["diff_kinds"]; ok {
+		seen["diff_kinds"] = true
+		if m := cosHumanMapOf(v); m != nil {
+			keys := make([]string, 0, len(m))
+			for k := range m {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			parts := make([]string, 0, len(keys))
+			for _, k := range keys {
+				if s := cosHumanScalarText(m[k]); s != "" {
+					parts = append(parts, cosHumanDiffKindLabel(k)+" "+s+" 条")
+				}
+			}
+			if len(parts) > 0 {
+				lines = append(lines, "差异分布："+strings.Join(parts, "、"))
+			}
+		}
+	}
+	if v, ok := ev["gate"]; ok {
+		seen["gate"] = true
+		lines = append(lines, cosHumanOnboardingGateLines(v)...)
+	}
+	for _, key := range []string{"shadow_match_rate", "approval_rate", "exception_rate"} {
+		if v, ok := ev[key]; ok {
+			seen[key] = true
+			if f, ok := cosHumanFloat(v); ok {
+				lines = append(lines, cosHumanOnboardingGateKeyLabel(key)+"："+cosHumanOnboardingRatePct(f))
+			} else if s := cosHumanScalarText(v); s != "" {
+				lines = append(lines, cosHumanOnboardingGateKeyLabel(key)+"："+cosHumanOnboardingGateExprText(s))
+			}
+		}
+	}
+	if v, ok := ev["source"]; ok {
+		seen["source"] = true
+		if s, ok := v.(string); ok {
+			if t := cosHumanDataText(s); t != "" && t != "暂无" {
+				lines = append(lines, "来源："+t)
+			}
+		}
+	}
+	if v, ok := ev["actor"]; ok {
+		seen["actor"] = true
+		if s := cosHumanScalarText(v); s != "" {
+			lines = append(lines, "操作人："+s)
+		}
+	}
+	if v, ok := ev["note"]; ok {
+		seen["note"] = true
+		if s := cosHumanScalarText(v); s != "" {
+			if t := cosHumanPlainInline(s); t != "" {
+				lines = append(lines, "备注："+t)
+			}
+		}
+	}
+	keys := make([]string, 0, len(ev))
+	for k := range ev {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if seen[strings.ToLower(k)] || seen[k] {
+			continue
+		}
+		lbl := cosHumanKeyLabelOrTerm(k)
+		if lbl == "" {
+			continue
+		}
+		val := cosHumanKeyValueText(k, ev[k])
+		if val == "" || val == "暂无" {
+			continue
+		}
+		lines = append(lines, lbl+"："+val)
+	}
+	if len(lines) == 0 {
+		return []string{"证据明细见技术详情"}
+	}
+	return lines
+}
+
+// cosHumanOnboardingRoleLabel 开通向导的岗位/Agent 角色中文名（role=operations → 运营）。
+func cosHumanOnboardingRoleLabel(role string) string {
+	s := strings.TrimSpace(role)
+	if s == "" {
+		return "未指定角色"
+	}
+	switch strings.ToLower(s) {
+	case "reconciliation", "reconcile":
+		return "对账"
+	case "fulfillment", "fulfill":
+		return "履约"
+	case "finance":
+		return "财务"
+	case "supply", "supply_manager":
+		return "供应"
+	case "warehouse":
+		return "仓管"
+	case "dispatch":
+		return "调度"
+	case "customer_service", "support":
+		return "客服"
+	case "sales":
+		return "销售"
+	case "audit":
+		return "审计"
+	case "owner", "ops", "operations", "viewer", "guest", "admin", "platform_admin":
+		return cosHumanRole(s)
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他角色"
+}
+
+// cosHumanJobKeyLabel 岗位模板 key → 中文岗位名（原 key 只放技术详情）。
+func cosHumanJobKeyLabel(key string) string {
+	s := strings.TrimSpace(key)
+	if s == "" {
+		return "岗位"
+	}
+	switch strings.ToLower(s) {
+	case "reconciliation", "reconcile":
+		return "对账岗"
+	case "fulfillment":
+		return "履约岗"
+	case "finance":
+		return "财务岗"
+	case "operations", "ops":
+		return "运营岗"
+	case "supply", "supply_manager":
+		return "供应岗"
+	case "warehouse":
+		return "仓管岗"
+	case "dispatch":
+		return "调度岗"
+	case "customer_service", "support":
+		return "客服岗"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "值班岗位"
+}
+
+// ---- 运维与智能：诊断文字去技术化 ----
+
+var cosHumanOpsModelRe = regexp.MustCompile(`(?i)\b(?:qwen|deepseek|gpt|claude|llama|gemini|glm|kimi|doubao)[a-z0-9_.-]*`)
+var cosHumanOpsPathRe = regexp.MustCompile(`(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+\.(?:jsonl|json|log|txt|md)`)
+var cosHumanOpsRunWordRe = regexp.MustCompile(`\bRun\b`)
+var cosHumanOpsOtherRe = regexp.MustCompile(`\b(other|unknown)\b`)
+
+// cosHumanOpsText 可观测诊断/复盘文案 → 主文案中文（trace_id/模型 ID/路径等留给技术详情）。
+func cosHumanOpsText(raw, model string) string {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return ""
+	}
+	if m := strings.TrimSpace(model); m != "" {
+		t = strings.ReplaceAll(t, m, "模型")
+	}
+	t = strings.NewReplacer(
+		"trace_id", "链路编号",
+		"trace id", "链路编号",
+		"evals/harness/failures.jsonl", "评测失败记录",
+		"evals/harness", "评测记录",
+		"harness", "评测",
+		"AgentRun", "智能体运行",
+		"AgentStep", "运行步骤",
+		"regression_ref", "回归引用",
+		"failures.jsonl", "失败记录",
+		"jsonl", "记录",
+	).Replace(t)
+	t = cosHumanOpsPathRe.ReplaceAllString(t, "诊断记录")
+	t = cosHumanOpsModelRe.ReplaceAllString(t, "模型")
+	t = cosHumanOpsRunWordRe.ReplaceAllString(t, "运行")
+	t = cosHumanOpsOtherRe.ReplaceAllStringFunc(t, func(w string) string {
+		if strings.EqualFold(w, "unknown") {
+			return "未知"
+		}
+		return "其他"
+	})
+	t = cosHumanLabelText(t)
+	return strings.TrimSpace(t)
 }
 
 // ---- 技术详情折叠区（默认收起；点「查看技术详情（JSON）」展开） ----
