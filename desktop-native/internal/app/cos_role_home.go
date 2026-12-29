@@ -237,7 +237,7 @@ func cosRoleHomeAlertsFor(alerts []cosAlertRule, roleLabel string) []cosAlertRul
 }
 
 func cosRoleHomeRuleHint(roleLabel string) string {
-	if rules, ok := cosWorkRoleRules[roleLabel]; ok && len(rules) > 0 {
+	if rules, ok := cosWorkRoleRules[cosWorkRoleAlias(roleLabel)]; ok && len(rules) > 0 {
 		return "按岗位职责过滤：" + roleLabel + " → " + strings.Join(rules, "/")
 	}
 	return "岗位未配置规则映射，显示全部异常"

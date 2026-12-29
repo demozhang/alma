@@ -34,3 +34,28 @@ func TestCosIATaskTabsByOperate(t *testing.T) {
 		}
 	}
 }
+
+// 岗位标签短名/自定义名不能退化成「显示全部规则」（审阅重要 #5）：财务短名只认财务规则、
+// 仓管不串到 R2、供应认 R7、云端常见的「运营」标签按运营规则过滤。
+func TestCosWorkRuleAliases(t *testing.T) {
+	cases := []struct {
+		label, rule string
+		want        bool
+	}{
+		{"财务", "R2", true}, {"财务", "R4", false},
+		{"仓管", "R3", true}, {"仓管", "R2", false}, {"仓管", "R7", false},
+		{"供应", "R7", true}, {"供应", "R2", false},
+		{"运营", "R4", true}, {"运营", "R2", false},
+		{"销售", "R5", true}, {"销售", "R2", false},
+		{"数据运维", "R1", true}, {"数据运维", "R7", false},
+		{"财务经理", "R2", true}, {"运营经理", "R10", true},
+	}
+	for _, c := range cases {
+		if got := cosWorkRuleForRole(c.rule, c.label); got != c.want {
+			t.Errorf("cosWorkRuleForRole(%q, %q) = %v, want %v", c.rule, c.label, got, c.want)
+		}
+	}
+	if got := cosRoleHomeRuleHint("财务"); !strings.Contains(got, "R2") || !strings.Contains(got, "财务") {
+		t.Fatalf("短名岗位提示应显示归一后的规则：%q", got)
+	}
+}
