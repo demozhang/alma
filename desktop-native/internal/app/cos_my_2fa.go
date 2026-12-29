@@ -252,10 +252,21 @@ func (a *App) cosMy2FAContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					cosLoadingLine(c, p)
 					return
 				}
-				ui.Text(c, fmt.Sprintf("状态：enabled=%v · setup_pending=%v · 恢复码剩余 %d", st.status.Enabled, st.status.SetupPending, st.status.RecoveryCodesRemaining)).
+				statusLabel := "未启用"
+				if st.status.Enabled {
+					statusLabel = "已启用"
+				}
+				setupLabel := "未设置"
+				if st.status.Enabled {
+					setupLabel = "已完成"
+				} else if st.status.SetupPending {
+					setupLabel = "待设置"
+				}
+				ui.Text(c, fmt.Sprintf("状态：%s · 设置：%s · 恢复码剩余 %d 个", statusLabel, setupLabel, st.status.RecoveryCodesRemaining)).
 					FontSize(textXs).TextColor(p.Foreground).FontWeight(600).Wrap()
+				cosHumanTechFold(c, p, "my2fa-status", cosHumanJSON(st.status))
 				if st.actErr != "" {
-					ui.Text(c, st.actErr).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
+					cosHumanErrorBlock(c, p, "my2fa-act-err", st.actErr)
 				}
 				if st.note != "" && st.actErr == "" {
 					ui.Text(c, st.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(3, 0, 0, 0).Wrap()
@@ -277,9 +288,9 @@ func (a *App) cosMy2FAContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						}
 					} else {
 						ui.Column(c.Key("my2fa-setup-box")).FillWidth().Padding(8).Margin(4, 0, 0, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
-							ui.Text(c, "密钥 secret（请录入验证器）："+st.secret).FontSize(textXs).TextColor(p.Foreground).Wrap().Selectable()
+							ui.Text(c, "密钥（请录入验证器）："+st.secret).FontSize(textXs).TextColor(p.Foreground).Wrap().Selectable()
 							if st.uri != "" {
-								ui.Text(c, "otpauth URI："+st.uri).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap().Selectable()
+								ui.Text(c, "验证器 URI："+st.uri).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap().Selectable()
 							}
 							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 								ui.TextInput(c.Key(s.key("my2fa-code")), &st.code).Width(140).Placeholder("6 位验证码")

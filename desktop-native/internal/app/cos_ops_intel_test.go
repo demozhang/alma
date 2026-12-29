@@ -99,7 +99,7 @@ func TestCosObsReviewQueueNested(t *testing.T) {
 	}
 	lines := cosMapLines(map[string]any{"status": "ok", "count": float64(3), "nested": map[string]any{"a": 1}}, 10)
 	joined := strings.Join(lines, "|")
-	if !strings.Contains(joined, "status=ok") || !strings.Contains(joined, "count=3") || !strings.Contains(joined, "nested=") {
+	if !strings.Contains(joined, "状态：正常") || !strings.Contains(joined, "数量：3") || strings.Contains(joined, "status=") || strings.Contains(joined, "{") {
 		t.Fatalf("lines=%v", lines)
 	}
 }
