@@ -135,7 +135,11 @@ func TestCosOpsAlertsContentRender(t *testing.T) {
 	}, 1020, 820)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"报警 · 无人车低电量与任务延误（低电量 1 · 任务延误 1）", "重点：在线且执行任务（1 台）", "任务延误（1 条）", "DP-1 已过计划发车 30 分钟仍未发车"} {
+	for _, want := range []string{
+		"报警 · 无人车低电量与任务延误", "低电量车辆", "在线执行低电",
+		"重点：在线且执行任务（1 台）", "任务延误（1 条）", "计划发车已过",
+		"DP-1 已过计划发车 30 分钟仍未发车", "本页只读；点「交看板」可交给 Alma 看板长期跟踪",
+	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("alerts page missing %q\n%s", want, texts)
 		}
@@ -151,5 +155,8 @@ func TestCosOpsAlertHumanText(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %s", want, got)
 		}
+	}
+	if got := cosOpsAlertTime("2026-12-29T12:30:00"); got != "2026-12-29 12:30" {
+		t.Fatalf("raw ISO time = %q, want 2026-12-29 12:30", got)
 	}
 }

@@ -169,8 +169,9 @@ func (a *App) cosNotifyContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	})
 }
 
-// cosOpsAlertsContent 无人车「报警」独立页：低电量车辆（按在线执行/在线无任务/其他分组）
-// + 全部任务延误；复用 cosOpsAlerts 缓存与「交看板」动作，不另起数据源。
+// cosOpsAlertsContent 无人车「报警」独立页：顶部指标带 + 分组卡片（在线执行 / 在线无任务 /
+// 其他低电量默认折叠）+ 任务延误卡片 + 口径折叠。复用 cosOpsAlerts 缓存与「交看板」动作，
+// 不另起数据源；只读，不自动派车/改任务。
 func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil {
 		return
@@ -208,62 +209,179 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		}
 	}
 	ui.Column(c.Key("cos-uvd-alerts")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, fmt.Sprintf("报警 · 无人车低电量与任务延误（低电量 %d · 任务延误 %d）", d.Counts.LowBattery, d.Counts.TaskDelay)).
-				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			rb := ui.ButtonBase(c.Key(s.key("uvd-alerts-refresh"))).Shrink(0).Label("刷新")
-			rb.Children(func() { ui.Text(c, "刷新").FontSize(textXs).TextColor(p.MutedForeground) })
-			if rb.Clicked() {
+		// 顶部标题带（标题 + 口径摘要 + 只读/刷新）
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				ui.Text(c, "报警 · 无人车低电量与任务延误").
+					FontSize(18).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+				ui.Text(c, fmt.Sprintf("数据日期 %s · 低电量 <%.0f%% · 任务延误 = 计划发车已过 >%d 分钟仍未发车 · 只读平台数据",
+					d.Day, d.Thresholds.LowBatteryPct, d.Thresholds.TaskDelayMinutes)).
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
+			})
+			g2Badge(c, "只读", p.MutedForeground, ui.Color{}, p.Border)
+			ui.Button(c, "刷新").Key(s.key("uvd-alerts-refresh")).Shrink(0).OnClick(func() {
 				a.cosOpsAlertsEnsure(s, true)
-			}
+			})
+		})
+		// 一排四个指标卡（复用全站 cosMetricStrip：低电量/在线执行/任务延误/数据日期）。
+		a.cosMetricStrip(c, p, []cosMetric{
+			{Label: "低电量车辆", Value: fmt.Sprintf("%d", len(d.LowBattery)),
+				Delta: fmt.Sprintf("在线 %d · 离线/充电 %d", len(executing)+len(onlineIdle), len(others))},
+			{Label: "在线执行低电", Value: fmt.Sprintf("%d", len(executing)), Delta: "最需优先处理"},
+			{Label: "任务延误", Value: fmt.Sprintf("%d", len(d.TaskDelay)),
+				Delta: fmt.Sprintf("计划发车已过 >%d 分钟", d.Thresholds.TaskDelayMinutes)},
+			{Label: "数据日期", Value: d.Day, Delta: "只读平台数据"},
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
-				ui.Text(c, fmt.Sprintf("数据日期 %s · 阈值：低电量 <%.0f%% · 任务延误 = 计划发车已过 >%d 分钟仍未发车（只读平台数据）",
-					d.Day, d.Thresholds.LowBatteryPct, d.Thresholds.TaskDelayMinutes)).
-					FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 8, 0).Wrap()
 				if d.TaskError != "" {
 					ui.Text(c, "任务数据读取失败："+d.TaskError).FontSize(textXs).TextColor(p.Destructive).Margin(0, 0, 6, 0).Wrap()
 				}
 				if d.Counts.Total == 0 {
-					ui.Text(c, "当前没有低电量车辆，也没有任务延误 ✓").
-						FontSize(textBody).TextColor(p.MutedForeground).Margin(0, 0, 8, 0).Wrap()
+					a.cosBriefCard(c, p, func() {
+						ui.Text(c, "当前没有低电量车辆，也没有任务延误 ✓").FontSize(textBody).TextColor(p.Foreground).Wrap()
+					})
 					return
 				}
 				if len(executing) > 0 {
-					ui.Text(c, fmt.Sprintf("重点：在线且执行任务（%d 台）", len(executing))).
-						FontSize(textSm).FontWeight(600).TextColor(p.Destructive).Margin(0, 0, 4, 0)
-					a.cosOpsLowBatteryRows(c, s, p, d, executing, 50)
+					a.cosBriefCard(c, p, func() {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.Text(c, fmt.Sprintf("重点：在线且执行任务（%d 台）", len(executing))).
+								FontSize(textSm).FontWeight(600).TextColor(p.Destructive).Grow(1).MinWidth(0).Wrap()
+							g2Badge(c, "优先处理", p.Destructive, p.Destructive.Alpha(0.08), p.Destructive.Alpha(0.35))
+						})
+						ui.Text(c, "这些车辆正在执行任务且电量低于阈值，建议优先安排换车或充电。").
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 6, 0).Wrap()
+						for _, x := range executing {
+							a.cosOpsAlertBatteryRow(c, s, p, d, x)
+						}
+					})
 				}
 				if len(onlineIdle) > 0 {
-					ui.Text(c, fmt.Sprintf("在线低电 · 当前无任务（%d 台）", len(onlineIdle))).
-						FontSize(textSm).FontWeight(600).TextColor(cvIndAmber(p)).Margin(8, 0, 4, 0)
-					a.cosOpsLowBatteryRows(c, s, p, d, onlineIdle, 50)
+					a.cosBriefCard(c, p, func() {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.Text(c, fmt.Sprintf("在线低电 · 当前无任务（%d 台）", len(onlineIdle))).
+								FontSize(textSm).FontWeight(600).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+							g2Badge(c, "建议尽快充电", cvIndAmber(p), ui.Color{}, p.Border)
+						})
+						ui.Text(c, "在线但当前没有任务，可安排充电或换车，避免接单后带低电出车。").
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 6, 0).Wrap()
+						for _, x := range onlineIdle {
+							a.cosOpsAlertBatteryRow(c, s, p, d, x)
+						}
+					})
 				}
 				if len(others) > 0 {
-					ui.Text(c, fmt.Sprintf("其他低电量（离线 / 充电 / 无任务，%d 台）", len(others))).
-						FontSize(textSm).FontWeight(600).TextColor(p.MutedForeground).Margin(8, 0, 4, 0)
-					a.cosOpsLowBatteryRows(c, s, p, d, others, 50)
+					a.cosBriefCard(c, p, func() {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.Text(c, fmt.Sprintf("其他低电量（离线 / 充电 / 无任务，%d 台）", len(others))).
+								FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+							lbl := "展开名单 ▾"
+							if cosOpsLowBattExpanded {
+								lbl = "收起 ▴"
+							}
+							tb := ui.ButtonBase(c.Key(s.key("uvd-alerts-others-toggle"))).Shrink(0).Label(lbl)
+							tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
+							if tb.Clicked() {
+								cosOpsLowBattExpanded = !cosOpsLowBattExpanded
+							}
+						})
+						if !cosOpsLowBattExpanded {
+							ui.Text(c, "主要是离线、充电或无任务的停放车辆；需要排查时再展开，避免淹没在线执行车辆。").
+								FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+						} else {
+							for _, x := range others {
+								a.cosOpsAlertBatteryRow(c, s, p, d, x)
+							}
+						}
+					})
 				}
 				if len(d.TaskDelay) > 0 {
-					ui.Text(c, fmt.Sprintf("任务延误（%d 条）", len(d.TaskDelay))).
-						FontSize(textSm).FontWeight(600).TextColor(cvIndAmber(p)).Margin(10, 0, 4, 0)
-					for _, x := range d.TaskDelay {
-						ref := cosBoardRef{Kind: "unmanned", RefID: "task_delay:" + x.TaskNo}
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Margin(2, 0, 0, 0).Children(func() {
-							ui.Text(c, "· "+x.Text).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
-							a.cosOpsAlertBoardAction(c, s, p, ref, "无人车任务延误 · "+x.TaskNo,
-								fmt.Sprintf("%s · %s\n%s\n计划发车 %s · 起点 %s · 终点 %s · 已延误 %d 分钟",
-									d.Day, x.TaskNo, x.Text, x.PlannedDepartAt, x.Origin, x.Dest, x.LateMinutes),
-								"alma://cos/brief")
+					a.cosBriefCard(c, p, func() {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.Text(c, fmt.Sprintf("任务延误（%d 条）", len(d.TaskDelay))).
+								FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+							g2Badge(c, fmt.Sprintf("已过计划发车 >%d 分钟", d.Thresholds.TaskDelayMinutes), cvIndAmber(p), ui.Color{}, p.Border)
+						})
+						ui.Text(c, "以下任务超过阈值仍未发车；核实原因后可交看板继续跟进。").
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 6, 0).Wrap()
+						for _, x := range d.TaskDelay {
+							a.cosOpsAlertTaskRow(c, s, p, d, x)
+						}
+					})
+				}
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(2, 2, 0, 0).Children(func() {
+					ui.Text(c, "本页只读；点「交看板」可交给 Alma 看板长期跟踪，不会自动派车或改任务。").
+						FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+					if len(d.Caveats) > 0 {
+						ui.Row(c).Shrink(0).Children(func() {
+							cosHumanTechFoldWithLabel(c, p, s.key("uvd-alerts-caveats"), "查看口径说明", strings.Join(d.Caveats, "\n"))
 						})
 					}
-				}
-				if len(d.Caveats) > 0 {
-					cosHumanTechFoldWithLabel(c, p, s.key("uvd-alerts-caveats"), "查看口径说明", strings.Join(d.Caveats, "\n"))
-				}
+				})
 			})
 		})
+	})
+}
+
+// cosOpsAlertBatteryRow 报警页的一张低电量车辆行卡（状态徽标 + 文案 + 交看板）。
+func (a *App) cosOpsAlertBatteryRow(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosOpsAlerts, x cosOpsLowBattery) {
+	ref := cosBoardRef{Kind: "unmanned", RefID: "low_battery:" + x.VehicleCode}
+	bg := p.Muted.Alpha(0.16)
+	border := p.Border.Alpha(0.75)
+	if x.Executing {
+		bg = p.Destructive.Alpha(0.05)
+		border = p.Destructive.Alpha(0.28)
+	} else if x.Online {
+		bg = cvIndAmber(p).Alpha(0.05)
+		border = cvIndAmber(p).Alpha(0.28)
+	}
+	ui.Column(c).FillWidth().Padding(9, 10, 9, 10).Margin(0, 0, 6, 0).Radius(radiusSm).
+		Border(1, border).Background(bg).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			switch {
+			case x.Executing:
+				g2Badge(c, "执行中", p.Destructive, ui.Color{}, p.Border)
+			case x.Online:
+				g2Badge(c, "在线", cvIndAmber(p), ui.Color{}, p.Border)
+			default:
+				g2Badge(c, "离线/充电", p.MutedForeground, ui.Color{}, p.Border)
+			}
+			ui.Text(c, cosOpsAlertHumanText(x.Text)).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+			a.cosOpsAlertBoardAction(c, s, p, ref, "无人车低电量 · "+x.PlateNo,
+				fmt.Sprintf("%s · %s\n%s\n电量 %.0f%% · 状态 %s%s", d.Day, x.PlateNo, x.Text, x.BatteryPercent, x.Status,
+					map[bool]string{true: " · 维修中", false: ""}[x.InMaintenance]),
+				"alma://cos/brief")
+		})
+		if x.Executing && x.PendingTaskCount > 0 && len(x.TaskNos) > 0 {
+			ui.Text(c, "在办任务："+strings.Join(x.TaskNos, "、")).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
+	})
+}
+
+// cosOpsAlertTaskRow 报警页的一张任务延误行卡（徽标 + 文案 + 计划发车/路线 + 交看板）。
+func (a *App) cosOpsAlertTaskRow(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosOpsAlerts, x cosOpsTaskDelay) {
+	ref := cosBoardRef{Kind: "unmanned", RefID: "task_delay:" + x.TaskNo}
+	ui.Column(c).FillWidth().Padding(9, 10, 9, 10).Margin(0, 0, 6, 0).Radius(radiusSm).
+		Border(1, cvIndAmber(p).Alpha(0.28)).Background(cvIndAmber(p).Alpha(0.05)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			g2Badge(c, "计划发车已过", cvIndAmber(p), ui.Color{}, p.Border)
+			ui.Text(c, cosOpsAlertHumanText(x.Text)).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+			a.cosOpsAlertBoardAction(c, s, p, ref, "无人车任务延误 · "+x.TaskNo,
+				fmt.Sprintf("%s · %s\n%s\n计划发车 %s · 起点 %s · 终点 %s · 已延误 %d 分钟",
+					d.Day, x.TaskNo, x.Text, x.PlannedDepartAt, x.Origin, x.Dest, x.LateMinutes),
+				"alma://cos/brief")
+		})
+		var meta []string
+		if strings.TrimSpace(x.PlannedDepartAt) != "" {
+			meta = append(meta, "计划发车 "+cosOpsAlertTime(x.PlannedDepartAt))
+		}
+		if strings.TrimSpace(x.Origin) != "" || strings.TrimSpace(x.Dest) != "" {
+			meta = append(meta, strings.TrimSpace(x.Origin+" → "+x.Dest))
+		}
+		if len(meta) > 0 {
+			ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
 	})
 }
 
@@ -275,4 +393,21 @@ func cosOpsAlertHumanText(t string) string {
 		"（charging）", "（充电中）", "(charging)", "（充电中）",
 		"（online）", "（在线）", "(online)", "（在线）",
 	).Replace(t)
+}
+
+// cosOpsAlertTime 把平台返回的时间格式化成易读的本机时间；无时区的 ISO 串
+// （如 2026-12-29T12:30:00）也能显示成 2026-12-29 12:30，不直接裸露 T/秒。
+func cosOpsAlertTime(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if out := cosalertsTime(s); out != s {
+		return out
+	}
+	flat := strings.Replace(strings.TrimSuffix(s, "Z"), "T", " ", 1)
+	if len(flat) >= 16 {
+		return flat[:16]
+	}
+	return flat
 }
