@@ -67,3 +67,24 @@ func TestCosWorkspaceSidebarHeaderUsesTenantNameNotID(t *testing.T) {
 		t.Fatalf("workspace header leaked tenant id:\n%s", texts)
 	}
 }
+
+func TestCosScopePersonalAlwaysGoesHome(t *testing.T) {
+	app := &App{}
+	app.cv.page = cosRoute
+	app.cosScopeSwitchTo(true)
+	if got := app.cvRoute(); got != "" {
+		t.Fatalf("个人 should go to personal home (empty route), got %q", got)
+	}
+	if app.cv.page != "" {
+		t.Fatalf("个人 should clear workspace page route, got %q", app.cv.page)
+	}
+}
+
+func TestCosScopeWorkspaceStillOpensWorkspace(t *testing.T) {
+	app := &App{}
+	app.current = "thread-1"
+	app.cosScopeSwitchTo(false)
+	if got := app.cvRoute(); got != cosRoute {
+		t.Fatalf("工作区 should open %q, got %q", cosRoute, got)
+	}
+}
