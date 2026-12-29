@@ -135,6 +135,9 @@ func (a *App) cosRoleHomeEnsure(s *cosPanel) {
 	}
 	if st.sig != sig {
 		st.prevAlerts = nil // 换租户/换账号：报警「已不命中」基线重来
+		st.r5Notified, st.r5NotifiedAt, st.r5Err = false, time.Time{}, ""
+		st.sessionLog = map[string][]cosRoleHomeSessionEntry{}
+		st.selected = ""
 	}
 	st.loading, st.err, st.sig, st.dirty = true, "", sig, false
 	st.apprErr, st.alertsErr, st.flowsErr = "", "", ""
@@ -1626,9 +1629,8 @@ func cosRoleHomeEvidenceOf(in cosBoardInstance, rule cosAlertRule) string {
 	return strings.Join(lines, "\n")
 }
 
-// cosRoleHomeTeamTabs 【智能体团队】三 tab：会话 / 开始 / 团队。
-func (a *App) cosRoleHomeTeamTabs(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosRoleHomeState,
-	in cosBoardInstance, rule cosAlertRule) {
+// cosRoleHomeTabBar 【智能体团队】三 tab 栏：会话 / 开始 / 团队（内容由调用方 switch）。
+func (a *App) cosRoleHomeTabBar(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosRoleHomeState) {
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(12, 0, 0, 0).Children(func() {
 		ui.Text(c, "智能体团队").FontSize(textBody).FontWeight(700).TextColor(p.Foreground).Shrink(0)
 		ui.Row(c).Shrink(0).Gap(2).Background(p.Muted.Alpha(0.5)).Radius(radiusSm).Padding(2).Children(func() {
@@ -1653,6 +1655,12 @@ func (a *App) cosRoleHomeTeamTabs(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			}
 		})
 	})
+}
+
+// cosRoleHomeTeamTabs 流程任务详情【智能体团队】三 tab 内容。
+func (a *App) cosRoleHomeTeamTabs(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosRoleHomeState,
+	in cosBoardInstance, rule cosAlertRule) {
+	a.cosRoleHomeTabBar(c, s, p, st)
 	switch st.teamTab {
 	case "start":
 		a.cosRoleHomeStartTab(c, s, p, st, in, rule)
@@ -1722,10 +1730,110 @@ func (a *App) cosRoleHomeStartTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	}
 	ui.Row(c).FillWidth().Margin(8, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Button(c.Key(s.key("rh-start-session")), "开始团队会话").Shrink(0).OnClick(func() {
-			cosRoleHomeLog(st, "flow:"+in.ID, "你", "开始团队会话：按规则手册跟进「"+strings.TrimSpace(rule.Rule+" "+rule.Title)+"」。")
-			st.teamTab = "session"
+			a.cosRoleHomeStartSession(s, in, rule)
 		})
-		ui.Text(c, "开始后落到会话时间线并留下记录").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		ui.Text(c, "开始后交看板并落到会话时间线留记录").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+	})
+}
+
+// cosRoleHomeStartSession 「开始团队会话」真动作：交看板（cosSendToBoard 建待办卡，看板
+// 服务未连接时如实提示）+ 落到会话时间线留开始记录；不放假按钮。
+func (a *App) cosRoleHomeStartSession(s *cosPanel, in cosBoardInstance, rule cosAlertRule) {
+	st := cosRoleHomeGet()
+	fc := cosRoleHomeFlowCardOf(in, time.Now())
+	title := "订单任务 · " + strings.TrimSpace(rule.Rule+" "+rule.Title) + " · 单号 " + fc.OrderNo
+	detail := fmt.Sprintf("单号 %s · %s\n问题：%s %s\n下一步：%s\n负责人：%s",
+		fc.OrderNo, orDash(fc.Detail), rule.Rule, rule.Title, cosRoleHomeNextStep(rule), orDash(fc.Owner))
+	for _, hb := range cosRoleHomeHandbookOf(in, roleLabelOf(s)) {
+		detail += "\n· " + hb.Text + "（" + hb.By + " · " + map[string]string{"done": "已完成", "current": "轮到你", "todo": "待回读"}[hb.State] + "）"
+	}
+	a.cosSendToBoard(s, title, detail, "alma://cos/mywork")
+	cosRoleHomeLog(st, "flow:"+in.ID, "你", "开始团队会话：已交看板「"+title+"」，按规则手册跟进。")
+	st.teamTab = "session"
+	s.note = "已开始团队会话（交看板）"
+}
+
+// cosRoleHomeApprovalHandbook 审批「开始」tab 步骤：审批流水线是真实口径
+// （提交 → 你审批 → 批准后执行/写源端 → 回读闭单），执行步按动作细化，不编数字。
+func cosRoleHomeApprovalHandbook(ap cosApproval) []cosRoleHomeHbStep {
+	exec := "批准后执行并写源端"
+	switch {
+	case strings.Contains(ap.Action, "purge"):
+		exec = "清理本地待删除快照（留审计）"
+	case strings.Contains(ap.Action, "swap"):
+		exec = "换车生效并回读"
+	case strings.Contains(ap.Action, "backfill") || strings.Contains(ap.Action, "reconcile"),
+		strings.Contains(ap.Action, "align_day"):
+		exec = "按平台实时重算并对齐/补漏"
+	case strings.Contains(ap.Action, "business_action"):
+		exec = "按业务动作执行（补应收/改交期/对外跟进）"
+	}
+	return []cosRoleHomeHbStep{
+		{Text: "提交「" + cosRoleHomeApprovalWhat(ap) + "」申请", By: orDash(ap.AgentID), State: "done"},
+		{Text: "审批（你拍板：批准或驳回）", By: "你", State: "current"},
+		{Text: exec, By: "系统", State: "todo"},
+		{Text: "回读确认，自动闭单", By: "系统", State: "todo"},
+	}
+}
+
+// cosRoleHomeApprovalStartTab 审批详情「开始」tab。
+func (a *App) cosRoleHomeApprovalStartTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosRoleHomeState,
+	ap cosApproval) {
+	steps := cosRoleHomeApprovalHandbook(ap)
+	ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
+		for _, hb := range steps {
+			dot := p.MutedForeground
+			stateTxt := "待回读"
+			switch hb.State {
+			case "done":
+				dot = cosIndGreen(p)
+				stateTxt = "已完成"
+			case "current":
+				dot = p.Primary
+				stateTxt = "轮到你"
+			}
+			ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(6).Margin(0, 0, 4, 0).Children(func() {
+				ui.Box(c).Width(7).Height(7).Radius(999).Background(dot).Margin(3, 0, 0, 0).Shrink(0)
+				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+					ui.Text(c, hb.Text).FontSize(textXs).TextColor(p.Foreground).Wrap()
+					ui.Text(c, hb.By+" · "+stateTxt).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+				})
+			})
+		}
+	})
+}
+
+// cosRoleHomeApprovalTeam 审批「团队」tab 成员（提交人/你/系统；真实字段，不编成员）。
+func cosRoleHomeApprovalTeam(ap cosApproval, roleLabel string) []cosRoleHomeTeamMember {
+	you := "你"
+	if roleLabel != "" {
+		you = roleLabel + "（你）"
+	}
+	return []cosRoleHomeTeamMember{
+		{Name: orDash(ap.AgentID), Role: "提交申请", State: "已完成"},
+		{Name: you, Role: "批准或驳回", State: "待你拍板"},
+		{Name: "系统", Role: "批准后执行并回读", State: "待回读"},
+	}
+}
+
+// cosRoleHomeApprovalTeamTab 审批详情「团队」tab。
+func (a *App) cosRoleHomeApprovalTeamTab(c *ui.Context, s *cosPanel, p *theme.Palette, ap cosApproval) {
+	members := cosRoleHomeApprovalTeam(ap, roleLabelOf(s))
+	ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
+		for _, m := range members {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 3, 0).Children(func() {
+				ui.Text(c, m.Name).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+				ui.Text(c, m.Role).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				ink := p.MutedForeground
+				switch m.State {
+				case "待你拍板", "待回读":
+					ink = p.Primary
+				case "已完成":
+					ink = cosIndGreen(p)
+				}
+				ui.Text(c, m.State).FontSize(textXs).TextColor(ink).Shrink(0).MaxLines(1)
+			})
+		}
 	})
 }
 
@@ -1808,8 +1916,16 @@ func (a *App) cosRoleHomeApprovalDetail(c *ui.Context, s *cosPanel, p *theme.Pal
 	if strings.TrimSpace(ev) != "" {
 		cosHumanTechFoldWithLabel(c, p, "rh-d-ap-ev-"+ap.ID, "原因与依据", ev)
 	}
-	// 会话（审批也走人机交接：提交 → 你拍板 → 回读）。
-	a.cosRoleHomeApprovalSession(c, s, p, st, *ap)
+	// 智能体团队：会话 / 开始（审批流程步骤）/ 团队（原型 t-appr 同款）。
+	a.cosRoleHomeTabBar(c, s, p, st)
+	switch st.teamTab {
+	case "start":
+		a.cosRoleHomeApprovalStartTab(c, s, p, st, *ap)
+	case "team":
+		a.cosRoleHomeApprovalTeamTab(c, s, p, *ap)
+	default:
+		a.cosRoleHomeApprovalSession(c, s, p, st, *ap)
+	}
 }
 
 // cosRoleHomeApprovalSession 审批详情的时间线（真实字段 + 本页人点记录）。

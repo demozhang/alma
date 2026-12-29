@@ -818,9 +818,68 @@ func TestCosRoleHomeStartSessionRecord(t *testing.T) {
 	if got := st.sessionLog["flow:W-1"]; len(got) != 1 || !strings.Contains(got[0].Text, "开始团队会话") {
 		t.Errorf("sessionLog = %+v，want 开始团队会话记录", st.sessionLog["flow:W-1"])
 	}
-	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "开始团队会话：按规则手册跟进") {
+	cosRoleHomeSt = old
+}
+
+func TestCosRoleHomeApprovalHandbook(t *testing.T) {
+	ap := cosApproval{Action: "shengbao.business_action", AgentID: "USR-FIN",
+		Payload: map[string]any{"params": map[string]any{"kind": "receivable_adjust"}}}
+	got := cosRoleHomeApprovalHandbook(ap)
+	if len(got) != 4 {
+		t.Fatalf("handbook = %+v，want 4 步（提交/审批/执行/回读）", got)
+	}
+	if got[0].State != "done" || got[1].State != "current" || got[2].State != "todo" || got[3].State != "todo" {
+		t.Fatalf("states = %+v", got)
+	}
+	if !strings.Contains(got[0].Text, "补应收/改账") || !strings.Contains(got[2].Text, "业务动作") {
+		t.Errorf("approval handbook = %+v", got)
+	}
+	// purge 执行步细化。
+	got = cosRoleHomeApprovalHandbook(cosApproval{Action: "shengbao.purge_objects"})
+	if !strings.Contains(got[2].Text, "清理") {
+		t.Errorf("purge exec = %+v", got[2])
+	}
+}
+
+func TestCosRoleHomeApprovalTeam(t *testing.T) {
+	got := cosRoleHomeApprovalTeam(cosApproval{AgentID: "USR-FIN"}, "财务经理")
+	if len(got) != 3 {
+		t.Fatalf("team = %+v，want 3 员（提交人/你/系统）", got)
+	}
+	if got[0].Name != "USR-FIN" || got[0].State != "已完成" {
+		t.Errorf("submitter = %+v", got[0])
+	}
+	if got[1].Name != "财务经理（你）" || got[1].State != "待你拍板" {
+		t.Errorf("you = %+v", got[1])
+	}
+	if got[2].State != "待回读" {
+		t.Errorf("system = %+v", got[2])
+	}
+}
+
+// TestCosRoleHomeSessionTabShowsStartRecord 开始团队会话后，会话 tab 渲染开始记录。
+func TestCosRoleHomeSessionTabShowsStartRecord(t *testing.T) {
+	c := cosRoleHomeTestClient("ops", "运营经理", "USR-OPS")
+	c.apprCfgTenant = "TEN-X"
+	c.apprCfg = &cosApprovalSettings{}
+	c.apprCfg.Settings.ApproverRoles = []string{"owner", "ops"}
+	data := &cosRoleHomeData{Pending: []cosApproval{}, Alerts: []cosAlertRule{{
+		Rule: "R10", Title: "部分发货未发齐", Count: 1, Owner: "运营履约",
+		Samples: []cosAlertSample{{ExternalID: "EX-1", OrderNo: "SO-101", Status: "SHIPPED"}},
+	}}, Flows: &cosBoardResp{Instances: []cosBoardInstance{{
+		ID: "W-1", RuleID: "R10", WorkflowName: "R10 跟进", Status: "in_progress", CanAdvance: true,
+		CurrentStep: "s2", CreatedAt: "2026-12-30T08:00:00Z",
+		OwnerAccount: &cosBoardOwnerAcct{ID: "USR-OPS"},
+		Order:        &cosBoardOrderBrief{OrderNo: "SO-101"},
+		Steps:        []cosBoardStep{{Key: "s1", Name: "a", Owner: "x"}, {Key: "s2", Name: "b", Owner: "y"}},
+	}}, Total: 1},
+	}
+	st := cosRoleHomeTestState("TEN-X", "USR-OPS", "ops", data)
+	st.selected = "flow:W-1"
+	st.teamTab = "session"
+	cosRoleHomeLog(st, "flow:W-1", "你", "开始团队会话：已交看板「订单任务 · R10 部分发货未发齐」，按规则手册跟进。")
+	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
+	if !strings.Contains(texts, "开始团队会话：已交看板") {
 		t.Errorf("会话时间线缺开始记录：\n%s", texts)
 	}
-	cosRoleHomeSt = old
 }
