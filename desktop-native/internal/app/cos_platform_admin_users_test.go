@@ -1,0 +1,376 @@
+package app
+
+// 账号与角色 tab 守卫（2026-12-29 方案 B 唯一新增面）：
+// 纯函数（校验/中文映射/请求体）+ 端点解码 + 渲染与二次确认流程（httptest 真收请求）。
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// ---- 纯函数 ----
+
+func TestCosPlatformUserPureHelpers(t *testing.T) {
+	// 校验：登录账号必填、密码 ≥10 位、角色限三种（空=默认运营）
+	if err := cosPlatformValidateNewUser("", "password123", "ops"); err == nil {
+		t.Error("empty identifier must fail")
+	}
+	if err := cosPlatformValidateNewUser("13800000000", "short", "ops"); err == nil {
+		t.Error("short password must fail")
+	}
+	if err := cosPlatformValidateNewUser("13800000000", "password123", "admin"); err == nil {
+		t.Error("invalid role must fail")
+	}
+	if err := cosPlatformValidateNewUser("a@b.com", "password123", ""); err != nil {
+		t.Errorf("empty role should default ops: %v", err)
+	}
+	if err := cosPlatformValidateNewUser("13800000000", "password123", "owner"); err != nil {
+		t.Errorf("valid must pass: %v", err)
+	}
+
+	// 状态中文：active/disabled → 启用/停用；未知值中文兜底不露英文 code
+	if got := cosPlatformUserStatusLabel("active"); got != "启用" {
+		t.Errorf("active = %q", got)
+	}
+	if got := cosPlatformUserStatusLabel("disabled"); got != "停用" {
+		t.Errorf("disabled = %q", got)
+	}
+	if got := cosPlatformUserStatusLabel("weird_status"); strings.Contains(got, "weird") || !containsHan(got) {
+		t.Errorf("unknown status must be Chinese fallback, got %q", got)
+	}
+	if got := cosPlatformUserStatusLabel(""); got != "未知状态" {
+		t.Errorf("empty status = %q", got)
+	}
+
+	// 展示名：显示名优先，回退登录账号
+	if got := cosPlatformUserDisplay(cosMember{DisplayName: "张雷", Email: "13800000000"}); got != "张雷" {
+		t.Errorf("display = %q", got)
+	}
+	if got := cosPlatformUserDisplay(cosMember{Email: "a@b.com"}); got != "a@b.com" {
+		t.Errorf("display fallback = %q", got)
+	}
+	if got := cosPlatformUserDisplay(cosMember{}); got != "未命名账号" {
+		t.Errorf("display empty = %q", got)
+	}
+
+	// 归属租户中文：空=平台账号；有名用名；无名回 id
+	st := &cosPlatformAdminState{tenants: []cosPlatformTenant{{ID: "TEN-1", Name: "盛包"}}}
+	if got := cosPlatformUserTenantLabel(st, ""); got != "平台账号" {
+		t.Errorf("tenant empty = %q", got)
+	}
+	if got := cosPlatformUserTenantLabel(st, "TEN-1"); got != "盛包" {
+		t.Errorf("tenant named = %q", got)
+	}
+	if got := cosPlatformUserTenantLabel(st, "TEN-9"); got != "TEN-9" {
+		t.Errorf("tenant unknown = %q", got)
+	}
+
+	// 角色草稿：无草稿回当前；有草稿用草稿
+	u := cosMember{ID: "USR-1", Role: "ops"}
+	if got := cosPlatformUserRoleDraft(st, u); got != "ops" {
+		t.Errorf("draft default = %q", got)
+	}
+	st.roleDraft = map[string]string{"USR-1": "viewer"}
+	if got := cosPlatformUserRoleDraft(st, u); got != "viewer" {
+		t.Errorf("draft = %q", got)
+	}
+
+	// 请求体：含 @ 走 email，否则 phone；tenant 空不传；姓名可空
+	body, err := cosPlatformUserNewBody("a@b.com", "张三", "password123", "owner", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body["email"] != "a@b.com" || body["phone"] != nil {
+		t.Errorf("email payload = %v", body)
+	}
+	if _, ok := body["tenant_id"]; ok {
+		t.Error("empty tenant must be omitted")
+	}
+	if body["display_name"] != "张三" || body["role"] != "owner" || body["password"] != "password123" {
+		t.Errorf("body = %v", body)
+	}
+	body2, err := cosPlatformUserNewBody("13800000000", "", "password123", "ops", "TEN-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body2["phone"] != "13800000000" || body2["tenant_id"] != "TEN-1" {
+		t.Errorf("phone payload = %v", body2)
+	}
+	if _, ok := body2["display_name"]; ok {
+		t.Error("empty name must be omitted")
+	}
+
+	// 角色选项中文（主文案不露 owner/ops/viewer 裸 code）
+	opts := cosPlatformUserRoleOptions()
+	if len(opts) != 3 {
+		t.Fatalf("role options = %d", len(opts))
+	}
+	for _, r := range opts {
+		if !containsHan(r.Label) {
+			t.Errorf("role label %q not Chinese", r.Label)
+		}
+	}
+}
+
+func containsHan(s string) bool {
+	for _, r := range s {
+		if r >= 0x4E00 && r <= 0x9FFF {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- 端点解码与错误 ----
+
+func TestCosPlatformUsersClients(t *testing.T) {
+	var mu sync.Mutex
+	var calls []cosPlatformCall
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := readBody(r)
+		mu.Lock()
+		calls = append(calls, cosPlatformCall{r.Method, r.URL.RequestURI(), string(raw), ""})
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/auth/users":
+			fmt.Fprint(w, `{"users":[{"id":"USR-1","email":"13800000000","display_name":"张雷","role":"owner","role_id":null,"tenant_id":null,"status":"active","last_login_at":null,"created_at":"2026-12-29T01:00:00Z"},{"id":"USR-2","email":"a@b.com","display_name":"","role":"viewer","tenant_id":"TEN-1","status":"disabled"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/users":
+			fmt.Fprint(w, `{"user":{"id":"USR-3","email":"c@d.com","display_name":"新","role":"ops","tenant_id":"TEN-1","status":"active"}}`)
+		case r.Method == http.MethodPatch && r.URL.Path == "/auth/users/USR-2":
+			fmt.Fprint(w, `{"user":{"id":"USR-2","email":"a@b.com","role":"viewer","tenant_id":"TEN-1","status":"active"}}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/users/USR-2/password":
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"detail":"not found"}`)
+		}
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client()}
+
+	users, err := c.cosPlatformUsers()
+	if err != nil || len(users) != 2 || users[0].ID != "USR-1" || users[1].Status != "disabled" {
+		t.Fatalf("users = %+v err=%v", users, err)
+	}
+	if _, err := c.cosPlatformCreateUser(map[string]any{"phone": "c@d.com", "password": "password123", "role": "ops"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.cosPlatformUpdateUser("USR-2", map[string]any{"status": "active"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.cosPlatformResetUserPassword("USR-2", "password123"); err != nil {
+		t.Fatal(err)
+	}
+	// 短密码在客户端就挡住（不发请求，后端 min_length=10）
+	if err := c.cosPlatformResetUserPassword("USR-2", "short"); err == nil {
+		t.Fatal("short password must fail client-side")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	paths := map[string]bool{}
+	for _, call := range calls {
+		paths[call.method+" "+call.uri] = true
+	}
+	for _, want := range []string{
+		"GET /auth/users",
+		"POST /auth/users",
+		"PATCH /auth/users/USR-2",
+		"POST /auth/users/USR-2/password",
+	} {
+		if !paths[want] {
+			t.Errorf("missing call %q in %v", want, paths)
+		}
+	}
+}
+
+func TestCosPlatformUsersErrorPassthrough(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, `{"code":"ROLE_REQUIRED","title":"Not allowed","detail":"只有 owner 能改人。"}`)
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client()}
+	_, err := c.cosPlatformUpdateUser("USR-1", map[string]any{"role": "viewer"})
+	if err == nil || !strings.Contains(err.Error(), "只有 owner 能改人") {
+		t.Fatalf("error must passthrough backend detail: %v", err)
+	}
+}
+
+// ---- 渲染 + 二次确认写流程（账号与角色 tab） ----
+
+func TestCosPlatformUsersTabRenderAndConfirmFlow(t *testing.T) {
+	cosResetPlatformAdminState(t)
+	var mu sync.Mutex
+	var calls []cosPlatformCall
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := readBody(r)
+		mu.Lock()
+		calls = append(calls, cosPlatformCall{r.Method, r.URL.RequestURI(), string(raw), ""})
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants":
+			fmt.Fprint(w, `[{"id":"TEN-1","name":"盛包","status":"active"}]`)
+		case r.Method == http.MethodGet && r.URL.Path == "/auth/users":
+			fmt.Fprint(w, `{"users":[{"id":"USR-1","email":"13800000000","display_name":"张雷","role":"owner","tenant_id":null,"status":"active"},{"id":"USR-2","email":"a@b.com","display_name":"李四","role":"viewer","tenant_id":"TEN-1","status":"disabled"}]}`)
+		case r.Method == http.MethodPatch && r.URL.Path == "/auth/users/USR-2":
+			fmt.Fprint(w, `{"user":{"id":"USR-2","email":"a@b.com","display_name":"李四","role":"viewer","tenant_id":"TEN-1","status":"active"}}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/users/USR-2/password":
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"detail":"not found"}`)
+		}
+	}))
+	defer srv.Close()
+
+	a := &App{}
+	panel := &cosPanel{client: &cosClient{base: srv.URL, hc: srv.Client(), platform: true, role: "owner"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1000).Children(func() { a.cosPlatformAdminContent(c, panel, themeLightForTest()) })
+	}, 1020, 1400)
+	tt.Frame()
+	cosWaitFor(t, "tenants loaded", func() bool {
+		st := cosPlatformAdminSt
+		return st != nil && st.loaded && !st.loading
+	})
+	// 切到账号与角色 tab
+	if err := tt.Click("账号与角色"); err != nil {
+		t.Fatalf("click users tab: %v", err)
+	}
+	tt.Frame()
+	cosWaitFor(t, "users loaded", func() bool {
+		st := cosPlatformAdminSt
+		return st != nil && st.usersLoaded && !st.usersLoading
+	})
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	// 中文化：角色/状态/归属都不露裸 code
+	for _, want := range []string{"账号与角色（全系统", "新建账号", "张雷", "13800000000", "李四", "所有者", "只读", "启用", "停用", "平台账号", "盛包"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("users tab missing %q", want)
+		}
+	}
+	for _, bad := range []string{" owner", "viewer", "active\"", "disabled\""} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("users tab leaks raw code %q", bad)
+		}
+	}
+
+	// 停用 USR-2：第一击展开确认条（不发送），第二击才发 PATCH
+	if err := tt.Click("停用"); err != nil {
+		t.Fatalf("click 停用: %v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "确认停用账号「李四」") || !strings.Contains(texts, "写审计") {
+		t.Fatalf("missing confirm bar: %q", texts)
+	}
+	mu.Lock()
+	patches := len(calls)
+	mu.Unlock()
+	if patches != 0 {
+		t.Fatal("first click must not send")
+	}
+	if err := tt.Click("确认停用"); err != nil {
+		t.Fatalf("click 确认停用: %v", err)
+	}
+	cosWaitFor(t, "PATCH /auth/users/USR-2", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, call := range calls {
+			if call.method == "PATCH" && call.uri == "/auth/users/USR-2" {
+				var body map[string]any
+				_ = json.Unmarshal([]byte(call.body), &body)
+				return body["status"] == "disabled"
+			}
+		}
+		return false
+	})
+	cosWaitFor(t, "users reloaded", func() bool {
+		stt := cosPlatformAdminSt
+		return stt != nil && stt.note != "" && stt.busy == ""
+	})
+	if !strings.Contains(cosPlatformAdminSt.note, "写审计") {
+		t.Errorf("note must mention audit: %q", cosPlatformAdminSt.note)
+	}
+
+	// 重置密码：展开输入 → 填新密码 → 第一击确认重置（进确认条）→ 第二击发送
+	if err := tt.Click("重置密码"); err != nil {
+		t.Fatalf("click 重置密码: %v", err)
+	}
+	tt.Frame()
+	if cosPlatformAdminSt.passFor == "" {
+		t.Fatal("passFor must be set after click 重置密码")
+	}
+	cosPlatformAdminSt.passValue = "newpassword123"
+	if err := tt.Click("确认重置"); err != nil {
+		t.Fatalf("click 确认重置 (arm): %v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "确认重置密码") || !strings.Contains(texts, "原密码立即失效") {
+		t.Fatalf("missing password confirm bar: %q", texts)
+	}
+	if err := tt.Click("确认重置密码"); err != nil {
+		t.Fatalf("click 确认重置密码: %v", err)
+	}
+	cosWaitFor(t, "POST password", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, call := range calls {
+			if call.method == "POST" && call.uri == "/auth/users/USR-2/password" && strings.Contains(call.body, "newpassword123") {
+				return true
+			}
+		}
+		return false
+	})
+
+	// 角色草稿：改 viewer→owner 需两击（保存角色 → 确认修改）
+	cosPlatformAdminSt.roleDraft["USR-2"] = "owner"
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "角色待保存：只读 → 所有者") {
+		t.Fatalf("missing role draft bar: %q", texts)
+	}
+	if err := tt.Click("保存角色"); err != nil {
+		t.Fatalf("click 保存角色: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("确认修改"); err != nil {
+		t.Fatalf("click 确认修改: %v", err)
+	}
+	cosWaitFor(t, "PATCH role", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, call := range calls {
+			if call.method == "PATCH" && call.uri == "/auth/users/USR-2" && strings.Contains(call.body, `"role":"owner"`) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func readBody(r *http.Request) ([]byte, error) {
+	defer r.Body.Close()
+	var buf strings.Builder
+	tmp := make([]byte, 4096)
+	for {
+		n, err := r.Body.Read(tmp)
+		buf.Write(tmp[:n])
+		if err != nil {
+			break
+		}
+	}
+	return []byte(buf.String()), nil
+}
