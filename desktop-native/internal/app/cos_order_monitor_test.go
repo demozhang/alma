@@ -55,13 +55,13 @@ func TestCosOrderMonitorClients(t *testing.T) {
 }
 
 func TestCosOrderMonitorHelpers(t *testing.T) {
-	if got := cosOMPriorityLine(map[string]any{"title": "关注订单", "severity": "high", "ignore": "x"}); !strings.Contains(got, "关注订单") || !strings.Contains(got, "high") || strings.Contains(got, "ignore") {
+	if got := cosOMPriorityLine(map[string]any{"title": "关注订单", "severity": "high", "ignore": "x"}); !strings.Contains(got, "关注订单") || !strings.Contains(got, "高") || strings.Contains(got, "high") || strings.Contains(got, "ignore") {
 		t.Errorf("priority = %q", got)
 	}
-	if got := cosOMInstanceLine(map[string]any{"id": "WF-1", "order_no": "123", "status": "new"}); !strings.Contains(got, "id=WF-1") || !strings.Contains(got, "order_no=123") {
+	if got := cosOMInstanceLine(map[string]any{"id": "WF-1", "order_no": "123", "status": "new"}); !strings.Contains(got, "编号：WF-1") || !strings.Contains(got, "订单号：123") || strings.Contains(got, "id=") || strings.Contains(got, "new") {
 		t.Errorf("instance = %q", got)
 	}
-	if got := cosOMEventLine(cosOMEvent{Entity: "approval", EntityID: "APV-1", Op: "approved", Actor: "老板"}); !strings.Contains(got, "approval/APV-1") || !strings.Contains(got, "approved") {
+	if got := cosOMEventLine(cosOMEvent{Entity: "approval", EntityID: "APV-1", Op: "approved", Actor: "老板"}); !strings.Contains(got, "审批 APV-1") || !strings.Contains(got, "已通过") || strings.Contains(got, "approval") || strings.Contains(got, "approved") {
 		t.Errorf("event = %q", got)
 	}
 	if got := ruleHitsOfAlerts(nil); len(got) != 0 {

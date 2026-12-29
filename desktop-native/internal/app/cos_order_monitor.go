@@ -15,6 +15,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -147,56 +148,249 @@ func (c *cosClient) cosOrderMonitorAvailableProbe() error {
 	return err
 }
 
+func cosOMNodeLabel(node string) string {
+	s := strings.TrimSpace(node)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "pick", "picking", "prepare":
+		return "备货"
+	case "ship", "shipping", "deliver":
+		return "发货"
+	case "accept", "acceptance", "sign":
+		return "验收"
+	case "close", "closing", "done":
+		return "关单"
+	case "upload_receipt", "receipt":
+		return "回单上传"
+	}
+	if cosHumanHasHan(s) {
+		return cosHumanOrderMonitorText(s)
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "处理节点"
+}
+
+func cosOMOrderStatusLabel(st string) string {
+	s := strings.TrimSpace(st)
+	if s == "" {
+		return "未知状态"
+	}
+	if l := cosFSLabel(s); l != s && l != "—" {
+		return l
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "其他状态"
+}
+
+func cosOMWorkflowCountLabel(k string) string {
+	key := strings.TrimSpace(k)
+	switch strings.ToLower(key) {
+	case "open":
+		return "未关闭"
+	case "in_progress":
+		return "进行中"
+	case "closed":
+		return "已关闭"
+	case "done":
+		return "已完成"
+	case "pending":
+		return "待处理"
+	case "manual_pending":
+		return "人工待处理"
+	case "waiting":
+		return "等待中"
+	case "failed":
+		return "失败"
+	case "total":
+		return "合计"
+	}
+	if v := cosHumanTerm(key); v != "" {
+		return v
+	}
+	if cosHumanHasHan(key) {
+		return key
+	}
+	return "其他状态"
+}
+
 func cosOMPriorityLine(p map[string]any) string {
 	parts := []string{}
-	for _, k := range []string{"title", "label", "headline", "summary", "message", "reason", "detail", "rule", "severity", "owner"} {
+	seen := map[string]bool{}
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" || s == "暂无" || s == "详见技术详情" || s == "<nil>" || s == "<map[]>" || seen[s] {
+			return
+		}
+		seen[s] = true
+		parts = append(parts, s)
+	}
+	for _, k := range []string{"title", "label", "headline", "summary", "message", "reason", "detail"} {
 		if v, ok := p[k]; ok && v != nil {
-			s := strings.TrimSpace(fmt.Sprint(v))
-			if s != "" && s != "<nil>" && s != "<map[]>" {
-				parts = append(parts, s)
-			}
+			add(cosHumanOrderMonitorText(fmt.Sprint(v)))
+		}
+	}
+	handled := map[string]bool{"title": true, "label": true, "headline": true, "summary": true, "message": true, "reason": true, "detail": true}
+	if v, ok := p["severity"]; ok && v != nil {
+		handled["severity"] = true
+		add("严重程度：" + cosHumanOrderMonitorText(fmt.Sprint(v)))
+	}
+	if v, ok := p["rule"]; ok && v != nil {
+		handled["rule"] = true
+		if s := cosHumanOrderMonitorText(fmt.Sprint(v)); s != "" {
+			add("规则 " + s)
+		}
+	}
+	if v, ok := p["owner"]; ok && v != nil {
+		handled["owner"] = true
+		if s := cosHumanOperatorLabel(fmt.Sprint(v)); s != "" {
+			add("负责人：" + s)
 		}
 	}
 	if len(parts) == 0 {
-		return cosWLCompact(p)
+		if s := cosHumanMapText(p); s != "" && s != "暂无" {
+			return s
+		}
+		return "关注事项"
 	}
 	return strings.Join(parts, " · ")
 }
 
 func cosOMInstanceLine(inst map[string]any) string {
+	labels := map[string]string{
+		"id": "编号", "title": "标题", "order_no": "订单号", "status": "状态",
+		"current_step": "当前步骤", "stage_name": "阶段", "rule_id": "规则", "owner": "负责人",
+	}
 	parts := []string{}
 	for _, k := range []string{"id", "title", "order_no", "status", "current_step", "stage_name", "rule_id", "owner"} {
-		if v, ok := inst[k]; ok && v != nil {
-			s := strings.TrimSpace(fmt.Sprint(v))
-			if s != "" && s != "<nil>" && s != "<map[]>" {
-				parts = append(parts, k+"="+s)
-			}
+		v, ok := inst[k]
+		if !ok || v == nil {
+			continue
 		}
+		raw := strings.TrimSpace(fmt.Sprint(v))
+		if raw == "" || raw == "<nil>" || raw == "<map[]>" {
+			continue
+		}
+		var val string
+		switch k {
+		case "status":
+			val = cosOMOrderStatusLabel(raw)
+		case "owner":
+			val = cosHumanOperatorLabel(raw)
+		default:
+			val = cosHumanOrderMonitorText(raw)
+		}
+		if val == "" {
+			continue
+		}
+		parts = append(parts, labels[k]+"："+val)
 	}
 	if len(parts) == 0 {
-		return cosWLCompact(inst)
+		if s := cosHumanMapText(inst); s != "" && s != "暂无" {
+			return s
+		}
+		return "流程实例"
 	}
 	return strings.Join(parts, " · ")
 }
 
+func cosOMEventEntityLabel(entity string) string {
+	s := strings.TrimSpace(entity)
+	switch strings.ToLower(s) {
+	case "shengbao_workflow_instance", "workflow_instance":
+		return "流程实例"
+	case "approval", "approvals":
+		return "审批"
+	case "order", "orders":
+		return "订单"
+	case "order_item":
+		return "订单条目"
+	case "task":
+		return "任务"
+	case "vehicle":
+		return "车辆"
+	case "alert":
+		return "报警"
+	case "workflow":
+		return "流程"
+	case "":
+		return "业务事件"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "业务事件"
+}
+
+func cosOMEventOpLabel(op string) string {
+	s := strings.TrimSpace(op)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "approved", "accepted":
+		return "已通过"
+	case "rejected":
+		return "已驳回"
+	case "advanced":
+		return "已推进"
+	case "created":
+		return "已创建"
+	case "updated", "changed":
+		return "已更新"
+	case "deleted":
+		return "已删除"
+	case "recorded":
+		return "已记录"
+	case "sent":
+		return "已发送"
+	case "failed", "error":
+		return "失败"
+	case "completed", "done":
+		return "已完成"
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if cosHumanHasHan(s) {
+		return cosHumanOrderMonitorText(s)
+	}
+	return "状态更新"
+}
+
 func cosOMEventLine(ev cosOMEvent) string {
-	line := ""
+	parts := []string{}
 	if ev.CreatedAt != "" {
-		line = cosalertsTime(ev.CreatedAt) + " · "
+		parts = append(parts, cosalertsTime(ev.CreatedAt))
 	}
-	if ev.Entity != "" {
-		line += ev.Entity
+	entity := cosOMEventEntityLabel(ev.Entity)
+	if strings.TrimSpace(ev.EntityID) != "" {
+		entity += " " + strings.TrimSpace(ev.EntityID)
 	}
-	if ev.EntityID != "" {
-		line += "/" + ev.EntityID
+	if entity != "" {
+		parts = append(parts, entity)
 	}
-	if ev.Op != "" {
-		line += " · " + ev.Op
+	if op := cosOMEventOpLabel(ev.Op); op != "" {
+		parts = append(parts, op)
 	}
 	if ev.Actor != "" {
-		line += " · " + ev.Actor
+		parts = append(parts, cosHumanOperatorLabel(ev.Actor))
 	}
-	return line
+	if len(parts) == 0 {
+		return "业务事件"
+	}
+	return strings.Join(parts, " · ")
 }
 
 func (a *App) cosOrderMonitorEnsure(s *cosPanel) {
@@ -336,11 +530,12 @@ func (a *App) cosOrderMonitorContent(c *ui.Context, s *cosPanel, p *theme.Palett
 		return
 	}
 	ui.Column(c.Key("cos-order-monitor")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "订单监控 · 今日新单/存量链路/任务/关注/实时动态（只读组合）").
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 4).AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, "订单监控 · 今日单量、库存链路、任务与动态（只读）").
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 			ui.Button(c, "刷新").Key(s.key("om-refresh")).Shrink(0).OnClick(func() { a.cosOrderMonitorFetch(s) })
 		})
+		a.cosOMMetrics(c, p, st)
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
 				a.cosOMOverview(c, p, st)
@@ -348,26 +543,127 @@ func (a *App) cosOrderMonitorContent(c *ui.Context, s *cosPanel, p *theme.Palett
 				a.cosOMLifecycle(c, p, st)
 				a.cosOMTasks(c, p, st)
 				a.cosOMOrders(c, s, p, st)
-				a.cosOMEvents(c, p, st)
 			})
 		})
 	})
 }
 
 func (a *App) cosOMSectionErr(c *ui.Context, p *theme.Palette, msg string) {
-	if msg != "" {
-		ui.Text(c, "读取失败："+cosHumanErrorText(msg)).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+	if strings.TrimSpace(msg) != "" {
+		cosHumanErrorBlock(c, p, "om-err-"+cosHumanKeyHash(msg), msg)
 	}
 }
 
-func (a *App) cosOMOverview(c *ui.Context, p *theme.Palette, st *cosOrderMonitorState) {
-	ui.Text(c, "今日结论").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(0, 0, 4, 0)
-	if st.briefErr != "" {
-		a.cosOMSectionErr(c, p, st.briefErr)
+// cosOMStockCoverMetric 库存覆盖/预售摘要：从存量阶段里找库存/覆盖/预售项，没拆分时回落存量合计。
+func cosOMStockCoverMetric(b *cosOrdersBoard) (string, string) {
+	if b == nil {
+		return "—", "暂无数据"
 	}
-	if st.brief != nil {
-		b := st.brief
-		if b.BusinessDay != "" || b.GeneratedAt != "" {
+	n := 0
+	labels := []string{}
+	for _, stg := range b.Stock.Stages {
+		low := strings.ToLower(stg.Key + " " + stg.Label)
+		if strings.Contains(low, "库存") || strings.Contains(low, "覆盖") || strings.Contains(low, "预售") ||
+			strings.Contains(low, "presale") || strings.Contains(low, "cover") || strings.Contains(low, "stock") {
+			n += stg.Count
+			lbl := strings.TrimSpace(cosHumanOrderMonitorText(stg.Label))
+			if lbl == "" {
+				lbl = "库存覆盖/预售"
+			}
+			labels = append(labels, fmt.Sprintf("%s %d", lbl, stg.Count))
+		}
+	}
+	if len(labels) > 0 {
+		return fmt.Sprintf("%d 单", n), strings.Join(labels, " · ")
+	}
+	if b.Stock.Total > 0 {
+		return fmt.Sprintf("%d 单", b.Stock.Total), "存量合计（暂无覆盖/预售拆分）"
+	}
+	return "—", "暂无库存覆盖/预售数据"
+}
+
+func (a *App) cosOMMetrics(c *ui.Context, p *theme.Palette, st *cosOrderMonitorState) {
+	metrics := make([]cosMetric, 0, 6)
+	// 1. 今日单量
+	todayVal, todayDelta := "—", "暂无数据"
+	if st.board != nil {
+		todayVal = fmt.Sprintf("%d 单", st.board.Today.OrderCount)
+		todayDelta = fmt.Sprintf("昨日 %d 单", st.board.Today.PreviousDayCount)
+	} else if st.progress != nil {
+		todayVal = fmt.Sprintf("%d 单", st.progress.TotalOrders)
+		todayDelta = "来自订单列表"
+	}
+	metrics = append(metrics, cosMetric{Label: "今日单量", Value: todayVal, Delta: todayDelta})
+	// 2. 库存覆盖/预售
+	covVal, covDelta := cosOMStockCoverMetric(st.board)
+	metrics = append(metrics, cosMetric{Label: "库存覆盖/预售", Value: covVal, Delta: covDelta})
+	// 3. 超期未签收
+	overVal, overDelta := "—", "暂无数据"
+	if st.board != nil {
+		n := 0
+		for _, t := range st.board.Tasks {
+			low := strings.ToLower(t.Key + " " + t.Label)
+			if strings.Contains(t.Key, "accept") || strings.Contains(low, "验收") || strings.Contains(low, "签收") {
+				n += t.Overdue
+			}
+		}
+		overVal = fmt.Sprintf("%d 单", n)
+		overDelta = "验收超期未签收"
+	}
+	metrics = append(metrics, cosMetric{Label: "超期未签收", Value: overVal, Delta: overDelta})
+	// 4. 流程中
+	flowVal, flowDelta := "—", "暂无数据"
+	if st.board != nil {
+		flowVal = fmt.Sprintf("%d 条", st.board.Workflow.TotalOpen)
+		flowDelta = fmt.Sprintf("人工待处理 %d 条", st.board.Workflow.ManualPending)
+	} else if st.workflows != nil {
+		total := 0
+		for _, v := range st.workflows.Counts {
+			total += v
+		}
+		flowVal = fmt.Sprintf("%d 条", total)
+		flowDelta = "流程实例合计"
+	}
+	metrics = append(metrics, cosMetric{Label: "流程中", Value: flowVal, Delta: flowDelta})
+	// 5. 待审批
+	apprVal, apprDelta := "—", "暂无数据"
+	if st.apprErr != "" {
+		apprVal, apprDelta = "读取失败", "详见技术详情"
+	} else if st.approvals != nil || st.brief != nil || st.board != nil {
+		apprVal = fmt.Sprintf("%d 条", len(st.approvals))
+		apprDelta = "待处理审批"
+	}
+	metrics = append(metrics, cosMetric{Label: "待审批", Value: apprVal, Delta: apprDelta})
+	// 6. 报警规则
+	alertVal, alertDelta := "—", "暂无数据"
+	if st.alertsErr != "" {
+		alertVal, alertDelta = "读取失败", "详见技术详情"
+	} else if st.alerts != nil || st.brief != nil || st.board != nil {
+		alertVal = fmt.Sprintf("%d 条", len(ruleHitsOfAlerts(st.alerts)))
+		alertDelta = "命中报警规则"
+	}
+	metrics = append(metrics, cosMetric{Label: "报警规则", Value: alertVal, Delta: alertDelta})
+	a.cosMetricStrip(c, p, metrics)
+}
+
+func cosOMCard(c *ui.Context, p *theme.Palette, title string, children func()) {
+	card := cvCard(c, p)
+	card.Margin(0, 0, 8, 0)
+	card.Children(func() {
+		ui.Column(c).FillWidth().Children(func() {
+			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Margin(0, 0, 4, 0)
+			children()
+		})
+	})
+}
+
+func (a *App) cosOMOverview(c *ui.Context, p *theme.Palette, st *cosOrderMonitorState) {
+	cosOMCard(c, p, "今日结论", func() {
+		if st.briefErr != "" {
+			a.cosOMSectionErr(c, p, st.briefErr)
+		}
+		if st.brief != nil {
+			b := st.brief
 			verdict := strings.TrimSpace(b.Overall.VerdictLabel)
 			if verdict == "" {
 				verdict = cosHumanTerm(b.Overall.Verdict)
@@ -375,34 +671,50 @@ func (a *App) cosOMOverview(c *ui.Context, p *theme.Palette, st *cosOrderMonitor
 			if verdict == "" {
 				verdict = "已生成"
 			}
-			ui.Text(c, fmt.Sprintf("业务日 %s · 生成于 %s · 结论：%s", b.BusinessDay, cosalertsTime(b.GeneratedAt), verdict)).
-				FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			verdict = cosHumanOrderMonitorText(verdict)
+			meta := []string{}
+			if b.BusinessDay != "" {
+				meta = append(meta, "业务日 "+b.BusinessDay)
+			}
+			if b.GeneratedAt != "" {
+				meta = append(meta, "生成于 "+cosalertsTime(b.GeneratedAt))
+			}
+			meta = append(meta, "结论："+verdict)
+			ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			if b.Overall.Headline != "" {
+				ui.Text(c, "总体："+cosHumanOrderMonitorText(b.Overall.Headline)).FontSize(textSm).
+					TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+			}
+			if b.Overall.Summary != "" {
+				ui.Text(c, cosHumanOrderMonitorText(b.Overall.Summary)).FontSize(textXs).
+					TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			}
 		}
-		if b.Overall.Headline != "" {
-			ui.Text(c, "总体："+b.Overall.Headline).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+		if st.boardErr != "" {
+			a.cosOMSectionErr(c, p, st.boardErr)
 		}
-		if b.Overall.Summary != "" {
-			ui.Text(c, b.Overall.Summary).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		if st.board != nil {
+			b := st.board
+			line := fmt.Sprintf("今日新单 %d 单（昨日 %d 单）· 存量 %d 单 · 流程 %d 条（人工待处理 %d 条）· 待审批 %d 条 · 报警规则 %d 条",
+				b.Today.OrderCount, b.Today.PreviousDayCount, b.Stock.Total, b.Workflow.TotalOpen,
+				b.Workflow.ManualPending, len(st.approvals), len(ruleHitsOfAlerts(st.alerts)))
+			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
-	}
-	if st.boardErr != "" {
-		a.cosOMSectionErr(c, p, st.boardErr)
-	}
-	if st.board != nil {
-		b := st.board
-		line := fmt.Sprintf("今日新单 %d（昨日 %d）· 存量 %d · 流程 %d 条（人工待处理 %d）· 待审批 %d · 报警规则 %d",
-			b.Today.OrderCount, b.Today.PreviousDayCount, b.Stock.Total, b.Workflow.TotalOpen, b.Workflow.ManualPending, len(st.approvals), len(ruleHitsOfAlerts(st.alerts)))
-		ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
-	}
-	if st.apprErr != "" {
-		a.cosOMSectionErr(c, p, st.apprErr)
-	}
-	if st.alertsErr != "" {
-		a.cosOMSectionErr(c, p, st.alertsErr)
-	}
-	if st.brief == nil && st.board == nil && st.briefErr == "" && st.boardErr == "" {
-		ui.Text(c, "暂无数据。").FontSize(textXs).TextColor(p.MutedForeground)
-	}
+		if st.apprErr != "" {
+			a.cosOMSectionErr(c, p, st.apprErr)
+		}
+		if st.alertsErr != "" {
+			a.cosOMSectionErr(c, p, st.alertsErr)
+		}
+		if st.brief == nil && st.board == nil && st.briefErr == "" && st.boardErr == "" {
+			ui.Text(c, "暂无数据。").FontSize(textXs).TextColor(p.MutedForeground)
+		}
+		raw := map[string]any{
+			"brief": st.brief, "board": st.board,
+			"approvals": st.approvals, "alerts": st.alerts,
+		}
+		cosHumanTechFoldWithLabel(c, p, "om-overview-raw", "查看技术详情", cosHumanJSON(raw))
+	})
 }
 
 func ruleHitsOfAlerts(a *cosAlertsResp) []cosAlertRule {
@@ -413,222 +725,373 @@ func ruleHitsOfAlerts(a *cosAlertsResp) []cosAlertRule {
 }
 
 func (a *App) cosOMFocus(c *ui.Context, p *theme.Palette, st *cosOrderMonitorState) {
-	ui.Text(c, "现在最该关注").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 4, 0)
-	any := false
-	if st.brief != nil && len(st.brief.Priorities) > 0 {
-		any = true
-		for _, pr := range st.brief.Priorities {
-			ui.Text(c, "• "+cosOMPriorityLine(pr)).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+	cosOMCard(c, p, "现在最该关注", func() {
+		found := false
+		if st.brief != nil && len(st.brief.Priorities) > 0 {
+			found = true
+			for _, pr := range st.brief.Priorities {
+				ui.Text(c, "• "+cosOMPriorityLine(pr)).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+			}
 		}
-	}
-	if st.alerts != nil && len(st.alerts.Alerts) > 0 {
-		any = true
-		for i, al := range st.alerts.Alerts {
-			if i >= 6 {
-				break
-			}
-			line := al.Rule + " " + al.Title
-			if al.Owner != "" {
-				line += " · 负责人 " + al.Owner
-			}
-			if al.Severity != "" {
-				sev := cosHumanTerm(al.Severity)
-				if sev == "" {
-					sev = "提示"
+		if st.alerts != nil && len(st.alerts.Alerts) > 0 {
+			found = true
+			for i, al := range st.alerts.Alerts {
+				if i >= 6 {
+					break
 				}
-				line += " · " + sev
+				parts := []string{}
+				if r := strings.TrimSpace(cosHumanOrderMonitorText(al.Rule)); r != "" {
+					parts = append(parts, r)
+				}
+				if t := strings.TrimSpace(cosHumanOrderMonitorText(al.Title)); t != "" {
+					parts = append(parts, t)
+				}
+				if al.Owner != "" {
+					parts = append(parts, "负责人 "+cosHumanOperatorLabel(al.Owner))
+				}
+				if al.Severity != "" {
+					sev := strings.TrimSpace(cosHumanOrderMonitorText(al.Severity))
+					if sev == "" {
+						sev = "提示"
+					}
+					parts = append(parts, sev)
+				}
+				ui.Text(c, "报警 "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			}
-			ui.Text(c, "报警 "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
-	}
-	if len(st.approvals) > 0 {
-		any = true
-		for i, ap := range st.approvals {
-			if i >= 5 {
-				break
+		if len(st.approvals) > 0 {
+			found = true
+			for i, ap := range st.approvals {
+				if i >= 5 {
+					break
+				}
+				parts := []string{"待审批 " + ap.ID, cosApprovalActionText(ap)}
+				if ap.AgentID != "" {
+					parts = append(parts, "执行账号 "+cosHumanOperatorLabel(ap.AgentID))
+				}
+				if ap.RequestedAt != "" {
+					parts = append(parts, cosalertsTime(ap.RequestedAt))
+				}
+				ui.Text(c, strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			}
-			line := "待审批 " + ap.ID + " · " + cosApprovalActionText(ap)
-			if ap.AgentID != "" {
-				line += " · " + ap.AgentID
-			}
-			if ap.RequestedAt != "" {
-				line += " · " + cosalertsTime(ap.RequestedAt)
-			}
-			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
-	}
-	if !any {
-		ui.Text(c, "暂无关注项。").FontSize(textXs).TextColor(p.MutedForeground)
-	}
-	if st.brief != nil && len(st.brief.Caveats) > 0 {
-		ui.Text(c, "口径说明："+strings.Join(st.brief.Caveats, "；")).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).MaxLines(4).Wrap()
-	}
+		if !found {
+			ui.Text(c, "暂无关注项。").FontSize(textXs).TextColor(p.MutedForeground)
+		}
+		if st.brief != nil && len(st.brief.Caveats) > 0 {
+			caveats := make([]string, 0, len(st.brief.Caveats))
+			for _, cv := range st.brief.Caveats {
+				caveats = append(caveats, strings.TrimSpace(cosHumanOrderMonitorText(cv)))
+			}
+			text := strings.Join(caveats, "\n")
+			ui.Text(c, fmt.Sprintf("口径说明 %d 条", len(st.brief.Caveats))).FontSize(textXs).
+				TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+			cosHumanTechFoldWithLabel(c, p, "om-caveats", "查看口径说明", text)
+		}
+		raw := map[string]any{"priorities": map[string]any(nil), "alerts": st.alerts, "approvals": st.approvals}
+		if st.brief != nil {
+			raw["priorities"] = st.brief.Priorities
+			raw["caveats"] = st.brief.Caveats
+		}
+		cosHumanTechFoldWithLabel(c, p, "om-focus-raw", "查看技术详情", cosHumanJSON(raw))
+	})
 }
 
 func (a *App) cosOMLifecycle(c *ui.Context, p *theme.Palette, st *cosOrderMonitorState) {
-	ui.Text(c, "订单全链路 · 存量").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 4, 0)
-	if st.board == nil {
-		if st.boardErr == "" {
-			ui.Text(c, "暂无数据。").FontSize(textXs).TextColor(p.MutedForeground)
+	cosOMCard(c, p, "库存与链路", func() {
+		if st.board == nil {
+			if st.boardErr == "" {
+				ui.Text(c, "暂无数据。").FontSize(textXs).TextColor(p.MutedForeground)
+			}
+		} else {
+			b := st.board
+			parts := make([]string, 0, len(b.Stock.Stages))
+			for _, sg := range b.Stock.Stages {
+				lbl := strings.TrimSpace(cosHumanOrderMonitorText(sg.Label))
+				if lbl == "" || !cosHumanHasHan(lbl) {
+					lbl = cosOMWorkflowCountLabel(sg.Key)
+				}
+				parts = append(parts, fmt.Sprintf("%s %d", lbl, sg.Count))
+			}
+			line := fmt.Sprintf("存量 %d 单", b.Stock.Total)
+			if len(parts) > 0 {
+				line += " · " + strings.Join(parts, " · ")
+			}
+			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			ui.Text(c, fmt.Sprintf("验收：已发货待验收 %d · 部分签收 %d · 已签收 %d · 有回单 %d · 缺回单 %d",
+				b.Stock.Acceptance.ShippedWaiting, b.Stock.Acceptance.PartialSigned, b.Stock.Acceptance.Signed,
+				b.Stock.Acceptance.SignedWithReceipt, b.Stock.Acceptance.SignedWithoutRcpt)).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, fmt.Sprintf("今日已完成：拣货 %d · 回单上传 %d · 待审 %d · 回写完成 %d · 关单 %d",
+				b.TodayDone.PickedOrders, b.TodayDone.ReceiptsUploaded, b.TodayDone.ReceiptsReviewPending,
+				b.TodayDone.ReceiptsWritebackDone, b.TodayDone.WorkflowsClosed)).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
-		return
-	}
-	b := st.board
-	parts := make([]string, 0, len(b.Stock.Stages)+2)
-	for _, sg := range b.Stock.Stages {
-		parts = append(parts, fmt.Sprintf("%s=%d", sg.Label, sg.Count))
-	}
-	line := fmt.Sprintf("存量 %d 单", b.Stock.Total)
-	if len(parts) > 0 {
-		line += " · " + strings.Join(parts, " · ")
-	}
-	ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
-	ui.Text(c, fmt.Sprintf("今日已完成：拣货 %d · 回单上传 %d · 待审 %d · 回写完成 %d · 关单 %d",
-		b.TodayDone.PickedOrders, b.TodayDone.ReceiptsUploaded, b.TodayDone.ReceiptsReviewPending, b.TodayDone.ReceiptsWritebackDone, b.TodayDone.WorkflowsClosed)).
-		FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-	if st.workflows != nil {
-		wparts := []string{}
-		for k, v := range st.workflows.Counts {
-			wparts = append(wparts, fmt.Sprintf("%s=%d", k, v))
+		if st.workflows != nil {
+			keys := make([]string, 0, len(st.workflows.Counts))
+			for k := range st.workflows.Counts {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			wparts := make([]string, 0, len(keys))
+			for _, k := range keys {
+				wparts = append(wparts, fmt.Sprintf("%s %d 条", cosOMWorkflowCountLabel(k), st.workflows.Counts[k]))
+			}
+			if len(wparts) > 0 {
+				ui.Text(c, "流程实例统计："+strings.Join(wparts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			}
+			if note := strings.TrimSpace(cosHumanOrderMonitorText(st.workflows.Note)); note != "" {
+				ui.Text(c, "流程说明："+note).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			}
 		}
-		ui.Text(c, fmt.Sprintf("流程实例统计：%s", strings.Join(wparts, " · "))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-	}
-	if st.wfErr != "" {
-		a.cosOMSectionErr(c, p, st.wfErr)
-	}
+		if st.wfErr != "" {
+			a.cosOMSectionErr(c, p, st.wfErr)
+		}
+		a.cosOMEvents(c, p, st)
+		raw := map[string]any{"stock": nil, "workflow": nil, "workflows": st.workflows, "events": st.events, "wf_events": st.wfEvents, "appr_events": st.apprEvents}
+		if st.board != nil {
+			raw["stock"] = st.board.Stock
+			raw["today_done"] = st.board.TodayDone
+			raw["workflow"] = st.board.Workflow
+		}
+		cosHumanTechFoldWithLabel(c, p, "om-lifecycle-raw", "查看技术详情", cosHumanJSON(raw))
+	})
 }
 
 func (a *App) cosOMTasks(c *ui.Context, p *theme.Palette, st *cosOrderMonitorState) {
-	ui.Text(c, "今天要完成 · 跟进的任务").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 4, 0)
-	if st.board == nil {
-		return
-	}
-	if len(st.board.Tasks) == 0 {
-		ui.Text(c, "暂无任务。").FontSize(textXs).TextColor(p.MutedForeground)
-		return
-	}
-	for _, t := range st.board.Tasks {
-		line := fmt.Sprintf("%s：%d 条（今日到期 %d · 超期 %d · 未排期 %d）", t.Label, t.Count, t.DueToday, t.Overdue, t.Unscheduled)
-		ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
-		if t.ActionHint != "" {
-			ui.Text(c, "  "+t.ActionHint).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(2).Wrap()
+	cosOMCard(c, p, "今天要完成", func() {
+		if st.board == nil {
+			ui.Text(c, "暂无数据。").FontSize(textXs).TextColor(p.MutedForeground)
+			return
 		}
-		for i, sm := range t.Samples {
-			if i >= 2 {
-				break
+		if len(st.board.Tasks) == 0 {
+			ui.Text(c, "暂无任务。").FontSize(textXs).TextColor(p.MutedForeground)
+			return
+		}
+		for _, t := range st.board.Tasks {
+			label := strings.TrimSpace(cosHumanOrderMonitorText(t.Label))
+			if label == "" || !cosHumanHasHan(label) {
+				label = cosOMNodeLabel(t.Key)
 			}
-			sline := "  · " + orDash(sm.OrderNo) + " " + orDash(sm.Customer) + " " + orDash(sm.Goods) + " · " + cosOrdersTaskDueText(sm)
-			ui.Text(c, sline).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Wrap()
+			line := fmt.Sprintf("%s：%d 条（今日到期 %d · 超期 %d · 未排期 %d）", label, t.Count, t.DueToday, t.Overdue, t.Unscheduled)
+			ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
+			if hint := strings.TrimSpace(cosHumanOrderMonitorText(t.ActionHint)); hint != "" {
+				ui.Text(c, "  "+hint).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(2).Wrap()
+			}
+			for i, sm := range t.Samples {
+				if i >= 2 {
+					break
+				}
+				sline := "  · " + orDash(sm.OrderNo) + " " + orDash(cosHumanOrderMonitorText(sm.Customer)) +
+					" " + orDash(cosHumanOrderMonitorText(sm.Goods)) + " · " + cosOrdersTaskDueText(sm)
+				ui.Text(c, sline).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Wrap()
+			}
 		}
-	}
+	})
 }
 
 func (a *App) cosOMOrders(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOrderMonitorState) {
-	ui.Text(c, "订单列表").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 4, 0)
-	if st.progErr != "" {
-		a.cosOMSectionErr(c, p, st.progErr)
-	}
-	if st.progress == nil {
-		if st.progErr == "" {
-			ui.Text(c, "暂无订单数据。").FontSize(textXs).TextColor(p.MutedForeground)
+	cosOMCard(c, p, "订单列表", func() {
+		if st.progErr != "" {
+			a.cosOMSectionErr(c, p, st.progErr)
 		}
-		return
-	}
-	pr := st.progress
-	ui.Text(c, fmt.Sprintf("共 %d 单（筛选后 %d · 显示 %d · 业务日 %s）", pr.TotalOrders, pr.FilteredTotal, len(pr.Orders), pr.BusinessDay)).
-		FontSize(textXs).TextColor(p.MutedForeground).Wrap()
-	if len(pr.Orders) == 0 {
-		ui.Text(c, "暂无订单。").FontSize(textXs).TextColor(p.MutedForeground)
-		return
-	}
-	show := pr.Orders
-	if len(show) > 20 {
-		show = show[:20]
-	}
-	for _, o := range show {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
-			line := fmt.Sprintf("%s · %s · %s · %s · 规则 %d", o.ExternalID, orDash(o.Customer), orDash(o.Goods), orDash(o.FulfillmentStatus), o.RuleCount)
-			if o.MaxOverdueDays > 0 {
-				line += fmt.Sprintf(" · 超期 %d 天", o.MaxOverdueDays)
+		if st.progress == nil {
+			if st.progErr == "" {
+				ui.Text(c, "暂无订单数据。").FontSize(textXs).TextColor(p.MutedForeground)
 			}
-			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
-			if st.selOrder == o.ExternalID {
-				ui.Button(c, "收起").Key(s.key("om-order-close-" + o.ExternalID)).Shrink(0).OnClick(func() { a.cosOrderMonitorSelect(s, o.ExternalID) })
-			} else {
-				ui.Button(c, "查看生命周期").Key(s.key("om-order-open-" + o.ExternalID)).Shrink(0).OnClick(func() { a.cosOrderMonitorSelect(s, o.ExternalID) })
-			}
-		})
-		if st.selOrder == o.ExternalID {
-			ui.Column(c.Key("cos-om-life-"+o.ExternalID)).FillWidth().Padding(8).Margin(2, 0, 4, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
-				if st.selLoading {
-					ui.Text(c, "生命周期加载中…").FontSize(textXs).TextColor(p.MutedForeground)
-					return
-				}
-				if st.selErr != "" {
-					cosErrLine(c, p, "生命周期读取失败："+st.selErr)
-					return
-				}
-				l := st.selLife
-				if l == nil {
-					return
-				}
-				ui.Text(c, fmt.Sprintf("当前节点 %s · 状态 %s · 业务日 %s · 账龄 %d 天", orDash(l.CurrentNode), orDash(l.CurrentStatus), orDash(l.BusinessDate), l.AgeDays)).
-					FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
-				if l.RecommendedAction != "" {
-					ui.Text(c, "建议："+l.RecommendedAction).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-				}
-				for _, n := range l.Nodes {
-					rule := ""
-					if n.Rule != "" {
-						rule = " · " + n.Rule
+			return
+		}
+		pr := st.progress
+		ui.Text(c, fmt.Sprintf("共 %d 单（筛选后 %d · 显示 %d · 业务日 %s）", pr.TotalOrders, pr.FilteredTotal, len(pr.Orders), pr.BusinessDay)).
+			FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+		if len(pr.Orders) == 0 {
+			ui.Text(c, "暂无订单。").FontSize(textXs).TextColor(p.MutedForeground)
+			return
+		}
+		show := pr.Orders
+		if len(show) > 20 {
+			show = show[:20]
+		}
+		for _, o := range show {
+			ui.Column(c.Key("cos-om-order-"+o.ExternalID)).FillWidth().Padding(8).Margin(4, 0, 0, 0).
+				Radius(radiusSm).Border(1, p.Border).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					ui.Text(c, orDash(o.ExternalID)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+					g2Badge(c, cosOMOrderStatusLabel(o.FulfillmentStatus), cosFSInk(p, o.FulfillmentStatus), ui.Color{}, p.Border)
+					ui.Text(c, "门店："+orDash(cosHumanOrderMonitorText(o.Customer))).FontSize(textXs).
+						TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+					ui.Text(c, fmt.Sprintf("规则 %d", o.RuleCount)).FontSize(textXs).
+						TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+					if st.selOrder == o.ExternalID {
+						ui.Button(c, "收起").Key(s.key("om-order-close-" + o.ExternalID)).Shrink(0).OnClick(func() { a.cosOrderMonitorSelect(s, o.ExternalID) })
+					} else {
+						ui.Button(c, "查看生命周期").Key(s.key("om-order-open-" + o.ExternalID)).Shrink(0).OnClick(func() { a.cosOrderMonitorSelect(s, o.ExternalID) })
 					}
-					ui.Text(c, fmt.Sprintf("  %s %s [%s]%s", n.Node, n.Label, n.State, rule)).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+				})
+				meta := make([]string, 0, 4)
+				if g := strings.TrimSpace(cosHumanOrderMonitorText(o.Goods)); g != "" {
+					meta = append(meta, g)
 				}
-				for _, al := range l.Alerts {
-					ui.Text(c, "  报警 "+al.Rule+" "+al.Verdict+" "+al.Note).FontSize(textXs).TextColor(cvIndAmber(p)).Wrap()
+				if o.BusinessDate != "" {
+					meta = append(meta, "业务日期 "+o.BusinessDate)
 				}
+				if o.AgeDays > 0 {
+					meta = append(meta, fmt.Sprintf("已过 %d 天", o.AgeDays))
+				}
+				if o.MaxOverdueDays > 0 {
+					meta = append(meta, fmt.Sprintf("超期 %d 天", o.MaxOverdueDays))
+				}
+				if len(meta) > 0 {
+					ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				}
+				if len(o.RuleHits) > 0 {
+					ui.Row(c).FillWidth().Wrap().Gap(4).Margin(2, 0, 0, 0).Children(func() {
+						for _, h := range o.RuleHits {
+							txt := strings.TrimSpace(cosHumanOrderMonitorText(h.Rule) + " " + cosHumanOrderMonitorText(h.Title))
+							if h.OverdueDays != nil {
+								txt += fmt.Sprintf(" · 超期 %d 天", *h.OverdueDays)
+							}
+							ink := p.MutedForeground
+							switch strings.ToLower(strings.TrimSpace(h.Severity)) {
+							case "error":
+								ink = p.Destructive
+							case "warn", "warning":
+								ink = cvIndAmber(p)
+							}
+							g2Badge(c, txt, ink, ui.Color{}, p.Border)
+						}
+					})
+				}
+				if st.selOrder == o.ExternalID {
+					ui.Column(c.Key("cos-om-life-"+o.ExternalID)).FillWidth().Padding(8).Margin(4, 0, 0, 0).Radius(radiusSm).
+						Border(1, p.Border).Background(p.Muted.Alpha(0.25)).Children(func() {
+						if st.selLoading {
+							ui.Text(c, "生命周期加载中…").FontSize(textXs).TextColor(p.MutedForeground)
+							return
+						}
+						if st.selErr != "" {
+							cosHumanErrorBlock(c, p, "om-life-err-"+o.ExternalID, "生命周期读取失败："+st.selErr)
+							return
+						}
+						l := st.selLife
+						if l == nil {
+							return
+						}
+						ui.Text(c, fmt.Sprintf("当前节点 %s · 状态 %s · 业务日 %s · 账龄 %d 天",
+							orDash(cosOMNodeLabel(l.CurrentNode)), cosOMOrderStatusLabel(l.CurrentStatus),
+							orDash(l.BusinessDate), l.AgeDays)).
+							FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+						if l.RecommendedAction != "" {
+							ui.Text(c, "建议："+cosHumanOrderMonitorText(l.RecommendedAction)).FontSize(textXs).
+								TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+						}
+						for _, n := range l.Nodes {
+							label := strings.TrimSpace(cosHumanOrderMonitorText(n.Label))
+							if label == "" {
+								label = cosOMNodeLabel(n.Node)
+							}
+							state := cosOMNodeStateLabel(n.State)
+							line := "  " + label
+							if state != "" {
+								line += " · " + state
+							}
+							if n.Rule != "" {
+								line += " · 规则 " + strings.TrimSpace(cosHumanOrderMonitorText(n.Rule))
+							}
+							if ts := strings.TrimSpace(n.EnteredAt); ts != "" {
+								line += " · " + cosalertsTime(ts)
+							}
+							ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+						}
+						for _, al := range l.Alerts {
+							parts := []string{}
+							if r := strings.TrimSpace(cosHumanOrderMonitorText(al.Rule)); r != "" {
+								parts = append(parts, r)
+							}
+							if v := strings.TrimSpace(cosHumanOrderMonitorText(al.Verdict)); v != "" {
+								parts = append(parts, v)
+							}
+							if n := strings.TrimSpace(cosHumanOrderMonitorText(al.Note)); n != "" {
+								parts = append(parts, n)
+							}
+							ui.Text(c, "  报警 "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(cvIndAmber(p)).Wrap()
+						}
+						cosHumanTechFoldWithLabel(c, p, "om-life-raw-"+o.ExternalID, "查看技术详情", cosHumanJSON(l))
+					})
+				}
+				cosHumanTechFoldWithLabel(c, p, "om-order-raw-"+o.ExternalID, "查看技术详情", cosHumanJSON(o))
 			})
 		}
+		if pr.TotalOrders > len(show) {
+			ui.Text(c, fmt.Sprintf("仅显示前 %d / %d 单。", len(show), pr.TotalOrders)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		}
+	})
+}
+
+func cosOMNodeStateLabel(st string) string {
+	s := strings.TrimSpace(st)
+	switch strings.ToLower(s) {
+	case "done", "completed", "ok":
+		return "已完成"
+	case "warn", "warning":
+		return "警告"
+	case "error", "failed":
+		return "异常"
+	case "pending", "todo":
+		return "待处理"
+	case "active", "running", "in_progress":
+		return "进行中"
+	case "skipped":
+		return "已跳过"
+	case "":
+		return ""
 	}
-	if pr.TotalOrders > len(show) {
-		ui.Text(c, fmt.Sprintf("仅显示前 %d / %d 单。", len(show), pr.TotalOrders)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+	if cosHumanHasHan(s) {
+		return cosHumanOrderMonitorText(s)
 	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "待处理"
 }
 
 func (a *App) cosOMEvents(c *ui.Context, p *theme.Palette, st *cosOrderMonitorState) {
-	ui.Text(c, "实时动态").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 4, 0)
 	if st.eventsErr != "" {
 		a.cosOMSectionErr(c, p, st.eventsErr)
 	}
 	if st.eventsExtraErr != "" {
 		a.cosOMSectionErr(c, p, st.eventsExtraErr)
 	}
+	if len(st.events) == 0 && len(st.wfEvents) == 0 && len(st.apprEvents) == 0 {
+		return
+	}
+	ui.Text(c, "实时动态").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(8, 0, 0, 0)
 	if len(st.events) == 0 {
 		ui.Text(c, "暂无事件。").FontSize(textXs).TextColor(p.MutedForeground)
 	}
 	show := st.events
-	if len(show) > 30 {
-		show = show[:30]
+	if len(show) > 12 {
+		show = show[:12]
 	}
 	for _, ev := range show {
-		ui.Text(c, cosOMEventLine(ev)).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+		ui.Text(c, "• "+cosOMEventLine(ev)).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
 	}
 	if len(st.wfEvents) > 0 {
-		ui.Text(c, fmt.Sprintf("流程事件（最近 %d 条）", len(st.wfEvents))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(8, 0, 4, 0)
+		ui.Text(c, fmt.Sprintf("流程事件（最近 %d 条）", len(st.wfEvents))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 0, 0)
 		for i, ev := range st.wfEvents {
-			if i >= 8 {
-				break
-			}
-			ui.Text(c, cosOMEventLine(ev)).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
-		}
-	}
-	if len(st.apprEvents) > 0 {
-		ui.Text(c, fmt.Sprintf("审批事件（最近 %d 条）", len(st.apprEvents))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(8, 0, 4, 0)
-		for i, ev := range st.apprEvents {
 			if i >= 6 {
 				break
 			}
-			ui.Text(c, cosOMEventLine(ev)).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			ui.Text(c, "• "+cosOMEventLine(ev)).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+		}
+	}
+	if len(st.apprEvents) > 0 {
+		ui.Text(c, fmt.Sprintf("审批事件（最近 %d 条）", len(st.apprEvents))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 0, 0)
+		for i, ev := range st.apprEvents {
+			if i >= 4 {
+				break
+			}
+			ui.Text(c, "• "+cosOMEventLine(ev)).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 		}
 	}
 }
