@@ -323,6 +323,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					cosEmptyLine(c, p, cosAvailHiddenHint(s.section))
 				} else {
 					a.cosSettingsBreadcrumb(c, s, p)
+					a.cosCoachStrip(c, s, p)
 					switch s.section {
 					case cosSecSettings:
 						a.cosSettingsContent(c, s, p)
@@ -834,6 +835,7 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		st.open = false
 		st.pending, st.generating = "", false
 	}
+	a.cosCoachOnSection(s, sec)
 	switch sec {
 	case cosSecWorkbench:
 		// 工作台三源：审批靠轮询/刷新保鲜；待办与提及缺则拉（同各自分区的 ensure 路数）。
@@ -2271,6 +2273,7 @@ func cosClearSections(s *cosPanel) {
 	cossourceSt = nil
 	cosmembersSt = nil
 	cosapprovalcenterSt = nil
+	cosCoachReset()
 	cosvehiclesSt = nil
 	cosreconcileSt = nil
 	cosplanSt = nil
