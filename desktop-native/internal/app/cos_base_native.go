@@ -14,6 +14,14 @@ func cosWebGoLogin() {
 	}
 }
 
+// cosWebURLQuery 桌面端无地址栏 query，直接空（测试可用 hook 模拟 Web 深链）。
+func cosWebURLQuery(name string) string {
+	if cosWebQueryHook != nil {
+		return cosWebQueryHook(name)
+	}
+	return ""
+}
+
 // 平台管理员租户 cookie：桌面端无浏览器 cookie，直接空/no-op（测试可用 hook）。
 func cosWebReadCookie(name string) string {
 	if cosWebReadCookieHook != nil {

@@ -31,6 +31,26 @@ func cosWebGoLogin() {
 	}
 }
 
+// cosWebURLQuery Web 构建：读地址栏 query 参数（如 /alma-tenant-select?open=platform-admin）。
+func cosWebURLQuery(name string) string {
+	if cosWebQueryHook != nil {
+		return cosWebQueryHook(name)
+	}
+	loc := js.Global().Get("location")
+	if !loc.Truthy() {
+		return ""
+	}
+	raw := strings.TrimSpace(loc.Get("search").String())
+	if raw == "" {
+		return ""
+	}
+	q, err := url.ParseQuery(strings.TrimPrefix(raw, "?"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(q.Get(name))
+}
+
 // 平台管理员租户 cookie（Web 构建）：读 document.cookie（contract 不加 HttpOnly，WASM 可读）。
 func cosWebReadCookie(name string) string {
 	if cosWebReadCookieHook != nil {

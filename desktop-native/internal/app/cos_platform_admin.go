@@ -685,7 +685,7 @@ func (a *App) cosPlatformAdminRequestAction(s *cosPanel, req cosAppRequest, appr
 func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil || !s.client.platform {
 		ui.Column(c).Padding(12).Children(func() {
-			cosEmptyLine(c, p, "无权限：平台管理仅平台管理员可用。当前账号不是平台管理员，租户管理与平台治理不可见、不可操作。")
+			cosEmptyLine(c, p, "无权限：系统管理仅平台管理员可用。当前账号不是平台管理员，租户管理与平台治理不可见、不可操作。")
 		})
 		return
 	}
@@ -696,7 +696,7 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 	a.cosPlatformAdminEnsure(s)
 	ui.Column(c.Key("cos-platform-admin")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "平台管理 · 租户管理 / 平台治理（仅平台管理员）").
+			ui.Text(c, "系统管理 · 租户管理 / 平台治理（仅平台管理员）").
 				FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 			ui.Button(c, "刷新").Key(s.key("plat-refresh")).Shrink(0).OnClick(func() {
 				a.cosPlatformAdminRefresh(s)

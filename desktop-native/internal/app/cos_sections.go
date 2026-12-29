@@ -293,27 +293,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				cosTopGhostButton(c, s.key("settings"), "设置", settingsActive, cosSectionIcon(cosSecSettings), p, func() {
 					a.cosEnterSection(s, cosSecSettings)
 				})
-				if len(s.tenants) > 1 {
-					_, curID := s.client.tenantInfo()
-					ui.PopoverMenuButton(c, "换租户", func(m *ui.Menu) {
-						for _, t := range s.tenants {
-							it := m.Item(t.Name).Checked(t.ID == curID)
-							if it.Chosen() {
-								picked := t
-								if cosWebMode() && s.client.platform {
-									cosWebWriteCookie(cosAlmaTenantCookie, picked.ID, 28800)
-									cosWebNavigate("/")
-									return
-								}
-								a.cosSetTenant(s, picked)
-							}
-						}
-						if cosWebMode() && s.client.platform {
-							if m.Item("全部租户…").Chosen() {
-								cosWebNavigate("/alma-tenant-select")
-							}
-						}
-					})
+				if len(s.tenants) > 1 || (s.client != nil && s.client.platform) {
+					a.cosTopbarTenantMenu(c, s)
 				}
 				cosTopGhostButton(c, s.key("logout"), "退出", false, nil, p, func() { a.cosLogout(s) })
 			})
@@ -510,9 +491,9 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecBilling, label: "计费", group: cosNavGroupVehicle},
 		{sec: cosSecVehicleOps, label: "线路车效", group: cosNavGroupVehicle},
 	}
-	// 平台管理入口仅平台管理员可见（租户账号看不到、也进不去）。
+	// 系统管理（平台管理员专属）入口仅平台管理员可见（租户账号看不到、也进不去）。
 	if s != nil && s.client != nil && s.client.platform {
-		top = append(top, cosNavEntry{sec: cosSecPlatformAdmin, label: "平台管理"})
+		top = append(top, cosNavEntry{sec: cosSecPlatformAdmin, label: "系统管理"})
 	}
 	return append(append(top, ops...), veh...)
 }
@@ -727,17 +708,9 @@ func (a *App) cosSidebarNav(c *ui.Context, p *theme.Palette) {
 	if s == nil {
 		return
 	}
-	ui.Row(c).FillWidth().Shrink(0).Padding(10, 12, 6, 12).AlignItems(ui.Center).Gap(6).Children(func() {
+	// 只保留左侧标题；外层 Orvia 是唯一返回入口（避免与顶部头像重复的返回按钮）。
+	ui.Row(c).FillWidth().Shrink(0).Padding(10, 12, 6, 12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "分区导航").FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground.Alpha(0.85)).Grow(1).MinWidth(0).MaxLines(1)
-		b := ui.ButtonBase(c.Key("cos-sb-back")).Shrink(0).Height(24).Radius(6).Padding(0, 8).
-			AlignItems(ui.Center).Border(1, p.Border.Alpha(0.6)).Label("小诺对话")
-		if b.Hovered() {
-			b.Background(rowHover(p))
-		}
-		b.Children(func() { ui.Text(c, "小诺对话").FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1) })
-		if b.Clicked() {
-			a.navigate("")
-		}
 	})
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().Padding(4, 8, 10, 8).Children(func() {
@@ -784,6 +757,40 @@ func (a *App) cosNavRow(c *ui.Context, s *cosPanel, p *theme.Palette, sec, label
 		}
 		a.cosEnterSection(s, sec)
 	}
+}
+
+// cosTopbarTenantMenu 顶栏「换租户」下拉：普通账号列出可切换租户；平台管理员
+// 额外给「系统管理 · 租户管理」入口（直接进租户管理 tab），Web 下再给「全部租户…」。
+func (a *App) cosTopbarTenantMenu(c *ui.Context, s *cosPanel) {
+	_, curID := s.client.tenantInfo()
+	ui.PopoverMenuButton(c, "换租户", func(m *ui.Menu) {
+		for _, t := range s.tenants {
+			it := m.Item(t.Name).Checked(t.ID == curID)
+			if it.Chosen() {
+				picked := t
+				if cosWebMode() && s.client.platform {
+					cosWebWriteCookie(cosAlmaTenantCookie, picked.ID, 28800)
+					cosWebNavigate("/")
+					return
+				}
+				a.cosSetTenant(s, picked)
+			}
+		}
+		if s.client != nil && s.client.platform {
+			if m.Item("系统管理 · 租户管理").Chosen() {
+				if st := cosPlatformAdminGetState(); st != nil {
+					st.tab = "tenants"
+					st.confirm, st.actErr, st.note = "", "", ""
+				}
+				a.cosEnterSection(s, cosSecPlatformAdmin)
+			}
+		}
+		if cosWebMode() && s.client.platform {
+			if m.Item("全部租户…").Chosen() {
+				cosWebNavigate("/alma-tenant-select")
+			}
+		}
+	})
 }
 
 // cosEnterSection 切分区；进了没拉过的分区就拉一次。

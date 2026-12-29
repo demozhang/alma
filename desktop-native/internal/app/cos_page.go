@@ -15,6 +15,7 @@ package app
 // 红线：不改 Alma 原有结构（只加行/加 case）；不套壳；独立窗兜底保留。
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -43,6 +44,17 @@ func (a *App) WebOpenCOS() {
 	a.cosMainEnsure()
 }
 
+// cosApplyLoginOpenSection Web 深链：/alma-tenant-select?open=platform-admin 在平台管理员
+// 登录成功后初始直接进「系统管理」；普通租户账号/非 Web 构建一律忽略。
+func (a *App) cosApplyLoginOpenSection(s *cosPanel) {
+	if s == nil || s.client == nil || !cosWebMode() || !s.client.platform {
+		return
+	}
+	if strings.TrimSpace(cosWebURLQuery("open")) == "platform-admin" {
+		s.section = cosSecPlatformAdmin
+	}
+}
+
 func (a *App) cosMainEnsure() *cosPanel {
 	if cosMainSt != nil {
 		return cosMainSt
@@ -57,7 +69,10 @@ func (a *App) cosMainEnsure() *cosPanel {
 				a.cosMutateState(s, func() { s.loading = false })
 				return // 会话过期，安静回登录页
 			}
-			a.cosMutateState(s, func() { s.loading, s.authed = false, true })
+			a.cosMutateState(s, func() {
+				s.loading, s.authed = false, true
+				a.cosApplyLoginOpenSection(s)
+			})
 			// 网络请求不能占 UI 主线程（Web 构建会卡住渲染/回调）；放到后台 goroutine。
 			go func() { a.cosAfterLoginMain(s); a.cosFetchInto(s) }()
 			if webBuild {
@@ -75,7 +90,10 @@ func (a *App) cosMainEnsure() *cosPanel {
 				a.cosMutateState(s, func() { s.loading = false })
 				return // 没登录/过期 → 显示登录视图
 			}
-			a.cosMutateState(s, func() { s.loading, s.authed = false, true })
+			a.cosMutateState(s, func() {
+				s.loading, s.authed = false, true
+				a.cosApplyLoginOpenSection(s)
+			})
 			// 网络请求不能占 UI 主线程（Web 构建会卡住渲染/回调）；放到后台 goroutine。
 			go func() { a.cosAfterLoginMain(s); a.cosFetchInto(s) }()
 			if webBuild {

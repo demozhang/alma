@@ -842,6 +842,7 @@ func (a *App) cosDoLogin(s *cosPanel) {
 		a.cosMutateState(s, func() {
 			s.loading = false
 			s.err, s.authed = "", true
+			a.cosApplyLoginOpenSection(s)
 			s.client.saveSession()
 		})
 		// 网络请求放到后台 goroutine，避免在 UI 主线程同步 RoundTrip 卡住 Web 渲染。
@@ -942,6 +943,7 @@ var cosWebGoLoginHook func()
 var cosWebReadCookieHook func(string) string
 var cosWebWriteCookieHook func(string, string, int)
 var cosWebNavigateHook func(string)
+var cosWebQueryHook func(string) string
 
 const cosAlmaTenantCookie = "cos_alma_tenant"
 

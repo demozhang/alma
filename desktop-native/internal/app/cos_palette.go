@@ -99,7 +99,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 	}
 	// 平台管理入口仅平台管理员可见（条件追加，不改变既有键/顺序）。
 	if s != nil && s.client != nil && s.client.platform {
-		items = append(items, cosPalItem{"platform-admin", "平台管理（租户列表 / 新建租户 / 平台治理）", func() { a.cosEnterSection(s, cosSecPlatformAdmin) }})
+		items = append(items, cosPalItem{"platform-admin", "系统管理（租户列表 / 新建租户 / 平台治理）", func() { a.cosEnterSection(s, cosSecPlatformAdmin) }})
 	}
 	return items
 }
