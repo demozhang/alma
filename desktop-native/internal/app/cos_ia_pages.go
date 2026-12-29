@@ -307,7 +307,7 @@ func (a *App) cosIAAnalysisContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 	st := cosIAGetState()
 	cosIASyncTenant(st, s)
 	cosIAPageHead(c, p, "分析",
-		"运营 KPI 从规则下钻到具体任务；工作账本自动记录人与 Agent 的动作，不再人工填账。")
+		"运营 KPI、工作账本、学习闭环、决策账、专有智能账统一归入分析；KPI 从规则下钻到具体任务。")
 	cosIATabBar(c, s, p, "ia-analysis", st.analysisTab, []cosIATab{
 		{"kpi", "运营 KPI"}, {"work-ledger", "工作账本"}, {"learning", "学习闭环"},
 		{"decision", "决策账"}, {"proprietary", "专有智能账"},

@@ -963,7 +963,7 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 		}
 		r5 := cosRoleHomeFindRule(alertRows, "R5")
 		nAction := len(mine) + len(view.Action)
-		if r5 != nil && !st.r5Notified {
+		if r5 != nil && !st.r5Notified && s.client != nil && s.client.cosCanOperate() {
 			nAction++
 		}
 		nWaiting := len(view.Waiting)
@@ -1077,7 +1077,7 @@ func (a *App) cosRoleHomeActionColumn(c *ui.Context, s *cosPanel, p *theme.Palet
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
 		}
 	}
-	if r5 := cosRoleHomeFindRule(alertRows, "R5"); r5 != nil && !st.r5Notified {
+	if r5 := cosRoleHomeFindRule(alertRows, "R5"); r5 != nil && !st.r5Notified && s.client != nil && s.client.cosCanOperate() {
 		a.cosRoleHomeR5Card(c, s, p, *r5)
 		shown++
 	}
@@ -1401,12 +1401,8 @@ func (a *App) cosRoleHomeTaskActionRow(c *ui.Context, s *cosPanel, p *theme.Pale
 				s.note = "已复制单号 " + fc.OrderNo
 			})
 			ui.Button(c.Key(s.key("rh-flow-go-"+in.ID)), "看详情").Shrink(0).OnClick(func() {
-				st.dirty = true
-				if t.Rule.Rule != "" {
-					a.cosboardOpenRule(s, t.Rule.Rule)
-				} else {
-					a.cosEnterSection(s, cosSecBoard)
-				}
+				st.selected = "flow:" + in.ID
+				st.teamTab = "session"
 			})
 		})
 		if e := st.advErr[in.ID]; e != "" {
@@ -1443,12 +1439,8 @@ func (a *App) cosRoleHomeTaskWaitingRow(c *ui.Context, s *cosPanel, p *theme.Pal
 				s.note = "已复制单号 " + fc.OrderNo
 			})
 			ui.Button(c.Key(s.key("rh-flow-go-"+in.ID)), "看详情").Shrink(0).OnClick(func() {
-				st.dirty = true
-				if t.Rule.Rule != "" {
-					a.cosboardOpenRule(s, t.Rule.Rule)
-				} else {
-					a.cosEnterSection(s, cosSecBoard)
-				}
+				st.selected = "flow:" + in.ID
+				st.teamTab = "session"
 			})
 		})
 	})
@@ -1473,8 +1465,8 @@ func (a *App) cosRoleHomeTaskClosedRow(c *ui.Context, s *cosPanel, p *theme.Pale
 				s.note = "已复制单号 " + fc.OrderNo
 			})
 			ui.Button(c.Key(s.key("rh-flow-go-"+t.In.ID)), "看详情").Shrink(0).OnClick(func() {
-				st.dirty = true
-				a.cosEnterSection(s, cosSecBoard)
+				st.selected = "flow:" + t.In.ID
+				st.teamTab = "session"
 			})
 		})
 	})
