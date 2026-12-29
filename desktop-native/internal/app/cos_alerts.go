@@ -794,10 +794,74 @@ func cosAlertMentionRole(owner string) []string {
 	return out
 }
 
-// cosAlertMentionDraft 一键催办草稿（纯函数，测试靶）。
-func cosAlertMentionDraft(r cosAlertRule) string {
-	var at []string
-	for _, t := range cosAlertMentionRole(r.Owner) {
+// cosAlertMentionBaseName 去掉显示名末尾的括号后缀（如「盛包运营履约（测试）」→
+// 「盛包运营履约」）。只用于识别当前账号是不是规则负责人，不改写频道要 @ 的账号名。
+func cosAlertMentionBaseName(name string) string {
+	s := strings.TrimSpace(name)
+	for {
+		cut := false
+		for _, pair := range [][2]string{{"（", "）"}, {"(", ")"}} {
+			if !strings.HasSuffix(s, pair[1]) {
+				continue
+			}
+			if i := strings.LastIndex(s, pair[0]); i > 0 {
+				s = strings.TrimSpace(s[:i])
+				cut = true
+				break
+			}
+		}
+		if !cut {
+			return s
+		}
+	}
+}
+
+// cosAlertMentionTargets 规则负责人 → 实际要 @ 的账号显示名，去掉当前登录账号自己。
+// 例：R10 负责人「运营履约」，运营履约账号自己看时返回空（不催办自己）；
+// R9 负责人「仓管/运营履约」→ 运营履约账号只 @ 盛包仓管。
+func cosAlertMentionTargets(owner, selfName string) []string {
+	self := strings.TrimSpace(selfName)
+	base := cosAlertMentionBaseName(self)
+	var out []string
+	for _, t := range cosAlertMentionRole(owner) {
+		if self != "" && (t == self || t == base) {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// cosAlertMentionSelfName 当前登录账号的显示名：优先 /auth/me 的 display_name；
+// 缺了则从成员缓存按 userID / email 找。
+func cosAlertMentionSelfName(s *cosPanel) string {
+	if s == nil || s.client == nil {
+		return ""
+	}
+	if n := strings.TrimSpace(s.client.userName); n != "" {
+		return n
+	}
+	if it, ok := cosMemberCache.items[strings.TrimSpace(s.client.userID)]; ok {
+		if n := strings.TrimSpace(it.DisplayName); n != "" {
+			return n
+		}
+	}
+	email := strings.ToLower(strings.TrimSpace(s.client.email))
+	if email != "" {
+		for _, it := range cosMemberCache.items {
+			if strings.ToLower(strings.TrimSpace(it.Email)) == email {
+				if n := strings.TrimSpace(it.DisplayName); n != "" {
+					return n
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func cosAlertMentionDraftFromTargets(r cosAlertRule, targets []string) string {
+	at := make([]string, 0, len(targets))
+	for _, t := range targets {
 		at = append(at, "@"+t)
 	}
 	prefix := strings.Join(at, " ")
@@ -807,12 +871,23 @@ func cosAlertMentionDraft(r cosAlertRule) string {
 	return prefix + "请跟进：" + r.Rule + " " + r.Title + " · 命中 " + itoa(r.Count) + " 条（负责人 " + orDash(r.Owner) + "）—— 承诺 OS 异常"
 }
 
+// cosAlertMentionDraft 一键催办草稿（纯函数，测试靶；不传当前账号时保留全部负责人）。
+func cosAlertMentionDraft(r cosAlertRule) string {
+	return cosAlertMentionDraftFromTargets(r, cosAlertMentionRole(r.Owner))
+}
+
+// cosAlertMentionDraftFor 当前账号的催办草稿：只 @ 别人，绝不 @ 自己。
+func cosAlertMentionDraftFor(r cosAlertRule, selfName string) string {
+	return cosAlertMentionDraftFromTargets(r, cosAlertMentionTargets(r.Owner, selfName))
+}
+
 type cosAlertMention struct {
-	open   bool
-	inited bool
-	text   string
-	busy   bool
-	err    string
+	open    bool
+	inited  bool
+	text    string
+	busy    bool
+	err     string
+	userKey string // 草稿归属账号（换账号/退出重登后不复用上一个人的草稿）
 }
 
 var cosAlertMentionSt = map[string]*cosAlertMention{}
@@ -830,7 +905,20 @@ func (a *App) cosAlertMentionBtn(c *ui.Context, s *cosPanel, p *theme.Palette, r
 	if s.client == nil || !s.client.cosCanOperate() {
 		return
 	}
+	self := cosAlertMentionSelfName(s)
+	if len(cosAlertMentionTargets(r.Owner, self)) == 0 {
+		// 规则负责人只有当前账号自己：催办自己没有意义，直接去处理。
+		ui.Text(c, "由你负责").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		return
+	}
 	m := cosAlertMentionOf(r.Rule)
+	uk := strings.TrimSpace(s.client.userID)
+	if uk == "" {
+		uk = strings.TrimSpace(s.client.email)
+	}
+	if m.userKey != uk {
+		m.open, m.inited, m.text, m.err, m.userKey = false, false, "", "", uk
+	}
 	lbl := "一键催办"
 	if m.open {
 		lbl = "收起催办"
@@ -841,14 +929,14 @@ func (a *App) cosAlertMentionBtn(c *ui.Context, s *cosPanel, p *theme.Palette, r
 		m.open = !m.open
 		m.err = ""
 		if m.open && !m.inited {
-			m.text, m.inited = cosAlertMentionDraft(r), true
+			m.text, m.inited = cosAlertMentionDraftFor(r, self), true
 		}
 	}
 }
 
 func (a *App) cosAlertMentionPanel(c *ui.Context, s *cosPanel, p *theme.Palette, r cosAlertRule) {
 	m := cosAlertMentionOf(r.Rule)
-	if !m.open {
+	if !m.open || len(cosAlertMentionTargets(r.Owner, cosAlertMentionSelfName(s))) == 0 {
 		return
 	}
 	ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
@@ -888,7 +976,7 @@ func (a *App) cosAlertMentionPanel(c *ui.Context, s *cosPanel, p *theme.Palette,
 				m.open = false
 			}
 		})
-		ui.Text(c, "发到 #订单·履约 · 发布人=你（人点才发）").FontSize(textXs).
+		ui.Text(c, "发到 #订单·履约 · 只 @ 其他负责人 · 发布人=你（人点才发）").FontSize(textXs).
 			TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1)
 		if m.err != "" {
 			ui.Text(c, m.err).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
