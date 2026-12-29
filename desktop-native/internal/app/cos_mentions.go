@@ -32,6 +32,9 @@ type cosMention struct {
 	Text      string   `json:"text"`
 	CreatedAt string   `json:"created_at"`
 	Mentions  []string `json:"mentions"`
+	// Digest 可选顶层字段（2026-12-30 财务日报契约）：财务对账助手每日应收底稿。
+	// 缺省=普通提及（工作台照旧按消息长文折叠显示）；结构见 cos_finance_digest.go。
+	Digest *cosFinanceDigest `json:"digest"`
 }
 
 type cosMentionsResp struct {

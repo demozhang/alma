@@ -596,6 +596,52 @@ var cosWorkRuleActionHints = map[string]string{
 	"R15": "运营核对送货/签收证据，财务确认调账或补收（12月平衡合拢）",
 }
 
+func cosRuleWordByte(b byte) bool {
+	return (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
+}
+
+// cosRuleCodeAt 找规则号 code 在 s 中的位置，要求前后不是字母/数字，且后面不紧跟数字
+// （避免 R1 命中 R10/R11/R15）。
+func cosRuleCodeAt(s, code string) int {
+	from := 0
+	for {
+		i := strings.Index(s[from:], code)
+		if i < 0 {
+			return -1
+		}
+		i += from
+		before := i == 0 || !cosRuleWordByte(s[i-1])
+		after := i+len(code) >= len(s) || s[i+len(code)] < '0' || s[i+len(code)] > '9'
+		if before && after {
+			return i
+		}
+		from = i + 1
+	}
+}
+
+// cosWorkRuleHint 规则 →「怎么处理」一句话（复合规则如「R10/R11」「R4/备货」取文本中最先
+// 出现的完整 R 号，不按 map 顺序乱取）。
+func cosWorkRuleHint(rule string) string {
+	rule = strings.TrimSpace(rule)
+	if rule == "" {
+		return ""
+	}
+	if h := cosWorkRuleActionHints[rule]; h != "" {
+		return h
+	}
+	bestPos, bestCode := -1, ""
+	for code := range cosWorkRuleActionHints {
+		i := cosRuleCodeAt(rule, code)
+		if i < 0 {
+			continue
+		}
+		if bestPos < 0 || i < bestPos || (i == bestPos && len(code) > len(bestCode)) {
+			bestPos, bestCode = i, code
+		}
+	}
+	return cosWorkRuleActionHints[bestCode]
+}
+
 func cosWorkSuggestions(d *cosMyWorkData) []cosWorkSuggestion {
 	if d == nil {
 		return nil
@@ -1144,6 +1190,12 @@ func (a *App) cosMyWorkDiffSection(c *ui.Context, s *cosPanel, p *theme.Palette,
 					a.cosMyWorkOpenTimeline(s, it.ExternalID)
 				}
 			})
+			if len(it.RuleHits) > 0 {
+				if hint := cosWorkRuleHint(strings.Join(it.RuleHits, "/")); hint != "" {
+					ui.Text(c, "怎么处理："+hint).FontSize(textXs).TextColor(p.MutedForeground).
+						Margin(2, 0, 0, 0).Wrap()
+				}
+			}
 			if st.timelineFor == it.ExternalID {
 				if st.timelineLoading {
 					ui.Text(c, "  时间线读取中…").FontSize(textXs).TextColor(p.MutedForeground)
@@ -1319,14 +1371,32 @@ func (a *App) cosMyWorkPersonal(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 				if in.Status != "in_progress" {
 					continue
 				}
-				line := fmt.Sprintf("%s %s · %s", in.RuleID, in.WorkflowName, in.CurrentStepName)
+				oid := ""
+				if in.Order != nil {
+					oid = strings.TrimSpace(in.Order.OrderNo)
+				}
+				if oid == "" {
+					oid = strings.TrimSpace(in.ObjectID)
+				}
+				parts := make([]string, 0, 6)
+				if oid != "" {
+					parts = append(parts, "单号 "+oid)
+				}
+				for _, v := range []string{in.RuleID, in.WorkflowName, in.CurrentStepName} {
+					if t := strings.TrimSpace(v); t != "" {
+						parts = append(parts, t)
+					}
+				}
 				if in.Order != nil && strings.TrimSpace(in.Order.Customer) != "" {
-					line += " · " + in.Order.Customer
+					parts = append(parts, strings.TrimSpace(in.Order.Customer))
 				}
 				if in.CanAdvance || in.CanConfirmOps {
-					line += " · 可推进"
+					parts = append(parts, "可推进")
 				}
-				ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				ui.Text(c, "· "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				if hint := cosWorkRuleHint(in.RuleID); hint != "" {
+					ui.Text(c, "  怎么处理："+hint).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				}
 				shown++
 				if shown >= 5 {
 					break
@@ -1338,24 +1408,7 @@ func (a *App) cosMyWorkPersonal(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 		}
 	})
 
-	// 明日计划与建议。
-	a.cosMyWorkSection(c, p, "明日计划与建议", "按今天数据确定性地推；只给建议，写动作仍由人点")
-	a.cosMyWorkCard(c, p, func() {
-		sugs := cosWorkSuggestions(d)
-		if len(sugs) == 0 {
-			ui.Text(c, "今天没有命中规则/超期事项，保持节奏即可。").FontSize(textXs).TextColor(p.MutedForeground)
-			return
-		}
-		for _, sg := range sugs {
-			line := sg.Title
-			if sg.Rule != "" {
-				line = sg.Rule + " " + sg.Title
-			}
-			ui.Text(c, "· "+line+" —— "+sg.Detail).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-		}
-	})
-
-	// 重点盯的订单 + 客户。
+	// 重点盯的订单 + 客户（先给具体单，再给汇总建议：什么单 → 什么问题 → 怎么处理）。
 	a.cosMyWorkSection(c, p, "重点盯的订单与客户", "")
 	a.cosMyWorkCard(c, p, func() {
 		orders := cosWorkFocusOrders(d, 6)
@@ -1376,6 +1429,23 @@ func (a *App) cosMyWorkPersonal(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 				}
 				ui.Text(c, "重点客户："+strings.Join(names, "、")).FontSize(textXs).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap()
 			}
+		}
+	})
+
+	// 明日计划与建议（规则级汇总；具体单见上方重点订单/逐单变化）。
+	a.cosMyWorkSection(c, p, "明日计划与建议", "规则级汇总建议；具体单见上方「重点盯的订单」与「逐单每日进度变化」")
+	a.cosMyWorkCard(c, p, func() {
+		sugs := cosWorkSuggestions(d)
+		if len(sugs) == 0 {
+			ui.Text(c, "今天没有命中规则/超期事项，保持节奏即可。").FontSize(textXs).TextColor(p.MutedForeground)
+			return
+		}
+		for _, sg := range sugs {
+			line := sg.Title
+			if sg.Rule != "" {
+				line = sg.Rule + " " + sg.Title
+			}
+			ui.Text(c, "· "+line+" —— "+sg.Detail).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 	})
 

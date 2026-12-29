@@ -910,21 +910,7 @@ func (a *App) cosOMFocus(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOr
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
 		for _, r := range rules {
-			r := r
-			ui.Column(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					cosStatusPill(c, p, cosOMFocusSeverityLabel(r.Severity))
-					ui.Text(c, strings.TrimSpace(r.Rule+" "+cosHumanOrderMonitorText(r.Title))).FontSize(textSm).FontWeight(600).
-						TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-					ui.Text(c, fmt.Sprintf("命中 %d 条", r.Count)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-				})
-				if ow := strings.TrimSpace(cosHumanOperatorLabel(r.Owner)); ow != "" {
-					ui.Text(c, "负责人 "+ow).FontSize(textXs).TextColor(p.MutedForeground)
-				}
-				for _, sm := range r.Samples {
-					a.cosOMFocusSampleRow(c, s, p, r, sm)
-				}
-			})
+			a.cosIssueRuleBlock(c, s, p, r, "om")
 		}
 		if empty {
 			msg := "当前没有命中订单。"
@@ -988,6 +974,10 @@ func (a *App) cosOMFocusSampleRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		who = "—"
 	}
 	detail := cosOMFocusSampleDetail(sm)
+	params := cosIssueParamsOf(r.Rule, sm.Reason, sm.Status)
+	if strings.TrimSpace(sm.BusinessDate) != "" {
+		params = append(params, cosIssueParam{Label: "业务日", Value: strings.TrimSpace(sm.BusinessDate)})
+	}
 	clickable := sm.Clickable()
 	label := sm.StatusLabel()
 	drawLine := func() {
@@ -1014,7 +1004,9 @@ func (a *App) cosOMFocusSampleRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		row.Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
 				drawLine()
-				if detail != "" {
+				if len(params) > 0 {
+					cosIssueParamChips(c, p, params)
+				} else if detail != "" {
 					ui.Text(c, detail).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 				}
 			})
@@ -1023,9 +1015,6 @@ func (a *App) cosOMFocusSampleRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			notes := []string{fmt.Sprintf("命中 %s %s", r.Rule, strings.TrimSpace(cosHumanOrderMonitorText(r.Title)))}
 			if ow := strings.TrimSpace(cosHumanOperatorLabel(r.Owner)); ow != "" {
 				notes = append(notes, "负责人："+ow)
-			}
-			if detail != "" {
-				notes = append(notes, "原因："+detail)
 			}
 			a.cosOrdersDueDetailOpenNotes(s, cosOrdersTaskSample{
 				OrderNo:      sm.ExternalID, // 生命周期接口认 external_id（实测），不传源单号
@@ -1039,8 +1028,58 @@ func (a *App) cosOMFocusSampleRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	}
 	ui.Column(c).FillWidth().Margin(2, 0, 0, 0).Padding(4, 6).Children(func() {
 		drawLine()
-		if detail != "" {
+		if len(params) > 0 {
+			cosIssueParamChips(c, p, params)
+		} else if detail != "" {
 			ui.Text(c, detail).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+		}
+	})
+}
+
+// cosIssueRuleBlock 一条规则的「问题单」块：规则/问题、负责人、下一步短动作、参数化样例；
+// 完整规则说明/原因默认收起。订单监控与今日运营共用。scope 区分同页不同入口的 key。
+func (a *App) cosIssueRuleBlock(c *ui.Context, s *cosPanel, p *theme.Palette, r cosOMFocusRule, scope string) {
+	ui.Column(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			cosStatusPill(c, p, cosOMFocusSeverityLabel(r.Severity))
+			ui.Text(c, strings.TrimSpace(r.Rule+" "+cosHumanOrderMonitorText(r.Title))).FontSize(textSm).FontWeight(600).
+				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			ui.Text(c, fmt.Sprintf("命中 %d 条", r.Count)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+		})
+		if ow := strings.TrimSpace(cosHumanOperatorLabel(r.Owner)); ow != "" {
+			ui.Text(c, "负责人 "+ow).FontSize(textXs).TextColor(p.MutedForeground)
+		}
+		if hint := cosWorkRuleHint(r.Rule); hint != "" {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+				ui.Text(c, "下一步："+hint).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+				if cosRuleHasFlow(r.Rule) {
+					bb := ui.ButtonBase(c.Key(s.key("issue-board-" + scope + "-" + r.Rule))).Shrink(0).Label("去流程看板 ›")
+					bb.Children(func() { ui.Text(c, "去流程看板 ›").FontSize(textXs).TextColor(p.Primary) })
+					if bb.Clicked() {
+						a.cosboardOpenRule(s, r.Rule)
+					}
+				}
+			})
+		}
+		for _, sm := range r.Samples {
+			a.cosOMFocusSampleRow(c, s, p, r, sm)
+		}
+		// 完整规则说明 + 每条样例的完整原因/备注默认折叠，首屏不再铺长句。
+		lines := make([]string, 0, len(r.Samples)+1)
+		if sum := strings.TrimSpace(cosHumanOrderMonitorText(r.Summary)); sum != "" {
+			lines = append(lines, "规则说明："+sum)
+		}
+		for _, sm := range r.Samples {
+			detail := cosOMFocusSampleDetail(sm)
+			if detail == "" {
+				detail = strings.TrimSpace(cosHumanOrderMonitorText(sm.Status))
+			}
+			if detail != "" {
+				lines = append(lines, "· "+sm.DisplayID()+"："+detail)
+			}
+		}
+		if len(lines) > 0 {
+			cosOMFold(c, p, "issue-"+scope+"-"+r.Rule, "查看完整说明", "收起完整说明", strings.Join(lines, "\n"))
 		}
 	})
 }

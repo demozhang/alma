@@ -28,6 +28,7 @@ type cosOMFocusRule struct {
 	Rule     string
 	Severity string
 	Title    string
+	Summary  string // 规则摘要（通常含「怎么处理」：需谁核对/催办/回读）
 	Count    int
 	Owner    string
 	Samples  []cosOMFocusSample
@@ -111,6 +112,7 @@ func cosOMFocusRules(alerts []cosAlertRule, maxRules, maxSamples int) (shown []c
 			Rule:     strings.TrimSpace(al.Rule),
 			Severity: strings.TrimSpace(al.Severity),
 			Title:    strings.TrimSpace(al.Title),
+			Summary:  strings.TrimSpace(al.Summary),
 			Count:    al.Count,
 			Owner:    strings.TrimSpace(al.Owner),
 			Samples:  samples,
