@@ -291,9 +291,10 @@ func (a *App) cosAskSubmit(s *cosPanel, text string) bool {
 		return false // 线程还没建好（开着抽屉等创建），建好后首条会自动发
 	}
 	gen := st.gen
-	st.input, st.pending, st.err = "", text, ""
+	send := a.cosCoachDecorate(s, st.section, text)
+	st.input, st.pending, st.err = "", send, ""
 	st.atts[st.section] = nil
-	a.cosAskSend(s, st.section, tid, text, atts, gen, false)
+	a.cosAskSend(s, st.section, tid, send, atts, gen, false)
 	return true
 }
 
@@ -429,7 +430,11 @@ func (a *App) cosAskBarView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		Padding(8, 12, 10, 12).AlignItems(ui.Center).Children(func() {
 		box := ui.Box(c.Key("cos-ask-bar")).Grow(1).MinWidth(0)
 		box.Children(func() { ta = ui.TextInput(c.Key("cos-ask-bar-in"), &st.input) })
-		ta.Grow(1).MinWidth(0).Placeholder("问 COS 助手…").
+		barHint := "问 COS 助手…"
+		if cosCoachTenantOK(s) {
+			barHint = "问教练：这一步我该怎么做？"
+		}
+		ta.Grow(1).MinWidth(0).Placeholder(barHint).
 			OnPaste(a.cosAskPasteHandler(c, s)).
 			OnTextKey(func(k ui.TextKey) bool {
 				if k.Composing() {
@@ -464,6 +469,7 @@ func (a *App) cosAskBarView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 // cosAskBarSend 单行发送：有线程走正常提交；没线程/线程在建则展开当首条发。
 func (a *App) cosAskBarSend(s *cosPanel, text string) {
 	st := cosAskGet()
+	text = a.cosCoachDecorate(s, st.section, text)
 	if st.thr[st.section] != "" && !st.busy && a.cosAskSubmit(s, text) {
 		return
 	}
@@ -602,6 +608,9 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Row(c).FillWidth().Shrink(0).Padding(8, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "COS 助手 · "+cosAskSectionLabel(st.section)).
 				FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			if mgBtn(c.Key(s.key("cos-coach-drawer-toggle")), p, btnOpt{V: btnGhost, Sm: true, Label: cosCoachToggleLabel()}).Shrink(0).Clicked() {
+				a.cosCoachToggle(s)
+			}
 			if tid := st.thr[st.section]; tid != "" {
 				ui.Button(c.Key("cos-ask-open-alma"), "在小诺打开").Shrink(0).Margin(0, 6, 0, 0).OnClick(func() {
 					a.navigate(tid) // 提升为 Alma 完整线程视图（文件/变更/终端等）
@@ -668,7 +677,11 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				// 空态提示：既没消息也没在生成/待发，给一行引导——创始人 2026-12-27
 				// 真机报「大片空白」：展开后没内容不能只是一片白。
 				if len(all) == 0 && st.pending == "" && !genHint && !st.busy && st.err == "" {
-					ui.Text(c, "问这个分区的数据：直接输入，或点上面卡片的「问助手」带上上下文。").
+					emptyHint := "问这个分区的数据：直接输入，或点上面卡片的「问助手」带上上下文。"
+					if cosCoachTenantOK(s) {
+						emptyHint = "教练模式已开启：按上方教练条走当前步骤，也可以直接问「这一步我该怎么做？」"
+					}
+					ui.Text(c, emptyHint).
 						FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
 				}
 			})
@@ -712,7 +725,11 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 			taBox := ui.Box(c.Key("cos-ask-ta")).FillWidth()
 			taBox.Children(func() { ta = ui.TextAreaBase(c, &st.input) })
-			ta.Lines(2, 10).Placeholder("问 COS 助手…").Label("COS 助手输入").TextColor(p.Foreground).
+			taHint := "问 COS 助手…"
+			if cosCoachTenantOK(s) {
+				taHint = "问教练：这一步我该怎么做？"
+			}
+			ta.Lines(2, 10).Placeholder(taHint).Label("COS 助手输入").TextColor(p.Foreground).
 				Margin(4.875, 0, 0, 0).Padding(9.75, 9.8, 9.75, 9.8).FontSize(textSm).LineHeight(lhSm).
 				Background(ui.Transparent).BorderWidth(0).Disabled(disabled).
 				OnPaste(a.cosAskPasteHandler(c, s)).
@@ -742,6 +759,9 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				// 添加文件（对等切片②）：同一文件选择对话框（真值 composer_attach.go:84）。
 				if (ghostIcon{w: 26, radius: 13, icon: 13, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luPaperclip, "添加文件").Clicked() {
 					a.cosAskPickFiles(s)
+				}
+				if mgBtn(c.Key(s.key("cos-coach-bar-toggle")), p, btnOpt{V: btnGhost, Sm: true, Label: cosCoachToggleLabel()}).Shrink(0).Clicked() {
+					a.cosCoachToggle(s)
 				}
 				sendLabel := "发送消息"
 				if stopping {

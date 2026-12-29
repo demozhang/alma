@@ -955,6 +955,7 @@ const cosAlmaTenantCookie = "cos_alma_tenant"
 func cosWebMode() bool { return webBuild || cosWebModeOverride }
 
 func (a *App) cosLogout(s *cosPanel) {
+	cosCoachReset()
 	if cosWebMode() {
 		// Web：先本地清 cookie/租户/session 文件（不改 s.authed，避免壳内登录视图闪一帧），
 		// 后台同源 POST /auth/logout 清 HttpOnly 会话 cookie，完成后整页跳独立登录页。
