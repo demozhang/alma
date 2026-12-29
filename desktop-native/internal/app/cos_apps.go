@@ -344,16 +344,25 @@ func cosAppRequestStatusLabel(st string) string {
 }
 
 func cosAppKindLabel(kind string) string {
-	switch strings.TrimSpace(kind) {
+	s := strings.TrimSpace(kind)
+	switch s {
 	case "internal":
 		return "内置"
 	case "external":
 		return "外部"
 	case "custom":
 		return "自定义"
-	default:
-		return strings.TrimSpace(kind)
 	}
+	if s == "" {
+		return "其他类型"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他类型"
 }
 
 // ---- 状态/动作 ----

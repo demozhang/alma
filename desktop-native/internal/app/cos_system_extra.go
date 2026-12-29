@@ -74,6 +74,132 @@ func cosSysExtraGetState() *cosSysExtraState {
 	return cosSysExtraSt
 }
 
+func cosSysProviderLabel(v string) string {
+	s := strings.TrimSpace(v)
+	switch strings.ToLower(s) {
+	case "openai":
+		return "OpenAI"
+	case "anthropic":
+		return "Anthropic"
+	case "google":
+		return "Google"
+	case "deepseek":
+		return "DeepSeek"
+	case "aliyun":
+		return "阿里云"
+	case "qwen":
+		return "通义千问"
+	case "ollama", "local":
+		return "本地模型"
+	case "moonshot":
+		return "月之暗面"
+	case "zhipu":
+		return "智谱"
+	}
+	if s == "" {
+		return "未标注"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他提供方"
+}
+
+func cosSysRegionLabel(v string) string {
+	s := strings.TrimSpace(v)
+	if s == "" {
+		return "—"
+	}
+	switch strings.ToLower(s) {
+	case "cn-north", "cn-north-1", "cn-north-2":
+		return "华北节点"
+	case "cn-east", "cn-east-1", "cn-east-2":
+		return "华东节点"
+	case "cn-south", "cn-south-1":
+		return "华南节点"
+	case "global":
+		return "全球节点"
+	case "local":
+		return "本地"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if cosHumanIDLike(s) && !strings.ContainsAny(s, "abcdefghijklmnopqrstuvwxyz") {
+		return s
+	}
+	return "其他区域"
+}
+
+func cosSysRegionsText(v any) string {
+	switch x := v.(type) {
+	case []any:
+		parts := make([]string, 0, len(x))
+		for _, it := range x {
+			parts = append(parts, cosSysRegionLabel(fmt.Sprint(it)))
+		}
+		if len(parts) == 0 {
+			return "—"
+		}
+		return strings.Join(parts, "、")
+	case []string:
+		parts := make([]string, 0, len(x))
+		for _, it := range x {
+			parts = append(parts, cosSysRegionLabel(it))
+		}
+		if len(parts) == 0 {
+			return "—"
+		}
+		return strings.Join(parts, "、")
+	}
+	if cosHumanBlank(v) {
+		return "—"
+	}
+	if m, ok := v.(map[string]any); ok {
+		if s := cosHumanMapText(m); s != "" && s != "暂无" {
+			return s
+		}
+		return "—"
+	}
+	if s := cosHumanDataText(v); s != "" && s != "暂无" {
+		return s
+	}
+	return "—"
+}
+
+func cosSysCapsText(v any) string {
+	if cosHumanBlank(v) {
+		return "—"
+	}
+	if m, ok := v.(map[string]any); ok {
+		if s := cosHumanMapText(m); s != "" && s != "暂无" {
+			return s
+		}
+		return "—"
+	}
+	if s := cosHumanDataText(v); s != "" && s != "暂无" {
+		return s
+	}
+	return "—"
+}
+
+func cosSysJobStatusLabel(v string) string {
+	s := strings.TrimSpace(v)
+	if s == "" {
+		return "—"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他状态"
+}
+
 func (a *App) cosSysExtraLoadTab(s *cosPanel, tab string) {
 	st := cosSysExtraGetState()
 	cur, _ := s.client.tenantInfo()
@@ -186,12 +312,12 @@ func (a *App) cosSysDigestSave(s *cosPanel) {
 	}
 	tm := strings.TrimSpace(st.dgTime)
 	if len(tm) != 5 || tm[2] != ':' {
-		st.dgErr, st.dgNote = "保存失败：time 需 HH:MM", ""
+		st.dgErr, st.dgNote = "保存失败：时间格式需为 HH:MM", ""
 		return
 	}
 	var hh, mm int
 	if _, err := fmt.Sscanf(tm, "%d:%d", &hh, &mm); err != nil || hh < 0 || hh > 23 || mm < 0 || mm > 59 {
-		st.dgErr, st.dgNote = "保存失败：time 需合法 HH:MM", ""
+		st.dgErr, st.dgNote = "保存失败：请输入有效的 HH:MM 时间", ""
 		return
 	}
 	cur, _ := s.client.tenantInfo()
@@ -220,11 +346,11 @@ func (a *App) cosSysResidencySave(s *cosPanel) {
 		return
 	}
 	if len([]rune(strings.TrimSpace(st.rsRegion))) > 40 {
-		st.rsErr, st.rsNote = "保存失败：region ≤40", ""
+		st.rsErr, st.rsNote = "保存失败：区域标识不超过 40 字", ""
 		return
 	}
 	if len([]rune(strings.TrimSpace(st.rsDecl))) > 300 {
-		st.rsErr, st.rsNote = "保存失败：storage_declaration ≤300", ""
+		st.rsErr, st.rsNote = "保存失败：存储声明不超过 300 字", ""
 		return
 	}
 	cur, _ := s.client.tenantInfo()
@@ -256,7 +382,7 @@ func (a *App) cosSysScimCreate(s *cosPanel) {
 	}
 	name := strings.TrimSpace(st.scName)
 	if name == "" || len([]rune(name)) > 80 {
-		st.scErr, st.scNote = "创建失败：name 必填 ≤80", ""
+		st.scErr, st.scNote = "创建失败：令牌名称必填，且不超过 80 字", ""
 		return
 	}
 	cur, _ := s.client.tenantInfo()
@@ -363,35 +489,37 @@ func (a *App) cosSystemExtraContent(c *ui.Context, s *cosPanel, p *theme.Palette
 func (a *App) cosSysExtraDigestTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosSysExtraState, canWrite bool) {
 	ui.Text(c, "每日应收底稿定时（云端 worker 按北京时间执行；需启用 shengbao-waylink 插件）").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 	if st.dgErr != "" {
-		ui.Text(c, st.dgErr).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		cosHumanErrorBlock(c, p, "syx-dg-err", st.dgErr)
 	}
 	if st.dgNote != "" && st.dgErr == "" {
 		ui.Text(c, st.dgNote).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0).Wrap()
 	}
 	if st.dgView != nil {
-		ui.Text(c, fmt.Sprintf("enabled=%v · time=%s · timezone=%s · channel=%s · next_run=%s · last_status=%s",
-			cosSysStr(st.dgView, "enabled"), orDash(cosSysStr(st.dgView, "time")), orDash(cosSysStr(st.dgView, "timezone")), orDash(cosSysStr(st.dgView, "channel")), orDash(cosSysStr(st.dgView, "next_run_text")), orDash(cosSysStr(st.dgView, "last_run_status")))).
+		channel := cosHumanChannelLabel(cosSysStr(st.dgView, "channel"))
+		if channel == "" {
+			channel = "默认渠道"
+		}
+		ui.Text(c, fmt.Sprintf("启用：%s · 执行时间：%s · 时区：%s · 渠道：%s · 下次执行：%s · 上次状态：%s",
+			cosSysBoolText(st.dgView["enabled"]), orDash(cosSysStr(st.dgView, "time")),
+			cosHumanTimezoneLabel(orDash(cosSysStr(st.dgView, "timezone"))), channel,
+			orDash(cosSysStr(st.dgView, "next_run_text")), cosSysJobStatusLabel(cosSysStr(st.dgView, "last_run_status")))).
 			FontSize(textXs).TextColor(p.Foreground).Margin(3, 0, 0, 0).Wrap()
 		if e := cosSysStr(st.dgView, "last_run_error"); e != "" {
-			ui.Text(c, "上次失败："+e).FontSize(textXs).TextColor(p.Destructive).Wrap()
+			ui.Text(c, "上次失败："+cosHumanErrorText(e)).FontSize(textXs).TextColor(p.Destructive).Wrap()
 		}
 		if cosSysStr(st.dgView, "is_default") == "true" {
 			ui.Text(c, "当前为默认设置（09:00 启用）。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 		}
+		cosHumanTechFold(c, p, "syx-digest", cosHumanJSON(st.dgView))
 	}
 	if canWrite {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.PopoverMenuButton(c, func() string {
-				if st.dgEnabled {
-					return "启用=true"
-				}
-				return "启用=false"
-			}(), func(m *ui.Menu) {
-				if m.Item("启用=true").Checked(st.dgEnabled).Chosen() {
+			ui.PopoverMenuButton(c, "启用："+cosHumanBool(st.dgEnabled), func(m *ui.Menu) {
+				if m.Item("是").Checked(st.dgEnabled).Chosen() {
 					st.dgEnabled = true
 					st.dgConfirm = false
 				}
-				if m.Item("启用=false").Checked(!st.dgEnabled).Chosen() {
+				if m.Item("否").Checked(!st.dgEnabled).Chosen() {
 					st.dgEnabled = false
 					st.dgConfirm = false
 				}
@@ -408,47 +536,58 @@ func (a *App) cosSysExtraDigestTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 			}
 		})
 	} else {
-		ui.Text(c, "viewer 只读：修改需 owner/ops。").FontSize(textXs).TextColor(p.MutedForeground)
+		ui.Text(c, "只读成员仅可查看：修改需所有者或运营。").FontSize(textXs).TextColor(p.MutedForeground)
 	}
 }
 
 func (a *App) cosSysExtraModelsTab(c *ui.Context, p *theme.Palette, st *cosSysExtraState) {
 	if st.mdErr != "" {
-		ui.Text(c, st.mdErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		cosHumanErrorBlock(c, p, "syx-models-err", st.mdErr)
 	}
-	ui.Text(c, fmt.Sprintf("AI 可用模型（GET /ai/models；只读）· %d 个", len(st.models))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+	ui.Text(c, fmt.Sprintf("AI 可用模型（只读）· 共 %d 个", len(st.models))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 	for _, m := range st.models {
-		ui.Text(c, fmt.Sprintf("· %s（%s）· provider=%s · max_tokens=%d", m.Name, m.ID, m.Provider, m.MaxTokens)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		ui.Text(c, fmt.Sprintf("· %s（%s）· 提供方：%s · 最大输出：%d", m.Name, m.ID, cosSysProviderLabel(m.Provider), m.MaxTokens)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
 	if len(st.models) == 0 && st.mdLoaded {
 		ui.Text(c, "暂无可展示模型。").FontSize(textXs).TextColor(p.MutedForeground)
+	}
+	if len(st.models) > 0 {
+		cosHumanTechFold(c, p, "syx-models", cosHumanJSON(st.models))
 	}
 }
 
 func (a *App) cosSysExtraResidencyTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosSysExtraState, canWrite bool) {
 	if st.rsErr != "" {
-		ui.Text(c, st.rsErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		cosHumanErrorBlock(c, p, "syx-rs-err", st.rsErr)
 	}
 	if st.rsNote != "" && st.rsErr == "" {
 		ui.Text(c, st.rsNote).FontSize(textXs).TextColor(cosIndGreen(p)).Wrap()
 	}
-	ui.Text(c, "数据驻留声明（GET/PATCH /data-residency；capabilities 展示当前能力）").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+	ui.Text(c, "数据驻留声明（区域与存储声明；下方展示当前支持能力）").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 	if st.rsPolicy != nil {
-		ui.Text(c, fmt.Sprintf("当前 region=%s · storage_declaration=%s · updated_at=%s · updated_by=%s",
-			orDash(cosSysStr(st.rsPolicy, "region")), orDash(cosSysStr(st.rsPolicy, "storage_declaration")),
-			orDash(cosSysStr(st.rsPolicy, "updated_at")), orDash(cosSysStr(st.rsPolicy, "updated_by")))).
+		updater := cosSysStr(st.rsPolicy, "updated_by")
+		if r := cosHumanRole(updater); r != "" && r != "成员" {
+			updater = r
+		}
+		ui.Text(c, fmt.Sprintf("当前区域：%s · 存储声明：%s · 更新时间：%s · 更新人：%s",
+			cosSysRegionLabel(cosSysStr(st.rsPolicy, "region")), orDash(cosSysStr(st.rsPolicy, "storage_declaration")),
+			cosHumanTimeOrText(cosSysStr(st.rsPolicy, "updated_at")), orDash(updater))).
 			FontSize(textXs).TextColor(p.Foreground).Margin(3, 0, 0, 0).Wrap()
 	}
 	if st.rsRegions != nil {
-		ui.Text(c, "可选 region："+cosWLCompact(st.rsRegions)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		ui.Text(c, "可选区域："+cosSysRegionsText(st.rsRegions)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
 	if st.rsCaps != nil {
-		ui.Text(c, "capabilities："+cosWLCompact(st.rsCaps)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		ui.Text(c, "支持能力："+cosSysCapsText(st.rsCaps)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+	}
+	if st.rsPolicy != nil || st.rsRegions != nil || st.rsCaps != nil {
+		tech := map[string]any{"policy": st.rsPolicy, "regions": st.rsRegions, "capabilities": st.rsCaps}
+		cosHumanTechFold(c, p, "syx-residency", cosHumanJSON(tech))
 	}
 	if canWrite {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("syx-rs-region")), &st.rsRegion).Width(150).Placeholder("region（≤40）")
-			ui.TextInput(c.Key(s.key("syx-rs-decl")), &st.rsDecl).Grow(1).MinWidth(0).Placeholder("storage_declaration（≤300）")
+			ui.TextInput(c.Key(s.key("syx-rs-region")), &st.rsRegion).Width(150).Placeholder("区域标识（≤40 字）")
+			ui.TextInput(c.Key(s.key("syx-rs-decl")), &st.rsDecl).Grow(1).MinWidth(0).Placeholder("存储声明（≤300 字）")
 			if st.rsBusy {
 				ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground)
 			} else if st.rsConfirm {
@@ -463,7 +602,7 @@ func (a *App) cosSysExtraResidencyTab(c *ui.Context, s *cosPanel, p *theme.Palet
 
 func (a *App) cosSysExtraScimTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosSysExtraState, canWrite bool) {
 	if st.scErr != "" {
-		ui.Text(c, st.scErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		cosHumanErrorBlock(c, p, "syx-scim-err", st.scErr)
 	}
 	if st.scNote != "" && st.scErr == "" {
 		ui.Text(c, st.scNote).FontSize(textXs).TextColor(cosIndGreen(p)).Wrap()
@@ -485,7 +624,7 @@ func (a *App) cosSysExtraScimTab(c *ui.Context, s *cosPanel, p *theme.Palette, s
 			} else {
 				ui.Button(c, "创建 SCIM 令牌").Key(s.key("syx-scim-create")).Shrink(0).OnClick(func() {
 					if strings.TrimSpace(st.scName) == "" {
-						st.scErr, st.scNote = "创建失败：name 必填", ""
+						st.scErr, st.scNote = "创建失败：令牌名称必填", ""
 						return
 					}
 					st.scConfirm = "create"
@@ -497,7 +636,7 @@ func (a *App) cosSysExtraScimTab(c *ui.Context, s *cosPanel, p *theme.Palette, s
 	ui.Text(c, fmt.Sprintf("SCIM 令牌（%d 个）", len(st.scTokens))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(8, 0, 4, 0)
 	for _, tk := range st.scTokens {
 		id := cosSysStr(tk, "id")
-		line := fmt.Sprintf("%s · %s · prefix=%s · created=%s", id, orDash(cosSysStr(tk, "name")), orDash(cosSysStr(tk, "prefix")), orDash(cosSysStr(tk, "created_at")))
+		line := fmt.Sprintf("编号 %s · 名称 %s · 前缀 %s · 创建时间 %s", orDash(id), orDash(cosSysStr(tk, "name")), orDash(cosSysStr(tk, "prefix")), cosHumanTimeOrText(cosSysStr(tk, "created_at")))
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
 			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 			if canWrite && st.scConfirm == id {
@@ -506,5 +645,8 @@ func (a *App) cosSysExtraScimTab(c *ui.Context, s *cosPanel, p *theme.Palette, s
 				ui.Button(c, "撤销").Key(s.key("syx-scim-del-" + id)).Shrink(0).OnClick(func() { st.scConfirm = id; st.scErr, st.scNote = "", "" })
 			}
 		})
+	}
+	if len(st.scTokens) > 0 {
+		cosHumanTechFold(c, p, "syx-scim", cosHumanJSON(st.scTokens))
 	}
 }

@@ -200,6 +200,333 @@ func cosSysPolicyMethods(p map[string]any) string {
 	return strings.Join(out, ", ")
 }
 
+func cosSysLoginMethodsText(raw string) string {
+	parts := cosSysCSV(raw)
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		out = append(out, cosHumanLoginMethodLabel(p))
+	}
+	return strings.Join(out, ", ")
+}
+
+func cosSysParseLoginMethods(text string) ([]string, bool) {
+	parts := cosSysCSV(text)
+	if len(parts) == 0 {
+		return nil, false
+	}
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		code := cosHumanLoginMethodCode(p)
+		if code != "password" && code != "platform" && code != "sso" {
+			return nil, false
+		}
+		out = append(out, code)
+	}
+	return out, true
+}
+
+func cosSysDlpPatternsText(raw string) string {
+	parts := cosSysCSV(raw)
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		out = append(out, cosHumanDlpPatternLabel(p))
+	}
+	return strings.Join(out, ", ")
+}
+
+func cosSysParseDlpPatterns(text string) ([]string, bool) {
+	parts := cosSysCSV(text)
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		code := cosHumanDlpPatternCode(p)
+		if code != "cn_id" && code != "bank_card" && code != "phone" {
+			return nil, false
+		}
+		out = append(out, code)
+	}
+	return out, true
+}
+
+func cosSysCountText(v any) string {
+	if cosHumanBlank(v) {
+		return "0"
+	}
+	s := cosHumanDataText(v)
+	if s == "" || s == "暂无" {
+		return "0"
+	}
+	return s
+}
+
+func cosSysByChannelText(v any) string {
+	if cosHumanBlank(v) {
+		return "—"
+	}
+	if m, ok := v.(map[string]any); ok {
+		if s := cosHumanMapInline(m); s != "" && s != "暂无" {
+			return s
+		}
+		return "—"
+	}
+	s := cosHumanDataText(v)
+	if s == "" || s == "暂无" {
+		return "—"
+	}
+	return s
+}
+
+func cosSysBoolText(v any) string {
+	if b, ok := v.(bool); ok {
+		return cosHumanBool(b)
+	}
+	s := strings.ToLower(strings.TrimSpace(cosSysStr(map[string]any{"v": v}, "v")))
+	switch s {
+	case "true", "1", "yes":
+		return "是"
+	case "false", "0", "no":
+		return "否"
+	}
+	return "—"
+}
+
+func cosSysSessionStatusLabel(st string) string {
+	s := strings.TrimSpace(st)
+	switch strings.ToLower(s) {
+	case "active":
+		return "有效"
+	case "revoked":
+		return "已撤销"
+	case "expired":
+		return "已过期"
+	}
+	if s == "" {
+		return "未知状态"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他状态"
+}
+
+func cosSysExportStatusLabel(st string) string {
+	s := strings.TrimSpace(st)
+	switch strings.ToLower(s) {
+	case "done", "completed", "ok":
+		return "已完成"
+	case "pending", "queued":
+		return "排队中"
+	case "running", "processing":
+		return "处理中"
+	case "failed", "error":
+		return "失败"
+	case "expired":
+		return "已过期"
+	}
+	if s == "" {
+		return "未知状态"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他状态"
+}
+
+func cosSysExportFormatLabel(v string) string {
+	s := strings.TrimSpace(v)
+	switch strings.ToLower(s) {
+	case "zip":
+		return "压缩包（ZIP）"
+	case "csv":
+		return "表格（CSV）"
+	case "json":
+		return "数据文件（JSON）"
+	}
+	if s == "" {
+		return "—"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他格式"
+}
+
+func cosSysRetentionModeLabel(mode string) string {
+	s := strings.TrimSpace(mode)
+	switch s {
+	case "forever":
+		return "永久保留"
+	case "90d":
+		return "保留 90 天"
+	case "custom":
+		return "自定义天数"
+	}
+	if s == "" {
+		return "未设置"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他方式"
+}
+
+func cosSysAuditOpLabel(op string) string {
+	s := strings.TrimSpace(op)
+	if s == "" {
+		return "系统操作"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	parts := strings.Split(s, ".")
+	verb := strings.ToLower(parts[len(parts)-1])
+	obj := ""
+	if len(parts) > 1 {
+		obj = strings.ToLower(strings.Join(parts[:len(parts)-1], "."))
+	}
+	verbLabel := map[string]string{
+		"created": "创建", "create": "创建", "updated": "更新", "update": "更新",
+		"deleted": "删除", "delete": "删除", "revoked": "撤销", "revoke": "撤销",
+		"installed": "安装", "install": "安装", "approved": "批准", "approve": "批准",
+		"rejected": "驳回", "reject": "驳回", "purged": "清理", "purge": "清理",
+		"exported": "导出", "export": "导出", "updated_policy": "更新策略",
+		"saved": "保存", "save": "保存", "login": "登录", "logout": "退出",
+	}[verb]
+	if verbLabel == "" {
+		verbLabel = "操作"
+	}
+	objLabel := map[string]string{
+		"plugin": "插件", "app": "应用", "app_plugin": "应用插件", "app_plugin_tenant": "租户应用插件",
+		"security_policy": "安全策略", "slack_security_policy": "安全策略", "slack": "消息",
+		"retention": "留存策略", "data_retention": "留存策略", "dlp": "数据防泄漏", "dlp_policy": "数据防泄漏策略",
+		"device": "设备会话", "session": "设备会话", "group": "用户组", "sso": "单点登录",
+		"tenant": "租户", "work_ledger": "工作账本", "app_governance": "应用治理", "export": "数据导出",
+	}[obj]
+	if objLabel == "" {
+		if cosHumanHasHan(obj) {
+			objLabel = obj
+		} else if obj != "" {
+			objLabel = "业务对象"
+		}
+	}
+	if objLabel == "" {
+		return verbLabel
+	}
+	return objLabel + verbLabel
+}
+
+func cosSysAuditEntityLabel(entity string) string {
+	s := strings.TrimSpace(entity)
+	if s == "" {
+		return "业务对象"
+	}
+	switch strings.ToLower(s) {
+	case "app_plugin":
+		return "应用插件"
+	case "plugin":
+		return "插件"
+	case "app":
+		return "应用"
+	case "tenant":
+		return "租户"
+	case "security_policy":
+		return "安全策略"
+	case "retention":
+		return "留存策略"
+	case "dlp":
+		return "数据防泄漏"
+	case "group":
+		return "用户组"
+	case "session", "device":
+		return "设备会话"
+	case "export":
+		return "数据导出"
+	case "work_ledger":
+		return "工作账本"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "业务对象"
+}
+
+func cosSysAuditActorLabel(actor string) string {
+	s := strings.TrimSpace(actor)
+	if s == "" {
+		return "—"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if r := cosHumanRole(s); r != "" && r != "成员" {
+		return r
+	}
+	if strings.Contains(s, "@") || cosHumanIDLike(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "成员"
+}
+
+func cosSysAuditSourceLabel(src string) string {
+	s := strings.TrimSpace(src)
+	if s == "" {
+		return "—"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	switch strings.ToLower(s) {
+	case "console", "web":
+		return "控制台"
+	case "api":
+		return "接口"
+	case "system", "worker", "cron", "scheduler":
+		return "系统自动"
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他来源"
+}
+
+func cosSysDlpLabelsText(v any) string {
+	if arr, ok := v.([]any); ok {
+		parts := make([]string, 0, len(arr))
+		for _, it := range arr {
+			s := strings.TrimSpace(fmt.Sprint(it))
+			if s != "" && s != "<nil>" {
+				parts = append(parts, cosHumanDlpPatternLabel(s))
+			}
+		}
+		if len(parts) == 0 {
+			return "—"
+		}
+		return strings.Join(parts, "、")
+	}
+	raw := strings.TrimSpace(fmt.Sprint(v))
+	if raw == "" || raw == "<nil>" || raw == "[]" {
+		return "—"
+	}
+	return cosSysDlpPatternsText(raw)
+}
+
 func cosSysBool(p map[string]any, k string) bool {
 	if v, ok := p[k].(bool); ok {
 		return v
@@ -242,9 +569,9 @@ func (a *App) cosSystemLoadTab(s *cosPanel, tab string) {
 					if st.ttl == "—" {
 						st.ttl = "720"
 					}
-					st.methods = cosSysPolicyMethods(pr.Policy)
-					if st.methods == "" {
-						st.methods = "password, platform, sso"
+					st.methods = cosSysLoginMethodsText(cosSysPolicyMethods(pr.Policy))
+					if strings.TrimSpace(st.methods) == "" {
+						st.methods = cosSysLoginMethodsText("password, platform, sso")
 					}
 					st.twoFA, st.ssoReq = cosSysBool(pr.Policy, "two_factor_required"), cosSysBool(pr.Policy, "sso_required")
 				}
@@ -305,7 +632,7 @@ func (a *App) cosSystemLoadTab(s *cosPanel, tab string) {
 					if ov, ok := pr.Policy["channel_overrides"].(map[string]any); ok && len(ov) > 0 {
 						parts := []string{}
 						for k := range ov {
-							parts = append(parts, fmt.Sprintf("%s=%s", k, cosSysStr(ov, k)))
+							parts = append(parts, fmt.Sprintf("%s=%s", cosHumanChannelLabel(k), cosSysStr(ov, k)))
 						}
 						st.retOverrides = strings.Join(parts, ", ")
 					}
@@ -344,7 +671,7 @@ func (a *App) cosSystemLoadTab(s *cosPanel, tab string) {
 					if arr, ok := pr.Policy["patterns"].([]any); ok {
 						parts := []string{}
 						for _, v := range arr {
-							parts = append(parts, fmt.Sprint(v))
+							parts = append(parts, cosHumanDlpPatternLabel(fmt.Sprint(v)))
 						}
 						st.dlpPatterns = strings.Join(parts, ", ")
 					}
@@ -368,19 +695,13 @@ func (a *App) cosSystemSaveSecurity(s *cosPanel) {
 	}
 	ttl, err := strconv.Atoi(strings.TrimSpace(st.ttl))
 	if err != nil || ttl < 60 || ttl > 525600 {
-		st.secErr, st.secNote = "保存失败：session_ttl_minutes 需为 60..525600 整数", ""
+		st.secErr, st.secNote = "保存失败：会话时长需为 60–525600 分钟之间的整数", ""
 		return
 	}
-	methods := cosSysCSV(st.methods)
-	if len(methods) == 0 {
-		st.secErr, st.secNote = "保存失败：allowed_login_methods 至少保留一种", ""
+	methods, ok := cosSysParseLoginMethods(st.methods)
+	if !ok || len(methods) == 0 {
+		st.secErr, st.secNote = "保存失败：至少保留一种登录方式，且只能是密码登录、平台账号登录或单点登录", ""
 		return
-	}
-	for _, m := range methods {
-		if m != "password" && m != "platform" && m != "sso" {
-			st.secErr, st.secNote = "保存失败：登录方式只能是 password/platform/sso", ""
-			return
-		}
 	}
 	cur, _ := s.client.tenantInfo()
 	st.secBusy, st.secConfirm, st.secErr, st.secNote = true, false, "", ""
@@ -436,14 +757,14 @@ func (a *App) cosSystemSaveRetention(s *cosPanel) {
 	}
 	mode := strings.TrimSpace(st.retMode)
 	if mode != "forever" && mode != "90d" && mode != "custom" {
-		st.retErr, st.retNote = "保存失败：mode 只能是 forever/90d/custom", ""
+		st.retErr, st.retNote = "保存失败：留存方式只能选择永久保留、90 天或自定义天数", ""
 		return
 	}
 	body := map[string]any{"mode": mode}
 	if mode == "custom" {
 		d, err := strconv.Atoi(strings.TrimSpace(st.retDays))
 		if err != nil || d < 1 || d > 3650 {
-			st.retErr, st.retNote = "保存失败：custom 天数需 1..3650", ""
+			st.retErr, st.retNote = "保存失败：自定义天数需在 1–3650 之间", ""
 			return
 		}
 		body["days"] = d
@@ -452,15 +773,15 @@ func (a *App) cosSystemSaveRetention(s *cosPanel) {
 	for _, p := range cosSysCSV(strings.ReplaceAll(st.retOverrides, ";", ",")) {
 		parts := strings.SplitN(p, "=", 2)
 		if len(parts) != 2 {
-			st.retErr, st.retNote = "保存失败：频道覆盖格式 ch=天数", ""
+			st.retErr, st.retNote = "保存失败：频道覆盖格式应为「频道=天数」", ""
 			return
 		}
 		n, err := strconv.Atoi(strings.TrimSpace(parts[1]))
 		if err != nil || n < 1 || n > 3650 {
-			st.retErr, st.retNote = "保存失败：频道覆盖天数需 1..3650", ""
+			st.retErr, st.retNote = "保存失败：频道覆盖天数需在 1–3650 之间", ""
 			return
 		}
-		ov[strings.TrimSpace(parts[0])] = n
+		ov[cosHumanChannelCode(parts[0])] = n
 	}
 	body["channel_overrides"] = ov
 	cur, _ := s.client.tenantInfo()
@@ -504,7 +825,7 @@ func (a *App) cosSystemRetPreview(s *cosPanel) {
 				return
 			}
 			st.retPreview = out
-			st.retNote = fmt.Sprintf("到期预览：%v 条（只读，未删除）", out["eligible_count"])
+			st.retNote = fmt.Sprintf("到期预览：%s 条（只读，未删除）", cosSysCountText(out["eligible_count"]))
 		})
 	}()
 }
@@ -533,7 +854,7 @@ func (a *App) cosSystemRetPurge(s *cosPanel) {
 				st.retErr = "执行到期清理失败：" + err.Error()
 				return
 			}
-			st.retNote = fmt.Sprintf("已清理到期消息 %v 条（EventLog tombstone 保留）", out["deleted"])
+			st.retNote = fmt.Sprintf("已清理到期消息 %s 条（事件日志保留删除标记）", cosSysCountText(out["deleted"]))
 			st.purgeInput = ""
 		})
 		a.update(func() { st.retLoaded = false; a.cosSystemLoadTab(s, "retention") })
@@ -577,16 +898,14 @@ func (a *App) cosSystemSaveDlp(s *cosPanel) {
 	if st.dlpBusy {
 		return
 	}
-	patterns := cosSysCSV(st.dlpPatterns)
-	for _, p := range patterns {
-		if p != "cn_id" && p != "bank_card" && p != "phone" {
-			st.dlpErr, st.dlpNote = "保存失败：pattern 只能是 cn_id/bank_card/phone", ""
-			return
-		}
+	patterns, ok := cosSysParseDlpPatterns(st.dlpPatterns)
+	if !ok {
+		st.dlpErr, st.dlpNote = "保存失败：命中规则只能选择身份证号、银行卡号或手机号", ""
+		return
 	}
 	keywords := cosSysCSV(st.dlpKeywords)
 	if len(keywords) > 50 {
-		st.dlpErr, st.dlpNote = "保存失败：keywords 最多 50 个", ""
+		st.dlpErr, st.dlpNote = "保存失败：敏感关键词最多 50 个", ""
 		return
 	}
 	cur, _ := s.client.tenantInfo()
@@ -637,7 +956,7 @@ func (a *App) cosSystemDlpScan(s *cosPanel) {
 			}
 			block := cosSysStr(out, "would_block") == "true"
 			enabled := cosSysStr(out, "enabled") == "true"
-			labels := cosSysStr(out, "labels")
+			labels := cosSysDlpLabelsText(out["labels"])
 			if block {
 				st.dlpScanOut = "会被拦截 · 命中：" + labels
 			} else if enabled {
@@ -658,18 +977,18 @@ func (a *App) cosSystemContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st.tenant = cur
 	if !cosRoleCanManageConsole(s) {
 		ui.Column(c).Padding(12).Children(func() {
-			cosEmptyLine(c, p, "系统与安全仅 owner/ops 可用（审计日志/设备/策略写均需 owner/ops）。")
+			cosEmptyLine(c, p, "系统与安全仅所有者/运营可用（查看审计日志、设备会话和修改策略都需要所有者或运营权限）。")
 		})
 		return
 	}
 	a.cosSystemLoadTab(s, st.tab)
 	ui.Column(c.Key("cos-system")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "系统与安全 · 安全策略/审计 · 设备 · 留存导出 · DLP（owner/ops）").
+			ui.Text(c, "系统与安全 · 安全策略/审计 · 设备 · 留存导出 · 数据防泄漏（仅所有者/运营）").
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
 		ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Margin(0, 12, 2, 6).Children(func() {
-			for _, tb := range []struct{ id, label string }{{"security", "安全与审计"}, {"devices", "设备会话"}, {"retention", "留存与导出"}, {"dlp", "DLP 防泄漏"}} {
+			for _, tb := range []struct{ id, label string }{{"security", "安全与审计"}, {"devices", "设备会话"}, {"retention", "留存与导出"}, {"dlp", "数据防泄漏"}} {
 				active := st.tab == tb.id
 				b := ui.ButtonBase(c.Key(s.key("sys-tab-"+tb.id))).Shrink(0).Radius(999).Padding(3.25, 9.75).AlignItems(ui.Center).Label(tb.label)
 				if active {
@@ -706,47 +1025,37 @@ func (a *App) cosSystemContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 
 func (a *App) cosSystemSecurityTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosSystemState) {
 	if st.secErr != "" {
-		ui.Text(c, st.secErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		cosHumanErrorBlock(c, p, "sys-sec-err", st.secErr)
 	}
 	if st.secNote != "" && st.secErr == "" {
 		ui.Text(c, st.secNote).FontSize(textXs).TextColor(cosIndGreen(p)).Wrap()
 	}
-	ui.Text(c, "安全策略（PATCH /slack/security/policy；保存写审计）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(2, 0, 4, 0)
+	ui.Text(c, "安全策略（保存后写入审计记录）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(2, 0, 4, 0)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.TextInput(c.Key(s.key("sys-ttl")), &st.ttl).Width(120).Placeholder("会话分钟 60..525600")
-		ui.TextInput(c.Key(s.key("sys-methods")), &st.methods).Grow(1).MinWidth(0).Placeholder("allowed_login_methods（逗号：password, platform, sso）")
-		ui.PopoverMenuButton(c, func() string {
-			if st.twoFA {
-				return "2FA 强制=true"
-			}
-			return "2FA 强制=false"
-		}(), func(m *ui.Menu) {
-			if m.Item("2FA 强制=true").Checked(st.twoFA).Chosen() {
+		ui.TextInput(c.Key(s.key("sys-ttl")), &st.ttl).Width(120).Placeholder("会话时长（分钟 60–525600）")
+		ui.TextInput(c.Key(s.key("sys-methods")), &st.methods).Grow(1).MinWidth(0).Placeholder("登录方式（逗号分隔：密码登录、平台账号登录、单点登录）")
+		ui.PopoverMenuButton(c, "双重认证强制："+cosHumanBool(st.twoFA), func(m *ui.Menu) {
+			if m.Item("是（要求所有成员绑定双重认证）").Checked(st.twoFA).Chosen() {
 				st.twoFA = true
 				st.secConfirm = false
 			}
-			if m.Item("2FA 强制=false").Checked(!st.twoFA).Chosen() {
+			if m.Item("否（不强制）").Checked(!st.twoFA).Chosen() {
 				st.twoFA = false
 				st.secConfirm = false
 			}
 		})
-		ui.PopoverMenuButton(c, func() string {
-			if st.ssoReq {
-				return "强制 SSO=true"
-			}
-			return "强制 SSO=false"
-		}(), func(m *ui.Menu) {
-			if m.Item("强制 SSO=true").Checked(st.ssoReq).Chosen() {
+		ui.PopoverMenuButton(c, "单点登录强制："+cosHumanBool(st.ssoReq), func(m *ui.Menu) {
+			if m.Item("是（要求所有成员使用单点登录）").Checked(st.ssoReq).Chosen() {
 				st.ssoReq = true
 				st.secConfirm = false
 			}
-			if m.Item("强制 SSO=false").Checked(!st.ssoReq).Chosen() {
+			if m.Item("否（不强制）").Checked(!st.ssoReq).Chosen() {
 				st.ssoReq = false
 				st.secConfirm = false
 			}
 		})
 	})
-	ui.Text(c, "提示：开启 2FA 强制前请确认自己已绑定；开启强制 SSO/只允许 sso 需先完成 OIDC 配置，否则会被服务端 409/422 拒绝（detail 会展示在下方）。").
+	ui.Text(c, "提示：开启双重认证强制前请确认自己已绑定；开启单点登录强制或仅允许单点登录前，需先完成 OIDC 配置，否则保存会被拒绝并显示原因。").
 		FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 		ui.Box(c).Grow(1)
@@ -768,30 +1077,42 @@ func (a *App) cosSystemSecurityTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 		if i >= 50 {
 			break
 		}
-		ui.Text(c, fmt.Sprintf("%s · %s · %s · %s/%s · %s", cosalertsTime(it.CreatedAt), it.Op, orDash(it.Actor), orDash(it.Entity), orDash(it.EntityID), orDash(it.Source))).
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		parts := []string{cosHumanTimeOrText(it.CreatedAt), cosSysAuditOpLabel(it.Op), "操作人 " + cosSysAuditActorLabel(it.Actor), "对象 " + cosSysAuditEntityLabel(it.Entity)}
+		if id := strings.TrimSpace(it.EntityID); id != "" {
+			parts = append(parts, "编号 "+id)
+		}
+		if src := cosSysAuditSourceLabel(it.Source); src != "" && src != "—" {
+			parts = append(parts, "来源 "+src)
+		}
+		ui.Text(c, "· "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+	}
+	if len(st.secPolicy) > 0 || len(st.secAudit) > 0 {
+		tech := map[string]any{"policy": st.secPolicy, "audit": st.secAudit}
+		cosHumanTechFold(c, p, "sys-security", cosHumanJSON(tech))
 	}
 }
 
 func (a *App) cosSystemDevicesTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosSystemState) {
 	if st.devErr != "" {
-		ui.Text(c, st.devErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		cosHumanErrorBlock(c, p, "sys-dev-err", st.devErr)
 	}
 	if st.devNote != "" && st.devErr == "" {
 		ui.Text(c, st.devNote).FontSize(textXs).TextColor(cosIndGreen(p)).Wrap()
 	}
-	ui.Text(c, fmt.Sprintf("设备会话（%d 条；owner/ops）", len(st.devices))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+	ui.Text(c, fmt.Sprintf("设备会话（%d 条；仅所有者/运营）", len(st.devices))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 	for _, d := range st.devices {
 		ui.Column(c.Key("sys-dev-"+d.ID)).FillWidth().Padding(8).Margin(0, 0, 5, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, orDash(d.Email)+" · "+orDash(d.Role)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).Wrap()
-				g2Badge(c, orDash(d.Status), p.MutedForeground, ui.Color{}, p.Border)
+				role := cosHumanRole(d.Role)
+				if role == "" {
+					role = "成员"
+				}
+				ui.Text(c, orDash(d.Email)+" · "+role).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).Wrap()
+				g2Badge(c, cosSysSessionStatusLabel(d.Status), p.MutedForeground, ui.Color{}, p.Border)
 			})
-			ui.Text(c, fmt.Sprintf("session=%s · method=%s · ip=%s · created=%s · expires=%s", d.ID, orDash(d.Method), orDash(d.IP), cosalertsTime(d.CreatedAt), orDash(d.ExpiresAt))).
+			ui.Text(c, fmt.Sprintf("会话 %s · 登录方式 %s · IP %s · 创建 %s · 到期 %s",
+				orDash(d.ID), cosHumanLoginMethodLabel(d.Method), orDash(d.IP), cosHumanTimeOrText(d.CreatedAt), cosHumanTimeOrText(d.ExpiresAt))).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			if d.UserAgent != "" {
-				ui.Text(c, d.UserAgent).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(2).Wrap()
-			}
 			if d.Status == "active" {
 				if st.devConfirm == d.ID {
 					ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
@@ -815,27 +1136,30 @@ func (a *App) cosSystemDevicesTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	if len(st.devices) == 0 && st.devLoaded {
 		ui.Text(c, "暂无会话记录。").FontSize(textXs).TextColor(p.MutedForeground)
 	}
+	if len(st.devices) > 0 {
+		cosHumanTechFold(c, p, "sys-devices", cosHumanJSON(st.devices))
+	}
 }
 
 func (a *App) cosSystemRetentionTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosSystemState) {
 	if st.retErr != "" {
-		ui.Text(c, st.retErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		cosHumanErrorBlock(c, p, "sys-ret-err", st.retErr)
 	}
 	if st.retNote != "" && st.retErr == "" {
 		ui.Text(c, st.retNote).FontSize(textXs).TextColor(cosIndGreen(p)).Wrap()
 	}
-	ui.Text(c, "留存策略（PATCH /slack/data/retention；只影响 channel_messages；EventLog 永不删）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(2, 0, 4, 0)
+	ui.Text(c, "留存策略（只影响会话消息；事件日志永不删除）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(2, 0, 4, 0)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.PopoverMenuButton(c, "mode："+st.retMode, func(m *ui.Menu) {
+		ui.PopoverMenuButton(c, "留存方式："+cosSysRetentionModeLabel(st.retMode), func(m *ui.Menu) {
 			for _, md := range []string{"forever", "90d", "custom"} {
-				if m.Item(md).Checked(st.retMode == md).Chosen() {
+				if m.Item(cosSysRetentionModeLabel(md)).Checked(st.retMode == md).Chosen() {
 					st.retMode = md
 					st.retConfirm = false
 				}
 			}
 		})
-		ui.TextInput(c.Key(s.key("sys-ret-days")), &st.retDays).Width(100).Placeholder("days（custom 1..3650）")
-		ui.TextInput(c.Key(s.key("sys-ret-ov")), &st.retOverrides).Grow(1).MinWidth(0).Placeholder("频道覆盖：wecom=10, wechat=30")
+		ui.TextInput(c.Key(s.key("sys-ret-days")), &st.retDays).Width(110).Placeholder("保留天数（自定义 1–3650）")
+		ui.TextInput(c.Key(s.key("sys-ret-ov")), &st.retOverrides).Grow(1).MinWidth(0).Placeholder("频道覆盖（如：企业微信=10, 微信=30）")
 		ui.Button(c, "保存策略").Key(s.key("sys-ret-save")).Shrink(0).OnClick(func() { a.cosSystemSaveRetention(s) })
 	})
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
@@ -845,11 +1169,13 @@ func (a *App) cosSystemRetentionTab(c *ui.Context, s *cosPanel, p *theme.Palette
 			ui.Button(c, "只读预览到期").Key(s.key("sys-ret-preview")).Shrink(0).OnClick(func() { a.cosSystemRetPreview(s) })
 		}
 		if st.retPreview != nil {
-			ui.Text(c, fmt.Sprintf("预览：eligible=%v · files=%v · by_channel=%s", st.retPreview["eligible_count"], st.retPreview["eligible_files"], cosWLCompact(st.retPreview["by_channel"]))).
+			ui.Text(c, fmt.Sprintf("到期预览：消息 %s 条 · 文件 %s 个 · 按渠道：%s",
+				cosSysCountText(st.retPreview["eligible_count"]), cosSysCountText(st.retPreview["eligible_files"]), cosSysByChannelText(st.retPreview["by_channel"]))).
 				FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+			cosHumanTechFold(c, p, "sys-ret-preview", cosHumanJSON(st.retPreview))
 		}
 	})
-	ui.Text(c, "危险操作：执行到期清理会删除到期 ChannelMessage（含文件链接），EventLog tombstone 保留；需输入 PURGE 二次确认。").
+	ui.Text(c, "危险操作：执行到期清理会删除到期的会话消息（含文件链接），事件日志保留删除标记；需输入 PURGE 二次确认。").
 		FontSize(textXs).TextColor(cvIndAmber(p)).Margin(8, 0, 4, 0).Wrap()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.TextInput(c.Key(s.key("sys-ret-purge-input")), &st.purgeInput).Width(120).Placeholder("输入 PURGE")
@@ -866,25 +1192,20 @@ func (a *App) cosSystemRetentionTab(c *ui.Context, s *cosPanel, p *theme.Palette
 			})
 		}
 		if st.retConfirm {
-			ui.Text(c, "确认清理？不可恢复（仅删到期消息，EventLog 保留）。").FontSize(textXs).TextColor(p.Destructive).Grow(1).Wrap()
+			ui.Text(c, "确认清理？不可恢复（仅删到期消息，事件日志保留）。").FontSize(textXs).TextColor(p.Destructive).Grow(1).Wrap()
 			ui.Button(c, "取消").Key(s.key("sys-ret-purge-cancel")).Shrink(0).OnClick(func() { st.retConfirm = false })
 			ui.Button(c, "确认清理").Key(s.key("sys-ret-purge-ok")).Shrink(0).OnClick(func() { a.cosSystemRetPurge(s) })
 		}
 	})
-	ui.Text(c, "数据导出（GET/POST /slack/data/exports；zip 下载请在后续原生下载/接口获取）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 4, 0)
+	ui.Text(c, "数据导出（完成后可下载压缩包）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 4, 0)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.TextInput(c.Key(s.key("sys-exp-from")), &st.expFrom).Width(110).Placeholder("from YYYY-MM-DD")
-		ui.TextInput(c.Key(s.key("sys-exp-to")), &st.expTo).Width(110).Placeholder("to YYYY-MM-DD")
-		ui.PopoverMenuButton(c, func() string {
-			if st.expFiles {
-				return "include_files=true"
-			}
-			return "include_files=false"
-		}(), func(m *ui.Menu) {
-			if m.Item("include_files=false").Checked(!st.expFiles).Chosen() {
+		ui.TextInput(c.Key(s.key("sys-exp-from")), &st.expFrom).Width(120).Placeholder("开始日期 YYYY-MM-DD")
+		ui.TextInput(c.Key(s.key("sys-exp-to")), &st.expTo).Width(120).Placeholder("结束日期 YYYY-MM-DD")
+		ui.PopoverMenuButton(c, "含文件："+cosHumanBool(st.expFiles), func(m *ui.Menu) {
+			if m.Item("不包含文件").Checked(!st.expFiles).Chosen() {
 				st.expFiles = false
 			}
-			if m.Item("include_files=true").Checked(st.expFiles).Chosen() {
+			if m.Item("包含文件").Checked(st.expFiles).Chosen() {
 				st.expFiles = true
 			}
 		})
@@ -895,49 +1216,48 @@ func (a *App) cosSystemRetentionTab(c *ui.Context, s *cosPanel, p *theme.Palette
 		}
 	})
 	for _, ex := range st.retExports {
-		line := fmt.Sprintf("%s · %s ~ %s · %s · %s", ex.ID, ex.FromDate, ex.ToDate, ex.Format, ex.Status)
+		parts := []string{ex.ID, ex.FromDate + " ~ " + ex.ToDate, "格式 " + cosSysExportFormatLabel(ex.Format), "状态 " + cosSysExportStatusLabel(ex.Status)}
 		if ex.Error != "" {
-			line += " · " + ex.Error
+			parts = append(parts, "错误："+cosHumanErrorText(ex.Error))
 		}
 		if len(ex.Summary) > 0 {
-			line += " · " + cosWLCompact(ex.Summary)
+			parts = append(parts, "摘要："+cosHumanMapText(ex.Summary))
 		}
+		line := strings.Join(parts, " · ")
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
 			ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 			if ex.Status == "done" {
-				ui.Button(c, "下载 zip").Key(s.key("sys-exp-dl-" + ex.ID)).Shrink(0).OnClick(func() {
+				ui.Button(c, "下载压缩包").Key(s.key("sys-exp-dl-" + ex.ID)).Shrink(0).OnClick(func() {
 					cur, _ := s.client.tenantInfo()
 					openExternalWeb(cosExportDownloadURL(cosBaseURL(), cur, ex.ID))
 				})
 			}
 		})
 	}
+	if len(st.retExports) > 0 {
+		cosHumanTechFold(c, p, "sys-exports", cosHumanJSON(st.retExports))
+	}
 }
 
 func (a *App) cosSystemDlpTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosSystemState) {
 	if st.dlpErr != "" {
-		ui.Text(c, st.dlpErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		cosHumanErrorBlock(c, p, "sys-dlp-err", st.dlpErr)
 	}
 	if st.dlpNote != "" && st.dlpErr == "" {
 		ui.Text(c, st.dlpNote).FontSize(textXs).TextColor(cosIndGreen(p)).Wrap()
 	}
-	ui.Text(c, "DLP 防泄漏（命中规则拒绝发送并写审计，只记命中类型不记原文）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(2, 0, 4, 0)
+	ui.Text(c, "数据防泄漏（命中规则拒绝发送并写审计，只记命中类型不记原文）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(2, 0, 4, 0)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.PopoverMenuButton(c, func() string {
-			if st.dlpEnabled {
-				return "启用=true"
-			}
-			return "启用=false"
-		}(), func(m *ui.Menu) {
-			if m.Item("启用=true").Checked(st.dlpEnabled).Chosen() {
+		ui.PopoverMenuButton(c, "已启用："+cosHumanBool(st.dlpEnabled), func(m *ui.Menu) {
+			if m.Item("是").Checked(st.dlpEnabled).Chosen() {
 				st.dlpEnabled = true
 			}
-			if m.Item("启用=false").Checked(!st.dlpEnabled).Chosen() {
+			if m.Item("否").Checked(!st.dlpEnabled).Chosen() {
 				st.dlpEnabled = false
 			}
 		})
-		ui.TextInput(c.Key(s.key("sys-dlp-pat")), &st.dlpPatterns).Grow(1).MinWidth(0).Placeholder("patterns（逗号：cn_id, bank_card, phone）")
-		ui.TextInput(c.Key(s.key("sys-dlp-kw")), &st.dlpKeywords).Grow(1).MinWidth(0).Placeholder("keywords（逗号分隔，可空）")
+		ui.TextInput(c.Key(s.key("sys-dlp-pat")), &st.dlpPatterns).Grow(1).MinWidth(0).Placeholder("命中规则（逗号分隔：身份证号、银行卡号、手机号）")
+		ui.TextInput(c.Key(s.key("sys-dlp-kw")), &st.dlpKeywords).Grow(1).MinWidth(0).Placeholder("敏感关键词（逗号分隔，可空）")
 		if st.dlpBusy {
 			ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground)
 		} else {
@@ -953,8 +1273,19 @@ func (a *App) cosSystemDlpTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 	}
 	ui.Text(c, fmt.Sprintf("最近拦截记录（%d 条）", len(st.dlpEvents))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 4, 0)
 	for _, ev := range st.dlpEvents {
-		ui.Text(c, fmt.Sprintf("· %s · %s · 命中：%s · 发送人 %s", orDash(ev.Channel), cosalertsTime(ev.CreatedAt), strings.Join(ev.Labels, "、"), orDash(ev.Sender))).
+		labels := make([]string, 0, len(ev.Labels))
+		for _, l := range ev.Labels {
+			labels = append(labels, cosHumanDlpPatternLabel(l))
+		}
+		labelText := strings.Join(labels, "、")
+		if labelText == "" {
+			labelText = "—"
+		}
+		ui.Text(c, fmt.Sprintf("· %s · %s · 命中：%s · 发送人 %s", orDash(cosHumanChannelLabel(ev.Channel)), cosHumanTimeOrText(ev.CreatedAt), labelText, orDash(ev.Sender))).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+	}
+	if len(st.dlpEvents) > 0 {
+		cosHumanTechFold(c, p, "sys-dlp-events", cosHumanJSON(st.dlpEvents))
 	}
 }
 

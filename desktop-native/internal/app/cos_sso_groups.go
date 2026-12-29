@@ -119,17 +119,17 @@ func cosGroupBody(slug, name, desc, members string, creating bool) (string, map[
 	n := strings.TrimSpace(name)
 	d := strings.TrimSpace(desc)
 	if creating && !cosGroupSlugRe.MatchString(s) {
-		return "", nil, fmt.Errorf("slug 需小写字母/数字/下划线/连字符，以字母或数字开头，≤40")
+		return "", nil, fmt.Errorf("用户组标识需为小写字母、数字、下划线或连字符，以字母或数字开头，且不超过 40 字")
 	}
 	if n == "" || len([]rune(n)) > 80 {
-		return "", nil, fmt.Errorf("name 必填且≤80")
+		return "", nil, fmt.Errorf("名称必填，且不超过 80 字")
 	}
 	if len([]rune(d)) > 200 {
-		return "", nil, fmt.Errorf("description ≤200")
+		return "", nil, fmt.Errorf("描述不超过 200 字")
 	}
 	ms := cosGroupMembersCSV(members)
 	if len(ms) > 500 {
-		return "", nil, fmt.Errorf("members 最多 500 个")
+		return "", nil, fmt.Errorf("成员最多 500 个")
 	}
 	body := map[string]any{"name": n, "description": d, "members": ms}
 	if creating {
@@ -445,7 +445,7 @@ func (a *App) cosSsoGroupsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	canWrite := cosRoleCanManageConsole(s)
 	ui.Column(c.Key("cos-sso-groups")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "SSO 与用户组 · 用户组 / OIDC / SAML（写操作 owner/ops）").FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			ui.Text(c, "SSO 与用户组 · 用户组 / OIDC / SAML（写操作仅所有者/运营）").FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
 		ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Margin(0, 12, 2, 6).Children(func() {
 			for _, tb := range []struct{ id, label string }{{"groups", "用户组"}, {"oidc", "SSO · OIDC"}, {"saml", "SSO · SAML"}} {
@@ -483,13 +483,13 @@ func (a *App) cosSsoGroupsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 
 func (a *App) cosSsoGroupsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosSsoGroupsState, canWrite bool) {
 	if st.gErr != "" {
-		ui.Text(c, st.gErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		cosHumanErrorBlock(c, p, "sso-grp-err", st.gErr)
 	}
 	if st.gNote != "" && st.gErr == "" {
 		ui.Text(c, st.gNote).FontSize(textXs).TextColor(cosIndGreen(p)).Wrap()
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.Text(c, fmt.Sprintf("用户组（%d 个；owner/ops 管理）", len(st.groups))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1)
+		ui.Text(c, fmt.Sprintf("用户组（%d 个；所有者/运营可管理）", len(st.groups))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1)
 		if canWrite {
 			ui.Button(c, "＋新建用户组").Key(s.key("grp-new")).Shrink(0).OnClick(func() {
 				st.gOpen, st.gEditing, st.gSlug, st.gName, st.gDesc, st.gMembers, st.gConfirm, st.gErr, st.gNote = true, "", "", "", "", "", "", "", ""
@@ -508,10 +508,10 @@ func (a *App) cosSsoGroupsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 				ui.Button(c, "收起").Key(s.key("grp-close")).Shrink(0).OnClick(func() { st.gOpen, st.gConfirm, st.gErr = false, "", "" })
 			})
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				ui.TextInput(c.Key(s.key("grp-slug")), &st.gSlug).Width(150).Placeholder("slug（小写/数字/_-）")
+				ui.TextInput(c.Key(s.key("grp-slug")), &st.gSlug).Width(170).Placeholder("用户组标识（小写字母/数字/_/-）")
 				ui.TextInput(c.Key(s.key("grp-name")), &st.gName).Grow(1).MinWidth(0).Placeholder("名称（必填 ≤80）")
 			})
-			ui.TextInput(c.Key(s.key("grp-desc")), &st.gDesc).FillWidth().Margin(4, 0, 0, 0).Placeholder("描述（≤200）")
+			ui.TextInput(c.Key(s.key("grp-desc")), &st.gDesc).FillWidth().Margin(4, 0, 0, 0).Placeholder("描述（不超过 200 字）")
 			ui.TextInput(c.Key(s.key("grp-members")), &st.gMembers).FillWidth().Margin(4, 0, 0, 0).Placeholder("成员邮箱（逗号分隔，≤500）")
 			ui.Row(c).FillWidth().Margin(5, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Box(c).Grow(1)
@@ -577,12 +577,12 @@ func (a *App) cosSsoGroupsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 
 func (a *App) cosSsoOidcTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosSsoGroupsState, canWrite bool) {
 	if st.oErr != "" {
-		ui.Text(c, st.oErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		cosHumanErrorBlock(c, p, "sso-oidc-err", st.oErr)
 	}
 	if st.oNote != "" && st.oErr == "" {
 		ui.Text(c, st.oNote).FontSize(textXs).TextColor(cosIndGreen(p)).Wrap()
 	}
-	ui.Text(c, "OIDC 单点登录（GET/PATCH /sso/oidc/config；client secret 走环境变量名，服务端只显示是否已配置）").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+	ui.Text(c, "OIDC 单点登录（客户端密钥通过环境变量名引用，服务端只显示是否已配置）").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 	if st.oFields == nil {
 		st.oFields = map[string]string{}
 	}
@@ -590,39 +590,39 @@ func (a *App) cosSsoOidcTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 		st.oPtrs = map[string]*string{}
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-		ui.PopoverMenuButton(c, func() string {
-			if st.oEnabled {
-				return "enabled=true"
-			}
-			return "enabled=false"
-		}(), func(m *ui.Menu) {
-			if m.Item("enabled=true").Checked(st.oEnabled).Chosen() {
+		ui.PopoverMenuButton(c, "已启用："+cosHumanBool(st.oEnabled), func(m *ui.Menu) {
+			if m.Item("是").Checked(st.oEnabled).Chosen() {
 				st.oEnabled = true
 				st.oConfirm = false
 			}
-			if m.Item("enabled=false").Checked(!st.oEnabled).Chosen() {
+			if m.Item("否").Checked(!st.oEnabled).Chosen() {
 				st.oEnabled = false
 				st.oConfirm = false
 			}
 		})
-		ui.Text(c, fmt.Sprintf("secret_configured=%v", st.oSecretConfigured)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		secretLabel := "客户端密钥：未配置"
+		if st.oSecretConfigured {
+			secretLabel = "客户端密钥：已配置"
+		}
+		ui.Text(c, secretLabel).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 	})
-	ui.TextInput(c.Key(s.key("oidc-display")), st.ptr(&st.oPtrs, st.oFields, "display_name")).FillWidth().Margin(3, 0, 0, 0).Placeholder("display_name")
+	ui.TextInput(c.Key(s.key("oidc-display")), st.ptr(&st.oPtrs, st.oFields, "display_name")).FillWidth().Margin(3, 0, 0, 0).Placeholder("显示名称（例如：企业单点登录）")
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-		ui.TextInput(c.Key(s.key("oidc-issuer")), st.ptr(&st.oPtrs, st.oFields, "issuer")).Grow(1).MinWidth(0).Placeholder("issuer（https://...）")
-		ui.TextInput(c.Key(s.key("oidc-client")), st.ptr(&st.oPtrs, st.oFields, "client_id")).Grow(1).MinWidth(0).Placeholder("client_id")
+		ui.TextInput(c.Key(s.key("oidc-issuer")), st.ptr(&st.oPtrs, st.oFields, "issuer")).Grow(1).MinWidth(0).Placeholder("签发地址 Issuer（https://…）")
+		ui.TextInput(c.Key(s.key("oidc-client")), st.ptr(&st.oPtrs, st.oFields, "client_id")).Grow(1).MinWidth(0).Placeholder("客户端 ID（client_id）")
 	})
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-		ui.TextInput(c.Key(s.key("oidc-secret-env")), st.ptr(&st.oPtrs, st.oFields, "client_secret_env")).Grow(1).MinWidth(0).Placeholder("client_secret_env")
-		ui.TextInput(c.Key(s.key("oidc-redirect")), st.ptr(&st.oPtrs, st.oFields, "redirect_uri")).Grow(1).MinWidth(0).Placeholder("redirect_uri")
+		ui.TextInput(c.Key(s.key("oidc-secret-env")), st.ptr(&st.oPtrs, st.oFields, "client_secret_env")).Grow(1).MinWidth(0).Placeholder("客户端密钥环境变量名（client_secret_env）")
+		ui.TextInput(c.Key(s.key("oidc-redirect")), st.ptr(&st.oPtrs, st.oFields, "redirect_uri")).Grow(1).MinWidth(0).Placeholder("回调地址（redirect_uri）")
 	})
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-		ui.TextInput(c.Key(s.key("oidc-scopes")), st.ptr(&st.oPtrs, st.oFields, "scopes")).Grow(1).MinWidth(0).Placeholder("scopes（逗号）")
-		ui.TextInput(c.Key(s.key("oidc-domains")), st.ptr(&st.oPtrs, st.oFields, "email_domains")).Grow(1).MinWidth(0).Placeholder("email_domains（逗号）")
-		ui.TextInput(c.Key(s.key("oidc-auth-method")), st.ptr(&st.oPtrs, st.oFields, "token_auth_method")).Width(150).Placeholder("token_auth_method")
+		ui.TextInput(c.Key(s.key("oidc-scopes")), st.ptr(&st.oPtrs, st.oFields, "scopes")).Grow(1).MinWidth(0).Placeholder("授权范围（scopes，逗号分隔）")
+		ui.TextInput(c.Key(s.key("oidc-domains")), st.ptr(&st.oPtrs, st.oFields, "email_domains")).Grow(1).MinWidth(0).Placeholder("允许邮箱域名（逗号分隔）")
+		ui.TextInput(c.Key(s.key("oidc-auth-method")), st.ptr(&st.oPtrs, st.oFields, "token_auth_method")).Width(170).Placeholder("令牌认证方式（token_auth_method）")
 	})
 	if oidcAllow := st.oTest; oidcAllow != nil {
-		ui.Text(c, "测试结果："+cosWLCompact(oidcAllow)).FontSize(textXs).TextColor(p.Foreground).Margin(3, 0, 0, 0).Wrap()
+		ui.Text(c, "测试结果："+cosHumanMapText(oidcAllow)).FontSize(textXs).TextColor(p.Foreground).Margin(3, 0, 0, 0).Wrap()
+		cosHumanTechFold(c, p, "sso-oidc-test", cosHumanJSON(oidcAllow))
 	}
 	if canWrite {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
@@ -641,20 +641,21 @@ func (a *App) cosSsoOidcTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 			}
 		})
 	} else {
-		ui.Text(c, "viewer 只读：修改 OIDC 配置需 owner/ops。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
+		ui.Text(c, "只读成员仅可查看：修改 OIDC 配置需所有者或运营。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
 	}
 }
 
 func (a *App) cosSsoSamlTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosSsoGroupsState, canWrite bool) {
 	if st.sErr != "" {
-		ui.Text(c, st.sErr).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		cosHumanErrorBlock(c, p, "sso-saml-err", st.sErr)
 	}
 	if st.sNote != "" && st.sErr == "" {
 		ui.Text(c, st.sNote).FontSize(textXs).TextColor(cosIndGreen(p)).Wrap()
 	}
-	ui.Text(c, "SAML 单点登录（GET/PATCH /sso/saml/config；粘贴 IdP Metadata XML 仅解析不自动保存）").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+	ui.Text(c, "SAML 单点登录（粘贴 IdP Metadata XML 仅解析字段，不自动保存）").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 	if st.sCaps != nil {
-		ui.Text(c, "capabilities："+cosWLCompact(st.sCaps)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		ui.Text(c, "支持能力："+cosHumanMapTextOrSlice(st.sCaps)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		cosHumanTechFold(c, p, "sso-saml-caps", cosHumanJSON(st.sCaps))
 	}
 	if st.sFields == nil {
 		st.sFields = map[string]string{}
@@ -663,29 +664,24 @@ func (a *App) cosSsoSamlTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 		st.sPtrs = map[string]*string{}
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-		ui.PopoverMenuButton(c, func() string {
-			if st.sEnabled {
-				return "enabled=true"
-			}
-			return "enabled=false"
-		}(), func(m *ui.Menu) {
-			if m.Item("enabled=true").Checked(st.sEnabled).Chosen() {
+		ui.PopoverMenuButton(c, "已启用："+cosHumanBool(st.sEnabled), func(m *ui.Menu) {
+			if m.Item("是").Checked(st.sEnabled).Chosen() {
 				st.sEnabled = true
 				st.sConfirm = false
 			}
-			if m.Item("enabled=false").Checked(!st.sEnabled).Chosen() {
+			if m.Item("否").Checked(!st.sEnabled).Chosen() {
 				st.sEnabled = false
 				st.sConfirm = false
 			}
 		})
-		ui.TextInput(c.Key(s.key("saml-idp-entity")), st.ptr(&st.sPtrs, st.sFields, "idp_entity_id")).Grow(1).MinWidth(0).Placeholder("idp_entity_id")
+		ui.TextInput(c.Key(s.key("saml-idp-entity")), st.ptr(&st.sPtrs, st.sFields, "idp_entity_id")).Grow(1).MinWidth(0).Placeholder("IdP 实体标识（idp_entity_id）")
 	})
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-		ui.TextInput(c.Key(s.key("saml-idp-url")), st.ptr(&st.sPtrs, st.sFields, "idp_sso_url")).Grow(1).MinWidth(0).Placeholder("idp_sso_url（公网 https）")
-		ui.TextInput(c.Key(s.key("saml-sp-entity")), st.ptr(&st.sPtrs, st.sFields, "sp_entity_id")).Grow(1).MinWidth(0).Placeholder("sp_entity_id")
-		ui.TextInput(c.Key(s.key("saml-email-attr")), st.ptr(&st.sPtrs, st.sFields, "email_attribute")).Width(140).Placeholder("email_attribute")
+		ui.TextInput(c.Key(s.key("saml-idp-url")), st.ptr(&st.sPtrs, st.sFields, "idp_sso_url")).Grow(1).MinWidth(0).Placeholder("IdP 登录地址（公网 https）")
+		ui.TextInput(c.Key(s.key("saml-sp-entity")), st.ptr(&st.sPtrs, st.sFields, "sp_entity_id")).Grow(1).MinWidth(0).Placeholder("SP 实体标识（sp_entity_id）")
+		ui.TextInput(c.Key(s.key("saml-email-attr")), st.ptr(&st.sPtrs, st.sFields, "email_attribute")).Width(170).Placeholder("邮箱属性名（email_attribute）")
 	})
-	ui.Text(c, "idp_x509_cert（PEM 证书）").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
+	ui.Text(c, "IdP 签名证书（PEM 格式）").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
 	ui.TextAreaBase(c.Key(s.key("saml-cert")), st.ptr(&st.sPtrs, st.sFields, "idp_x509_cert")).Lines(3, 8).MinHeight(70).FillWidth().Margin(2, 0, 0, 0)
 	if canWrite {
 		ui.Text(c, "导入 IdP Metadata XML（解析字段，需再点保存）").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
@@ -708,6 +704,6 @@ func (a *App) cosSsoSamlTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 			}
 		})
 	} else {
-		ui.Text(c, "viewer 只读：修改 SAML 配置需 owner/ops。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
+		ui.Text(c, "只读成员仅可查看：修改 SAML 配置需所有者或运营。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
 	}
 }

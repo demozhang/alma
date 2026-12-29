@@ -338,6 +338,112 @@ func cosPlatformBoolLabel(b bool) string {
 	return "否"
 }
 
+func cosPlatformTenantStatusLabel(st string) string {
+	s := strings.TrimSpace(st)
+	switch strings.ToLower(s) {
+	case "active", "enabled":
+		return "启用"
+	case "disabled", "inactive":
+		return "停用"
+	case "archived":
+		return "已归档"
+	case "suspended":
+		return "已暂停"
+	case "pending":
+		return "待处理"
+	case "trial":
+		return "试用中"
+	}
+	if s == "" {
+		return "未知状态"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他状态"
+}
+
+func cosPlatformRequestKindLabel(k string) string {
+	s := strings.TrimSpace(k)
+	switch strings.ToLower(s) {
+	case "install":
+		return "安装申请"
+	case "uninstall":
+		return "卸载申请"
+	case "revoke":
+		return "撤销申请"
+	case "access":
+		return "访问申请"
+	}
+	if s == "" {
+		return "申请"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他申请"
+}
+
+func cosPlatformScopeLabel(scope string) string {
+	s := strings.TrimSpace(scope)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "workspace:read":
+		return "读取工作区"
+	case "workspace:write":
+		return "管理工作区"
+	case "chat:read":
+		return "读取消息"
+	case "chat:write":
+		return "发送消息"
+	case "files:read":
+		return "读取文件"
+	case "files:write":
+		return "写入文件"
+	case "channels:read":
+		return "读取频道"
+	case "channels:write":
+		return "管理频道"
+	case "apps:manage":
+		return "管理应用"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他权限"
+}
+
+func cosPlatformScopesText(scopes []string) string {
+	if len(scopes) == 0 {
+		return "—"
+	}
+	parts := make([]string, 0, len(scopes))
+	seen := map[string]bool{}
+	for _, sc := range scopes {
+		lbl := cosPlatformScopeLabel(sc)
+		if lbl == "" || seen[lbl] {
+			continue
+		}
+		seen[lbl] = true
+		parts = append(parts, lbl)
+	}
+	if len(parts) == 0 {
+		return "—"
+	}
+	return strings.Join(parts, "、")
+}
+
 // ---- 状态/动作 ----
 
 func (a *App) cosPlatformAdminEnsure(s *cosPanel) {
@@ -618,7 +724,7 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 			}
 		})
 		if st.actErr != "" {
-			ui.Text(c, st.actErr).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "plat-act-err", st.actErr)
 		}
 		if st.note != "" && st.actErr == "" {
 			ui.Text(c, st.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 0, 0).Wrap()
@@ -639,14 +745,14 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 	if st.err != "" {
 		cosErrLine(c, p, st.err)
 	}
-	ui.Text(c, fmt.Sprintf("租户管理 · %d 个（GET/POST /v1/tenants；后端暂未提供改名/归档接口，本页仅支持列表与新建）", len(st.tenants))).
+	ui.Text(c, fmt.Sprintf("租户管理 · 共 %d 个（当前仅支持查看列表与新建租户；后端暂未提供改名/归档接口）", len(st.tenants))).
 		FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 	if st.loading && !st.loaded {
 		cosLoadingLine(c, p)
 		return
 	}
 	ui.Column(c.Key("plat-create-tenant")).FillWidth().Padding(9).Margin(6, 0, 8, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Text(c, "新建租户（平台管理员专属；POST /v1/tenants，名称 1–120 字；写审计）").
+		ui.Text(c, "新建租户（平台管理员专属；名称 1–120 字；创建会写入审计）").
 			FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 			ui.TextInput(c.Key(s.key("plat-new-name")), &st.newName).Grow(1).MinWidth(0).
@@ -681,7 +787,7 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Text(c, t.Name).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 				if t.Status != "" {
-					g2Badge(c, t.Status, p.MutedForeground, ui.Color{}, p.Border)
+					g2Badge(c, cosPlatformTenantStatusLabel(t.Status), p.MutedForeground, ui.Color{}, p.Border)
 				}
 				ui.Button(c, "进入该租户").Key(s.key("plat-enter-" + t.ID)).Shrink(0).OnClick(func() {
 					if cosWebMode() {
@@ -760,7 +866,7 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 	// 治理策略
 	if st.policy != nil {
 		ui.Column(c.Key("plat-gov-policy")).FillWidth().Padding(9).Margin(5, 0, 0, 0).Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
-			ui.Text(c, "应用治理策略（PATCH /slack/app-governance/policy）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+			ui.Text(c, "应用治理策略（保存后写入审计）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 				ui.PopoverMenuButton(c, "安装需审批："+cosPlatformBoolLabel(st.polApproval), func(m *ui.Menu) {
 					if m.Item("是（安装前需审批）").Checked(st.polApproval).Chosen() {
@@ -839,14 +945,14 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 			if app.Description != "" {
 				ui.Text(c, app.Description).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			}
-			scopesLine := "可授权 scopes：" + strings.Join(app.AvailableScopes, ", ")
+			scopesLine := "可授权权限：" + cosPlatformScopesText(app.AvailableScopes)
 			if app.Installed && len(app.Scopes) > 0 {
-				scopesLine += " · 已授权：" + strings.Join(app.Scopes, ", ")
+				scopesLine += " · 已授权：" + cosPlatformScopesText(app.Scopes)
 			}
 			ui.Text(c, scopesLine).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			if st.confirm == "install:"+app.AppID {
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "确认安装「"+app.Name+"」？将授权 scopes："+strings.Join(app.AvailableScopes, ", ")+"（写审计）").
+					ui.Text(c, "确认安装「"+app.Name+"」？将授予权限："+cosPlatformScopesText(app.AvailableScopes)+"（写审计）").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 					ui.Button(c, "取消").Key(s.key("plat-app-cancel-" + app.AppID)).Shrink(0).OnClick(func() { st.confirm = "" })
 					ui.Button(c, "确认安装").Key(s.key("plat-app-ok-" + app.AppID)).Shrink(0).OnClick(func() {
@@ -855,7 +961,7 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				})
 			} else if st.confirm == "revoke:"+app.AppID {
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "确认撤销「"+app.Name+"」安装？已授权 scopes 将被收回（写审计）").
+					ui.Text(c, "确认撤销「"+app.Name+"」安装？已授权权限将被收回（写审计）").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 					ui.Button(c, "取消").Key(s.key("plat-app-cancel-" + app.AppID)).Shrink(0).OnClick(func() { st.confirm = "" })
 					ui.Button(c, "确认撤销").Key(s.key("plat-app-ok-" + app.AppID)).Shrink(0).OnClick(func() {
@@ -867,6 +973,8 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 	}
 	if shown == 0 {
 		ui.Text(c, "没有可治理的内置应用。").FontSize(textXs).TextColor(p.MutedForeground)
+	} else {
+		cosHumanTechFold(c, p, "plat-apps", cosHumanJSON(st.apps))
 	}
 
 	// 待审批申请
@@ -882,17 +990,17 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 				line := rq.ID + " · " + rq.AppID
 				if rq.Kind != "" {
-					line += " · " + rq.Kind
+					line += " · " + cosPlatformRequestKindLabel(rq.Kind)
 				}
 				ui.Text(c, line).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 				g2Badge(c, cosAppRequestStatusLabel(rq.Status), p.MutedForeground, ui.Color{}, p.Border)
 			})
-			meta := "scopes：" + strings.Join(rq.Scopes, ", ")
+			meta := "授权范围：" + cosPlatformScopesText(rq.Scopes)
 			if rq.Reason != "" {
 				meta += " · 原因：" + rq.Reason
 			}
 			if rq.CreatedBy != "" {
-				meta += " · 申请 " + rq.CreatedBy
+				meta += " · 申请人：" + rq.CreatedBy
 			}
 			if rq.CreatedAt != "" {
 				meta += " · " + cosalertsTime(rq.CreatedAt)
