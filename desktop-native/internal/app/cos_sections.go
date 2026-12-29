@@ -312,7 +312,10 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				if cosSectionHiddenForMain(curT, s.section) {
 					cosEmptyLine(c, p, cosAvailHiddenHint(s.section))
 				} else {
+					a.cosSettingsBreadcrumb(c, s, p)
 					switch s.section {
+					case cosSecSettings:
+						a.cosSettingsContent(c, s, p)
 					case cosSecWork:
 						a.cosMyWorkContent(c, s, p)
 					case cosSecFollow:
@@ -425,10 +428,11 @@ func (a *App) cosNavRail(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
 	nav.Children(func() {
 		a.cosNavListRows(c, s, p)
+		a.cosNavBottomRows(c, s, p)
 	})
 }
 
-// cosNavEntry 导航一行；group 非空=属于该折叠组（目前只有「分析」）。
+// cosNavEntry 导航一行；group 非空=属于该折叠组（运营与分析 / 车辆运营）。
 type cosNavEntry struct {
 	sec   string
 	label string
@@ -436,16 +440,20 @@ type cosNavEntry struct {
 	group string
 }
 
-// cosNavAnalyticsOpen 分析组展开态（默认折叠——周/月复盘才看，不占日常位）。
-var cosNavAnalyticsOpen bool
+const (
+	cosNavGroupOps     = "运营与分析"
+	cosNavGroupVehicle = "车辆运营"
+	cosNavGroupAlma    = "小诺助理"
+)
 
-// cosNavList 导航五组（运营视角 IA 重组，2026-12-28）：工作台（默认，审批+待办+
-// 提及三源合并）/ 今日运营 / 异常 / 订单 / 分析（折叠：KPI/学习/决策账）。
-// 审批/待办/提及我不再是导航项（并入工作台），分区本体保留：工作台审批项「详情」
-// 进审批双栏、2'6 去审批闭环照旧。角标口径：工作台=需要你办总数（待批+待办去重
-// 角标+未读提及）；异常=失败巡检；其余无。
+// cosNavGroupOpen 组展开态；默认全部收起；当前 section 属于某组时该组显示为展开。
+// cosNavGroupCollapsed 记录用户主动收起当前激活组（点组头切换用）。
+var cosNavGroupOpen = map[string]bool{}
+var cosNavGroupCollapsed = map[string]bool{}
+
+// cosNavList 侧栏精简后的顶层 8 项 + 两个折叠组（运营与分析 7 项 / 车辆运营 5 项）；
+// 其余 18 项都在「设置」中心（cosSettingsGroups），确保每个既有分区不重不漏。
 func cosNavList(s *cosPanel) []cosNavEntry {
-	mt, _ := s.client.tenantInfo()
 	ab := 0
 	if st := cosalertsSt; st != nil && st.data != nil {
 		for _, n := range st.data.Wf.Notifications {
@@ -454,89 +462,101 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 			}
 		}
 	}
-	entries := []cosNavEntry{
-		// 工作台角标 = 当前账号真能批的待批 + 待办 + 未读提及（与工作台「要你办」口径一致；
-		// 不在审批分工的其他人待批不进角标，去「审批」分区看）。
+	top := []cosNavEntry{
 		{sec: cosSecWorkbench, label: "工作台", badge: cosWorkbenchBadgeTotal(s)},
-		// 今日工作（2026-12-28 创始人）：角色看今日进展/明日计划/重点订单客户/待办；owner 看全局；无人车看每日运营。
 		{sec: cosSecWork, label: "今日工作"},
-		// 跟单工作台（2026-12-28）：每单下一步/负责人/下次跟进/上次联系/证据 + 客户/父单聚合（盛包专属，随订单数据源裁剪）。
-		{sec: cosSecFollow, label: "跟单"},
-		// 小诺 AI 助手中心（2026-12-28）：平台业务助手目录 + 岗位白名单只读对话 + 我的助手安装。
-		{sec: cosSecAI, label: "AI 助手"},
 		{sec: cosSecBrief, label: "今日运营", badge: cosOpsAlertsBadgeCount(s)},
 		{sec: cosSecAlerts, label: "异常", badge: ab},
-		// 业务规则（2026-12-29）：审批规则只读清单+详情；写操作/完整管理深链旧控制台。
-		{sec: cosSecRules, label: "业务规则"},
-		// 审批分工（2026-12-29）：默认审批人 + 动作目录 + 分工指定人只读；改设置回旧控制台。
-		{sec: cosSecApprovalCenter, label: "审批分工"},
-		// 数据源与同步状态（2026-12-29）：只读展示插件/对象同步/批次/调度健康；写操作回旧控制台。
-		{sec: cosSecSources, label: "数据源"},
-		// 连接器与渠道（2026-12-29）：连接器状态 + 渠道原生配置/测试（owner/ops）。
-		{sec: cosSecConnectors, label: "连接器"},
-		// 能力版本（2026-12-29）：Capability 版本生命周期（验收/推进/回滚）。
-		{sec: cosSecCapabilities, label: "能力版本"},
-		// 插件工具（2026-12-29）：字段发现 / 预览对齐 / Skill 文档（只读向导辅助）。
-		{sec: cosSecPluginTools, label: "插件工具"},
-		// 工作账本（2026-12-29 P1 全局入口）：列表/汇总/详情/原生写操作。
-		{sec: cosSecWorkLedger, label: "工作账本"},
-		// 自动化规则（2026-12-29 P1）：频道/来源触发规则 CRUD。
-		{sec: cosSecAutomations, label: "自动化规则"},
-		// 工作流程（2026-12-29 P1）：流程列表 + Builder-lite JSON 编辑 + 变更审批。
-		{sec: cosSecWorkflows, label: "工作流程"},
-		// 应用市场（2026-12-29 P1，批11）：内置只读 + 自定义应用 CRUD/安装 + 治理申请。
-		{sec: cosSecApps, label: "应用市场"},
-		// 自定义通知（2026-12-29 P1，批8）：插件级 notices CRUD。
-		{sec: cosSecNotices, label: "自定义通知"},
-		// 工作区文件/画布（2026-12-29 P1）：AgentTask slack.file/slack.canvas。
-		{sec: cosSecWorkspaceFiles, label: "工作区文件"},
-		// 专有智能账（2026-12-29 P1，批10）：决策列表/详情/结果回写 + 对象字典。
-		{sec: cosSecProprietary, label: "专有智能账"},
-		// 开通向导（2026-12-29 P1，批10）：四件套盘点 + Agent 编制阶段推进（所有租户）。
-		{sec: cosSecOnboarding, label: "开通向导"},
-		// 订单监控（2026-12-29 P1，批10）：盛包 waylink 组合只读监控（今日/存量/任务/动态）。
-		{sec: cosSecOrderMonitor, label: "订单监控"},
-		// 映射与权限（2026-12-29 P1）：config_patch 保存字段映射 objects / 权限约束 capabilities。
-		{sec: cosSecConfigCenter, label: "映射与权限"},
-		// 系统与安全（2026-12-29 P3，批9）：安全策略/审计、设备、留存导出、DLP。
-		{sec: cosSecSystem, label: "系统与安全"},
-		// 系统扩展（2026-12-29 P3）：每日应收定时、AI 模型、数据驻留、SCIM 令牌。
-		{sec: cosSecSysExtra, label: "系统扩展"},
-		// SSO 与用户组（2026-12-29 P3）：用户组 CRUD、OIDC 配置/测试、SAML 配置/导入。
-		{sec: cosSecSsoGroups, label: "SSO 与用户组"},
-		// 运维与智能（2026-12-29 P3）：可观测案例、主动智能体（仅无人车）、健康度/模型用量。
-		{sec: cosSecOpsIntel, label: "运维与智能"},
-		// 我的 2FA（2026-12-29 P3）：TOTP 个人双重认证设置（所有登录用户）。
-		{sec: cosSecMy2FA, label: "我的 2FA"},
-		// 车辆管理（2026-12-29）：无人车租户专属只读；盛包按可用性裁剪（platform 403）。
-		{sec: cosSecVehicles, label: "车辆"},
-		// 对账（2026-12-29）：无人车租户专属只读（平台账 vs 系统账 + 运营对账逐日）。
-		{sec: cosSecReconcile, label: "对账"},
-		// 排布表（2026-12-29）：无人车租户专属只读（平台 plan-tasks 排布+风险）。
-		{sec: cosSecPlan, label: "排布"},
-		// 计费（2026-12-29）：无人车租户专属只读（无价责任 + 计费规则只读源）。
-		{sec: cosSecBilling, label: "计费"},
-		// 线路车效（2026-12-29 P1，批5 只读代理）：无人车租户专属，平台 vehicle-ops-report。
-		{sec: cosSecVehicleOps, label: "线路车效"},
-		// 成员与角色（2026-12-29）：只读清单+权限矩阵；改角色/停用/邀请回旧控制台。
-		{sec: cosSecMembers, label: "成员与角色"},
 		{sec: cosSecOrders, label: "订单"},
-		{sec: cosSecKPI, label: "运营 KPI", group: "分析"},
-		// 学习闭环 / 决策账（2026-12-29 用户「把原来的 OS 所有功能和界面都统一，不要 2 个 web 跳转」）：
-		// 原生分区代码早已具备（cos_learning.go / cos_ledger.go），重新挂回分析组，不再外跳旧 console。
-		{sec: cosSecLearning, label: "学习闭环", group: "分析"},
-		{sec: cosSecLedger, label: "决策账", group: "分析"},
-		// 流程看板（2026-12-28 派单）：流程实例按状态分列的只读看板——盛包专属
-		// （与报警通知同数据源，无人车 404 被可用性裁掉）。
-		{sec: cosSecBoard, label: "流程看板", group: "分析"},
+		{sec: cosSecWorkLedger, label: "工作账本"},
+		{sec: cosSecAI, label: "AI 助手"},
+		{sec: cosSecWorkspaceFiles, label: "工作区文件"},
 	}
-	// 导航项始终返回完整列表：可用性探针结果只改变行的可用态（禁用灰行），不再中途抽行，
-	// 避免探针完成引起列表高度/点击坐标变化（2026-12-29 竞态修复）。
-	_ = mt
-	return entries
+	ops := []cosNavEntry{
+		{sec: cosSecFollow, label: "跟单", group: cosNavGroupOps},
+		{sec: cosSecOrderMonitor, label: "订单监控", group: cosNavGroupOps},
+		{sec: cosSecBoard, label: "流程看板", group: cosNavGroupOps},
+		{sec: cosSecKPI, label: "运营 KPI", group: cosNavGroupOps},
+		{sec: cosSecLearning, label: "学习闭环", group: cosNavGroupOps},
+		{sec: cosSecLedger, label: "决策账", group: cosNavGroupOps},
+		{sec: cosSecProprietary, label: "专有智能账", group: cosNavGroupOps},
+	}
+	veh := []cosNavEntry{
+		{sec: cosSecVehicles, label: "车辆", group: cosNavGroupVehicle},
+		{sec: cosSecPlan, label: "排布", group: cosNavGroupVehicle},
+		{sec: cosSecReconcile, label: "对账", group: cosNavGroupVehicle},
+		{sec: cosSecBilling, label: "计费", group: cosNavGroupVehicle},
+		{sec: cosSecVehicleOps, label: "线路车效", group: cosNavGroupVehicle},
+	}
+	return append(append(top, ops...), veh...)
 }
 
-// cosNavEntryHidden 导航项是否应对当前租户禁用（与 cosNavList 的裁剪口径一致）。
+// cosNavGroupEntries 返回某折叠组的成员（不含小组头）。
+func cosNavGroupEntries(group string) []cosNavEntry {
+	out := []cosNavEntry{}
+	// 用一个最小 panel 不依赖 badge；直接复用纯表（badge=0）。
+	switch group {
+	case cosNavGroupOps:
+		for _, x := range []struct{ sec, label string }{
+			{cosSecFollow, "跟单"}, {cosSecOrderMonitor, "订单监控"}, {cosSecBoard, "流程看板"},
+			{cosSecKPI, "运营 KPI"}, {cosSecLearning, "学习闭环"}, {cosSecLedger, "决策账"}, {cosSecProprietary, "专有智能账"},
+		} {
+			out = append(out, cosNavEntry{sec: x.sec, label: x.label, group: group})
+		}
+	case cosNavGroupVehicle:
+		for _, x := range []struct{ sec, label string }{
+			{cosSecVehicles, "车辆"}, {cosSecPlan, "排布"}, {cosSecReconcile, "对账"},
+			{cosSecBilling, "计费"}, {cosSecVehicleOps, "线路车效"},
+		} {
+			out = append(out, cosNavEntry{sec: x.sec, label: x.label, group: group})
+		}
+	}
+	return out
+}
+
+func cosNavGroupContains(group, sec string) bool {
+	for _, e := range cosNavGroupEntries(group) {
+		if e.sec == sec {
+			return true
+		}
+	}
+	return false
+}
+
+// cosNavGroupForSection 返回 section 所属折叠组（不属于返回空）。
+func cosNavGroupForSection(sec string) string {
+	for _, g := range []string{cosNavGroupOps, cosNavGroupVehicle} {
+		if cosNavGroupContains(g, sec) {
+			return g
+		}
+	}
+	return ""
+}
+
+// cosNavGroupExpanded 当前组是否展开：默认收起；当前 section 属于该组时自动展开
+// （从设置/⌘K/深链进入也能看到当前高亮）；用户主动点组头可收起。
+func cosNavGroupExpanded(group, sec string) bool {
+	if cosNavGroupCollapsed[group] {
+		return false
+	}
+	return cosNavGroupOpen[group] || cosNavGroupContains(group, sec)
+}
+
+// cosNavGroupAllHidden 组内成员是否对当前租户全部不可用（如盛包看车辆运营）。
+func cosNavGroupAllHidden(tenant, group string) bool {
+	entries := cosNavGroupEntries(group)
+	if len(entries) == 0 {
+		return false
+	}
+	for _, e := range entries {
+		if !cosNavEntryHidden(tenant, e.sec) {
+			return false
+		}
+	}
+	return true
+}
+
+// cosNavEntryHidden 导航项是否应对当前租户禁用（与可用性探针口径一致）。
 func cosNavEntryHidden(tenant, sec string) bool {
 	if cosAvailHiddenFor(tenant, sec) {
 		return true
@@ -547,38 +567,45 @@ func cosNavEntryHidden(tenant, sec string) bool {
 	return false
 }
 
-// cosNavListRows 两消费者（左工作区菜单与 herdr 视图内导航）共用的渲染：
-// 折叠组头「分析 ▸/▾」点按开合，子项缩进；其余平铺。
+// cosNavGroupHeader 折叠组头（26px 行高，沿用旧「分析」组头样式）；全隐藏组显示禁用灰行。
+func (a *App) cosNavGroupHeader(c *ui.Context, s *cosPanel, p *theme.Palette, group string, allHidden bool) {
+	if allHidden {
+		b := ui.ButtonBase(c.Key("cos-nav-group-disabled-"+group)).FillWidth().Shrink(0).
+			Height(26).Radius(6).Padding(0, 8).AlignItems(ui.Center).Label(group+" · 不可用").Margin(0, 0, 2, 0)
+		fg := p.MutedForeground.Alpha(0.55)
+		b.Children(func() {
+			ui.Text(c, group+" · 不可用").Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textXs).TextColor(fg).MaxLines(1)
+		})
+		return
+	}
+	expanded := cosNavGroupExpanded(group, s.section)
+	hdr := ui.ButtonBase(c.Key("cos-nav-group-"+group)).FillWidth().Shrink(0).
+		Height(26).Radius(6).Padding(0, 8).AlignItems(ui.Center).Label(group).Margin(0, 0, 2, 0)
+	hdr.Children(func() {
+		arrow := "▸"
+		if expanded {
+			arrow = "▾"
+		}
+		ui.Text(c, group+" "+arrow).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textXs).
+			TextColor(p.MutedForeground).MaxLines(1)
+	})
+	if hdr.Clicked() {
+		if expanded {
+			cosNavGroupCollapsed[group] = true
+			delete(cosNavGroupOpen, group)
+		} else {
+			delete(cosNavGroupCollapsed, group)
+			cosNavGroupOpen[group] = true
+		}
+	}
+}
+
+// cosNavListRows 侧栏导航行：顶层 8 项 + 两个折叠组（默认收起；激活组自动展开）。
+// 隐藏项保留为稳定高度禁用灰行（不抽行，竞态修复不回退）。
 func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
-	groupHeader := false
 	curT, _ := s.client.tenantInfo()
 	for _, e := range cosNavList(s) {
-		if e.group == "分析" {
-			if !groupHeader {
-				groupHeader = true
-				hdr := ui.ButtonBase(c.Key("cos-nav-group-analytics")).FillWidth().Shrink(0).
-					Height(26).Radius(6).Padding(0, 8).AlignItems(ui.Center).
-					Label("分析").Margin(0, 0, 2, 0)
-				hdr.Children(func() {
-					ui.Text(c, map[bool]string{true: "分析 ▾", false: "分析 ▸"}[cosNavAnalyticsOpen]).
-						Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textXs).
-						TextColor(p.MutedForeground).MaxLines(1)
-				})
-				if hdr.Clicked() {
-					cosNavAnalyticsOpen = !cosNavAnalyticsOpen
-				}
-			}
-			if !cosNavAnalyticsOpen {
-				continue
-			}
-			row := ui.Column(c).FillWidth().Margin(0, 0, 0, 10)
-			row.Children(func() {
-				if cosNavEntryHidden(curT, e.sec) {
-					a.cosNavDisabledRow(c, p, e.sec, e.label)
-				} else {
-					a.cosNavRow(c, s, p, e.sec, e.label, e.badge)
-				}
-			})
+		if e.group != "" {
 			continue
 		}
 		if cosNavEntryHidden(curT, e.sec) {
@@ -586,6 +613,85 @@ func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			continue
 		}
 		a.cosNavRow(c, s, p, e.sec, e.label, e.badge)
+	}
+	for _, group := range []string{cosNavGroupOps, cosNavGroupVehicle} {
+		allHidden := cosNavGroupAllHidden(curT, group)
+		a.cosNavGroupHeader(c, s, p, group, allHidden)
+		if allHidden || !cosNavGroupExpanded(group, s.section) {
+			continue
+		}
+		row := ui.Column(c).FillWidth().Margin(0, 0, 4, 4)
+		row.Children(func() {
+			for _, e := range cosNavGroupEntries(group) {
+				if cosNavEntryHidden(curT, e.sec) {
+					a.cosNavDisabledRow(c, p, e.sec, e.label)
+				} else {
+					a.cosNavRow(c, s, p, e.sec, e.label, e.badge)
+				}
+			}
+		})
+	}
+}
+
+// cosNavBottomRows 侧栏底部：小诺助理折叠组 + 分隔线 + 设置入口（所有角色可见）。
+func (a *App) cosNavBottomRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	ui.Box(c).FillWidth().Height(1).Shrink(0).Background(p.Border).Margin(8, 4, 8, 4)
+	almaOpen := cosNavGroupOpen[cosNavGroupAlma]
+	hdr := ui.ButtonBase(c.Key("cos-nav-group-"+cosNavGroupAlma)).FillWidth().Shrink(0).
+		Height(26).Radius(6).Padding(0, 8).AlignItems(ui.Center).Label(cosNavGroupAlma).Margin(0, 0, 2, 0)
+	hdr.Children(func() {
+		arrow := "▸"
+		if almaOpen {
+			arrow = "▾"
+		}
+		ui.Text(c, cosNavGroupAlma+" "+arrow).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textXs).
+			TextColor(p.MutedForeground).MaxLines(1)
+	})
+	if hdr.Clicked() {
+		cosNavGroupOpen[cosNavGroupAlma] = !almaOpen
+	}
+	if almaOpen {
+		// 融合 Alma 原生能力：机器人线程 + 协作房间，直接在 COS 侧栏可达。
+		ui.Text(c, "小诺助理").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 4, 4, 4)
+		a.cosAlmaLinkRow(c, s, p, "ask", "COS 助手", "打开本分区 COS 助手对话（小诺线程）", cosIAsk, func() {
+			a.cosOpenCurrentAskInAlma(s)
+		})
+		a.cosAlmaLinkRow(c, s, p, "duty", "COS 值班", "打开 COS 值班机器人（小诺会话）", cosIDuty, func() {
+			a.cosOpenDutyInAlma(s)
+		})
+		a.cosAlmaLinkRow(c, s, p, "digest", "深挖今天", "开小诺协作房间深挖今日摘要与 Top 报警", cosIDigest, func() {
+			a.cosEnterSection(s, cosSecWorkbench)
+			a.cosDigestStart(s)
+		})
+		a.cosAlmaLinkRow(c, s, p, "board", "看板", "打开看板（把事项交给 Agent 长期跟踪）", cosIBoard, func() {
+			a.cosOpenBoardPage()
+		})
+		if cosRoleCanManageConsole(s) || strings.ToLower(strings.TrimSpace(s.client.role)) == "" {
+			a.cosAlmaLinkRow(c, s, p, "legion", "军团", "打开军团（项目工作区里多 Agent 并行）", cosILegion, func() {
+				a.cosOpenLegionPage()
+			})
+		}
+	}
+	ui.Box(c).FillWidth().Height(1).Shrink(0).Background(p.Border).Margin(8, 4, 8, 4)
+	a.cosSettingsNavRow(c, s, p)
+}
+
+func (a *App) cosSettingsNavRow(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	active := s.section == cosSecSettings || cosSettingsContains(s.section)
+	b := ui.ButtonBase(c.Key("cos-nav-"+cosSecSettings)).FillWidth().Shrink(0).Height(30).Radius(6).
+		Padding(0, 8).Gap(6).AlignItems(ui.Center).Label("设置").Margin(0, 0, 2, 0)
+	fg := p.Foreground.Alpha(0.78)
+	if active {
+		fg = p.Foreground
+	} else if b.Hovered() {
+		b.Background(rowHover(p))
+	}
+	b.Children(func() {
+		ui.Icon(c, cosSectionIcon(cosSecSettings)).Size(14, 14).Shrink(0).TextColor(fg)
+		ui.Text(c, "设置").Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).TextColor(fg).MaxLines(1)
+	})
+	if b.Clicked() {
+		a.cosEnterSection(s, cosSecSettings)
 	}
 }
 
@@ -601,15 +707,12 @@ func (a *App) cosNavDisabledRow(c *ui.Context, p *theme.Palette, sec, label stri
 	})
 }
 
-// cosSidebarNav 左工作区分区菜单（创始人 2026-12-27「这个功能菜单是不是放在左面工作区？
-// 这个说过了」）：COS 视图活跃时左栏显示分区列表（替代对话列表），视图内二级导航
-// 在默认模式撤掉（herdr 侧栏模式左栏是代理列表没位置，保留视图内导航）。
+// cosSidebarNav 左工作区分区菜单（COS 视图活跃时左栏显示分区列表）。
 func (a *App) cosSidebarNav(c *ui.Context, p *theme.Palette) {
 	s := cosMainSt
 	if s == nil {
 		return
 	}
-	// 上面那行 cosEntry 已经是「承诺 OS」入口（高亮），这里不再重复标题，只放分区导航头。
 	ui.Row(c).FillWidth().Shrink(0).Padding(8, 12, 2, 12).AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Text(c, "分区导航").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		ui.Button(c, "小诺对话").Key("cos-sb-back").Shrink(0).
@@ -618,27 +721,7 @@ func (a *App) cosSidebarNav(c *ui.Context, p *theme.Palette) {
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().Padding(4, 8, 10, 8).Children(func() {
 			a.cosNavListRows(c, s, p)
-			// 融合 Alma 原生能力：机器人线程 + 协作房间，直接在 COS 侧栏可达。
-			ui.Box(c).FillWidth().Height(1).Shrink(0).Background(p.Border).Margin(8, 4, 8, 4)
-			ui.Text(c, "小诺助理").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 4, 4, 4)
-			a.cosAlmaLinkRow(c, s, p, "ask", "COS 助手", "打开本分区 COS 助手对话（小诺线程）", cosIAsk, func() {
-				a.cosOpenCurrentAskInAlma(s)
-			})
-			a.cosAlmaLinkRow(c, s, p, "duty", "COS 值班", "打开 COS 值班机器人（小诺会话）", cosIDuty, func() {
-				a.cosOpenDutyInAlma(s)
-			})
-			a.cosAlmaLinkRow(c, s, p, "digest", "深挖今天", "开小诺协作房间深挖今日摘要与 Top 报警", cosIDigest, func() {
-				a.cosEnterSection(s, cosSecWorkbench)
-				a.cosDigestStart(s)
-			})
-			a.cosAlmaLinkRow(c, s, p, "board", "看板", "打开看板（把事项交给 Agent 长期跟踪）", cosIBoard, func() {
-				a.cosOpenBoardPage()
-			})
-			if cosRoleCanManageConsole(s) || strings.ToLower(strings.TrimSpace(s.client.role)) == "" {
-				a.cosAlmaLinkRow(c, s, p, "legion", "军团", "打开军团（项目工作区里多 Agent 并行）", cosILegion, func() {
-					a.cosOpenLegionPage()
-				})
-			}
+			a.cosNavBottomRows(c, s, p)
 		})
 	})
 }
@@ -673,6 +756,10 @@ func (a *App) cosNavRow(c *ui.Context, s *cosPanel, p *theme.Palette, sec, label
 
 // cosEnterSection 切分区；进了没拉过的分区就拉一次。
 func (a *App) cosEnterSection(s *cosPanel, sec string) {
+	// 激活组自动展开：进入折叠组成员时清掉用户主动收起标记。
+	if g := cosNavGroupForSection(sec); g != "" {
+		delete(cosNavGroupCollapsed, g)
+	}
 	// 2'6 回跳记忆：「去审批」进审批保留；手进其他分区=作废（用户不回了）。
 	if pr := cosapprUI(); pr.pendingReturn != "" && sec != pr.pendingReturn {
 		pr.pendingReturn = ""
@@ -783,6 +870,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		// 运维与智能：内容首帧按 tab 懒加载
 	case cosSecMy2FA:
 		// 我的 2FA：内容首帧加载
+	case cosSecSettings:
+		// 设置中心纯前端无网络请求
 	case cosSecVehicles:
 		a.cosvehiclesEnsure(s)
 	case cosSecReconcile:
@@ -902,6 +991,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		// 运维与智能：内容首帧按 tab 懒加载
 	case cosSecMy2FA:
 		// 我的 2FA：内容首帧加载
+	case cosSecSettings:
+		// 设置中心纯前端无网络请求
 	case cosSecVehicles:
 		a.cosvehiclesFetch(s)
 	case cosSecReconcile:
@@ -2096,6 +2187,8 @@ func cosClearSections(s *cosPanel) {
 	cosSystemSt = nil
 	cosSysExtraSt = nil
 	cosSsoGroupsSt = nil
+	cosNavGroupOpen = map[string]bool{}
+	cosNavGroupCollapsed = map[string]bool{}
 	cosOpsIntelSt = nil
 	cosMy2FASt = nil
 }

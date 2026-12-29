@@ -1,0 +1,183 @@
+package app
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestCosNavSettingsCoverage(t *testing.T) {
+	panel := &cosPanel{client: &cosClient{role: "owner"}}
+	nav := cosNavList(panel)
+	if len(nav) != 20 {
+		t.Fatalf("nav entries = %d, want 20", len(nav))
+	}
+	top := []string{}
+	ops := []string{}
+	veh := []string{}
+	seen := map[string]int{}
+	for _, e := range nav {
+		seen[e.sec]++
+		switch e.group {
+		case "":
+			top = append(top, e.sec)
+		case cosNavGroupOps:
+			ops = append(ops, e.sec)
+		case cosNavGroupVehicle:
+			veh = append(veh, e.sec)
+		default:
+			t.Errorf("unexpected group %q for %s", e.group, e.sec)
+		}
+	}
+	wantTop := []string{cosSecWorkbench, cosSecWork, cosSecBrief, cosSecAlerts, cosSecOrders, cosSecWorkLedger, cosSecAI, cosSecWorkspaceFiles}
+	if strings.Join(top, ",") != strings.Join(wantTop, ",") {
+		t.Errorf("top order = %v, want %v", top, wantTop)
+	}
+	if len(ops) != 7 || len(veh) != 5 {
+		t.Errorf("group sizes ops=%d veh=%d", len(ops), len(veh))
+	}
+	for _, sec := range []string{cosSecFollow, cosSecOrderMonitor, cosSecBoard, cosSecKPI, cosSecLearning, cosSecLedger, cosSecProprietary} {
+		if seen[sec] != 1 {
+			t.Errorf("ops section %s count=%d", sec, seen[sec])
+		}
+	}
+	for _, sec := range []string{cosSecVehicles, cosSecPlan, cosSecReconcile, cosSecBilling, cosSecVehicleOps} {
+		if seen[sec] != 1 {
+			t.Errorf("veh section %s count=%d", sec, seen[sec])
+		}
+	}
+	groups := cosSettingsGroups()
+	if len(groups) != 5 {
+		t.Fatalf("settings groups = %d, want 5", len(groups))
+	}
+	nsettings := 0
+	for _, g := range groups {
+		for _, it := range g.Items {
+			nsettings++
+			seen[it.Sec]++
+			if !cosSettingsContains(it.Sec) {
+				t.Errorf("settings contains false for %s", it.Sec)
+			}
+			if cosSettingsItemLabel(it.Sec) != it.Label {
+				t.Errorf("label mismatch %s", it.Sec)
+			}
+		}
+	}
+	if nsettings != 18 || cosSettingsCount() != 18 {
+		t.Fatalf("settings items = %d, want 18", nsettings)
+	}
+	// 全部 38 个既有分区恰好出现一次（cosSecMentions 为工作台内联分区，不属导航/设置）
+	if len(seen) != 38 {
+		t.Errorf("distinct sections = %d, want 38", len(seen))
+	}
+	for sec, n := range seen {
+		if n != 1 {
+			t.Errorf("section %s appears %d times", sec, n)
+		}
+	}
+	if seen[cosSecMentions] != 0 {
+		t.Error("mentions should stay workbench-only")
+	}
+	// 18 项设置成员具体名单
+	wantSettings := []string{
+		cosSecRules, cosSecApprovalCenter, cosSecOnboarding,
+		cosSecWorkflows, cosSecAutomations, cosSecNotices,
+		cosSecSources, cosSecConnectors, cosSecCapabilities, cosSecPluginTools, cosSecApps, cosSecConfigCenter,
+		cosSecSystem, cosSecSysExtra, cosSecSsoGroups, cosSecOpsIntel,
+		cosSecMembers, cosSecMy2FA,
+	}
+	for _, sec := range wantSettings {
+		if !cosSettingsContains(sec) || seen[sec] != 1 {
+			t.Errorf("settings member %s missing/dup", sec)
+		}
+	}
+}
+
+func TestCosNavGroupExpandAndAllHidden(t *testing.T) {
+	cosNavGroupOpen = map[string]bool{}
+	cosNavGroupCollapsed = map[string]bool{}
+	defer func() { cosNavGroupOpen = map[string]bool{}; cosNavGroupCollapsed = map[string]bool{} }()
+	if cosNavGroupExpanded(cosNavGroupOps, cosSecWorkbench) {
+		t.Error("group should default collapsed")
+	}
+	if cosNavGroupExpanded(cosNavGroupVehicle, cosSecWorkbench) {
+		t.Error("veh group should default collapsed")
+	}
+	if !cosNavGroupExpanded(cosNavGroupOps, cosSecKPI) {
+		t.Error("active section group should expand")
+	}
+	if !cosNavGroupExpanded(cosNavGroupVehicle, cosSecVehicles) {
+		t.Error("active vehicle group should expand")
+	}
+	cosNavGroupOpen[cosNavGroupOps] = true
+	if !cosNavGroupExpanded(cosNavGroupOps, cosSecWorkbench) {
+		t.Error("explicit open should expand")
+	}
+	cosNavGroupCollapsed[cosNavGroupOps] = true
+	if cosNavGroupExpanded(cosNavGroupOps, cosSecKPI) {
+		t.Error("explicit collapsed overrides active auto-expand")
+	}
+	delete(cosNavGroupOpen, cosNavGroupOps)
+	delete(cosNavGroupCollapsed, cosNavGroupOps)
+
+	cosAvailMu.Lock()
+	old := cosAvailByTenant["TEN-NAV-GROUP"]
+	cosAvailByTenant["TEN-NAV-GROUP"] = &cosAvailEntry{hidden: map[string]bool{
+		cosSecVehicles: true, cosSecPlan: true, cosSecReconcile: true, cosSecBilling: true, cosSecVehicleOps: true,
+		cosSecFollow: true, cosSecOrderMonitor: true, cosSecBoard: true,
+	}}
+	cosAvailMu.Unlock()
+	defer func() {
+		cosAvailMu.Lock()
+		if old == nil {
+			delete(cosAvailByTenant, "TEN-NAV-GROUP")
+		} else {
+			cosAvailByTenant["TEN-NAV-GROUP"] = old
+		}
+		cosAvailMu.Unlock()
+	}()
+	if !cosNavGroupAllHidden("TEN-NAV-GROUP", cosNavGroupVehicle) {
+		t.Error("vehicle group should be all hidden")
+	}
+	if cosNavGroupAllHidden("TEN-NAV-GROUP", cosNavGroupOps) {
+		t.Error("ops group has visible members")
+	}
+}
+
+func TestCosSettingsPageRenders(t *testing.T) {
+	panel := &cosPanel{client: &cosClient{role: "owner"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(900).Children(func() { (&App{}).cosSettingsContent(c, panel, themeLightForTest()) })
+	}, 920, 1400)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"设置", "规则、数据源、系统与团队管理", "规则与审批", "流程与自动化", "数据与插件", "系统与安全", "团队与账号", "业务规则", "映射与权限", "系统与安全", "成员与角色", "我的 2FA"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("settings render missing %q", want)
+		}
+	}
+	for _, g := range cosSettingsGroups() {
+		for _, it := range g.Items {
+			if !strings.Contains(texts, it.Label) {
+				t.Errorf("settings render missing item %q", it.Label)
+			}
+		}
+	}
+}
+
+func TestCosSettingsClickNavigates(t *testing.T) {
+	a := &App{}
+	panel := &cosPanel{client: &cosClient{role: "owner"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(900).Children(func() { a.cosSettingsContent(c, panel, themeLightForTest()) })
+	}, 920, 1400)
+	tt.Frame()
+	if err := tt.Click("业务规则"); err != nil {
+		t.Fatalf("click 业务规则: %v", err)
+	}
+	tt.Frame()
+	if panel.section != cosSecRules {
+		t.Fatalf("section after click = %q, want %q", panel.section, cosSecRules)
+	}
+}
