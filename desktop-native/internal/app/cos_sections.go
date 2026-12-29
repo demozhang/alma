@@ -39,6 +39,11 @@ func decodeJSONBody(r io.Reader, v any) error { return json.NewDecoder(r).Decode
 
 // cosAfterLoginMain 主栏视图登录/换租户后的后台拉取：角标数据（待办）与可切租户列表。
 func (a *App) cosAfterLoginMain(s *cosPanel) {
+	// 登录/会话恢复后的默认落点走岗位契约 ProfileHome（只在用户尚未选分区时落，
+	// 不覆盖深链/已选分区；渲染刷新也不重设）。
+	if s != nil && strings.TrimSpace(s.section) == "" {
+		a.cosMutateState(s, func() { cosApplyProfileLanding(s) })
+	}
 	a.cosAvailEnsure(s) // 登录后即探当前租户的数据源可用性（cos_avail.go，幂等）
 	go func() {
 		want, _ := s.client.tenantInfo()
@@ -258,10 +263,21 @@ func cosRoleCanManageConsole(s *cosPanel) bool {
 	return role == "owner" || role == "ops" || s.client.platform
 }
 
-func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
-	if s.section == "" {
-		s.section = cosSecWorkbench
+// cosApplyProfileLanding 空分区时落岗位默认落点 ProfileHome（owner = 全域工作台分区，
+// 平台管理员 = 系统管理台）；已有分区不覆盖（用户已选分区/深链/详情路由不被刷新重置）。
+// 返回是否发生落点。
+func cosApplyProfileLanding(s *cosPanel) bool {
+	if s == nil || strings.TrimSpace(s.section) != "" {
+		return false
 	}
+	s.section = ProfileHome(cosRoleProfileOf(s))
+	return true
+}
+
+func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	// 首次进入/刷新空分区：按岗位契约落 ProfileHome（owner = 全局工作台分区，
+	// 平台管理员 = 系统管理台）；已有分区不覆盖（用户选择/详情路由保持）。
+	cosApplyProfileLanding(s)
 	// 每租户首次进入探一次数据源可用性（cos_avail.go；幂等）；控制台模式不探租户业务数据源。
 	if !cosConsoleMode(s) {
 		a.cosAvailEnsure(s)
@@ -298,7 +314,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				cosTopGhostButton(c, s.key("settings"), "设置", settingsActive, cosSectionIcon(cosSecSettings), p, func() {
 					a.cosEnterSection(s, cosSecSettings)
 				})
-				if len(s.tenants) > 1 || (s.client != nil && s.client.platform) {
+				// 换租户只对平台管理员开放（ProfileCanSwitchTenant）；租户岗位隐藏。
+				if ProfileCanSwitchTenant(cosRoleProfileOf(s)) {
 					a.cosTopbarTenantMenu(c, s)
 				}
 				cosTopGhostButton(c, s.key("logout"), "退出", false, nil, p, func() { a.cosLogout(s) })
@@ -338,9 +355,19 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					case cosSecTodo:
 						a.cosTodoContent(c, s, p)
 					case cosSecMentions:
-						a.cosmentionsContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosmentionsContent(c, s, p)
+						} else {
+							a.cosIAArchiveContent(c, s, p)
+						}
 					case cosSecBrief:
-						a.cosBriefContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosBriefContent(c, s, p)
+						} else {
+							a.cosIAOverviewContent(c, s, p)
+						}
+					case cosSecAnalysis:
+						a.cosIAAnalysisContent(c, s, p)
 					case cosSecKPI:
 						a.coskpiContent(c, s, p)
 					case cosSecOrders:
@@ -374,7 +401,11 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					case cosSecNotices:
 						a.cosNoticesContent(c, s, p)
 					case cosSecWorkspaceFiles:
-						a.cosWorkspaceFilesContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosWorkspaceFilesContent(c, s, p)
+						} else {
+							a.cosIADocsContent(c, s, p)
+						}
 					case cosSecProprietary:
 						a.cosProprietaryContent(c, s, p)
 					case cosSecOnboarding:
@@ -410,7 +441,11 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					case cosSecLedger:
 						a.cosledgerContent(c, s, p)
 					case cosSecBoard:
-						a.cosboardContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosboardContent(c, s, p)
+						} else {
+							a.cosIATasksContent(c, s, p)
+						}
 					case cosSecWorkbench:
 						a.cosRoleHomeContent(c, s, p)
 					default:
@@ -468,9 +503,46 @@ const (
 var cosNavGroupOpen = map[string]bool{}
 var cosNavGroupCollapsed = map[string]bool{}
 
-// cosNavList 侧栏精简后的顶层 8 项 + 两个折叠组（运营与分析 7 项 / 车辆运营 5 项）；
-// 其余 18 项都在「设置」中心（cosSettingsGroups），确保每个既有分区不重不漏。
+// cosNavItemBadge 单个导航项的角标（口径同旧 cosNavList：审批/待办/报警/通知/提及）。
+func cosNavItemBadge(s *cosPanel, sec string) int {
+	switch sec {
+	case cosSecWorkbench:
+		return cosWorkbenchBadgeTotal(s)
+	case cosSecAlerts:
+		ab := 0
+		if st := cosalertsSt; st != nil && st.data != nil {
+			for _, n := range st.data.Wf.Notifications {
+				if n.Status != "ok" {
+					ab++
+				}
+			}
+		}
+		return ab
+	case cosSecOpsAlerts:
+		return cosOpsAlertsBadgeCount(s)
+	case cosSecNotify:
+		return cosNotifyBadgeCount(s)
+	}
+	return 0
+}
+
+// cosNavList 侧栏导航：按租户/岗位分流（2026-12-30 订单任务闭环台原型 v1）。
+//   - 无人车租户（cosTenantIsUnmanned）：保持旧全量导航（含 报警/通知/车辆组），二期再改；
+//   - 其它租户：新 IA（cos_ia_pages.go 的 cosIANavList）——非 owner/platform 按岗位
+//     ProfileNav/ProfileMore，owner/platform 不裁剪走全量新结构。
+//
+// ProfileHides/ProfileAllows 只收口导航/⌘K 可见性，不拦截 cosEnterSection 的程序化/详情跳转。
 func cosNavList(s *cosPanel) []cosNavEntry {
+	if !cosTenantIsUnmanned(s) {
+		return cosIANavList(s)
+	}
+	return cosLegacyNavList(s)
+}
+
+// cosLegacyNavList 旧全量导航（顶层 8 项 + 运营与分析 7 项 / 车辆运营 5 项 + 无人车
+// 专属的报警/通知 + 平台管理员的系统管理）。2026-12-30 起只用于无人车租户（二期再改），
+// 保持其页面/入口原样；盛包等租户改走 cosIANavList。
+func cosLegacyNavList(s *cosPanel) []cosNavEntry {
 	ab := 0
 	if st := cosalertsSt; st != nil && st.data != nil {
 		for _, n := range st.data.Wf.Notifications {
@@ -573,6 +645,53 @@ func cosNavGroupExpanded(group, sec string) bool {
 	return cosNavGroupOpen[group] || cosNavGroupContains(group, sec)
 }
 
+// cosProfileMoreHasSection 本岗位的「更多」组是否含该 section。
+func cosProfileMoreHasSection(p cosRoleProfile, sec string) bool {
+	for _, e := range ProfileMore(p) {
+		if e.Sec == sec {
+			return true
+		}
+	}
+	return false
+}
+
+// cosProfileMoreExpanded 岗位「更多」组是否展开：默认收起；用户点开或当前分区属于
+// 本岗位 More 时展开（用户主动收起可覆盖）。
+func cosProfileMoreExpanded(s *cosPanel, p cosRoleProfile) bool {
+	if cosNavGroupCollapsed[cosNavGroupMore] {
+		return false
+	}
+	if cosNavGroupOpen[cosNavGroupMore] {
+		return true
+	}
+	return s != nil && cosProfileMoreHasSection(p, s.section)
+}
+
+// cosNavGroupExpandedFor 单组展开判定：岗位「更多」按当前岗位的 More 表，其余沿用旧口径。
+func cosNavGroupExpandedFor(s *cosPanel, group string) bool {
+	if group == cosNavGroupMore {
+		return cosProfileMoreExpanded(s, cosRoleProfileOf(s))
+	}
+	sec := ""
+	if s != nil {
+		sec = s.section
+	}
+	return cosNavGroupExpanded(group, sec)
+}
+
+// cosNavEntriesAllHidden 一组导航项是否对当前租户全部不可用。
+func cosNavEntriesAllHidden(tenant string, entries []cosNavEntry) bool {
+	if len(entries) == 0 {
+		return false
+	}
+	for _, e := range entries {
+		if !cosNavEntryHidden(tenant, e.sec) {
+			return false
+		}
+	}
+	return true
+}
+
 // cosNavGroupAllHidden 组内成员是否对当前租户全部不可用（如盛包看车辆运营）。
 func cosNavGroupAllHidden(tenant, group string) bool {
 	entries := cosNavGroupEntries(group)
@@ -601,7 +720,7 @@ func cosNavEntryHidden(tenant, sec string) bool {
 // cosNavGroupHeader 折叠组头（26px 行高，沿用旧「分析」组头样式）。
 // 2026-12-29 创始人「不可用的就不要显示了」：全隐藏组连组头一起不渲染（调用方跳过）。
 func (a *App) cosNavGroupHeader(c *ui.Context, s *cosPanel, p *theme.Palette, group string) {
-	expanded := cosNavGroupExpanded(group, s.section)
+	expanded := cosNavGroupExpandedFor(s, group)
 	hdr := ui.ButtonBase(c.Key("cos-nav-group-"+group)).FillWidth().Shrink(0).
 		Height(26).Radius(6).Padding(0, 8).AlignItems(ui.Center).Label(group).Margin(0, 2, 2, 0)
 	ink := p.MutedForeground.Alpha(0.85)
@@ -631,6 +750,7 @@ func (a *App) cosNavGroupHeader(c *ui.Context, s *cosPanel, p *theme.Palette, gr
 // cosNavListRows 侧栏导航行：顶层 8 项 + 两个折叠组（默认收起；激活组自动展开）。
 // 2026-12-29 创始人「不可用的就不要显示了」：不可用项直接不渲染（原灰色禁用行撤销）；
 // 组内全部不可用时连组头一起不渲染。可用性判定（cosNavEntryHidden）与探针/回退逻辑不变。
+// 2026-12-30：非无人车租户走新 IA 分组导航（cosIANavRows）；无人车保持旧全量渲染原样。
 func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	curT, _ := s.client.tenantInfo()
 	// 平台控制台模式（cos_console.go）：只渲染系统级导航，不渲染租户业务分区。
@@ -638,7 +758,12 @@ func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.cosConsoleNavRows(c, s, p)
 		return
 	}
-	for _, e := range cosNavList(s) {
+	if !cosTenantIsUnmanned(s) {
+		a.cosIANavRows(c, s, p)
+		return
+	}
+	entries := cosNavList(s)
+	for _, e := range entries {
 		if e.group != "" {
 			continue
 		}
@@ -704,7 +829,9 @@ func (a *App) cosNavBottomRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.cosAlmaLinkRow(c, s, p, "board", "看板", "打开看板（把事项交给 Agent 长期跟踪）", cosIBoard, func() {
 			a.cosOpenBoardPage()
 		})
-		if cosRoleCanManageConsole(s) || strings.ToLower(strings.TrimSpace(s.client.role)) == "" {
+		// 集成审阅：Alma 通用外壳/军团入口只对 owner（ProfileShowsAlmaChrome）；
+		// 非 owner 租户岗位（含 ops/finance…）不再显示军团。
+		if ProfileShowsAlmaChrome(cosRoleProfileOf(s)) {
 			a.cosAlmaLinkRow(c, s, p, "legion", "军团", "打开军团（项目工作区里多 Agent 并行）", cosILegion, func() {
 				a.cosOpenLegionPage()
 			})
@@ -776,6 +903,10 @@ func (a *App) cosNavRow(c *ui.Context, s *cosPanel, p *theme.Palette, sec, label
 // cosTopbarTenantMenu 顶栏「换租户」下拉：普通账号列出可切换租户；平台管理员
 // 额外给「系统管理 · 租户管理」入口（直接进租户管理 tab），Web 下再给「全部租户…」。
 func (a *App) cosTopbarTenantMenu(c *ui.Context, s *cosPanel) {
+	// 换租户只对平台管理员开放（ProfileCanSwitchTenant）；租户岗位（含 owner）不渲染。
+	if !ProfileCanSwitchTenant(cosRoleProfileOf(s)) {
+		return
+	}
 	_, curID := s.client.tenantInfo()
 	ui.PopoverMenuButton(c, "换租户", func(m *ui.Menu) {
 		for _, t := range s.tenants {
@@ -818,9 +949,17 @@ func (a *App) cosTopbarTenantMenu(c *ui.Context, s *cosPanel) {
 
 // cosEnterSection 切分区；进了没拉过的分区就拉一次。
 func (a *App) cosEnterSection(s *cosPanel, sec string) {
+	// 新 IA 归位页：进入分区时回到该页默认 tab（深链 cosEnterSection(cosSecBoard) 仍进任务看板，
+	// cosboardOpenRule 仍跳看板带 rule 过滤）。
+	cosIAOnSectionEnter(sec)
 	// 激活组自动展开：进入折叠组成员时清掉用户主动收起标记。
 	if g := cosNavGroupForSection(sec); g != "" {
 		delete(cosNavGroupCollapsed, g)
+	}
+	// 岗位「更多」组同理：从「去处理」/⌘K/深链进入 More 成员时展开当前组的折叠态。
+	// 注意：这里只做展示展开，不做 ProfileAllows 拦截——审批/待办/提及等详情路由必须可达。
+	if cosProfileMoreHasSection(cosRoleProfileOf(s), sec) {
+		delete(cosNavGroupCollapsed, cosNavGroupMore)
 	}
 	// 2'6 回跳记忆：「去审批」进审批保留；手进其他分区=作废（用户不回了）。
 	if pr := cosapprUI(); pr.pendingReturn != "" && sec != pr.pendingReturn {
@@ -1016,6 +1155,34 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 	case cosSecOrders:
 		cosordersSt = nil // 同旧刷新按钮：作废重拉（含同租户出错标记）
 		a.cosordersEnsure(s)
+	case cosSecBrief:
+		// 新 IA「总览」：除 cosRefreshMain 直拉的今日运营外，按当前 tab 刷新订单监控/今日工作。
+		// 无人车租户保持旧今日运营页，不套 tab。
+		if !cosTenantIsUnmanned(s) {
+			switch cosIAGetState().overviewTab {
+			case "monitor":
+				a.cosOrderMonitorFetch(s)
+			case "today":
+				a.cosMyWorkRefresh(s)
+			}
+		}
+	case cosSecAnalysis:
+		// 新 IA「分析」单入口：按当前 tab 刷新对应数据（各 tab 复用既有 fetch 入口）。
+		ia := cosIAGetState()
+		switch ia.analysisTab {
+		case "work-ledger":
+			a.cosWLFetch(s)
+		case "learning":
+			a.coslearningFetch(s)
+		case "decision":
+			a.cosledgerFetch(s)
+		case "proprietary":
+			a.cosPropFetch(s)
+		default:
+			st := coskpiGet()
+			st.data, st.dataErr = nil, ""
+			a.coskpiEnsure(s)
+		}
 	case cosSecAlerts:
 		a.cosalertsFetch(s)
 	case cosSecOpsAlerts:
@@ -1046,6 +1213,9 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cosNoticesFetchPlugins(s)
 	case cosSecWorkspaceFiles:
 		a.cosWorkspaceFilesFetch(s)
+		if cosIAGetState().docsTab == "rules" {
+			a.cosrulesFetch(s)
+		}
 	case cosSecProprietary:
 		a.cosPropFetch(s)
 	case cosSecOnboarding:
@@ -1092,7 +1262,20 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 	case cosSecLedger:
 		a.cosledgerFetch(s)
 	case cosSecBoard:
-		a.cosboardFetch(s)
+		// 新 IA「全部任务」：按当前 tab 刷新（无人车租户仍是旧流程看板）。
+		if cosTenantIsUnmanned(s) {
+			a.cosboardFetch(s)
+		} else {
+			switch cosIAGetState().tasksTab {
+			case "rules":
+				a.cosalertsFetch(s)
+			case "follow":
+				cosFollowGet().tenant = ""
+				a.cosFollowEnsure(s)
+			default:
+				a.cosboardFetch(s)
+			}
+		}
 	}
 }
 
@@ -1953,6 +2136,9 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
+			// 0. 待处理问题单（用户要求：所有功能都要明确什么单、有什么问题、怎么处理）。
+			//    数据只用已按角色过滤的报警样例，不绕过分工；没有样例不造单号。
+			a.cosBriefIssueQueue(c, s, p)
 			// 1. 首要风险置顶（2026-12-29 截图）：先盯风险再读结论；每条补一行「怎么办」
 			//    （1 行截断，点击展开完整+证据）；「展开全部 N 条 ▾」小文字钮在卡标题行右侧。
 			if len(bf.Priorities) > 0 {
@@ -2110,6 +2296,72 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
 		})
 	})
+	// 今日运营也能点问题单里的订单看详情（只读；复用订单监控/弹层）。
+	a.cosOrdersDueDetailOverlay(c, s, p)
+}
+
+// cosBriefIssueQueue 今日运营顶部的「待处理问题单」：规则命中落到具体订单（哪单/什么问题/
+// 怎么处理）。只用已按角色过滤的 /alerts 样例（不绕过分工）；没有样例的规则不造单号。
+func (a *App) cosBriefIssueQueue(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if s == nil || s.client == nil {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	// 测试/无 HTTP 客户端的调用不触发后台拉取；真实客户端（登录后 base+hc 均在场）才拉。
+	if strings.TrimSpace(s.client.base) != "" && s.client.hc != nil {
+		a.cosalertsEnsure(s)
+	}
+	st := cosalertsSt
+	var resp *cosAlertsResp
+	loading, errMsg := false, ""
+	if st != nil {
+		if st.tenant == cur && st.data != nil {
+			resp = st.data.Alerts
+		} else {
+			loading = st.loading || st.fetching
+			if st.tenant == cur {
+				errMsg = st.err
+			}
+		}
+	}
+	cosSectionCard(c, p, "待处理问题单", func() {
+		ab := ui.ButtonBase(c.Key(s.key("brief-issue-all"))).Shrink(0).Label("异常页全部 ›")
+		ab.Children(func() { ui.Text(c, "异常页全部 ›").FontSize(textXs).TextColor(p.Primary) })
+		if ab.Clicked() {
+			a.cosEnterSection(s, cosSecAlerts)
+		}
+	}, func() {
+		if resp == nil {
+			msg := "当前没有可用的报警样例。"
+			if loading {
+				msg = "正在加载问题单…"
+			} else if errMsg != "" {
+				msg = "问题单暂时读取失败。"
+			}
+			ui.Text(c, msg).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			if errMsg != "" {
+				rb := ui.Button(c.Key(s.key("brief-issue-retry")), "重试").Shrink(0)
+				rb.OnClick(func() { a.cosalertsFetch(s) })
+			}
+			return
+		}
+		// 多给一条（前 4 条规则）：owner 视角下 R1/R2/R11/R10 都能落到具体单，
+		// 其余规则由隐藏提示 + 「异常页全部 ›」兜底。
+		rules, hiddenRules, hiddenHits := cosOMFocusRules(resp.Alerts, 4, 2)
+		if len(rules) == 0 {
+			ui.Text(c, "当前没有需要处理的命中问题单。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			return
+		}
+		ui.Text(c, "按严重度与命中量列出具体订单；点订单看详情与处理步骤。").
+			FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+		for _, r := range rules {
+			a.cosIssueRuleBlock(c, s, p, r, "brief")
+		}
+		if hiddenRules > 0 {
+			ui.Text(c, fmt.Sprintf("另有 %d 条规则（共 %d 条命中）未展开，点「异常页全部 ›」查看。", hiddenRules, hiddenHits)).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
+	})
 }
 
 // cosBriefRuleRow 一条规则卡点：R号 标题 …… 条数（右对齐）+ 细进度条（占最大条比例，
@@ -2266,7 +2518,8 @@ func maxF(a, b int) int {
 
 // cosClearSections 退出/换账号时清分区数据，避免拿旧租户的账当新的看。
 func cosClearSections(s *cosPanel) {
-	s.section, s.inbox, s.inboxErr = cosSecWorkbench, nil, ""
+	// 分区置空而不是写死 workbench：下次登录由 ProfileHome（岗位契约）决定默认落点。
+	s.section, s.inbox, s.inboxErr = "", nil, ""
 	s.brief, s.briefErr = nil, ""
 	s.tenants, s.tenantIdx = nil, 0
 	cosrulesSt = nil

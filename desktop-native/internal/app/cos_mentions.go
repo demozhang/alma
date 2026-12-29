@@ -32,6 +32,9 @@ type cosMention struct {
 	Text      string   `json:"text"`
 	CreatedAt string   `json:"created_at"`
 	Mentions  []string `json:"mentions"`
+	// Digest 可选顶层字段（2026-12-30 财务日报契约）：财务对账助手每日应收底稿。
+	// 缺省=普通提及（工作台照旧按消息长文折叠显示）；结构见 cos_finance_digest.go。
+	Digest *cosFinanceDigest `json:"digest"`
 }
 
 type cosMentionsResp struct {
@@ -173,6 +176,11 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
 			for _, it := range items {
+				// 财务日报归档：有结构化 digest 时用紧凑日报卡（与工作台同源），不再铺整篇底稿。
+				if it.Digest != nil {
+					a.cosFinanceDigestCard(c, s, p, "mention-"+it.ID, it.Digest)
+					continue
+				}
 				a.cosMentionCard(c, s, p, it)
 			}
 		})
