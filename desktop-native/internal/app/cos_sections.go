@@ -1953,6 +1953,9 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
+			// 0. 待处理问题单（用户要求：所有功能都要明确什么单、有什么问题、怎么处理）。
+			//    数据只用已按角色过滤的报警样例，不绕过分工；没有样例不造单号。
+			a.cosBriefIssueQueue(c, s, p)
 			// 1. 首要风险置顶（2026-12-29 截图）：先盯风险再读结论；每条补一行「怎么办」
 			//    （1 行截断，点击展开完整+证据）；「展开全部 N 条 ▾」小文字钮在卡标题行右侧。
 			if len(bf.Priorities) > 0 {
@@ -2109,6 +2112,72 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, fmt.Sprintf("数据更新于 %s · 新鲜度 %s", cosalertsTime(bf.GeneratedAt), freshLabel(bf.Sync.DataFresh))).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
 		})
+	})
+	// 今日运营也能点问题单里的订单看详情（只读；复用订单监控/弹层）。
+	a.cosOrdersDueDetailOverlay(c, s, p)
+}
+
+// cosBriefIssueQueue 今日运营顶部的「待处理问题单」：规则命中落到具体订单（哪单/什么问题/
+// 怎么处理）。只用已按角色过滤的 /alerts 样例（不绕过分工）；没有样例的规则不造单号。
+func (a *App) cosBriefIssueQueue(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if s == nil || s.client == nil {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	// 测试/无 HTTP 客户端的调用不触发后台拉取；真实客户端（登录后 base+hc 均在场）才拉。
+	if strings.TrimSpace(s.client.base) != "" && s.client.hc != nil {
+		a.cosalertsEnsure(s)
+	}
+	st := cosalertsSt
+	var resp *cosAlertsResp
+	loading, errMsg := false, ""
+	if st != nil {
+		if st.tenant == cur && st.data != nil {
+			resp = st.data.Alerts
+		} else {
+			loading = st.loading || st.fetching
+			if st.tenant == cur {
+				errMsg = st.err
+			}
+		}
+	}
+	cosSectionCard(c, p, "待处理问题单", func() {
+		ab := ui.ButtonBase(c.Key(s.key("brief-issue-all"))).Shrink(0).Label("异常页全部 ›")
+		ab.Children(func() { ui.Text(c, "异常页全部 ›").FontSize(textXs).TextColor(p.Primary) })
+		if ab.Clicked() {
+			a.cosEnterSection(s, cosSecAlerts)
+		}
+	}, func() {
+		if resp == nil {
+			msg := "当前没有可用的报警样例。"
+			if loading {
+				msg = "正在加载问题单…"
+			} else if errMsg != "" {
+				msg = "问题单暂时读取失败。"
+			}
+			ui.Text(c, msg).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			if errMsg != "" {
+				rb := ui.Button(c.Key(s.key("brief-issue-retry")), "重试").Shrink(0)
+				rb.OnClick(func() { a.cosalertsFetch(s) })
+			}
+			return
+		}
+		// 多给一条（前 4 条规则）：owner 视角下 R1/R2/R11/R10 都能落到具体单，
+		// 其余规则由隐藏提示 + 「异常页全部 ›」兜底。
+		rules, hiddenRules, hiddenHits := cosOMFocusRules(resp.Alerts, 4, 2)
+		if len(rules) == 0 {
+			ui.Text(c, "当前没有需要处理的命中问题单。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			return
+		}
+		ui.Text(c, "按严重度与命中量列出具体订单；点订单看详情与处理步骤。").
+			FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+		for _, r := range rules {
+			a.cosIssueRuleBlock(c, s, p, r)
+		}
+		if hiddenRules > 0 {
+			ui.Text(c, fmt.Sprintf("另有 %d 条规则（共 %d 条命中）未展开，点「异常页全部 ›」查看。", hiddenRules, hiddenHits)).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
 	})
 }
 

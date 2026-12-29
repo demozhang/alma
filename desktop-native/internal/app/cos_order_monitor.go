@@ -910,21 +910,7 @@ func (a *App) cosOMFocus(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOr
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
 		for _, r := range rules {
-			r := r
-			ui.Column(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					cosStatusPill(c, p, cosOMFocusSeverityLabel(r.Severity))
-					ui.Text(c, strings.TrimSpace(r.Rule+" "+cosHumanOrderMonitorText(r.Title))).FontSize(textSm).FontWeight(600).
-						TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-					ui.Text(c, fmt.Sprintf("命中 %d 条", r.Count)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-				})
-				if ow := strings.TrimSpace(cosHumanOperatorLabel(r.Owner)); ow != "" {
-					ui.Text(c, "负责人 "+ow).FontSize(textXs).TextColor(p.MutedForeground)
-				}
-				for _, sm := range r.Samples {
-					a.cosOMFocusSampleRow(c, s, p, r, sm)
-				}
-			})
+			a.cosIssueRuleBlock(c, s, p, r)
 		}
 		if empty {
 			msg := "当前没有命中订单。"
@@ -1041,6 +1027,28 @@ func (a *App) cosOMFocusSampleRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		drawLine()
 		if detail != "" {
 			ui.Text(c, detail).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+		}
+	})
+}
+
+// cosIssueRuleBlock 一条规则的「问题单」块：规则/问题、负责人、怎么处理、具体订单样例。
+// 订单监控「现在最该关注」与今日运营「待处理问题单」共用，保证入口一致。
+func (a *App) cosIssueRuleBlock(c *ui.Context, s *cosPanel, p *theme.Palette, r cosOMFocusRule) {
+	ui.Column(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			cosStatusPill(c, p, cosOMFocusSeverityLabel(r.Severity))
+			ui.Text(c, strings.TrimSpace(r.Rule+" "+cosHumanOrderMonitorText(r.Title))).FontSize(textSm).FontWeight(600).
+				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			ui.Text(c, fmt.Sprintf("命中 %d 条", r.Count)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+		})
+		if ow := strings.TrimSpace(cosHumanOperatorLabel(r.Owner)); ow != "" {
+			ui.Text(c, "负责人 "+ow).FontSize(textXs).TextColor(p.MutedForeground)
+		}
+		if how := strings.TrimSpace(cosHumanOrderMonitorText(r.Summary)); how != "" {
+			ui.Text(c, "怎么处理："+how).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+		}
+		for _, sm := range r.Samples {
+			a.cosOMFocusSampleRow(c, s, p, r, sm)
 		}
 	})
 }

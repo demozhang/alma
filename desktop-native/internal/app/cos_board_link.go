@@ -157,32 +157,37 @@ func (a *App) cosFocusOrderRow(c *ui.Context, s *cosPanel, p *theme.Palette, o c
 	}
 	line := strings.Join(parts, " · ")
 	ref := cosBoardRef{Kind: "order", RefID: o.OrderNo}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(1, 0, 0, 0).Children(func() {
-		ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
-		fb := ui.ButtonBase(c.Key(s.key("mywork-follow-" + o.OrderNo + "-" + o.Rule))).Shrink(0).Label("跟单")
-		fb.Children(func() { ui.Text(c, "跟单").FontSize(textXs).TextColor(p.Primary) })
-		if fb.Clicked() {
-			step := strings.TrimSpace("跟进 " + o.Rule + " " + o.Reason)
-			a.cosFollowStart(s, o.OrderNo, o.Customer, o.Goods, step)
-		}
-		if _, linked := cosBoardSyncGet(ref); linked {
-			a.cosBoardStatusBadge(c, p, ref)
-			ob := ui.ButtonBase(c.Key(s.key("mywork-board-open-" + o.OrderNo + "-" + o.Rule))).Shrink(0).Label("打开看板")
-			ob.Children(func() { ui.Text(c, "打开看板").FontSize(textXs).TextColor(p.MutedForeground) })
-			if ob.Clicked() {
-				a.cosOpenBoardPage()
+	ui.Column(c).FillWidth().Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(1, 0, 0, 0).Children(func() {
+			ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+			fb := ui.ButtonBase(c.Key(s.key("mywork-follow-" + o.OrderNo + "-" + o.Rule))).Shrink(0).Label("跟单")
+			fb.Children(func() { ui.Text(c, "跟单").FontSize(textXs).TextColor(p.Primary) })
+			if fb.Clicked() {
+				step := strings.TrimSpace("跟进 " + o.Rule + " " + o.Reason)
+				a.cosFollowStart(s, o.OrderNo, o.Customer, o.Goods, step)
 			}
-			return
-		}
-		b := ui.ButtonBase(c.Key(s.key("mywork-board-" + o.OrderNo + "-" + o.Rule))).Shrink(0).Label("交看板")
-		b.Children(func() { ui.Text(c, "交看板").FontSize(textXs).TextColor(p.Primary) })
-		if b.Clicked() {
-			detail := line
-			title := "跟进订单 " + o.OrderNo
-			if o.Customer != "" {
-				title += " · " + o.Customer
+			if _, linked := cosBoardSyncGet(ref); linked {
+				a.cosBoardStatusBadge(c, p, ref)
+				ob := ui.ButtonBase(c.Key(s.key("mywork-board-open-" + o.OrderNo + "-" + o.Rule))).Shrink(0).Label("打开看板")
+				ob.Children(func() { ui.Text(c, "打开看板").FontSize(textXs).TextColor(p.MutedForeground) })
+				if ob.Clicked() {
+					a.cosOpenBoardPage()
+				}
+				return
 			}
-			a.cosSendToBoardRef(s, title, detail, "alma://cos/orders", ref, "重点订单")
+			b := ui.ButtonBase(c.Key(s.key("mywork-board-" + o.OrderNo + "-" + o.Rule))).Shrink(0).Label("交看板")
+			b.Children(func() { ui.Text(c, "交看板").FontSize(textXs).TextColor(p.Primary) })
+			if b.Clicked() {
+				detail := line
+				title := "跟进订单 " + o.OrderNo
+				if o.Customer != "" {
+					title += " · " + o.Customer
+				}
+				a.cosSendToBoardRef(s, title, detail, "alma://cos/orders", ref, "重点订单")
+			}
+		})
+		if hint := cosWorkRuleHint(o.Rule); hint != "" {
+			ui.Text(c, "怎么处理："+hint).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 	})
 }
