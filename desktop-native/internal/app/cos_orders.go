@@ -239,8 +239,17 @@ func (a *App) cosordersEnsure(s *cosPanel) {
 
 // ---- 视图 ----
 
-// cosordersContent 订单监控分区：错误空态 / 加载 / hero 两行 + 存量分布 + 任务四卡 + 时长 + caveats。
+// cosordersContent 订单分区入口（2026-12-30 原型 v1「订单中心」）：
+// 主视图 = 新订单中心（左搜索/订单结果，右订单头 + 这单的任务 + 生命周期）；
+// 旧页面（阶段分布 + 今日任务 + 订单列表）原样保留在页内「阶段总览」tab，旧能力不丢。
 func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	a.cosOrderCenterPage(c, s, p)
+}
+
+// cosordersStageContent 旧订单监控分区（现「阶段总览」tab）：
+// 错误空态 / 加载 / hero 两行 + 存量分布 + 任务四卡 + 时长 + caveats + 旧订单列表。
+// 不动内部行为/写入口，只把入口函数改名，防止旧能力被新订单中心替换掉。
+func (a *App) cosordersStageContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosordersSt
 	if st == nil {
 		cosordersSt = &cosordersState{}
@@ -266,7 +275,10 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		// 全新下单入口（创始人 2026-12-28「弹出下单框，确认直接下单，不要再去 web 端」）。
 		a.cosQuickOrderBtn(c, s, p)
 		// 卸货确认（照片→审批）入口：订单分区头部小按钮（创始人「这个最好能操作」）。
-		a.cosUnloadEntryBtn(c, s, p, "unload-entry-orders")
+		// 只读角色不出现写入口（与订单中心同口径）。
+		if s.client == nil || s.client.cosCanOperate() {
+			a.cosUnloadEntryBtn(c, s, p, "unload-entry-orders")
+		}
 	})
 	// 全新下单弹框面板（open 才画）——确认后直接发 #上线·下单。
 	a.cosQuickOrderPanel(c, s, p)
