@@ -140,9 +140,6 @@ func (a *App) cosEntry(c *ui.Context, p *theme.Palette) {
 		}
 	})
 	if b.Clicked() {
-		if cur := a.cvRoute(); cur != cosRoute {
-			cosScopeLastPersonalRoute = cur
-		}
 		a.navigate(cosRoute)
 	}
 }

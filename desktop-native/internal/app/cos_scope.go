@@ -19,8 +19,6 @@ var (
 	cosScopeWorkspaceInk = ui.Hex("#0E7490")
 	cosIScopePersonal    = lucide(`<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`)
 	cosIScopeWorkspace   = lucide(`<path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/>`)
-	// 上一次个人区路由：从个人对话/项目切进工作区后，点「个人」回到原处；空=新对话。
-	cosScopeLastPersonalRoute string
 )
 
 func cosScopeIsWorkspace(a *App) bool {
@@ -63,18 +61,17 @@ func (a *App) cosScopeTab(c *ui.Context, p *theme.Palette, personal, inWS bool) 
 	}
 }
 
-// cosScopeSwitchTo 切换空间：进入工作区记住来源；回个人区恢复上次个人路由（默认新对话）。
+// cosScopeSwitchTo 切换空间：回个人区一律回个人首页（新对话），不恢复上次路由。
 func (a *App) cosScopeSwitchTo(personal bool) {
 	cur := a.cvRoute()
 	if personal {
 		if cur != cosRoute {
 			return
 		}
-		a.navigate(cosScopeLastPersonalRoute)
+		a.navigate("")
 		return
 	}
 	if cur != cosRoute {
-		cosScopeLastPersonalRoute = cur
 		a.navigate(cosRoute)
 	}
 }
