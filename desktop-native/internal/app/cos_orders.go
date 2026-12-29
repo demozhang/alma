@@ -155,13 +155,23 @@ type cosOrdersBoard struct {
 
 // orderLifecycle 拉盛包订单全链路看板；别的租户 404，调用方如实空态。
 func (c *cosClient) orderLifecycle() (*cosOrdersBoard, error) {
+	return c.orderLifecycleDay("")
+}
+
+// orderLifecycleDay 同上，可指定业务日（后端真值：order-lifecycle?day= 参数存在，
+// 校验 YYYY-MM-DD 样式；空 = 后端默认今天）。
+func (c *cosClient) orderLifecycleDay(day string) (*cosOrdersBoard, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
 	if tenant == "" {
 		return nil, fmt.Errorf("未登录")
 	}
-	resp, err := c.do("GET", "/v1/tenants/"+tenant+"/app-plugins/shengbao-waylink/order-lifecycle", nil)
+	path := "/v1/tenants/" + tenant + "/app-plugins/shengbao-waylink/order-lifecycle"
+	if d := strings.TrimSpace(day); d != "" {
+		path += "?day=" + urlQueryEscape(d)
+	}
+	resp, err := c.do("GET", path, nil)
 	if err != nil {
 		return nil, err
 	}

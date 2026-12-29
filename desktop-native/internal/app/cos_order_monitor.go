@@ -15,6 +15,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -83,6 +84,8 @@ type cosOrderMonitorState struct {
 	selLife        *cosOrderLifecycle
 	selLoading     bool
 	selErr         string
+	filters        cosListFilterState // 日期范围 + 关键词（后端 q/date_from/date_to/day 真参数）
+	fetchedSig     string             // 已按此筛选签名拉过（变化→只重拉支持参数的三个区块）
 }
 
 var cosOrderMonitorSt *cosOrderMonitorState
@@ -107,7 +110,22 @@ func (c *cosClient) cosOMBriefFor(tenant string) (*cosOMBrief, error) {
 }
 
 func (c *cosClient) cosOMWorkflowsFor(tenant string) (*cosOMWorkflows, error) {
-	b, err := c.cosTenantGetBytesFor(tenant, "/app-plugins/"+cosOMPlugin+"/workflows?limit=50")
+	return c.cosOMWorkflowsFilteredFor(tenant, "", "", "")
+}
+
+// cosOMWorkflowsFilteredFor 流程 counts/instances（后端真值：workflows 支持 q/date_from/date_to）。
+func (c *cosClient) cosOMWorkflowsFilteredFor(tenant, q, dateFrom, dateTo string) (*cosOMWorkflows, error) {
+	path := "/app-plugins/" + cosOMPlugin + "/workflows?limit=50"
+	if s := strings.TrimSpace(q); s != "" {
+		path += "&q=" + url.QueryEscape(s)
+	}
+	if s := strings.TrimSpace(dateFrom); s != "" {
+		path += "&date_from=" + url.QueryEscape(s)
+	}
+	if s := strings.TrimSpace(dateTo); s != "" {
+		path += "&date_to=" + url.QueryEscape(s)
+	}
+	b, err := c.cosTenantGetBytesFor(tenant, path)
 	if err != nil {
 		return nil, err
 	}
@@ -393,6 +411,68 @@ func cosOMEventLine(ev cosOMEvent) string {
 	return strings.Join(parts, " · ")
 }
 
+// cosOMFilterSig 当前筛选签名（日期+关键词）；无筛选时返回空串（与零值 fetchedSig 一致，
+// 避免未筛选状态误判成「要重拉」）。筛选栏变化后与 fetchedSig 对照触发重拉。
+func cosOMFilterSig(st *cosOrderMonitorState) string {
+	if !st.filters.cosListActive() {
+		return ""
+	}
+	f := &st.filters
+	return strings.TrimSpace(f.Search) + "|" + strings.TrimSpace(f.DateFrom) + "|" + strings.TrimSpace(f.DateTo)
+}
+
+// cosOMFilterFetch 只重拉支持筛选参数的三个区块（全链路看板 day、流程 q/日期、订单列表 q/日期）；
+// 今日结论/报警/审批/动态没有筛选参数，不重拉。
+func (a *App) cosOMFilterFetch(s *cosPanel) {
+	st := cosOrderMonitorGetState()
+	if st.fetching {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if strings.TrimSpace(cur) == "" || st.tenant != cur {
+		return
+	}
+	sig := cosOMFilterSig(st)
+	q := strings.TrimSpace(st.filters.Search)
+	dateFrom, dateTo := "", ""
+	if cosDateIsValid(st.filters.DateFrom) {
+		dateFrom = strings.TrimSpace(st.filters.DateFrom)
+	}
+	if cosDateIsValid(st.filters.DateTo) {
+		dateTo = strings.TrimSpace(st.filters.DateTo)
+	}
+	// 全链路看板只有单日参数：起止同天才传；范围口径留默认今天并如实标注
+	day := ""
+	if dateFrom != "" && dateFrom == dateTo {
+		day = dateFrom
+	}
+	st.fetching = true
+	go func() {
+		board, boerr := s.client.orderLifecycleDay(day)
+		wf, wferr := s.client.cosOMWorkflowsFilteredFor(cur, q, dateFrom, dateTo)
+		prog, prerr := s.client.orderProgressFiltered(100, 0, "", q, dateFrom, dateTo, false)
+		a.cosMutateState(s, func() {
+			st.fetching = false
+			st.fetchedSig = sig
+			st.board, st.boardErr = board, ""
+			if boerr != nil {
+				st.boardErr = boerr.Error()
+				st.board = nil
+			}
+			st.workflows, st.wfErr = wf, ""
+			if wferr != nil {
+				st.wfErr = wferr.Error()
+				st.workflows = nil
+			}
+			st.progress, st.progErr = prog, ""
+			if prerr != nil {
+				st.progErr = prerr.Error()
+				st.progress = nil
+			}
+		})
+	}()
+}
+
 func (a *App) cosOrderMonitorEnsure(s *cosPanel) {
 	st := cosOrderMonitorGetState()
 	cur, _ := s.client.tenantInfo()
@@ -422,11 +502,24 @@ func (a *App) cosOrderMonitorFetch(s *cosPanel) {
 			a.cosMutateState(s, func() { st.fetching, st.loading = false, false })
 			return
 		}
-		board, boerr := s.client.orderLifecycle()
-		wf, wferr := s.client.cosOMWorkflowsFor(cur)
+		sig := cosOMFilterSig(st)
+		q := strings.TrimSpace(st.filters.Search)
+		dateFrom, dateTo := "", ""
+		if cosDateIsValid(st.filters.DateFrom) {
+			dateFrom = strings.TrimSpace(st.filters.DateFrom)
+		}
+		if cosDateIsValid(st.filters.DateTo) {
+			dateTo = strings.TrimSpace(st.filters.DateTo)
+		}
+		day := ""
+		if dateFrom != "" && dateFrom == dateTo {
+			day = dateFrom
+		}
+		board, boerr := s.client.orderLifecycleDay(day)
+		wf, wferr := s.client.cosOMWorkflowsFilteredFor(cur, q, dateFrom, dateTo)
 		apprs, apverr := s.client.pending()
 		alerts, alerr := s.client.cosAlerts()
-		prog, prerr := s.client.orderProgress(100, 0, "", "", false)
+		prog, prerr := s.client.orderProgressFiltered(100, 0, "", q, dateFrom, dateTo, false)
 		events, everr := s.client.cosOMEventsFor(cur, "", 150)
 		wfEv, wfeverr := s.client.cosOMEventsFor(cur, "shengbao_workflow_instance", 15)
 		apEv, apeverr := s.client.cosOMEventsFor(cur, "approval", 10)
@@ -436,6 +529,7 @@ func (a *App) cosOrderMonitorFetch(s *cosPanel) {
 				st.selOrder, st.selLife, st.selErr = "", nil, ""
 			}
 			st.tenant = cur
+			st.fetchedSig = sig
 			st.err = ""
 			st.brief, st.briefErr = brief, ""
 			if berr != nil {
@@ -516,6 +610,10 @@ func (a *App) cosOrderMonitorContent(c *ui.Context, s *cosPanel, p *theme.Palett
 	if !st.fetching && (st.tenant != cur || (st.brief == nil && st.err == "")) {
 		a.cosOrderMonitorFetch(s)
 	}
+	// 筛选签名变化 → 只重拉支持参数的三个区块（今日结论等不重拉）
+	if !st.fetching && st.tenant == cur && cosOMFilterSig(st) != st.fetchedSig {
+		a.cosOMFilterFetch(s)
+	}
 	if st.tenant == cur && st.err != "" && st.brief == nil && st.board == nil {
 		ui.Column(c).Children(func() {
 			cosErrLine(c, p, st.err)
@@ -535,6 +633,19 @@ func (a *App) cosOrderMonitorContent(c *ui.Context, s *cosPanel, p *theme.Palett
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 			ui.Button(c, "刷新").Key(s.key("om-refresh")).Shrink(0).OnClick(func() { a.cosOrderMonitorFetch(s) })
 		})
+		// 筛选条：日期范围 + 关键词（后端 q/日期参数）；今日结论/报警/动态不随筛选变化
+		ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Center).Padding(0, 12, 4, 4).Children(func() {
+			cosDateRangeBar(c, p, s.key("om"), &st.filters, cosDateRangePresets(), nil)
+			cosListSearchInput(c, p, s.key("om"), "搜索", "搜订单 / 客户 / 商品 / 流程对象", &st.filters.Search, nil)
+			cosClearFiltersLink(c, p, s.key("om-clear"), &st.filters, nil)
+		})
+		if st.filters.cosListActive() {
+			note := "筛选对「全链路看板 / 流程 / 订单列表」生效（走后端参数）；今日结论、报警与动态没有筛选参数，仍按今天全量。"
+			if f, t := strings.TrimSpace(st.filters.DateFrom), strings.TrimSpace(st.filters.DateTo); cosDateIsValid(f) && cosDateIsValid(t) && f != t {
+				note += "全链路看板只有单日参数，日期范围时看板仍按今天口径。"
+			}
+			cosLocalFilterNote(c, p, note)
+		}
 		a.cosOMMetrics(c, p, st)
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
