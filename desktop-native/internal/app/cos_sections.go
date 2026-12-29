@@ -778,7 +778,7 @@ func (a *App) cosTopbarTenantMenu(c *ui.Context, s *cosPanel) {
 				picked := t
 				if cosWebMode() && s.client.platform {
 					cosWebWriteCookie(cosAlmaTenantCookie, picked.ID, 28800)
-					cosWebNavigate("/")
+					cosWebNavigate("/?tenant=" + picked.ID)
 					return
 				}
 				a.cosSetTenant(s, picked)

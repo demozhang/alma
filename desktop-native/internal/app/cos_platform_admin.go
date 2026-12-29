@@ -1093,7 +1093,7 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 				ui.Button(c, "进入该租户").Key(s.key("plat-enter-" + t.ID)).Shrink(0).OnClick(func() {
 					if cosWebMode() {
 						cosWebWriteCookie(cosAlmaTenantCookie, t.ID, 28800)
-						cosWebNavigate("/")
+						cosWebNavigate("/?tenant=" + t.ID)
 						return
 					}
 					a.cosSetTenant(s, cosTenant{ID: t.ID, Name: t.Name})
