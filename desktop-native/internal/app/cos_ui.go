@@ -13,12 +13,12 @@ import (
 // cosLoadingLine 加载骨架位（设计基准 §3：不用内容中间的转圈/文本行）：
 // 三条渐变占位条模拟内容轮廓，加载完自然被真内容替换。
 func cosLoadingLine(c *ui.Context, p *theme.Palette) {
-	col := ui.Column(c).FillWidth().Padding(12)
+	col := ui.Column(c).FillWidth().Padding(14)
 	col.Children(func() {
-		for _, w := range []float32{62, 44, 78} {
-			track := ui.Row(c).FillWidth().Height(10).Radius(5).Background(p.Muted).Margin(0, 0, 8, 0)
+		for _, w := range []float32{56, 38, 72, 30} {
+			track := ui.Row(c).FillWidth().Height(10).Radius(6).Background(p.Muted.Alpha(0.55)).Margin(0, 0, 9, 0)
 			track.Children(func() {
-				ui.Box(c).WidthPercent(w).Height(10).Radius(5).Background(p.MutedForeground.Alpha(0.14))
+				ui.Box(c).WidthPercent(w).Height(10).Radius(6).Background(p.MutedForeground.Alpha(0.12))
 			})
 		}
 	})
@@ -27,10 +27,12 @@ func cosLoadingLine(c *ui.Context, p *theme.Palette) {
 // cosEmptyLine 空态行：文案由各分区原样传入（本函数不改字）；
 // Wrap 保底——长文案（学习/决策账空态）不截断。
 func cosEmptyLine(c *ui.Context, p *theme.Palette, text string) {
-	ui.Text(c, text).FontSize(textBody).TextColor(p.MutedForeground).Padding(12).Wrap()
+	ui.Text(c, text).FontSize(textBody).TextColor(p.MutedForeground).Padding(14).Wrap()
 }
 
 // cosErrLine 错误行：错误原文前台色展示（如实示错，不吞原因）。
 func cosErrLine(c *ui.Context, p *theme.Palette, text string) {
-	ui.Text(c, text).FontSize(textBody).TextColor(p.Foreground).Padding(12)
+	ui.Text(c, text).FontSize(textBody).TextColor(p.Destructive).Padding(10, 12).
+		Radius(radiusSm).Background(p.Destructive.Alpha(0.06)).BorderWidth(1, 0, 0, 0).
+		BorderColor(p.Destructive.Alpha(0.45)).Wrap()
 }

@@ -108,13 +108,13 @@ func (a *App) cosMetricStrip(c *ui.Context, p *theme.Palette, metrics []cosMetri
 			var card ui.Element
 			if clickable {
 				card = ui.ButtonBase(c.Key(fmt.Sprintf("cos-metric-%d", i))).MinWidth(150).Grow(1).
-					Padding(10).Radius(radiusMd).Border(1, p.Border).AlignItems(ui.Start)
+					Padding(12).Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).Background(p.Card).AlignItems(ui.Start)
 				if card.Hovered() {
 					card.Background(rowHover(p))
 				}
 			} else {
-				card = ui.Column(c).MinWidth(150).Grow(1).Padding(10).Radius(radiusMd).
-					Border(1, p.Border)
+				card = ui.Column(c).MinWidth(150).Grow(1).Padding(12).Radius(radiusMd).
+					Border(1, p.Border.Alpha(0.85)).Background(p.Card)
 			}
 			card.Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {

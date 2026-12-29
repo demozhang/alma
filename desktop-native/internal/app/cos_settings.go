@@ -152,3 +152,31 @@ func (a *App) cosSettingsBreadcrumb(c *ui.Context, s *cosPanel, p *theme.Palette
 		ui.Text(c, "/ "+label).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
 	})
 }
+
+// cosTopGhostButton 顶栏统一幽灵按钮（刷新/设置/退出）：同高 28、圆角 7、细边框、hover 统一；
+// active=true 为柔和品牌高亮（设置按钮在设置中心/设置成员页时）。
+func cosTopGhostButton(c *ui.Context, key, label string, active bool, icon *ui.SVG, p *theme.Palette, onClick func()) {
+	b := ui.ButtonBase(c.Key(key)).Shrink(0).Height(28).Radius(7).Padding(0, 10).
+		Gap(5).AlignItems(ui.Center).Border(1, p.Border.Alpha(0.7)).Label(label)
+	fg := p.Foreground.Alpha(0.82)
+	bg := ui.Color{}
+	if active {
+		fg = p.Primary
+		bg = p.Primary.Alpha(0.12)
+		b.BorderColor(p.Primary.Alpha(0.35))
+	} else if b.Hovered() {
+		bg = rowHover(p)
+	}
+	if bg != (ui.Color{}) {
+		b.Background(bg)
+	}
+	b.Children(func() {
+		if icon != nil {
+			ui.Icon(c, icon).Size(13.5, 13.5).Shrink(0).TextColor(fg)
+		}
+		ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(fg).MaxLines(1)
+	})
+	if b.Clicked() {
+		onClick()
+	}
+}

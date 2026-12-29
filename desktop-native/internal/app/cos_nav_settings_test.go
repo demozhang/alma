@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -230,5 +231,28 @@ func TestCosSettingsUVDHiddenItemsDisabled(t *testing.T) {
 		if panel.section != before {
 			t.Fatalf("disabled item navigated: section=%q", panel.section)
 		}
+	}
+}
+
+func TestCosSettingsEntryIsTopbarNotSidebar(t *testing.T) {
+	b, err := os.ReadFile("cos_sections.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	if strings.Contains(src, "cosSettingsNavRow") || strings.Contains(src, "cos-nav-settings") {
+		t.Error("sidebar should no longer contain settings row")
+	}
+	for _, want := range []string{`cosTopGhostButton(c, s.key("settings"), "设置", settingsActive, cosSectionIcon(cosSecSettings)`, "settingsActive := s.section == cosSecSettings || cosSettingsContains(s.section)", "s.key(\"refresh\")", "s.key(\"logout\")"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("cos_sections.go missing topbar/token %q", want)
+		}
+	}
+	// 设置按钮顺序：刷新 → 设置 → 退出
+	ri := strings.Index(src, `s.key("refresh")`)
+	si := strings.Index(src, `s.key("settings")`)
+	li := strings.Index(src, `s.key("logout")`)
+	if !(ri >= 0 && si > ri && li > si) {
+		t.Errorf("topbar button order refresh=%d settings=%d logout=%d", ri, si, li)
 	}
 }
