@@ -620,6 +620,23 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				a.cosAskClose()
 			})
 		})
+		if cs := cosCoachGet(); cs.enabled && s.client != nil && cs.tenant == s.client.tenant {
+			coachLine := "教练模式已开启：顶部教练条可点「去这一步」或「问教练」。"
+			switch {
+			case cs.loading:
+				coachLine = "教练模式：正在加载你的课程…"
+			case cs.err != "":
+				coachLine = "教练模式：" + cs.err
+			default:
+				if ti, si, ok := cosCoachPick(cs.tasks, cs.progress); ok {
+					task, step := cs.tasks[ti], cs.tasks[ti].Steps[si]
+					coachLine = "教练模式已开启：" + task.Title + " · 第 " + itoa(si+1) + " 步「" + step.Title + "」。顶部教练条可点「去这一步」或「问教练」。"
+				} else if len(cs.tasks) > 0 {
+					coachLine = "教练模式：当前角色的 P0 课程已完成。"
+				}
+			}
+			ui.Text(c, coachLine).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).Margin(0, 12, 2, 12).Wrap()
+		}
 		if st.err != "" {
 			cosErrLine(c, p, st.err)
 		}

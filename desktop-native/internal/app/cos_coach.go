@@ -207,6 +207,8 @@ func (a *App) cosCoachEnable(s *cosPanel) {
 		tenant:   tenant,
 		progress: map[string]cosCoachTaskProgress{},
 	}
+	// 开关在已展开的抽屉里时，必须立刻重绘加载态；否则要等异步 GET 回来才有反馈。
+	a.cosMutateState(s, func() {})
 	client := s.client
 	go func() {
 		var book cosCoachPlaybook
