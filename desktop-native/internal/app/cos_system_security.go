@@ -12,6 +12,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -79,6 +80,11 @@ type cosSystemState struct {
 	methods    string
 	twoFA      bool
 	ssoReq     bool
+	// 审计筛选（后端真参数 type/actor/from/to/cursor）
+	auditType, auditActor, auditFrom, auditTo string
+	auditCursor                               string // 加载更多用
+	auditMore                                 bool
+	auditSig                                  string
 	// devices
 	devices    []cosSysDevice
 	devErr     string
@@ -135,6 +141,39 @@ func (c *cosClient) cosSysGetJSON(tenant, path string, out any) error {
 		return nil
 	}
 	return json.Unmarshal(b, out)
+}
+
+// cosSysAuditLog 安全审计日志（后端真值：/slack/security/audit-log 支持 type/actor/
+// from/to/cursor；cursor=整数偏移，响应回 next_cursor）。
+type cosSysAuditLogResp struct {
+	Items      []cosSysAuditItem `json:"items"`
+	Count      int               `json:"count"`
+	NextCursor *string           `json:"next_cursor"`
+}
+
+func (c *cosClient) cosSysAuditLogFor(tenant, typeQ, actor, from, to, cursor string) (*cosSysAuditLogResp, error) {
+	qm := url.Values{}
+	if strings.TrimSpace(typeQ) != "" {
+		qm.Set("type", strings.TrimSpace(typeQ))
+	}
+	if strings.TrimSpace(actor) != "" {
+		qm.Set("actor", strings.TrimSpace(actor))
+	}
+	if strings.TrimSpace(from) != "" {
+		qm.Set("from", strings.TrimSpace(from))
+	}
+	if strings.TrimSpace(to) != "" {
+		qm.Set("to", strings.TrimSpace(to))
+	}
+	if strings.TrimSpace(cursor) != "" {
+		qm.Set("cursor", strings.TrimSpace(cursor))
+	}
+	qm.Set("limit", "50")
+	var out cosSysAuditLogResp
+	if err := c.cosSysGetJSON(tenant, "/slack/security/audit-log?"+qm.Encode(), &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 func (c *cosClient) cosSysSend(tenant, method, path string, body map[string]any) error {
@@ -543,15 +582,13 @@ func (a *App) cosSystemLoadTab(s *cosPanel, tab string) {
 			return
 		}
 		st.secBusy = true
+		sig := cosSysAuditSig(st)
 		go func() {
 			var pr struct {
 				Policy map[string]any `json:"policy"`
 			}
 			e1 := s.client.cosSysGetJSON(cur, "/slack/security/policy", &pr)
-			var ar struct {
-				Items []cosSysAuditItem `json:"items"`
-			}
-			e2 := s.client.cosSysGetJSON(cur, "/slack/security/audit-log?limit=50", &ar)
+			ar, e2 := s.client.cosSysAuditLogFor(cur, st.auditType, st.auditActor, st.auditFrom, st.auditTo, "")
 			err := e1
 			if err == nil {
 				err = e2
@@ -559,11 +596,16 @@ func (a *App) cosSystemLoadTab(s *cosPanel, tab string) {
 			a.cosMutateState(s, func() {
 				st.secBusy = false
 				st.secLoaded = true
+				st.auditSig = sig
 				if err != nil {
 					st.secErr = err.Error()
 					return
 				}
 				st.secErr, st.secPolicy, st.secAudit = "", pr.Policy, ar.Items
+				st.auditCursor, st.auditMore = "", false
+				if ar.NextCursor != nil && *ar.NextCursor != "" {
+					st.auditCursor, st.auditMore = *ar.NextCursor, true
+				}
 				if st.ttl == "" {
 					st.ttl = orDash(cosSysStr(pr.Policy, "session_ttl_minutes"))
 					if st.ttl == "—" {
@@ -1023,6 +1065,44 @@ func (a *App) cosSystemContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	})
 }
 
+// cosSysAuditSig 审计筛选签名（类型/操作人/起止）；变化→重拉。
+func cosSysAuditSig(st *cosSystemState) string {
+	return strings.TrimSpace(st.auditType) + "|" + strings.TrimSpace(st.auditActor) +
+		"|" + strings.TrimSpace(st.auditFrom) + "|" + strings.TrimSpace(st.auditTo)
+}
+
+// cosSystemAuditReload 筛选变化后重拉审计日志（安全策略不重拉）。
+func (a *App) cosSystemAuditReload(s *cosPanel) {
+	st := cosSystemGetState()
+	st.secLoaded, st.secAudit, st.auditCursor, st.auditMore = false, nil, "", false
+	a.cosSystemLoadTab(s, "security")
+}
+
+// cosSystemAuditMore 加载更多（cursor 续拉追加）。
+func (a *App) cosSystemAuditMore(s *cosPanel) {
+	st := cosSystemGetState()
+	if st.secBusy || !st.auditMore {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	st.secBusy = true
+	go func() {
+		ar, err := s.client.cosSysAuditLogFor(cur, st.auditType, st.auditActor, st.auditFrom, st.auditTo, st.auditCursor)
+		a.cosMutateState(s, func() {
+			st.secBusy = false
+			if err != nil {
+				st.secErr = err.Error()
+				return
+			}
+			st.secAudit = append(st.secAudit, ar.Items...)
+			st.auditCursor, st.auditMore = "", false
+			if ar.NextCursor != nil && *ar.NextCursor != "" {
+				st.auditCursor, st.auditMore = *ar.NextCursor, true
+			}
+		})
+	}()
+}
+
 func (a *App) cosSystemSecurityTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosSystemState) {
 	if st.secErr != "" {
 		cosHumanErrorBlock(c, p, "sys-sec-err", st.secErr)
@@ -1073,10 +1153,34 @@ func (a *App) cosSystemSecurityTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 		ui.Text(c, fmt.Sprintf("最近审计日志（%d 条）", len(st.secAudit))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1)
 		ui.Button(c, "刷新").Key(s.key("sys-sec-refresh")).Shrink(0).OnClick(func() { st.secLoaded = false })
 	})
-	for i, it := range st.secAudit {
-		if i >= 50 {
-			break
+	// 审计筛选（后端真参数：类型/操作人/起止时间；点应用重拉）
+	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(2, 0, 4, 0).Children(func() {
+		ui.Box(c).Width(120).Shrink(0).Children(func() {
+			ui.TextInput(c.Key(s.key("sys-audit-type")), &st.auditType).Placeholder("类型（如 审批）")
+		})
+		ui.Box(c).Width(120).Shrink(0).Children(func() {
+			ui.TextInput(c.Key(s.key("sys-audit-actor")), &st.auditActor).Placeholder("操作人")
+		})
+		ui.Box(c).Width(128).Shrink(0).Children(func() {
+			ui.TextInput(c.Key(s.key("sys-audit-from")), &st.auditFrom).Placeholder("起 如 2026-12-29")
+		})
+		ui.Box(c).Width(128).Shrink(0).Children(func() {
+			ui.TextInput(c.Key(s.key("sys-audit-to")), &st.auditTo).Placeholder("止 如 2026-12-29")
+		})
+		ui.Button(c, "应用").Key(s.key("sys-audit-apply")).Shrink(0).OnClick(func() { a.cosSystemAuditReload(s) })
+		if cosSysAuditSig(st) != "|||" {
+			cb := ui.ButtonBase(c.Key(s.key("sys-audit-clear"))).Shrink(0).Label("清空筛选")
+			cb.Children(func() { ui.Text(c, "清空筛选").FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+			if cb.Clicked() {
+				st.auditType, st.auditActor, st.auditFrom, st.auditTo = "", "", "", ""
+				a.cosSystemAuditReload(s)
+			}
 		}
+	})
+	if df, dt := strings.TrimSpace(st.auditFrom), strings.TrimSpace(st.auditTo); df != "" && !cosDateIsValid(df) || dt != "" && !cosDateIsValid(dt) {
+		ui.Text(c, "时间样式请照 2026-12-29 填（样式不对不会生效）").FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0)
+	}
+	for _, it := range st.secAudit {
 		parts := []string{cosHumanTimeOrText(it.CreatedAt), cosSysAuditOpLabel(it.Op), "操作人 " + cosSysAuditActorLabel(it.Actor), "对象 " + cosSysAuditEntityLabel(it.Entity)}
 		if id := strings.TrimSpace(it.EntityID); id != "" {
 			parts = append(parts, "编号 "+id)
@@ -1086,6 +1190,20 @@ func (a *App) cosSystemSecurityTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 		}
 		ui.Text(c, "· "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
+	// 加载更多（cursor 续拉）
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+		if st.secBusy {
+			ui.Text(c, "加载中…").FontSize(textXs).TextColor(p.MutedForeground)
+		} else if st.auditMore {
+			mb := ui.ButtonBase(c.Key(s.key("sys-audit-more"))).Shrink(0).Label("加载更多")
+			mb.Children(func() { ui.Text(c, "加载更多").FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+			if mb.Clicked() {
+				a.cosSystemAuditMore(s)
+			}
+		} else if len(st.secAudit) > 0 {
+			ui.Text(c, "已加载全部审计记录").FontSize(textXs).TextColor(p.MutedForeground)
+		}
+	})
 	if len(st.secPolicy) > 0 || len(st.secAudit) > 0 {
 		tech := map[string]any{"policy": st.secPolicy, "audit": st.secAudit}
 		cosHumanTechFold(c, p, "sys-security", cosHumanJSON(tech))
