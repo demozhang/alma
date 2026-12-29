@@ -19,6 +19,7 @@ type cosOrdersDueDetailState struct {
 	gen     int
 	orderNo string
 	sample  cosOrdersTaskSample
+	notes   []string // 规则命中/负责人/原因等上下文（可选；订单监控入口带入）
 	loading bool
 	err     string
 	lc      *cosOrderLifecycle
@@ -40,12 +41,18 @@ func cosOrdersTaskOverdueClickable(s cosOrdersTaskSample) bool {
 }
 
 func (a *App) cosOrdersDueDetailOpen(s *cosPanel, x cosOrdersTaskSample) {
+	a.cosOrdersDueDetailOpenNotes(s, x, nil)
+}
+
+// cosOrdersDueDetailOpenNotes 打开详情并附带上下文说明（规则/负责人/原因）。
+func (a *App) cosOrdersDueDetailOpenNotes(s *cosPanel, x cosOrdersTaskSample, notes []string) {
 	st := cosOrdersDueDetail()
 	st.gen++
 	gen := st.gen
 	st.open = true
 	st.orderNo = strings.TrimSpace(x.OrderNo)
 	st.sample = x
+	st.notes = append([]string(nil), notes...)
 	st.loading = true
 	st.err = ""
 	st.lc = nil
@@ -82,6 +89,7 @@ func (a *App) cosOrdersDueDetailClose() {
 	st.lc = nil
 	st.sample = cosOrdersTaskSample{}
 	st.orderNo = ""
+	st.notes = nil
 }
 
 func (a *App) cosOrdersDueDetailReload(s *cosPanel) {
@@ -89,7 +97,7 @@ func (a *App) cosOrdersDueDetailReload(s *cosPanel) {
 	if !st.open {
 		return
 	}
-	a.cosOrdersDueDetailOpen(s, st.sample)
+	a.cosOrdersDueDetailOpenNotes(s, st.sample, st.notes)
 }
 
 // cosOrdersDueDetailOverlay 只读详情弹层。背景点击或 Esc 关闭；关闭按钮同样可用。
@@ -121,21 +129,31 @@ func (a *App) cosOrdersDueDetailOverlay(c *ui.Context, s *cosPanel, p *theme.Pal
 					}
 				})
 				x := st.sample
-				who := orDash(x.Customer)
+				who := strings.TrimSpace(x.Customer)
 				if g := strings.TrimSpace(x.Goods); g != "" {
-					who += " · " + g
+					if who != "" {
+						who += " · "
+					}
+					who += g
 				}
 				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-					if strings.TrimSpace(x.Customer) != "" || strings.TrimSpace(x.Goods) != "" {
+					if who != "" {
 						ui.Text(c, who).FontSize(textSm).TextColor(p.Foreground).MaxLines(2).Wrap()
 					}
 					if lb := strings.TrimSpace(x.StatusLabel); lb != "" {
 						g2Badge(c, lb, p.MutedForeground, ui.Color{}, p.Border)
 					}
-					if due := cosOrdersTaskDueText(x); due != "" {
+					// 只在到期状态明确时显示红徽标；报警样例没有到期口径，不显示「业务日 —」。
+					if strings.TrimSpace(x.DueState) != "" {
+						due := cosOrdersTaskDueText(x)
 						g2Badge(c, due, p.Destructive, ui.Color{}, p.Border)
 					}
 				})
+				for _, note := range st.notes {
+					if note = strings.TrimSpace(note); note != "" {
+						ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+					}
+				}
 				ui.Column(c).FillWidth().Margin(6, 0, 0, 0).Children(func() {
 					switch {
 					case st.loading:
