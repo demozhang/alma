@@ -83,7 +83,7 @@ func TestCosWorkflowsHelpers(t *testing.T) {
 	if got := cosWorkflowLabel(map[string]any{}, 2); !strings.Contains(got, "#3") {
 		t.Errorf("label idx=%q", got)
 	}
-	if line := cosWorkflowSummaryLine(items[0]); !strings.Contains(line, "steps=1") {
+	if line := cosWorkflowSummaryLine(items[0]); !strings.Contains(line, "步骤 1 个") || strings.Contains(line, "steps=") {
 		t.Errorf("summary=%q", line)
 	}
 	if tmpl := cosWorkflowBlankTemplate(); tmpl["id"] != "wf-new" {
@@ -91,7 +91,7 @@ func TestCosWorkflowsHelpers(t *testing.T) {
 	}
 	metas := cosWorkflowMetaLines(map[string]any{"description": "说明", "trigger": "daily", "enabled": true, "validation": map[string]any{"ok": true}, "nodes": []any{1, 2}})
 	joined := strings.Join(metas, "|")
-	if !strings.Contains(joined, "描述=说明") || !strings.Contains(joined, "trigger=daily") || !strings.Contains(joined, "enabled=true") || !strings.Contains(joined, "nodes=2") {
+	if !strings.Contains(joined, "描述：说明") || !strings.Contains(joined, "触发方式：每日") || !strings.Contains(joined, "是否启用：是") || !strings.Contains(joined, "节点数量：2") || strings.Contains(joined, "trigger=") || strings.Contains(joined, "enabled=") {
 		t.Errorf("metas=%q", joined)
 	}
 	if len(cosWorkflowMetaLines(map[string]any{"id": "wf"})) != 0 {

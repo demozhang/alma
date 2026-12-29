@@ -50,8 +50,8 @@ func TestCosApprovalFactsSwapAndOther(t *testing.T) {
 	other := cosApproval{Action: "x.y", Payload: map[string]any{
 		"summary": map[string]any{"note": "客户改期", "n": float64(3)},
 	}}
-	if got := cosApprovalFacts(other); !strings.Contains(got, "note=客户改期") {
-		t.Fatalf("其它 action 应给 summary 字符串值：%q", got)
+	if got := cosApprovalFacts(other); !strings.Contains(got, "备注：客户改期") || strings.Contains(got, "note=") {
+		t.Fatalf("其它 action 应给中文标签的 summary 字符串值：%q", got)
 	}
 	if got := cosApprovalFacts(cosApproval{Action: "x.y"}); got != "" {
 		t.Fatalf("没 payload 应空：%q", got)

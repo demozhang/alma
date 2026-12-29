@@ -134,7 +134,7 @@ func TestCosApprovalBackfillAlignAndUnknown(t *testing.T) {
 		t.Fatalf("backfill 无 risk，got %q", bf.risk())
 	}
 	bfFacts := cosJoin(bf.facts())
-	for _, want := range []string{"未计费/无价跳过 1 条", "本批范围 2 个 task_no"} {
+	for _, want := range []string{"未计费/无价跳过 1 条", "本批范围 2 个任务编号"} {
 		if !strings.Contains(bfFacts, want) {
 			t.Fatalf("backfill facts %q missing %q", bfFacts, want)
 		}
@@ -152,7 +152,7 @@ func TestCosApprovalBackfillAlignAndUnknown(t *testing.T) {
 			t.Fatalf("align title %q missing %q", al.title(), want)
 		}
 	}
-	if f := cosJoin(al.facts()); !strings.Contains(f, "金额 1 条") || !strings.Contains(f, "本批范围 3 个 task_no") {
+	if f := cosJoin(al.facts()); !strings.Contains(f, "金额 1 条") || !strings.Contains(f, "本批范围 3 个任务编号") {
 		t.Fatalf("align facts %q", f)
 	}
 	unk := cosTestApproval(t, "APV-U", "custom.action", `{}`, "")

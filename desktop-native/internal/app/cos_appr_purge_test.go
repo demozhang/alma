@@ -44,7 +44,7 @@ func TestCosPurgeDescribeTitleAndFacts(t *testing.T) {
 		t.Fatal("purge 标题不该掉兜底/原始 action")
 	}
 	facts := cosApprovalFacts(ap)
-	for _, want := range []string{"30 条", "订单快照 order", "清理候选", "申请人 盛包（shengbao@cos.local · 所有者）", "理由 创始人"} {
+	for _, want := range []string{"30 条", "订单快照（清理候选）", "申请人 盛包（shengbao@cos.local · 所有者）", "理由 创始人"} {
 		if !strings.Contains(facts, want) {
 			t.Fatalf("facts 缺 %q：%s", want, facts)
 		}

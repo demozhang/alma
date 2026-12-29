@@ -40,10 +40,10 @@ func TestCosRoleDisplayPrefersCustomRoleLabel(t *testing.T) {
 	if got := (&cosClient{role: "ops", roleLabel: "财务经理"}).cosRoleDisplay(); got != "财务经理" {
 		t.Fatalf("自定义角色名应优先显示：%q", got)
 	}
-	if got := (&cosClient{role: "ops"}).cosRoleDisplay(); got != "ops" {
+	if got := (&cosClient{role: "ops"}).cosRoleDisplay(); got != "运营" {
 		t.Fatalf("没有 role_label 时回落基础角色：%q", got)
 	}
-	if got := (&cosClient{role: "owner", roleLabel: "所有者", platform: true}).cosRoleDisplay(); got != "平台管理员·owner" {
+	if got := (&cosClient{role: "owner", roleLabel: "所有者", platform: true}).cosRoleDisplay(); got != "平台管理员（所有者）" {
 		t.Fatalf("平台管理员保留平台标签：%q", got)
 	}
 }

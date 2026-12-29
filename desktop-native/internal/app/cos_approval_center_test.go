@@ -70,7 +70,7 @@ func TestCosApprovalPolicyDataForDecodesFullSettings(t *testing.T) {
 	if got := cosApprovalMemberLabel(cfg.Members, "USR-GONE"); got != "USR-GONE" {
 		t.Errorf("unknown member = %q", got)
 	}
-	if got := cosApprovalRoleLabel(cfg.Roles, "custom"); got != "custom" {
+	if got := cosApprovalRoleLabel(cfg.Roles, "custom"); got != "未知角色" {
 		t.Errorf("unknown role = %q", got)
 	}
 }
@@ -121,7 +121,7 @@ func TestCosApprovalPolicyFormatters(t *testing.T) {
 	if got := cosApprovalExecutionText(cosApprovalPolicyAction{ExecutionLabel: "批准后回读"}); got != "批准后回读" {
 		t.Errorf("execution label = %q", got)
 	}
-	if got := cosApprovalExecutionText(cosApprovalPolicyAction{ExecutionMode: "manual_receipt"}); got != "manual_receipt" {
+	if got := cosApprovalExecutionText(cosApprovalPolicyAction{ExecutionMode: "manual_receipt"}); got != "批准后只记人工执行回执" {
 		t.Errorf("execution mode = %q", got)
 	}
 	if got := cosApprovalExecutionText(cosApprovalPolicyAction{}); got != "—" {
@@ -138,7 +138,7 @@ func TestCosApprovalPolicyFormatters(t *testing.T) {
 			ApproverUserIDs: []string{"U1", "U2"},
 		},
 	}
-	if got := cosApprovalDefaultApproversText(cfg); got != "角色：运营、missing_role · 指定成员：张三、U2" {
+	if got := cosApprovalDefaultApproversText(cfg); got != "角色：运营、未知角色 · 指定成员：张三、U2" {
 		t.Errorf("fallback approvers = %q", got)
 	}
 }
