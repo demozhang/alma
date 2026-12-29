@@ -914,6 +914,13 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 			ui.Button(c.Key(s.key("rh-refresh")), "刷新").Shrink(0).OnClick(func() { a.cosRoleHomeRefresh(s) })
 		})
+		// 财务日报短卡（原型 v1）：仅财务岗；有结构化 digest 提及时出现，完整底稿走抽屉。
+		// 数据来自 /slack/mentions（后端只 @ R2 负责人；无 digest 时本组件不占位）。
+		if cosRoleProfileOf(s) == cosProfileFinance {
+			ui.Column(c).FillWidth().Shrink(0).Padding(0, 12, 0, 0).Children(func() {
+				a.cosFinanceDigestStrip(c, s, p)
+			})
+		}
 		if strings.TrimSpace(s.err) != "" {
 			ui.Column(c).FillWidth().Shrink(0).Padding(0, 12, 0, 12).Children(func() {
 				cosHumanErrorBlock(c, p, "rh-act-err", "审批："+s.err)
