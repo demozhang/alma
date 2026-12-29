@@ -33,7 +33,7 @@ type cosPalItem struct {
 
 // cosPaletteItems 命令集（本地动作；搜索词大小写不敏感子串）。
 func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
-	return []cosPalItem{
+	items := []cosPalItem{
 		{"wb", "工作台", func() { a.cosEnterSection(s, cosSecWorkbench) }},
 		{"mywork", "今日工作（角色进展/明日计划/重点订单）", func() { a.cosEnterSection(s, cosSecWork) }},
 		{"follow", "跟单工作台（跟单记录/客户聚合）", func() { a.cosEnterSection(s, cosSecFollow) }},
@@ -97,6 +97,11 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		}},
 		{"logout", "退出登录", func() { a.cosLogout(s) }},
 	}
+	// 平台管理入口仅平台管理员可见（条件追加，不改变既有键/顺序）。
+	if s != nil && s.client != nil && s.client.platform {
+		items = append(items, cosPalItem{"platform-admin", "平台管理（租户列表 / 新建租户 / 平台治理）", func() { a.cosEnterSection(s, cosSecPlatformAdmin) }})
+	}
+	return items
 }
 
 // cosPalFilter 过滤（纯函数，测试靶）。

@@ -336,6 +336,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					switch s.section {
 					case cosSecSettings:
 						a.cosSettingsContent(c, s, p)
+					case cosSecPlatformAdmin:
+						a.cosPlatformAdminContent(c, s, p)
 					case cosSecWork:
 						a.cosMyWorkContent(c, s, p)
 					case cosSecFollow:
@@ -507,6 +509,10 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 		{sec: cosSecReconcile, label: "对账", group: cosNavGroupVehicle},
 		{sec: cosSecBilling, label: "计费", group: cosNavGroupVehicle},
 		{sec: cosSecVehicleOps, label: "线路车效", group: cosNavGroupVehicle},
+	}
+	// 平台管理入口仅平台管理员可见（租户账号看不到、也进不去）。
+	if s != nil && s.client != nil && s.client.platform {
+		top = append(top, cosNavEntry{sec: cosSecPlatformAdmin, label: "平台管理"})
 	}
 	return append(append(top, ops...), veh...)
 }
@@ -898,6 +904,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		// 我的 2FA：内容首帧加载
 	case cosSecSettings:
 		// 设置中心纯前端无网络请求
+	case cosSecPlatformAdmin:
+		a.cosPlatformAdminEnsure(s)
 	case cosSecVehicles:
 		a.cosvehiclesEnsure(s)
 	case cosSecReconcile:
@@ -1019,6 +1027,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		// 我的 2FA：内容首帧加载
 	case cosSecSettings:
 		// 设置中心纯前端无网络请求
+	case cosSecPlatformAdmin:
+		a.cosPlatformAdminRefresh(s)
 	case cosSecVehicles:
 		a.cosvehiclesFetch(s)
 	case cosSecReconcile:
@@ -2211,6 +2221,7 @@ func cosClearSections(s *cosPanel) {
 	cosGroupSwapSt = nil
 	cosReconOpsSt = nil
 	cosSystemSt = nil
+	cosPlatformAdminSt = nil
 	cosSysExtraSt = nil
 	cosSsoGroupsSt = nil
 	cosNavGroupOpen = map[string]bool{}
