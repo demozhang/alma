@@ -99,20 +99,35 @@ func (a *App) cosSettingsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Text(c, "规则、数据源、系统与团队管理").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 12, 8, 6).Wrap()
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
+				curT, _ := s.client.tenantInfo()
 				for _, g := range cosSettingsGroups() {
 					ui.Text(c, g.Title).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).Margin(8, 0, 4, 0)
 					for _, it := range g.Items {
 						sec := it.Sec
-						ui.ButtonBase(c.Key(s.key("settings-item-"+sec))).FillWidth().Shrink(0).
+						hidden := cosNavEntryHidden(curT, sec)
+						// 可用与不可用卡片采用同一结构（图标+两行文案+右侧提示），保证高度稳定。
+						b := ui.ButtonBase(c.Key(s.key("settings-item-"+sec))).FillWidth().Shrink(0).
 							Padding(8, 10).Margin(0, 0, 5, 0).Radius(radiusSm).Border(1, p.Border).
-							AlignItems(ui.Center).Gap(8).Children(func() {
-							ui.Icon(c, cosSectionIcon(sec)).Size(15, 15).Shrink(0).TextColor(p.Foreground.Alpha(0.8))
+							AlignItems(ui.Center).Gap(8)
+						labelColor, descColor, iconColor := p.Foreground, p.MutedForeground, p.Foreground.Alpha(0.8)
+						if hidden {
+							labelColor, descColor, iconColor = p.MutedForeground.Alpha(0.55), p.MutedForeground.Alpha(0.45), p.MutedForeground.Alpha(0.45)
+						}
+						b.Children(func() {
+							ui.Icon(c, cosSectionIcon(sec)).Size(15, 15).Shrink(0).TextColor(iconColor)
 							ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-								ui.Text(c, it.Label).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
-								ui.Text(c, it.Desc).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+								ui.Text(c, it.Label).FontSize(textXs).FontWeight(600).TextColor(labelColor).MaxLines(1)
+								ui.Text(c, it.Desc).FontSize(textXs).TextColor(descColor).MaxLines(1).Ellipsis("…")
 							})
-							ui.Text(c, "›").FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
-						}).OnClick(func() { a.cosEnterSection(s, sec) })
+							if hidden {
+								ui.Text(c, "不可用").FontSize(textXs).TextColor(p.MutedForeground.Alpha(0.55)).Shrink(0).MaxLines(1)
+							} else {
+								ui.Text(c, "›").FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
+							}
+						})
+						if !hidden {
+							b.OnClick(func() { a.cosEnterSection(s, sec) })
+						}
 					}
 				}
 			})

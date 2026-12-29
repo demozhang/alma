@@ -652,7 +652,6 @@ func (a *App) cosNavBottomRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	if almaOpen {
 		// 融合 Alma 原生能力：机器人线程 + 协作房间，直接在 COS 侧栏可达。
-		ui.Text(c, "小诺助理").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 4, 4, 4)
 		a.cosAlmaLinkRow(c, s, p, "ask", "COS 助手", "打开本分区 COS 助手对话（小诺线程）", cosIAsk, func() {
 			a.cosOpenCurrentAskInAlma(s)
 		})

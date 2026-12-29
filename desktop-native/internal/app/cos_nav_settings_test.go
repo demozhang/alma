@@ -181,3 +181,54 @@ func TestCosSettingsClickNavigates(t *testing.T) {
 		t.Fatalf("section after click = %q, want %q", panel.section, cosSecRules)
 	}
 }
+
+func TestCosSettingsUVDHiddenItemsDisabled(t *testing.T) {
+	cosAvailMu.Lock()
+	old := cosAvailByTenant["TEN-SETTINGS-UVD"]
+	cosAvailByTenant["TEN-SETTINGS-UVD"] = &cosAvailEntry{hidden: map[string]bool{
+		cosSecBrief: true, cosSecRules: true, cosSecApprovalCenter: true, cosSecOnboarding: true,
+		cosSecWorkflows: true, cosSecAutomations: true, cosSecNotices: true,
+		cosSecSources: true, cosSecConnectors: true, cosSecCapabilities: true, cosSecPluginTools: true,
+		cosSecApps: true, cosSecConfigCenter: true, cosSecSystem: true, cosSecSysExtra: true,
+		cosSecSsoGroups: true, cosSecOpsIntel: true, cosSecMembers: true, cosSecMy2FA: true,
+		cosSecKPI: true, cosSecOrderMonitor: true, cosSecFollow: true, cosSecBoard: true,
+		cosSecOrders: true, cosSecAlerts: true,
+	}}
+	cosAvailMu.Unlock()
+	defer func() {
+		cosAvailMu.Lock()
+		if old == nil {
+			delete(cosAvailByTenant, "TEN-SETTINGS-UVD")
+		} else {
+			cosAvailByTenant["TEN-SETTINGS-UVD"] = old
+		}
+		cosAvailMu.Unlock()
+	}()
+	a := &App{}
+	panel := &cosPanel{client: &cosClient{tenant: "TEN-SETTINGS-UVD", role: "owner"}}
+	panel.section = cosSecSettings
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(900).Children(func() { a.cosSettingsContent(c, panel, themeLightForTest()) })
+	}, 920, 1400)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "不可用") {
+		t.Fatalf("uvd settings should show 不可用: %q", texts)
+	}
+	// 18 项仍全展示
+	for _, g := range cosSettingsGroups() {
+		for _, it := range g.Items {
+			if !strings.Contains(texts, it.Label) {
+				t.Errorf("uvd settings missing item %q", it.Label)
+			}
+		}
+	}
+	// 隐藏项点击不导航（业务规则在 uvd 为「盛包专属」不可用）
+	before := panel.section
+	if err := tt.Click("业务规则"); err == nil {
+		tt.Frame()
+		if panel.section != before {
+			t.Fatalf("disabled item navigated: section=%q", panel.section)
+		}
+	}
+}
