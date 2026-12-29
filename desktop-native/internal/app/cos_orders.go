@@ -397,6 +397,7 @@ func (a *App) cosordersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
 		})
 	})
+	a.cosOrdersDueDetailOverlay(c, s, p)
 }
 
 func (a *App) cosOrdersCard(c *ui.Context, p *theme.Palette, children func()) ui.Element {
@@ -473,8 +474,21 @@ func (a *App) cosOrdersTaskBlock(c *ui.Context, s *cosPanel, p *theme.Palette, t
 			if lb := strings.TrimSpace(x.StatusLabel); lb != "" {
 				ei(lb, p.MutedForeground)
 			}
-			ui.Text(c, cosOrdersTaskDueText(x)).FontSize(textXs).
-				TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			due := cosOrdersTaskDueText(x)
+			if cosOrdersTaskOverdueClickable(x) {
+				db := ui.ButtonBase(c.Key(s.key("task-due-" + t.Key + "-" + x.OrderNo))).Shrink(0).
+					Label(due + " ›")
+				db.Children(func() {
+					ui.Text(c, due).FontSize(textXs).TextColor(p.Destructive).MaxLines(1)
+					ui.Text(c, " ›").FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
+				})
+				if db.Clicked() {
+					a.cosOrdersDueDetailOpen(s, x)
+				}
+			} else {
+				ui.Text(c, due).FontSize(textXs).
+					TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			}
 		})
 	}
 }
