@@ -262,9 +262,11 @@ func (a *App) cosIATasksContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	cosIASyncTenant(st, s)
 	cosIAPageHead(c, p, "全部任务",
 		"一条任务 = 一个订单 × 一个问题。按规则、状态、负责人筛选到具体单；规则口径只查阅，步骤与日志折叠在任务详情。")
-	cosIATabBar(c, s, p, "ia-alltasks", st.tasksTab, []cosIATab{
-		{"tasks", "任务"}, {"rules", "按规则"}, {"follow", "跟单"},
-	}, func(id string) { st.tasksTab = id })
+	canOperate := s != nil && s.client != nil && s.client.cosCanOperate()
+	if st.tasksTab == "follow" && !canOperate {
+		st.tasksTab = "tasks"
+	}
+	cosIATabBar(c, s, p, "ia-alltasks", st.tasksTab, cosIATaskTabs(canOperate), func(id string) { st.tasksTab = id })
 	switch st.tasksTab {
 	case "rules":
 		a.cosalertsContent(c, s, p)
@@ -273,6 +275,16 @@ func (a *App) cosIATasksContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	default:
 		a.cosboardContent(c, s, p)
 	}
+}
+
+// cosIATaskTabs 全部任务的页签：跟单页当前仍带写入口（新建/编辑/保存），只对有操作权限的
+// 角色出现；只读角色不展示不可用的写页签。
+func cosIATaskTabs(canOperate bool) []cosIATab {
+	tabs := []cosIATab{{"tasks", "任务"}, {"rules", "按规则"}}
+	if canOperate {
+		tabs = append(tabs, cosIATab{"follow", "跟单"})
+	}
+	return tabs
 }
 
 // ---- 总览（原 今日运营 / 订单监控 / 今日工作）----
@@ -307,7 +319,7 @@ func (a *App) cosIAAnalysisContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 	st := cosIAGetState()
 	cosIASyncTenant(st, s)
 	cosIAPageHead(c, p, "分析",
-		"运营 KPI、工作账本、学习闭环、决策账、专有智能账统一归入分析；KPI 从规则下钻到具体任务。")
+		"运营 KPI、工作账本、学习闭环、决策账、专有智能账统一归入分析；KPI 页可跳「全部任务 · 按规则」查看。")
 	cosIATabBar(c, s, p, "ia-analysis", st.analysisTab, []cosIATab{
 		{"kpi", "运营 KPI"}, {"work-ledger", "工作账本"}, {"learning", "学习闭环"},
 		{"decision", "决策账"}, {"proprietary", "专有智能账"},

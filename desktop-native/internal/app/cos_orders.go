@@ -524,6 +524,10 @@ func cosQuickOrder() *cosQuickOrderState {
 }
 
 func (a *App) cosQuickOrderBtn(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	// 只读角色（viewer/guest/sales）不显示下单入口，避免出现可点但必然 403 的写按钮。
+	if s == nil || s.client == nil || !s.client.cosCanOperate() {
+		return
+	}
 	q := cosQuickOrder()
 	lbl := "＋ 下单"
 	if q.open {

@@ -80,6 +80,7 @@ type cosRoleHomeState struct {
 	dirty     bool              // 置位后下次 ensure 重拉（去处理离开本页时置位，回来能看到最新状态）
 	advBusy   map[string]bool   // 推进中的流程实例 id
 	advErr    map[string]string // 推进失败的流程实例 id → 错误
+	decBusy   map[string]bool   // 审批处理中（批准/驳回防重复提交）
 	// 上一轮成功拉到的报警快照（「已不命中」对比基线；换租户/账号清空，拉取失败保留旧基线不误报）。
 	prevAlerts []cosAlertRule
 	// 任务详情：选中的卡（"flow:<id>" / "ap:<id>" / "r5"）+ 团队 tab。
@@ -100,6 +101,7 @@ func cosRoleHomeGet() *cosRoleHomeState {
 	if cosRoleHomeSt == nil {
 		cosRoleHomeSt = &cosRoleHomeState{
 			advBusy: map[string]bool{}, advErr: map[string]string{},
+			decBusy:    map[string]bool{},
 			sessionLog: map[string][]cosRoleHomeSessionEntry{},
 		}
 	}
@@ -134,7 +136,13 @@ func (a *App) cosRoleHomeEnsure(s *cosPanel) {
 		return
 	}
 	if st.sig != sig {
-		st.prevAlerts = nil // 换租户/换账号：报警「已不命中」基线重来
+		// 换租户/换账号：报警基线、R5 本页记忆、会话时间线与选中态全部重来，避免上一账号的痕迹。
+		st.prevAlerts = nil
+		st.sessionLog = map[string][]cosRoleHomeSessionEntry{}
+		st.r5Notified, st.r5NotifiedAt, st.r5Busy, st.r5Err = false, time.Time{}, false, ""
+		st.selected, st.teamTab = "", ""
+		st.advBusy, st.advErr = map[string]bool{}, map[string]string{}
+		st.decBusy = map[string]bool{}
 	}
 	st.loading, st.err, st.sig, st.dirty = true, "", sig, false
 	st.apprErr, st.alertsErr, st.flowsErr = "", "", ""
@@ -1231,18 +1239,49 @@ func cosRoleHomeApprovalSubjectOrDash(ap cosApproval) string {
 	return "未关联单号"
 }
 
-// cosRoleHomeDecide 批准/驳回：复用 cosDecide；成功后追加会话记录并重拉本页。
+// cosRoleHomeDecide 批准/驳回：校验权限 + 防重复提交；只有成功后才追加会话记录并重拉本页，
+// 失败只在页面报错，不写「已批准/已驳回」假记录。
 func (a *App) cosRoleHomeDecide(s *cosPanel, id string, approve bool) {
 	st := cosRoleHomeGet()
+	if s == nil || s.client == nil {
+		return
+	}
+	if !s.client.cosCanDecide() {
+		a.cosMutateState(s, func() {
+			s.note = "当前账号角色不能审批——审批需 owner 或被审批分工点名的运营账号"
+		})
+		return
+	}
+	if st.decBusy == nil {
+		st.decBusy = map[string]bool{}
+	}
+	if st.decBusy[id] {
+		return
+	}
+	st.decBusy[id] = true
 	verb := map[bool]string{true: "批准", false: "驳回"}[approve]
-	cosRoleHomeLog(st, "ap:"+id, "你", verb+"了该审批（"+"ap:"+id+"）")
-	a.cosDecide(s, id, approve)
-	time.AfterFunc(1200*time.Millisecond, func() {
-		if cur, _ := s.client.tenantInfo(); cur == "" {
-			return
-		}
-		a.cosRoleHomeRefresh(s)
-	})
+	s.note = verb + "中…"
+	reason := cosApprReasonText(id)
+	if reason == "" {
+		reason = s.origin + verb
+	} else {
+		cosapprUI().lastReason = reason
+	}
+	client := s.client
+	go func() {
+		err := client.decide(id, approve, reason)
+		a.cosMutateState(s, func() {
+			st.decBusy[id] = false
+			if err != nil {
+				s.note = err.Error()
+				s.err = err.Error()
+				return
+			}
+			cosRoleHomeLog(st, "ap:"+id, "你", verb+"了该审批")
+			s.note = "已" + verb
+			a.cosRoleHomeRefresh(s)
+		})
+	}()
 }
 
 // cosRoleHomeR5Card R5 数据质量卡（创始人口径）：平台无补录口，补名在源端 WayLink 由
@@ -1327,10 +1366,7 @@ func (a *App) cosRoleHomeR5Notify(s *cosPanel, r cosAlertRule) {
 		return
 	}
 	st.r5Busy, st.r5Err = true, ""
-	text := "已核对客户归属并通知盛包数据运维：缺客户名订单请在源端 WayLink 补名（平台无补录口）"
-	if no := cosRoleHomeR5FirstOrder(r); no != "" {
-		text += "，首单 " + no
-	}
+	text := cosRoleHomeR5NotifyText(r)
 	client := s.client
 	go func() {
 		err := client.cosBoardPostMessage("orders", text)
@@ -1345,6 +1381,16 @@ func (a *App) cosRoleHomeR5Notify(s *cosPanel, r cosAlertRule) {
 			s.note = "已登记核对并通知 IT，等源端补名回读"
 		})
 	}()
+}
+
+// cosRoleHomeR5NotifyText R5「已核对并通知 IT」的真实频道消息文本。
+// 必须带 "@盛包数据运维"：后端 mention 识别靠 "@display_name"，不带 @ 不会进对方提及/通知。
+func cosRoleHomeR5NotifyText(r cosAlertRule) string {
+	text := "@盛包数据运维 已核对客户归属，请补客户名：缺客户名订单请在源端 WayLink 补名（平台无补录口）"
+	if no := cosRoleHomeR5FirstOrder(r); no != "" {
+		text += "，首单 " + no
+	}
+	return text
 }
 
 // cosRoleHomeR5WaitingCard R5 已通知后落 ② 栏：等盛包数据运维在源端 WayLink 补名。
