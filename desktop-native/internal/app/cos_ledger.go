@@ -278,10 +278,17 @@ func cosledgerAssetTotal(row cosLedgerInventoryRow) int {
 func cosledgerInventoryLine(row cosLedgerInventoryRow) string {
 	var live, zero []string
 	for _, a := range row.Assets {
+		lbl := strings.TrimSpace(a.Label)
+		if lbl == "" {
+			lbl = cosHumanKeyLabelOrTerm(a.Key)
+		}
+		if lbl == "" {
+			lbl = "其他资产"
+		}
 		if a.Count > 0 {
-			live = append(live, fmt.Sprintf("%s %d", a.Key, a.Count))
+			live = append(live, fmt.Sprintf("%s %d", lbl, a.Count))
 		} else {
-			zero = append(zero, a.Key+" 0")
+			zero = append(zero, lbl+" 0")
 		}
 	}
 	line := strings.Join(live, " · ")
@@ -308,7 +315,7 @@ func cosledgerClosureLine(dc cosLedgerDecisionCases) string {
 // cosledgerWritebackLine 是结果回写行：一条都没回写就说「未接入，null 不编造」。
 func cosledgerWritebackLine(wb cosLedgerWriteback, total int) string {
 	if wb.DecisionsWithAny == 0 {
-		return fmt.Sprintf("结果回写 0/%d（未接入，null 不编造：成本 0 · 完成时长 0 · 质量 0）", total)
+		return fmt.Sprintf("结果回写 0/%d（未接入，未回写项留空不编造：成本 0 · 完成时长 0 · 质量 0）", total)
 	}
 	return fmt.Sprintf("结果回写 %d/%d（成本 %d · 完成时长 %d · 质量 %d）",
 		wb.DecisionsWithAny, total, wb.WithCostCents, wb.WithDurationSecs, wb.WithQuality)
@@ -325,32 +332,96 @@ func cosledgerElementLine(el cosLedgerElement, low bool) (string, bool) {
 	return l, isLow || low
 }
 
-// cosledgerCaseLine 是一条决策案例的摘要行：完整率 + missing[] 原样。
+// cosledgerCaseLine 是一条决策案例的中文摘要行：动作中文名 + 状态 + 留痕完整度 + 缺项。
 func cosledgerCaseLine(cs cosLedgerCase) string {
 	miss := "留痕齐全"
 	if len(cs.Missing) > 0 {
-		miss = "缺 " + strings.Join(cs.Missing, "、")
+		if m := cosHumanLedgerMissingText(cs.Missing); m != "" {
+			miss = "缺 " + m
+		}
 	}
-	return fmt.Sprintf("%s · %s · 完整率 %.0f%% · %s",
-		cs.Action, cosledgerOutcomeLabel(cs.OutcomeStat), cs.Completeness*100, miss)
+	return fmt.Sprintf("%s · %s · %s · %s",
+		cosHumanDecisionActionLabel(cs.Action), cosledgerOutcomeLabel(cs.OutcomeStat),
+		cosHumanLedgerCompletenessText(cs.Completeness), miss)
 }
 
-// cosledgerOutcomeLabel 结果状态原样优先（后端给什么显示什么），空了不编。
+// cosledgerOutcomeLabel 结果状态中文（approved→已通过），空了不编。
 func cosledgerOutcomeLabel(s string) string {
-	if strings.TrimSpace(s) == "" {
-		return "无结果状态"
+	return cosHumanDecisionStatusLabel(s)
+}
+
+// cosledgerCaseTitle 案例标题中文化并去掉与左侧动作列重复的前缀。
+func cosledgerCaseTitle(cs cosLedgerCase) string {
+	actionZh := cosHumanDecisionActionLabel(cs.Action)
+	t := strings.TrimSpace(cosHumanDecisionText(cs.Title))
+	t = strings.TrimPrefix(t, actionZh+" · ")
+	t = strings.TrimPrefix(t, actionZh+" ")
+	t = strings.TrimSpace(t)
+	if t == actionZh {
+		t = ""
 	}
-	return s
+	if t == "" {
+		return actionZh
+	}
+	return t
+}
+
+// cosledgerCompletenessBadge 留痕完整度短标签（中文）。
+func cosledgerCompletenessBadge(pct float64) string {
+	p := int(pct*100 + 0.5)
+	switch {
+	case p <= 0:
+		return "未见留痕"
+	case p < 50:
+		return "留痕较少"
+	case p < 95:
+		return "部分留痕"
+	}
+	return "留痕齐全"
+}
+
+// cosLedgerActionRowsDedup 合并后端重复动作行（同动作累加条数，比率按合计数重算）。
+func cosLedgerActionRowsDedup(rows []cosLedgerActionRow) []cosLedgerActionRow {
+	out := make([]cosLedgerActionRow, 0, len(rows))
+	idx := map[string]int{}
+	for _, r := range rows {
+		key := strings.TrimSpace(r.Action)
+		if i, ok := idx[key]; ok {
+			d := &out[i]
+			d.Total += r.Total
+			d.WithOutcome += r.WithOutcome
+			d.WithFeedback += r.WithFeedback
+			d.WithBoth += r.WithBoth
+			d.WithWriteback += r.WithWriteback
+			d.OutcomeRate = cosLedgerRatioPtr(d.WithOutcome, d.Total)
+			d.FeedbackRate = cosLedgerRatioPtr(d.WithFeedback, d.Total)
+			d.ClosedRate = cosLedgerRatioPtr(d.WithBoth, d.Total)
+			continue
+		}
+		idx[key] = len(out)
+		out = append(out, r)
+	}
+	return out
+}
+
+func cosLedgerRatioPtr(n, total int) *float64 {
+	if total <= 0 {
+		return nil
+	}
+	v := float64(n) / float64(total)
+	return &v
 }
 
 // ---- 分区状态（包级单例；不动 cosPanel）----
 
 type cosledgerState struct {
-	tenant   string // 数据属于哪个租户（换租户/退出后据此重拉）
-	loading  bool
-	fetching bool // 渲染线程同步置位，防重复起 goroutine
-	err      string
-	data     *cosPropIntelOverview
+	tenant       string // 数据属于哪个租户（换租户/退出后据此重拉）
+	loading      bool
+	fetching     bool // 渲染线程同步置位，防重复起 goroutine
+	err          string
+	data         *cosPropIntelOverview
+	filterSource string // 中文筛选：来源（空=全部）
+	filterAction string // 中文筛选：动作（空=全部）
 }
 
 var cosledgerSt *cosledgerState
@@ -392,7 +463,11 @@ func (a *App) cosledgerFetch(s *cosPanel) {
 			return // 阶段三：401 自愈回登录页
 		}
 		a.cosMutateState(s, func() {
+			changedTenant := st.tenant != cur
 			st.fetching, st.loading, st.tenant = false, false, cur
+			if changedTenant {
+				st.filterSource, st.filterAction = "", ""
+			}
 			if err != nil {
 				st.err, st.data = err.Error(), nil
 				return
@@ -432,10 +507,10 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, "决策留痕与闭环（周/月复盘用；每天要办的去工作台）").
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 4, 12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, fmt.Sprintf("近 %d 天 · 有效决策 %d 条 · %s", ov.WindowDays, dc.Total, cosalertsTime(ov.GeneratedAt))).
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 4, 12).AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, fmt.Sprintf("近 %d 天有效决策 %d 条 · 生成于 %s", ov.WindowDays, dc.Total, cosalertsTime(ov.GeneratedAt))).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；决策闭环卡有「问助手」。
+			a.cosLedgerFilterRow(c, p, dc, st)
 		})
 		// 平台级端点：非盛包租户也是 200 全零 → 空态如实说没数据（没有换租户引导分支）。
 		if dc.Total == 0 {
@@ -445,11 +520,12 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					a.cosLedgerCard(c, p, func() {
 						ui.Text(c, fmt.Sprintf("缺口提示 %d 条", len(ov.Gaps))).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
 						for i, g := range ov.Gaps {
-							ui.Text(c, fmt.Sprintf("%d. %s", i+1, g)).
+							ui.Text(c, fmt.Sprintf("%d. %s", i+1, cosHumanLedgerNoteText(g))).
 								FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 						}
 					})
 				}
+				cosHumanTechFoldWithLabel(c, p, "ledger-raw-empty", "查看技术详情", cosHumanJSON(ov))
 			})
 			return
 		}
@@ -458,7 +534,7 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				// 1. 专有资产盘点（单 Y 反文字墙）：一卡 6 行 → 6 张小卡网格（中文类名+
 				// 大数字+护城河色阶点），点子卡展开细项（细项用资产 label 不用 raw key）。
 				a.cosLedgerCard(c, p, func() {
-					ui.Text(c, fmt.Sprintf("专有资产盘点（%s）", ov.SchemaVersion)).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
+					ui.Text(c, "专有资产盘点").FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
 					grid := ui.Row(c).FillWidth().Wrap().Gap(8).Margin(10, 0, 0, 0)
 					grid.Children(func() {
 						for _, row := range ov.Inventory {
@@ -497,14 +573,17 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 							ui.Text(c, cosledgerPct(stg.rate)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(52).TextAlign(ui.End).MaxLines(1)
 						})
 					}
-					// 按动作分组（分母只计有效决策）：名+条（闭合率）+百分比小行条。
-					for _, r := range dc.ByAction {
+					// 按动作分组（分母只计有效决策）：中文动作名+条（闭合率）+百分比小行条。
+					for _, r := range cosLedgerActionRowsDedup(dc.ByAction) {
+						if st.filterAction != "" && strings.TrimSpace(r.Action) != st.filterAction {
+							continue
+						}
 						ratio := float32(0)
 						if r.ClosedRate != nil {
 							ratio = float32(*r.ClosedRate * 100)
 						}
 						ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-							ui.Text(c, r.Action).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(120).MaxLines(1).Ellipsis("…")
+							ui.Text(c, cosHumanDecisionActionLabel(r.Action)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(130).MaxLines(1).Ellipsis("…")
 							ui.Box(c).Grow(1).MinWidth(0).Height(4).Radius(2).Background(p.Muted).Children(func() {
 								if ratio > 0 {
 									ui.Box(c).WidthPercent(ratio).Height(4).Radius(2).Background(cvIndAmber(p))
@@ -515,15 +594,17 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						})
 					}
 					if ex := dc.Excluded; ex.AutoDispatchRoutineRuns > 0 || ex.ExpiredApprovals > 0 {
-						ui.Text(c, fmt.Sprintf("已排除：例行派车空跑 %d · 过期未决审批 %d",
+						ui.Text(c, fmt.Sprintf("已排除：例行派车空跑 %d 条 · 已排除的过期审批数 %d 条",
 							ex.AutoDispatchRoutineRuns, ex.ExpiredApprovals)).
 							FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
 					}
 					// 回写行：一条没接就说未接入
 					ui.Text(c, cosledgerWritebackLine(dc.OutcomeWriteback, dc.Total)).
 						FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
-					ui.Text(c, dc.OutcomeWriteback.Note).
-						FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).MaxLines(4).Wrap()
+					if note := cosHumanLedgerNoteText(dc.OutcomeWriteback.Note); note != "" {
+						ui.Text(c, note).
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).MaxLines(4).Wrap()
+					}
 					// 主卡补「问助手」（预填该卡关键数字，创始人单 X）。
 					ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
 					})
@@ -537,30 +618,50 @@ func (a *App) cosledgerContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						if !ok {
 							continue // 后端没给这项就不编
 						}
+						if strings.TrimSpace(el.Label) == "" || !cosHumanHasHan(el.Label) {
+							el.Label = cosHumanLedgerMissingLabel(k)
+						}
 						a.cosLedgerElementRow(c, p, el)
 					}
 				})
-				// 4. cases 列表（单 Y 反文字墙）：表格化（时间/标题/完整率 chip），点行展开。
+				// 4. cases 列表（单 Y 反文字墙）：表格化（时间/动作/标题/完整度），点行展开。
 				a.cosLedgerCard(c, p, func() {
-					ui.Text(c, fmt.Sprintf("决策案例 %d/%d 条", dc.Displayed, dc.Total)).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
-					for i := range dc.Cases {
-						a.cosLedgerCaseRow(c, s, p, &dc.Cases[i])
+					shown := a.cosLedgerFilteredCases(dc.Cases, st)
+					if st.filterSource != "" || st.filterAction != "" {
+						ui.Text(c, fmt.Sprintf("决策案例 %d/%d 条（筛选后 %d 条）", dc.Displayed, dc.Total, len(shown))).
+							FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
+					} else {
+						ui.Text(c, fmt.Sprintf("决策案例 %d/%d 条", dc.Displayed, dc.Total)).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
 					}
-					if strings.TrimSpace(dc.CoverageNote) != "" {
-						ui.Text(c, dc.CoverageNote).
+					for i := range shown {
+						a.cosLedgerCaseRow(c, s, p, &shown[i])
+					}
+					if note := cosHumanLedgerNoteText(dc.CoverageNote); note != "" {
+						ui.Text(c, note).
 							FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).MaxLines(5).Wrap()
 					}
 				})
-				// 5. gaps 一行一条（原文，不改写）
+				// 5. gaps 一行一条（口径中文化，原文进底部技术详情）
 				if len(ov.Gaps) > 0 {
 					a.cosLedgerCard(c, p, func() {
 						ui.Text(c, fmt.Sprintf("数据缺口 %d 条", len(ov.Gaps))).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
 						for i, g := range ov.Gaps {
-							ui.Text(c, fmt.Sprintf("%d. %s", i+1, g)).
+							ui.Text(c, fmt.Sprintf("%d. %s", i+1, cosHumanLedgerNoteText(g))).
 								FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 						}
 					})
 				}
+				// 6. 口径与说明 + 原始字段/整包 JSON（默认收起）
+				a.cosLedgerCard(c, p, func() {
+					ui.Text(c, "口径与说明").FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground)
+					if note := cosHumanLedgerNoteText(dc.CoverageNote); note != "" {
+						ui.Text(c, "说明："+note).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+					}
+					ui.Text(c, fmt.Sprintf("已排除的过期审批数 %d 条 · 已排除的例行派车空跑 %d 条",
+						dc.Excluded.ExpiredApprovals, dc.Excluded.AutoDispatchRoutineRuns)).
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+					cosHumanTechFoldWithLabel(c, p, "ledger-raw", "查看技术详情", cosHumanJSON(ov))
+				})
 			})
 		})
 	})
@@ -604,7 +705,7 @@ func (a *App) cosLedgerAssetMini(c *ui.Context, s *cosPanel, p *theme.Palette, r
 	})
 }
 
-// cosLedgerCaseRow 案例表格化一行：时间 · 标题 · 完整率 chip；点行展开缺项。
+// cosLedgerCaseRow 案例表格化一行：时间 · 中文动作 · 标题 · 完整度；点行展开缺项与原始 JSON。
 func (a *App) cosLedgerCaseRow(c *ui.Context, s *cosPanel, p *theme.Palette, cs *cosLedgerCase) {
 	key := "ledger-case-" + cs.CaseID
 	open := cosapprUI().expanded[key]
@@ -620,25 +721,51 @@ func (a *App) cosLedgerCaseRow(c *ui.Context, s *cosPanel, p *theme.Palette, cs 
 		b.Background(p.Muted.Alpha(0.3)) // 悬停态（基准 §3）
 	}
 	b.Children(func() {
-		// P0-3 紧凑表格行：时间 | 类型 | 标题(Grow) | 完整率 chip（右对齐列）。
+		// P0-3 紧凑表格行：时间 | 动作中文名 | 标题(Grow) | 留痕完整度 chip（右对齐列）。
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, cosalertsTime(cs.At)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(80).MaxLines(1)
-			ui.Text(c, cs.Action).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(110).MaxLines(1).Ellipsis("…")
-			ui.Text(c, cs.Title).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			ui.Text(c, fmt.Sprintf("%.0f%%", cs.Completeness*100)).FontSize(textXs).TextColor(chipCol).
-				Shrink(0).Width(44).TextAlign(ui.End).MaxLines(1)
-			g2Badge(c, "完整", chipCol, ui.Color{}, p.Border)
+			ui.Text(c, cosHumanDecisionActionLabel(cs.Action)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(110).MaxLines(1).Ellipsis("…")
+			ui.Text(c, cosledgerCaseTitle(*cs)).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			ui.Text(c, fmt.Sprintf("完整度 %.0f%%", cs.Completeness*100)).FontSize(textXs).TextColor(chipCol).
+				Shrink(0).Width(84).TextAlign(ui.End).MaxLines(1)
+			g2Badge(c, cosledgerCompletenessBadge(cs.Completeness), chipCol, ui.Color{}, p.Border)
 		})
 		if open {
+			ui.Text(c, cosHumanLedgerCompletenessText(cs.Completeness)).FontSize(textXs).LineHeight(lhXs).
+				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			miss := "留痕齐全"
 			if len(cs.Missing) > 0 {
-				miss = "缺 " + strings.Join(cs.Missing, "、")
+				if m := cosHumanLedgerMissingText(cs.Missing); m != "" {
+					miss = "缺 " + m
+				}
 			}
 			ui.Text(c, miss).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 				Margin(2, 0, 0, 0).Wrap()
-			if d := strings.TrimSpace(cosledgerOutcomeLabel(cs.OutcomeStat)); d != "" {
-				ui.Text(c, "结果 "+d+" · "+cs.Action).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+			op := cosHumanOperatorLabel(cs.DecidedBy)
+			line := "结果状态：" + cosledgerOutcomeLabel(cs.OutcomeStat)
+			if op != "" {
+				line += " · 操作人：" + op
 			}
+			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+			if cs.OutcomeData.HasAny {
+				parts := []string{}
+				if cs.OutcomeData.CostCents != nil {
+					parts = append(parts, "成本："+cosMoneyCentsText(int(*cs.OutcomeData.CostCents)))
+				}
+				if cs.OutcomeData.DurationSecs != nil {
+					parts = append(parts, fmt.Sprintf("完成时长：%d 秒", *cs.OutcomeData.DurationSecs))
+				}
+				if qraw := strings.TrimSpace(string(cs.OutcomeData.Quality)); qraw != "" && qraw != "null" {
+					if q, ok := cosHumanJSONSummary(qraw); ok && q != "" && q != "暂无" {
+						parts = append(parts, "质量："+q)
+					}
+				}
+				if len(parts) > 0 {
+					ui.Text(c, "结果回写："+strings.Join(parts, " · ")).FontSize(textXs).
+						TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				}
+			}
+			cosHumanTechFoldWithLabel(c, p, "ledger-case-raw-"+cs.CaseID, "查看技术详情", cosHumanJSON(cs))
 		}
 	})
 	if b.Clicked() {
@@ -649,6 +776,68 @@ func (a *App) cosLedgerCaseRow(c *ui.Context, s *cosPanel, p *theme.Palette, cs 
 			st.expanded[key] = true
 		}
 	}
+}
+
+// cosLedgerFilterRow 中文筛选（来源/动作，只筛当前已拉到的案例列表与动作分组）。
+func (a *App) cosLedgerFilterRow(c *ui.Context, p *theme.Palette, dc cosLedgerDecisionCases, st *cosledgerState) {
+	if len(dc.Cases) == 0 && len(dc.ByAction) == 0 {
+		return
+	}
+	srcLabel := "来源：全部"
+	if st.filterSource != "" {
+		srcLabel = "来源：" + cosPropSourceLabel(st.filterSource)
+	}
+	ui.PopoverMenuButton(c, srcLabel, func(m *ui.Menu) {
+		for _, sv := range []string{"", "approval", "auto_dispatch"} {
+			label := "来源：全部"
+			if sv != "" {
+				label = "来源：" + cosPropSourceLabel(sv)
+			}
+			if m.Item(label).Checked(st.filterSource == sv).Chosen() {
+				st.filterSource = sv
+			}
+		}
+	})
+	actionLabel := "动作：全部"
+	seen := map[string]bool{}
+	opts := []string{""}
+	for _, r := range cosLedgerActionRowsDedup(dc.ByAction) {
+		key := strings.TrimSpace(r.Action)
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		opts = append(opts, key)
+	}
+	if st.filterAction != "" {
+		actionLabel = "动作：" + cosHumanDecisionActionLabel(st.filterAction)
+	}
+	ui.PopoverMenuButton(c, actionLabel, func(m *ui.Menu) {
+		for _, av := range opts {
+			label := "动作：全部"
+			if av != "" {
+				label = "动作：" + cosHumanDecisionActionLabel(av)
+			}
+			if m.Item(label).Checked(st.filterAction == av).Chosen() {
+				st.filterAction = av
+			}
+		}
+	})
+}
+
+// cosLedgerFilteredCases 按中文筛选条件过滤案例（来源/动作）。
+func (a *App) cosLedgerFilteredCases(cases []cosLedgerCase, st *cosledgerState) []cosLedgerCase {
+	out := make([]cosLedgerCase, 0, len(cases))
+	for _, cs := range cases {
+		if st.filterSource != "" && !strings.EqualFold(strings.TrimSpace(cs.Source), st.filterSource) {
+			continue
+		}
+		if st.filterAction != "" && strings.TrimSpace(cs.Action) != st.filterAction {
+			continue
+		}
+		out = append(out, cs)
+	}
+	return out
 }
 
 // cosLedgerElementRow 一个要素一行（运营 IA 压紧）：名 | 细条 | x/13 | 百分比，

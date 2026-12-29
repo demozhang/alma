@@ -43,7 +43,7 @@ func TestCosProprietaryClients(t *testing.T) {
 	if err != nil || dec.Total != 1 || len(dec.Items) != 1 || dec.Items[0].DecisionID != "APV-1" || !dec.Items[0].HasOutcomeWriteback {
 		t.Fatalf("decisions = %+v err=%v", dec, err)
 	}
-	if sum := cosPropOutcomeSummary(dec.Items[0].OutcomeWriteback); !strings.Contains(sum, "¥123.45") || !strings.Contains(sum, "600s") || !strings.Contains(sum, "通过") {
+	if sum := cosPropOutcomeSummary(dec.Items[0].OutcomeWriteback); !strings.Contains(sum, "¥123.45") || !strings.Contains(sum, "600 秒") || !strings.Contains(sum, "通过") || !strings.Contains(sum, "回写次数：2") {
 		t.Fatalf("summary = %q", sum)
 	}
 	detail, err := c.cosPropDecisionDetailFor("TEN-X", "APV-1")
@@ -99,7 +99,7 @@ func TestCosPropOutcomeValidation(t *testing.T) {
 	if body, err := cosPropOutcomeBody(cosPropOutcomeForm{CostCents: "1", CompletedAt: "2026-12-29T10:00:00+08:00"}); err != nil || body["completed_at"] != "2026-12-29T10:00:00+08:00" {
 		t.Errorf("valid completed_at = %v err=%v", body, err)
 	}
-	if cosPropSourceLabel("approval") != "审批决策" || cosPropSourceLabel("auto_dispatch") != "自动派车" {
+	if cosPropSourceLabel("approval") != "审批决策" || cosPropSourceLabel("auto_dispatch") != "非例行自动派车" {
 		t.Error("source labels")
 	}
 	if got := cosPropJSONText(map[string]any{"a": 1}, 100); got != `{"a":1}` {

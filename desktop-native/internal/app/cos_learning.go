@@ -46,6 +46,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -330,9 +331,10 @@ func cosLearningAgreementHead(ov *cosLearningOverview) string {
 		return cosLearningNoActive
 	}
 	cap := ov.Effect.Capability
-	return fmt.Sprintf("影子一致率 %s · %s@%s（%s）· %d 条影子判断 / %d 条一致 / %d 条误放行",
+	status := cosHumanCapabilityStatusText(cap.Status, cap.StatusLabel)
+	return fmt.Sprintf("影子一致率 %s · %s %s 版（%s）· %d 条影子判断 / %d 条一致 / %d 条误放行",
 		cosLearningRatioPct(ov.Effect.AgreementRate, "无对照数据"),
-		cap.Name, cap.Version, cap.StatusLabel,
+		cosHumanCapabilityName(cap.Name), cap.Version, status,
 		ov.Effect.ShadowTotal, ov.Effect.Agree, ov.Effect.FalseAccept)
 }
 
@@ -340,9 +342,9 @@ func cosLearningAgreementHead(ov *cosLearningOverview) string {
 func cosLearningScopeLine(sc cosLearningScope) string {
 	cap := "无能力"
 	if ac := sc.ActiveCapability; ac != nil {
-		cap = ac.Name + "@" + ac.Version + " · " + ac.StatusLabel
+		cap = cosHumanCapabilityName(ac.Name) + " " + ac.Version + " 版 · " + cosHumanCapabilityStatusText(ac.Status, ac.StatusLabel)
 	} else if lc := sc.LatestCandidate; lc != nil {
-		cap = lc.Name + "@" + lc.Version + " · " + lc.StatusLabel + "（未上线）"
+		cap = cosHumanCapabilityName(lc.Name) + " " + lc.Version + " 版 · " + cosHumanCapabilityStatusText(lc.Status, lc.StatusLabel) + "（未上线）"
 	}
 	// 回放分取 active 能力的；草稿 replay=null 就是没回放过，不编 0。
 	var rp *cosLearningReplay
@@ -373,19 +375,50 @@ func cosLearningTrialCase(ov *cosLearningOverview, scopeKey string) *cosLearning
 	return nil
 }
 
-// cosLearningFeaturesText 把特征按 key 排序后平铺（map 顺序不稳，展示要稳）。
+// cosLearningFeaturesText 把特征按 key 排序后转成中文摘要（不出现 k=v；原 JSON 放技术详情）。
 func cosLearningFeaturesText(fs map[string]any) string {
-	keys := make([]string, 0, len(fs))
-	for k := range fs {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	parts := make([]string, 0, len(keys))
-	for _, k := range keys {
-		parts = append(parts, fmt.Sprintf("%s=%v", k, fs[k]))
-	}
-	return strings.Join(parts, " · ")
+	return cosHumanLearningFeaturesText(fs)
 }
+
+// cosLearningDecisionLabel 试算判断中文（decision_label 优先，否则按 decision code 映射）。
+func cosLearningDecisionLabel(label, decision string) string {
+	if l := strings.TrimSpace(label); l != "" && cosHumanHasHan(l) {
+		return l
+	}
+	switch strings.ToLower(strings.TrimSpace(decision)) {
+	case "approve", "approved":
+		return "批准"
+	case "reject", "rejected":
+		return "驳回"
+	case "manual":
+		return "转人工"
+	}
+	if t := cosHumanTerm(decision); t != "" {
+		return t
+	}
+	return "转人工"
+}
+
+// cosLearningReasonText 试算理由/说明 → 中文（能力标识用中文名，原文进技术详情）。
+func cosLearningReasonText(raw string) string {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return ""
+	}
+	names := make([]string, 0, len(cosHumanCapabilityNameDict))
+	for name := range cosHumanCapabilityNameDict {
+		names = append(names, name)
+	}
+	sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
+	for _, name := range names {
+		t = strings.ReplaceAll(t, name, cosHumanCapabilityNameDict[name])
+	}
+	t = cosLearningAtVersionRe.ReplaceAllString(t, " $1 版")
+	t = cosHumanDecisionText(t)
+	return strings.TrimSpace(t)
+}
+
+var cosLearningAtVersionRe = regexp.MustCompile(`@([0-9][0-9A-Za-z_.-]*)`)
 
 // ---- 分区状态（包级单例；不动 cosPanel）----
 
@@ -512,7 +545,7 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	// 平台级端点：非盛包租户也是 200 空壳 → 空态如实说没数据（没有换租户引导分支）。
 	if len(ov.Scopes) == 0 {
 		ui.Column(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "更新于 "+ov.GeneratedAt).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
+			ui.Text(c, "更新于 "+cosalertsTime(ov.GeneratedAt)).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MaxLines(1)
 		})
 		cosEmptyLine(c, p, cosLearningEmptyText)
 		return
@@ -529,15 +562,18 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Padding(12).Children(func() {
-				// 1. effect hero：影子一致率 + note（主卡补「问助手」，预填该卡关键数字）
+				// 1. effect hero：影子一致率 + note（原始 JSON 默认收起）
 				a.cosLearningCard(c, p, func() {
 					ui.Text(c, cosLearningAgreementHead(ov)).FontSize(textBody).TextColor(p.Foreground)
-					if strings.TrimSpace(ov.Effect.Note) != "" {
-						ui.Text(c, ov.Effect.Note).FontSize(textXs).TextColor(p.MutedForeground).
+					if note := strings.TrimSpace(ov.Effect.Note); note != "" {
+						h := cosLearningReasonText(note)
+						ui.Text(c, h).FontSize(textXs).TextColor(p.MutedForeground).
 							Margin(6, 0, 0, 0).MaxLines(4).Wrap()
+						if h != note {
+							cosHumanTechFoldWithLabel(c, p, "learning-note-raw", "查看技术详情", note)
+						}
 					}
-					ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Justify(ui.End).Children(func() {
-					})
+					cosHumanTechFoldWithLabel(c, p, "learning-overview-raw", "查看技术详情", cosHumanJSON(ov))
 				})
 				// 2. scope 列表卡（点行试算）
 				a.cosLearningCard(c, p, func() {
@@ -546,6 +582,7 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						sc := ov.Scopes[i]
 						a.cosLearningScopeRow(c, s, p, sc, i)
 					}
+					cosHumanTechFoldWithLabel(c, p, "learning-scopes-raw", "查看技术详情", cosHumanJSON(ov.Scopes))
 				})
 				// 3. 试算结果
 				if tr := st.trial; tr != nil {
@@ -556,7 +593,7 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					a.cosLearningCard(c, p, func() {
 						ui.Text(c, fmt.Sprintf("学习口径说明 %d 条", len(ov.Caveats))).FontSize(textSm).TextColor(p.Foreground)
 						for i, cv := range ov.Caveats {
-							ui.Text(c, fmt.Sprintf("%d. %s", i+1, cv)).
+							ui.Text(c, fmt.Sprintf("%d. %s", i+1, cosHumanDecisionText(cv))).
 								FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 						}
 					})
@@ -578,7 +615,7 @@ func (a *App) cosLearningScopeRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	b.Children(func() {
 		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, sc.Label).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				ui.Text(c, cosHumanLearningScopeTitle(sc.Label)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 				// 小徽标：案例数 / 转测试集 / 影子（数值为 0 时也如实标 0，不隐藏——数字口径）
 				g2Badge(c, fmt.Sprintf("案例 %d", sc.CasesTotal), p.MutedForeground, ui.Color{}, p.Border)
@@ -598,18 +635,18 @@ func (a *App) cosLearningTrialCard(c *ui.Context, p *theme.Palette, tr *cosLearn
 	card := cvCard(c, p)
 	card.Margin(0, 0, 8, 0)
 	card.Children(func() {
-		ui.Text(c, "只读试算 · "+tr.ScopeLabel).FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+		ui.Text(c, "只读试算 · "+cosHumanLearningScopeTitle(tr.ScopeLabel)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
 		if len(tr.Features) > 0 {
 			ui.Text(c, "输入特征 "+cosLearningFeaturesText(tr.Features)).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(3).Wrap()
+			cosHumanTechFoldWithLabel(c, p, "learning-feat-raw", "查看技术详情", cosHumanJSON(tr.Features))
 		}
 		if tr.Running {
 			ui.Text(c, "试算中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 			return
 		}
 		if tr.Err != "" {
-			// 422 之类：后端 detail/code 原样展示，不粉饰。
-			ui.Text(c, tr.Err).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "learning-trial-err", tr.Err)
 			return
 		}
 		r := tr.Result
@@ -617,30 +654,32 @@ func (a *App) cosLearningTrialCard(c *ui.Context, p *theme.Palette, tr *cosLearn
 			return
 		}
 		ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "判断 "+r.DecisionLabel).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
+			ui.Text(c, "判断 "+cosLearningDecisionLabel(r.DecisionLabel, r.Decision)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
 			// 能力可空（如场景没有生效能力），空了不编版本号。
 			if r.Capability != nil {
-				g2Badge(c, r.Capability.Name+"@"+r.Capability.Version, cosIndGreen(p), ui.Color{}, p.Border)
+				g2Badge(c, cosHumanCapabilityName(r.Capability.Name)+" "+r.Capability.Version+" 版", cosIndGreen(p), ui.Color{}, p.Border)
 			}
 		})
-		if r.SignatureLabel != "" {
-			ui.Text(c, "命中情形 "+r.SignatureLabel).FontSize(textXs).TextColor(p.MutedForeground).
+		if sig := strings.TrimSpace(cosHumanOrderMonitorText(r.SignatureLabel)); sig != "" {
+			ui.Text(c, "命中情形 "+sig).FontSize(textXs).TextColor(p.MutedForeground).
 				Margin(4, 0, 0, 0).Wrap()
 		}
 		if mr := r.MatchedRule; mr != nil {
-			ui.Text(c, fmt.Sprintf("命中规则 %s（%s，样本 %d）", mr.SignatureLabel, mr.ThenLabel, mr.Support)).
+			ui.Text(c, fmt.Sprintf("命中规则 %s（%s，样本 %d）",
+				cosHumanOrderMonitorText(mr.SignatureLabel), cosHumanOrderMonitorText(mr.ThenLabel), mr.Support)).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		} else {
 			ui.Text(c, "未命中任何规则 → 转人工").
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 		}
-		if strings.TrimSpace(r.Reason) != "" {
-			ui.Text(c, r.Reason).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		if reason := cosLearningReasonText(r.Reason); reason != "" {
+			ui.Text(c, reason).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
 		// 只读证据：影子判断、不动审批状态、不写源端
-		ui.Text(c, fmt.Sprintf("影子判断 %v · 自动执行 %v（试算只读，不改审批状态、不写源端）",
-			r.Shadow, r.AutoHandled)).
+		ui.Text(c, fmt.Sprintf("影子判断：%s · 自动执行：%s（试算只读，不改审批状态、不写源端）",
+			cosHumanBool(r.Shadow), cosHumanBool(r.AutoHandled))).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
+		cosHumanTechFoldWithLabel(c, p, "learning-trial-raw", "查看技术详情", cosHumanJSON(r))
 	})
 	return card
 }

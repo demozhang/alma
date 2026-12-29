@@ -160,7 +160,7 @@ func TestCosLedgerInventorySixClasses(t *testing.T) {
 	}
 	// 零计数不隐藏：assets 里 count=0 的 key 原样出现在行里
 	line := cosledgerInventoryLine(ov.Inventory[2])
-	if !strings.Contains(line, "approvals_decided 13") || !strings.Contains(line, "agent_decisions 0") {
+	if !strings.Contains(line, "已决定审批 13") || !strings.Contains(line, "Agent 决策 0") {
 		t.Fatalf("零计数应如实列出：%q", line)
 	}
 	// 全零类：合计 0，行里写 0
@@ -247,7 +247,7 @@ func TestCosLedgerWritebackNotWired(t *testing.T) {
 	}
 	line := cosledgerWritebackLine(wb, ov.DecisionCases.Total)
 	if !strings.Contains(line, "结果回写 0/13") || !strings.Contains(line, "未接入") ||
-		!strings.Contains(line, "null 不编造") {
+		!strings.Contains(line, "留空不编造") {
 		t.Fatalf("回写行：%q", line)
 	}
 	// 有回写时如实报条数
@@ -288,7 +288,7 @@ func TestCosLedgerCaseLines(t *testing.T) {
 		t.Fatalf("cases：%d/%d", len(dc.Cases), dc.Total)
 	}
 	l0 := cosledgerCaseLine(dc.Cases[0])
-	for _, want := range []string{"shengbao.business_action", "approved", "完整率 67%", "缺 rationale、alternatives"} {
+	for _, want := range []string{"业务操作", "已通过", "留痕完整度 67%", "部分留痕", "缺 决策理由、替代方案"} {
 		if !strings.Contains(l0, want) {
 			t.Fatalf("案例行 %q 缺 %q", l0, want)
 		}

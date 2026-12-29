@@ -217,7 +217,7 @@ func TestCosLearningEmptyStateHasNoTenantHint(t *testing.T) {
 func TestCosLearningScopeLine(t *testing.T) {
 	ov := mustOverview(t, probeLearningOverview)
 	line0 := cosLearningScopeLine(ov.Scopes[0])
-	for _, want := range []string{"案例 4", "捕获 2", "转测试集 2", "shengbao.change_order_decide@1.1.0",
+	for _, want := range []string{"案例 4", "捕获 2", "转测试集 2", "改交期决策能力 1.1.0 版",
 		"已受控上线", "回放 100.0%", "覆盖 66.7%", "影子判断 1"} {
 		if !strings.Contains(line0, want) {
 			t.Fatalf("行 %q 缺 %q", line0, want)
@@ -245,7 +245,7 @@ func TestCosLearningTrialFeaturesByScope(t *testing.T) {
 	if ec == nil || len(ec.Features) != 3 || ec.Features["rule_id"] != "R7" {
 		t.Fatalf("应取到该场景第一条测试案例的特征：%+v", ec)
 	}
-	if got := cosLearningFeaturesText(ec.Features); got != "delay_bucket=8d+ · mode_class=factory_direct · rule_id=R7" {
+	if got := cosLearningFeaturesText(ec.Features); got != "延期档位 8 天以上 · 模式分类 工厂直发 · 规则编号 R7" {
 		t.Fatalf("特征展示应按 key 排序：%q", got)
 	}
 	if cosLearningTrialCase(ov, "shengbao-waylink:purge") != nil {
