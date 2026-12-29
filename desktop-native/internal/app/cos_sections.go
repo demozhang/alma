@@ -1232,6 +1232,11 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		}
 		// 「问 Agent」头部按钮已删（单 E 跟单 X）：入口唯一=底部常驻对话框。
 	})
+	// 提出日期本地过滤（后端 /approvals 没有日期参数，只能本地筛并如实标注）
+	cosDateRangeBar(c, p, s.key("appr"), &st.dates, cosDayPresets(), nil)
+	if st.dates.cosListActive() {
+		cosLocalFilterNote(c, p, "审批接口没有日期参数——日期筛选仅对已拉取的列表本地过滤（关键词同理）。")
+	}
 	if st.tab == "done" {
 		a.cosapprProcessedContent(c, s, p)
 		return
@@ -1244,14 +1249,29 @@ func (a *App) cosApprovalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		return
 	}
 	// 过滤后的列表（纯前端，零请求）。
+	from, to := "", ""
+	if cosDateIsValid(st.dates.DateFrom) {
+		from = strings.TrimSpace(st.dates.DateFrom)
+	}
+	if cosDateIsValid(st.dates.DateTo) {
+		to = strings.TrimSpace(st.dates.DateTo)
+	}
 	var list []cosApproval
 	for _, ap := range s.approvals {
-		if cosApprMatch(ap, st.filter) {
+		if cosApprMatch(ap, st.filter) && cosApprDateMatch(ap, from, to) {
 			list = append(list, ap)
 		}
 	}
 	if len(list) == 0 {
-		cosEmptyLine(c, p, "没有匹配的审批（关键词："+strings.TrimSpace(st.filter)+"）——清空过滤可看全部 "+fmt.Sprintf("%d", len(s.approvals))+" 张待批")
+		msg := "没有匹配的审批"
+		if q := strings.TrimSpace(st.filter); q != "" {
+			msg += "（关键词：" + q + "）"
+		}
+		if st.dates.cosListActive() {
+			msg += "（日期范围内）"
+		}
+		msg += "——清空过滤可看全部 " + fmt.Sprintf("%d", len(s.approvals)) + " 张待批"
+		cosEmptyLine(c, p, msg)
 		return
 	}
 	// 双栏（单 Y，Quorum Runs 列表→detail 移植）：宽窗左列表右详情；窄窗列表收起为下拉。

@@ -155,6 +155,23 @@ type cosBoardResp struct {
 // status 非空 → 按状态过滤分页（2026-12-28 起 GET 透传 status，服务层在计数/
 // 分页前过滤；不传 = 与旧行为一致的全量列表）。
 func (c *cosClient) cosBoardPage(limit, offset int, status, rule string) (*cosBoardResp, error) {
+	return c.cosBoardPageFiltered(limit, offset, status, rule, cosBoardQFilters{})
+}
+
+// cosBoardQFilters 流程看板服务端筛选（后端真值：workflows 端点支持 q/date_from/date_to/
+// owner/mine/tab_counts/status/rule_id）。
+type cosBoardQFilters struct {
+	Q        string
+	DateFrom string
+	DateTo   string
+	Owner    string
+	Mine     bool
+	TabCount bool
+}
+
+// cosBoardPageFiltered 拉一页流程实例（带服务端筛选）。不走 cosShengbaoGet（它 1MB
+// 读上限，一页 50 个实例带 steps/history 可能顶到）——本方法自管 8MB 上限，404 翻译同口径。
+func (c *cosClient) cosBoardPageFiltered(limit, offset int, status, rule string, f cosBoardQFilters) (*cosBoardResp, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
@@ -168,6 +185,24 @@ func (c *cosClient) cosBoardPage(limit, offset int, status, rule string) (*cosBo
 	}
 	if r := strings.TrimSpace(rule); r != "" {
 		path += "&rule_id=" + url.QueryEscape(r)
+	}
+	if s := strings.TrimSpace(f.Q); s != "" {
+		path += "&q=" + url.QueryEscape(s)
+	}
+	if s := strings.TrimSpace(f.DateFrom); s != "" {
+		path += "&date_from=" + url.QueryEscape(s)
+	}
+	if s := strings.TrimSpace(f.DateTo); s != "" {
+		path += "&date_to=" + url.QueryEscape(s)
+	}
+	if s := strings.TrimSpace(f.Owner); s != "" {
+		path += "&owner=" + url.QueryEscape(s)
+	}
+	if f.Mine {
+		path += "&mine=true"
+	}
+	if f.TabCount {
+		path += "&tab_counts=true"
 	}
 	resp, err := c.do("GET", path, nil)
 	if err != nil {
@@ -378,10 +413,16 @@ type cosboardState struct {
 	bulkBusy    map[string]bool
 
 	// mine = 只看「我的」：owner_account == 当前登录人（创始人 2026-12-28「傻瓜式：只看自己该办的」）。
+	// 现在走后端 mine=true 参数（服务端按当前登录人过滤）；客户端不再二次筛。
 	mine bool
 	// rule 非空 = 只看某规则的实例（「去处理」从规则卡跳进来时设；清除回全量）。
 	rule    string
 	mention map[string]*cosboardMention // 实例 id → @催办表单
+
+	// 筛选（后端真参数 q/date_from/date_to/owner/mine/tab_counts）
+	filters    cosListFilterState
+	ownerIn    string
+	fetchedSig string // 已按此签名拉过（变化→重拉）
 }
 
 // cosboardMention 「@催办」小表单状态（人点：草稿→发送到 #订单·履约）。
@@ -435,10 +476,35 @@ func (a *App) cosboardEnsure(s *cosPanel) {
 		return
 	}
 	cur, _ := s.client.tenantInfo()
-	if st.data != nil && st.err == "" && st.tenant == cur {
+	if st.data != nil && st.err == "" && st.tenant == cur && cosBoardFilterSig(st) == st.fetchedSig {
 		return
 	}
 	a.cosboardFetch(s)
+}
+
+// cosBoardFilterSig 流程看板筛选签名（关键词/日期/负责人/我的）。与 fetchedSig 对照触发重拉。
+func cosBoardFilterSig(st *cosboardState) string {
+	mine := "0"
+	if st.mine {
+		mine = "1"
+	}
+	return strings.TrimSpace(st.filters.Search) + "|" + strings.TrimSpace(st.filters.DateFrom) +
+		"|" + strings.TrimSpace(st.filters.DateTo) + "|" + strings.TrimSpace(st.ownerIn) + "|" + mine
+}
+
+// cosboardQFiltersNow 当前状态 → 服务端筛选参数（日期只在样式合法时传；tab_counts 恒开）。
+func cosboardQFiltersNow(st *cosboardState) cosBoardQFilters {
+	f := cosBoardQFilters{
+		Q: strings.TrimSpace(st.filters.Search), Owner: strings.TrimSpace(st.ownerIn),
+		Mine: st.mine, TabCount: true,
+	}
+	if cosDateIsValid(st.filters.DateFrom) {
+		f.DateFrom = strings.TrimSpace(st.filters.DateFrom)
+	}
+	if cosDateIsValid(st.filters.DateTo) {
+		f.DateTo = strings.TrimSpace(st.filters.DateTo)
+	}
+	return f
 }
 
 // cosboardFetch 拉第一页（50 条）替换整个看板；「加载更多」走 cosboardMore。
@@ -449,14 +515,17 @@ func (a *App) cosboardFetch(s *cosPanel) {
 	}
 	cur, _ := s.client.tenantInfo()
 	st.fetching, st.loading, st.err = true, true, ""
+	sig := cosBoardFilterSig(st)
 	go func() {
 		rule := st.rule
-		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return s.client.cosBoardPage(50, 0, "", rule) })
+		qf := cosboardQFiltersNow(st)
+		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return s.client.cosBoardPageFiltered(50, 0, "", rule, qf) })
 		if err != nil && a.cosAuthGone(s, err) {
 			return // 401 自愈回登录页
 		}
 		a.cosMutateState(s, func() {
 			st.fetching, st.loading, st.tenant = false, false, cur
+			st.fetchedSig = sig
 			if err != nil {
 				st.err, st.data = err.Error(), nil
 				return
@@ -502,7 +571,8 @@ func (a *App) cosboardColMore(s *cosPanel, statusKey string) {
 	off, client := st.colOff[statusKey], s.client
 	go func() {
 		rule := st.rule
-		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return client.cosBoardPage(50, off, statusKey, rule) })
+		qf := cosboardQFiltersNow(st)
+		resp, err := cosFetchRetry2(func() (*cosBoardResp, error) { return client.cosBoardPageFiltered(50, off, statusKey, rule, qf) })
 		if err != nil && a.cosAuthGone(s, err) {
 			return
 		}
@@ -544,7 +614,7 @@ func (a *App) cosboardColMore(s *cosPanel, statusKey string) {
 func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosboardGetState()
 	cur, _ := s.client.tenantInfo()
-	if !st.fetching && !st.loading && (st.tenant != cur || (st.data == nil && st.err == "")) {
+	if !st.fetching && !st.loading && (st.tenant != cur || (st.data == nil && st.err == "") || cosBoardFilterSig(st) != st.fetchedSig) {
 		a.cosboardFetch(s)
 	}
 	if st.err != "" {
@@ -563,19 +633,10 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	data := st.data
 	cols := cosBoardColumns(data.Counts, data.Instances)
 	// 每列已加载的实例（按列分组，列内保持服务端顺序=updated_at 倒序）。
-	// 「我的」开启时只留 owner_account == 当前登录人 的（客户端在已加载的里筛）。
+	// 「我的」走后端 mine=true（服务端已过滤，客户端不再二次筛）。
 	byCol := map[string][]cosBoardInstance{}
 	shownN := 0
-	myUID, myEmail := "", ""
-	if s.client != nil {
-		s.client.mu.Lock()
-		myUID, myEmail = s.client.userID, s.client.email
-		s.client.mu.Unlock()
-	}
 	for _, in := range data.Instances {
-		if st.mine && !cosBoardMineMatch(in, myUID, myEmail) {
-			continue
-		}
 		k := cosBoardColKey(in.Status)
 		byCol[k] = append(byCol[k], in)
 		shownN++
@@ -610,6 +671,7 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			})
 			if mb.Clicked() {
 				st.mine = !st.mine
+				a.cosboardFetch(s) // 「我的」走后端 mine=true 参数，切换即重拉
 			}
 			ui.Text(c, map[bool]string{true: fmt.Sprintf("我的 %d 条（已载 %d / 共 %d）", shownN, st.loaded, data.Total),
 				false: fmt.Sprintf("已加载 %d / 共 %d 条", st.loaded, data.Total)}[st.mine]).
@@ -617,12 +679,31 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Button(c, "刷新").Key(s.key("board-refresh")).Shrink(0).
 				OnClick(func() { a.cosboardFetch(s) })
 		})
+		// 筛选条（后端 q/日期/负责人 真参数；「我的」也是后端参数）
+		ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Center).Padding(0, 0, 2, 12).Children(func() {
+			cosDateRangeBar(c, p, s.key("board"), &st.filters, cosDateRangePresets(), nil)
+			cosListSearchInput(c, p, s.key("board"), "搜索", "搜流程名 / 对象 / 负责人 / 订单", &st.filters.Search, nil)
+			ui.Box(c).Width(104).Shrink(0).Children(func() {
+				ui.TextInput(c.Key(s.key("board-owner")), &st.ownerIn).Placeholder("负责人")
+			})
+			cosClearFiltersLink(c, p, s.key("board-clear"), &st.filters, nil)
+			if strings.TrimSpace(st.ownerIn) != "" {
+				ob := ui.ButtonBase(c.Key(s.key("board-clear-owner"))).Shrink(0).Label("清空负责人")
+				ob.Children(func() { ui.Text(c, "清空负责人").FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1) })
+				if ob.Clicked() {
+					st.ownerIn = ""
+				}
+			}
+		})
+		if st.filters.cosListActive() || strings.TrimSpace(st.ownerIn) != "" {
+			cosLocalFilterNote(c, p, "流程看板筛选走后端参数（关键词/日期/负责人/我的），不是本地过滤。")
+		}
 		if len(cols) == 0 || len(data.Instances) == 0 {
 			cosEmptyLine(c, p, "暂无流程实例")
 			return
 		}
 		if st.mine && shownN == 0 {
-			cosEmptyLine(c, p, "已加载的这批里没有分给你的实例（按 owner_account 对账号；可以关掉「我的」看全部，或点刷新/加载本列更多）")
+			cosEmptyLine(c, p, "当前筛选下没有分给你的实例（服务端按你的账号过滤；可以关掉「我的」看全部，或点刷新）")
 			return
 		}
 		// 列带（横向排开；窄窗挤就挤——卡是文字列，不断行）。

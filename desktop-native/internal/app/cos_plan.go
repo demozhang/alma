@@ -99,8 +99,14 @@ type cosPlanTasksResp struct {
 
 // ---- 拉取 ----
 
-func (c *cosClient) platformPlanTasksFor(tenant string) (*cosPlanTasksResp, error) {
-	b, err := c.cosTenantGetBytesFor(tenant, "/platform/plan-tasks")
+// platformPlanTasksForDay 拉排布表（day 空 = 后端默认今天）。后端真值：支持 day 参数
+// （GET /v1/tenants/{t}/platform/plan-tasks?day=）；其余筛选后端没有参数 → 前端本地过滤。
+func (c *cosClient) platformPlanTasksForDay(tenant, day string) (*cosPlanTasksResp, error) {
+	path := "/platform/plan-tasks"
+	if d := strings.TrimSpace(day); d != "" {
+		path += "?day=" + urlQueryEscape(d)
+	}
+	b, err := c.cosTenantGetBytesFor(tenant, path)
 	if err != nil {
 		return nil, err
 	}
@@ -109,6 +115,10 @@ func (c *cosClient) platformPlanTasksFor(tenant string) (*cosPlanTasksResp, erro
 		return nil, err
 	}
 	return &v, nil
+}
+
+func (c *cosClient) platformPlanTasksFor(tenant string) (*cosPlanTasksResp, error) {
+	return c.platformPlanTasksForDay(tenant, "")
 }
 
 func (c *cosClient) platformPlanTasksAvailableProbe() error {
@@ -123,6 +133,25 @@ func (c *cosClient) platformPlanTasksAvailableProbe() error {
 
 func cosPlanTaskIsChanged(r cosPlanTaskRow) bool {
 	return r.Changed || r.RouteChanged || r.Rebalanced || r.MovedByCar
+}
+
+// cosPlanTaskSearchText 该行参与搜索的字段（任务号/车牌/起终点/车型/批次/变更来源/状态）。
+func cosPlanTaskSearchText(r cosPlanTaskRow) []string {
+	batch := ""
+	if r.BatchID > 0 {
+		batch = fmt.Sprintf("批次 %d", r.BatchID)
+	}
+	return []string{
+		r.TaskNo, r.VehiclePlate, r.VehicleCode, r.ActualVehiclePlate, r.ActualVehicleCode,
+		r.Origin, r.Dest, r.OriginName, r.DestName, r.RouteCode,
+		r.RequiredCabin, r.RequiredCabinDisplay,
+		batch, r.ChangedSrcLabel, cosPlanStatusLabel(r),
+	}
+}
+
+// cosPlanTaskMatchesSearch 模糊搜索（仅当前页本地过滤：后端 plan-tasks 只有 day 参数）。
+func cosPlanTaskMatchesSearch(r cosPlanTaskRow, q string) bool {
+	return cosMatchText(q, cosPlanTaskSearchText(r)...)
 }
 
 func cosPlanTaskMatchesFilter(r cosPlanTaskRow, filter string) bool {
@@ -276,6 +305,9 @@ type cosplanState struct {
 	err      string
 	data     *cosPlanTasksResp
 	filter   string
+	search   string
+	day      cosListFilterState // 日期筛选（单日口径：今天/昨天/自定义）
+	fetched  string             // 已拉取的 day（""=默认今天）；与 day 变化对照触发重拉
 }
 
 var cosplanSt *cosplanState
@@ -293,7 +325,8 @@ func (a *App) cosplanEnsure(s *cosPanel) {
 	if st.fetching || st.loading {
 		return
 	}
-	if st.data != nil && st.err == "" && st.tenant == cur {
+	day := st.day.cosListFilterDay()
+	if st.data != nil && st.err == "" && st.tenant == cur && st.fetched == day {
 		return
 	}
 	a.cosplanFetch(s)
@@ -309,9 +342,10 @@ func (a *App) cosplanFetch(s *cosPanel) {
 		st.err = "未登录或没有可用租户"
 		return
 	}
+	day := st.day.cosListFilterDay()
 	st.fetching, st.loading, st.err = true, true, ""
 	go func() {
-		data, err := cosFetchRetry2(func() (*cosPlanTasksResp, error) { return s.client.platformPlanTasksFor(cur) })
+		data, err := cosFetchRetry2(func() (*cosPlanTasksResp, error) { return s.client.platformPlanTasksForDay(cur, day) })
 		if err != nil && a.cosAuthGone(s, err) {
 			a.cosMutateState(s, func() { st.fetching, st.loading = false, false })
 			return
@@ -319,13 +353,13 @@ func (a *App) cosplanFetch(s *cosPanel) {
 		a.cosMutateState(s, func() {
 			st.fetching, st.loading = false, false
 			if err != nil {
-				st.tenant, st.err, st.data = cur, err.Error(), nil
+				st.tenant, st.err, st.data, st.fetched = cur, err.Error(), nil, ""
 				return
 			}
 			if st.tenant != cur {
-				st.filter = ""
+				st.filter, st.search = "", ""
 			}
-			st.tenant, st.data, st.err = cur, data, ""
+			st.tenant, st.data, st.err, st.fetched = cur, data, "", day
 		})
 	}()
 }
@@ -335,7 +369,8 @@ func (a *App) cosplanFetch(s *cosPanel) {
 func (a *App) cosplanContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosplanGetState()
 	cur, _ := s.client.tenantInfo()
-	if !st.fetching && (st.tenant != cur || (st.data == nil && st.err == "")) {
+	day := st.day.cosListFilterDay()
+	if !st.fetching && (st.tenant != cur || st.fetched != day || (st.data == nil && st.err == "")) {
 		a.cosplanFetch(s)
 	}
 	if st.tenant == cur && st.err != "" {
@@ -365,6 +400,25 @@ func (a *App) cosplanContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		})
 		ui.Text(c, "排布表只读展示（平台 plan-tune/tasks 代理）；整组换车在页底原生办理（预览 → 提交待审批，批准后调平台 by-car 写口并回读）。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
+		// 筛选条：日期（后端 day 参数）+ 关键词（前端本地过滤）+ 清空
+		ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Center).Padding(0, 0, 4, 0).Children(func() {
+			cosDateRangeBar(c, p, s.key("plan"), &st.day, cosDayPresets(), nil) // day 变化由 cosplanEnsure 对照 fetched 重拉
+			cosListSearchInput(c, p, s.key("plan"), "搜索", "任务号 / 车牌 / 起终点 / 车型 / 批次 / 变更来源", &st.search, nil)
+			if st.search != "" || st.filter != "" || st.day.cosListActive() {
+				cb := ui.ButtonBase(c.Key(s.key("plan-clear"))).Shrink(0).Label("清空筛选")
+				cb.Children(func() { ui.Text(c, "清空筛选").FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+				if cb.Clicked() {
+					st.search, st.filter = "", ""
+					st.day.cosListClear()
+					cosListSyncPrev(&st.search)
+					cosListSyncPrev(&st.day.DateFrom)
+					cosListSyncPrev(&st.day.DateTo)
+				}
+			}
+		})
+		if strings.TrimSpace(st.search) != "" {
+			cosLocalFilterNote(c, p, "搜索仅当前页本地过滤（后端排布表接口没有关键词参数）")
+		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
 				a.cosPlanSummaryCard(c, p, d)
@@ -398,13 +452,22 @@ func (a *App) cosplanContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						}
 					}
 				})
+				// 车辆校验中文说明（筛选激活时展开；校验原因平台未随行返回，只筛+说明不编造）
+				if st.filter == "vehicle_warn" {
+					ui.Column(c).FillWidth().Padding(8).Margin(0, 0, 6, 0).Radius(radiusSm).
+						Border(1, p.Border).Background(p.Card).Children(func() {
+						ui.Text(c, "车辆校验是什么").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
+						ui.Text(c, "平台在排布表里给这些任务标了「车辆校验」未通过（如车型/车辆条件不符）。具体校验原因平台当前没有随行返回，这里只能筛出清单；要看原始标记请在排布数据源里对照该任务行。").
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+					})
+				}
 				shown := 0
 				for _, r := range d.Rows {
-					if !cosPlanTaskMatchesFilter(r, st.filter) {
+					if !cosPlanTaskMatchesFilter(r, st.filter) || !cosPlanTaskMatchesSearch(r, st.search) {
 						continue
 					}
 					shown++
-					a.cosPlanRowCard(c, p, r)
+					a.cosPlanRowCard(c, s, p, r, st)
 				}
 				if shown == 0 {
 					ui.Text(c, "当前筛选没有任务（换个筛选试试）。").FontSize(textBody).
@@ -455,7 +518,7 @@ func (a *App) cosPlanSummaryCard(c *ui.Context, p *theme.Palette, d *cosPlanTask
 	})
 }
 
-func (a *App) cosPlanRowCard(c *ui.Context, p *theme.Palette, r cosPlanTaskRow) {
+func (a *App) cosPlanRowCard(c *ui.Context, s *cosPanel, p *theme.Palette, r cosPlanTaskRow, st *cosplanState) {
 	ui.Column(c.Key("cos-plan-task-"+r.TaskNo)).FillWidth().Padding(8).Margin(0, 0, 5, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
@@ -473,7 +536,18 @@ func (a *App) cosPlanRowCard(c *ui.Context, p *theme.Palette, r cosPlanTaskRow) 
 				g2Badge(c, "无坐标", cvIndAmber(p), ui.Color{}, p.Border)
 			}
 			if !r.VehicleOK {
-				g2Badge(c, "车辆校验", cvIndAmber(p), ui.Color{}, p.Border)
+				// 「车辆校验」徽标可点击：筛出车辆校验任务（同顶部 chip；中文说明见筛选激活时的说明卡）
+				vb := ui.ButtonBase(c.Key(s.key("plan-vehwarn-"+r.TaskNo))).Shrink(0).
+					Radius(999).Padding(1, 6).Label("车辆校验")
+				if st.filter == "vehicle_warn" {
+					vb.Background(p.Primary.Alpha(0.12))
+				}
+				vb.Children(func() {
+					ui.Text(c, "车辆校验").FontSize(textXs).TextColor(cvIndAmber(p)).MaxLines(1)
+				})
+				if vb.Clicked() && st.filter != "vehicle_warn" {
+					st.filter = "vehicle_warn"
+				}
 			}
 			if !r.Matched {
 				g2Badge(c, "未匹配", p.MutedForeground, ui.Color{}, p.Border)

@@ -306,6 +306,9 @@ type cosMyWorkState struct {
 	timelineLoading bool
 	timelineErr     string
 	timeline        *cosOrderSnapshotTimeline
+
+	// 逐单每日进度变化的本地搜索（后端快照 diff 接口没有关键词参数）
+	diffSearch string
 }
 
 var cosMyWorkSt *cosMyWorkState
@@ -1011,6 +1014,20 @@ func cosDiffBoardDetail(d *cosMyWorkData, items []cosOrderDiffItem) string {
 	return strings.Join(lines, "\n")
 }
 
+// cosOrderDiffItemMatches 进度变化行本地搜索：单号/客户/状态变化/规则命中。纯函数，测试靶。
+func cosOrderDiffItemMatches(it cosOrderDiffItem, q string) bool {
+	hay := []string{it.ExternalID, it.Customer, it.ChangeType, it.OrderNo, it.BusinessDate}
+	if it.From != nil {
+		hay = append(hay, cosFSLabel(it.From.FulfillmentStatus))
+	}
+	if it.To != nil {
+		hay = append(hay, cosFSLabel(it.To.FulfillmentStatus))
+	}
+	hay = append(hay, it.RuleHits...)
+	hay = append(hay, it.PrevRuleHits...)
+	return cosMatchText(q, hay...)
+}
+
 func (a *App) cosMyWorkDiffSection(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosMyWorkData) {
 	diff := d.OrderDiff
 	if diff == nil {
@@ -1025,6 +1042,28 @@ func (a *App) cosMyWorkDiffSection(c *ui.Context, s *cosPanel, p *theme.Palette,
 		return diff.DayFrom + " → " + diff.DayTo
 	}())
 	a.cosMyWorkCard(c, p, func() {
+		// 本地搜索（后端 diff 接口没有关键词参数 → 仅当前页本地过滤）
+		ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+			cosListSearchInput(c, p, s.key("mywork-diff"), "搜索", "搜单号 / 客户 / 状态 / 规则", &st.diffSearch, nil)
+			if strings.TrimSpace(st.diffSearch) != "" {
+				cb := ui.ButtonBase(c.Key(s.key("mywork-diff-clear"))).Shrink(0).Label("清空搜索")
+				cb.Children(func() { ui.Text(c, "清空搜索").FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+				if cb.Clicked() {
+					st.diffSearch = ""
+					cosListSyncPrev(&st.diffSearch)
+				}
+			}
+		})
+		if strings.TrimSpace(st.diffSearch) != "" {
+			cosLocalFilterNote(c, p, "后端快照差异接口没有关键词参数——仅当前页本地过滤。")
+			kept := items[:0]
+			for _, it := range items {
+				if cosOrderDiffItemMatches(it, st.diffSearch) {
+					kept = append(kept, it)
+				}
+			}
+			items = kept
+		}
 		// 交看板：把这一天的变化汇总成一张每日跟踪卡（只建待办卡，不自动跑）。
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			title := "盛包 · 订单每日进度变化 · " + orDash(diff.DayTo)
@@ -1052,7 +1091,7 @@ func (a *App) cosMyWorkDiffSection(c *ui.Context, s *cosPanel, p *theme.Palette,
 			ui.Text(c, "（变化订单里没有命中你负责规则的；切 owner 看全部）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		}
 		for i, it := range items {
-			if i >= 8 {
+			if i >= 8 && strings.TrimSpace(st.diffSearch) == "" {
 				break
 			}
 			parts := []string{it.ExternalID}

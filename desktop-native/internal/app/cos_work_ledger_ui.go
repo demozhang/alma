@@ -12,7 +12,7 @@ import (
 func (a *App) cosWLContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosWLGetState()
 	cur, _ := s.client.tenantInfo()
-	if !st.fetching && (st.tenant != cur || (st.list == nil && st.err == "" && st.listErr == "")) {
+	if !st.fetching && (st.tenant != cur || (st.list == nil && st.err == "" && st.listErr == "") || cosWLFilterSig(st) != st.fetchedSig) {
 		a.cosWLFetch(s)
 	}
 	if st.tenant == cur && st.err != "" {
@@ -120,6 +120,56 @@ func (a *App) cosWLListView(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 		ui.TextInput(c.Key(s.key("wl-q")), &st.q).Grow(1).MinWidth(120).Placeholder("搜索订单号/标题/客户/货品…")
 		ui.Button(c, "搜索").Key(s.key("wl-q-go")).Shrink(0).OnClick(func() { a.cosWLFetch(s) })
 	})
+	// 多维筛选行（后端真参数：日期字段/日期范围/负责人/规则/分类/订单状态）
+	ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Margin(0, 12, 2, 12).AlignItems(ui.Center).Children(func() {
+		ui.PopoverMenuButton(c, cosWLDateFieldLabel(st.dateField), func(m *ui.Menu) {
+			for _, o := range cosWLDateFieldOptions {
+				it := m.Item(o[1]).Checked(st.dateField == o[0])
+				if it.Chosen() {
+					st.dateField = o[0]
+					a.cosWLFetch(s)
+				}
+			}
+		})
+		cosDateRangeBar(c, p, s.key("wl"), &st.dates, cosDateRangePresets(), nil)
+		ui.Box(c).Width(104).Shrink(0).Children(func() {
+			ui.TextInput(c.Key(s.key("wl-owner")), &st.ownerIn).Placeholder("负责人")
+		})
+		ui.Box(c).Width(88).Shrink(0).Children(func() {
+			ui.TextInput(c.Key(s.key("wl-rule")), &st.ruleID).Placeholder("规则编号")
+		})
+		ui.PopoverMenuButton(c, cosWLCategoryLabel(st.category), func(m *ui.Menu) {
+			for _, o := range [][2]string{{"", "分类：全部"}, {"manual", "分类：人工"}, {"auto", "分类：自动"}} {
+				it := m.Item(o[1]).Checked(st.category == o[0])
+				if it.Chosen() {
+					st.category = o[0]
+					a.cosWLFetch(s)
+				}
+			}
+		})
+		ui.PopoverMenuButton(c, cosWLOrderStatusLabel(st.orderStatus), func(m *ui.Menu) {
+			opts := append([][2]string{{"", "订单状态：全部"}}, cosWLOrderStatusOptions()...)
+			for _, o := range opts {
+				it := m.Item(o[1]).Checked(st.orderStatus == o[0])
+				if it.Chosen() {
+					st.orderStatus = o[0]
+					a.cosWLFetch(s)
+				}
+			}
+		})
+		ui.Button(c, "应用").Key(s.key("wl-filters-go")).Shrink(0).OnClick(func() { a.cosWLFetch(s) })
+		if st.ownerIn != "" || st.ruleID != "" || st.category != "" || st.orderStatus != "" || st.dates.cosListActive() || st.dateField != "" {
+			cb := ui.ButtonBase(c.Key(s.key("wl-filters-clear"))).Shrink(0).Label("清空筛选")
+			cb.Children(func() { ui.Text(c, "清空筛选").FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+			if cb.Clicked() {
+				st.dateField, st.ownerIn, st.ruleID, st.category, st.orderStatus = "", "", "", "", ""
+				st.dates.cosListClear()
+				cosListSyncPrev(&st.dates.DateFrom)
+				cosListSyncPrev(&st.dates.DateTo)
+				a.cosWLFetch(s)
+			}
+		}
+	})
 	if st.actErr != "" {
 		ui.Text(c, st.actErr).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 2, 0).Wrap()
 	}
@@ -143,6 +193,17 @@ func (a *App) cosWLListView(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 6)
 			for _, it := range st.list.Items {
 				a.cosWLItemCard(c, s, p, it)
+			}
+			// 加载更多（offset 续拉；已到底则提示）
+			if st.list.Count < st.list.Total {
+				mb := ui.ButtonBase(c.Key(s.key("wl-more"))).Shrink(0).Label("加载更多")
+				mb.Children(func() { ui.Text(c, "加载更多").FontSize(textXs).TextColor(p.Primary) })
+				if mb.Clicked() {
+					a.cosWLMore(s)
+				}
+				if st.loadingMore {
+					ui.Text(c, "加载中…").FontSize(textXs).TextColor(p.MutedForeground)
+				}
 			}
 		})
 	})

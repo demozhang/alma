@@ -39,6 +39,7 @@ type cosapprUIState struct {
 	expanded map[string]bool    // 详情展开态（按审批 id）
 	reasons  map[string]*string // 每卡理由输入（Go 不能取 map 元素地址，存指针；nil/空=回落默认）
 	filter   string             // 过滤关键词（纯前端）
+	dates    cosListFilterState // 提出日期本地过滤（后端审批接口没有日期参数）
 	selected string             // 双栏审批选中的审批 id（单 Y；不在列表就回落第一张）
 	// pendingReturn 回跳记忆（2'6）：待办「去处理」跳转时记 cosSecApprovals；
 	// 处理完自动回待办。进其他分区即作废（手切=不回了）。
@@ -109,6 +110,22 @@ func cosApprReasonText(id string) string {
 		return strings.TrimSpace(*p)
 	}
 	return ""
+}
+
+// cosApprDateMatch 提出日期本地过滤：RequestedAt 的日期部分落在闭区间 [from,to]；
+// from/to 空=不限。后端 /approvals 没有 q/date 参数，只能本地筛并如实标注。纯函数，测试靶。
+func cosApprDateMatch(ap cosApproval, from, to string) bool {
+	d := strings.TrimSpace(ap.RequestedAt)
+	if len(d) >= 10 {
+		d = d[:10]
+	}
+	if from != "" && d < from {
+		return false
+	}
+	if to != "" && d > to {
+		return false
+	}
+	return true
 }
 
 // cosApprMatch 过滤框子串匹配：action/摘要描述/payload.summary 的字符串值
@@ -416,6 +433,24 @@ func (a *App) cosapprProcessedContent(c *ui.Context, s *cosPanel, p *theme.Palet
 	}
 	all := append(append([]cosApproval{}, ps.approved...), ps.rejected...)
 	sort.SliceStable(all, func(i, j int) bool { return all[i].DecidedAt > all[j].DecidedAt })
+	// 日期本地过滤（后端审批接口没有日期参数；关键词过滤在待批 tab，已处理 tab 用日期）
+	st := cosapprUI()
+	from, to := "", ""
+	if cosDateIsValid(st.dates.DateFrom) {
+		from = strings.TrimSpace(st.dates.DateFrom)
+	}
+	if cosDateIsValid(st.dates.DateTo) {
+		to = strings.TrimSpace(st.dates.DateTo)
+	}
+	if from != "" || to != "" {
+		filtered := all[:0]
+		for _, ap := range all {
+			if cosApprDateMatch(ap, from, to) {
+				filtered = append(filtered, ap)
+			}
+		}
+		all = filtered
+	}
 	ui.Column(c.Key("cos-appr-done")).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Children(func() {
 		if ps.err != "" {
 			cosErrLine(c, p, "部分失败："+ps.err+"（已显示拿到的部分）")

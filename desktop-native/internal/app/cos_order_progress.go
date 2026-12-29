@@ -103,6 +103,12 @@ type cosOrderLifecycle struct {
 
 // orderProgress 拉订单进度页（只读）。statusCSV/q 为空不传该参数。
 func (c *cosClient) orderProgress(limit, offset int, statusCSV, q string, onlyBlocked bool) (*cosOrderProgress, error) {
+	return c.orderProgressFiltered(limit, offset, statusCSV, q, "", "", onlyBlocked)
+}
+
+// orderProgressFiltered 同上，另带 business_date 闭区间筛选（后端真值：
+// date_from/date_to 参数存在，照 console slack.html 请求串钉死）。
+func (c *cosClient) orderProgressFiltered(limit, offset int, statusCSV, q, dateFrom, dateTo string, onlyBlocked bool) (*cosOrderProgress, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
@@ -122,6 +128,12 @@ func (c *cosClient) orderProgress(limit, offset int, statusCSV, q string, onlyBl
 	}
 	if s := strings.TrimSpace(q); s != "" {
 		path += "&q=" + urlQueryEscape(s)
+	}
+	if s := strings.TrimSpace(dateFrom); s != "" {
+		path += "&date_from=" + urlQueryEscape(s)
+	}
+	if s := strings.TrimSpace(dateTo); s != "" {
+		path += "&date_to=" + urlQueryEscape(s)
 	}
 	if onlyBlocked {
 		path += "&only_blocked=true"
@@ -395,6 +407,8 @@ type cosOrderListState struct {
 	limit         int
 	status        string
 	q             string
+	dateFrom      string // 业务日筛选起（后端 date_from 真参数）
+	dateTo        string // 业务日筛选止（后端 date_to 真参数）
 	rule          string // 非空 → 前端按 rule_hits 筛（A 场景）
 	scanned       int
 	exhausted     bool
@@ -444,7 +458,7 @@ func (a *App) cosOrderListReload(s *cosPanel, st *cosOrderListState) {
 	rule, status, q, limit := st.rule, st.status, strings.TrimSpace(st.q), st.limit
 	go func() {
 		if rule == "" {
-			pv, err := c.orderProgress(limit, 0, status, q, false)
+			pv, err := c.orderProgressFiltered(limit, 0, status, q, st.dateFrom, st.dateTo, false)
 			a.cosMutateState(s, func() {
 				st.busy = false
 				if err != nil {
@@ -462,7 +476,7 @@ func (a *App) cosOrderListReload(s *cosPanel, st *cosOrderListState) {
 		filteredTotal, total := 0, 0
 		exhausted := false
 		for round := 0; round < 5 && len(hits) < limit; round++ {
-			pv, err := c.orderProgress(200, scanned, status, q, true)
+			pv, err := c.orderProgressFiltered(200, scanned, status, q, st.dateFrom, st.dateTo, true)
 			if err != nil {
 				a.cosMutateState(s, func() {
 					st.busy = false
@@ -501,7 +515,7 @@ func (a *App) cosOrderListMore(s *cosPanel, st *cosOrderListState) {
 	if rule == "" {
 		next := st.offset + st.limit
 		go func() {
-			pv, err := c.orderProgress(st.limit, next, status, q, false)
+			pv, err := c.orderProgressFiltered(st.limit, next, status, q, st.dateFrom, st.dateTo, false)
 			a.cosMutateState(s, func() {
 				st.busy = false
 				if err != nil {
@@ -521,7 +535,7 @@ func (a *App) cosOrderListMore(s *cosPanel, st *cosOrderListState) {
 		filteredTotal, total := st.filteredTotal, st.total
 		exhausted := false
 		for round := 0; round < 5 && len(hits) < st.limit; round++ {
-			pv, err := c.orderProgress(200, scanned, status, q, true)
+			pv, err := c.orderProgressFiltered(200, scanned, status, q, st.dateFrom, st.dateTo, true)
 			if err != nil {
 				a.cosMutateState(s, func() {
 					st.busy = false
@@ -582,10 +596,11 @@ func (a *App) cosOrderDetailToggle(s *cosPanel, st *cosOrderListState, id string
 
 // ---- 视图：筛选行 + 列表 + 分页 + 生命周期 ----
 
-// cosOrderListFilter 状态下拉（PopoverMenuButton，menu 直选）+ 搜索框 + 搜索钮。
-// scope 区分实例（"rules-R4" / "orders-tab"）保证 Key 不撞。
+// cosOrderListFilter 状态下拉（PopoverMenuButton，menu 直选）+ 搜索框 + 搜索钮 + 业务日起止输入。
+// scope 区分实例（"rules-R4" / "orders-tab"）保证 Key 不撞。日期/搜索点「搜索」后从头重载
+// （后端 date_from/date_to/q 真参数）。
 func (a *App) cosOrderListFilter(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOrderListState, scope string) {
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 		// 状态下拉（select 等价物）：当前选项打勾，选后从头重载
 		ui.PopoverMenuButton(c, cosFSStatusLabel(st.status), func(m *ui.Menu) {
 			for _, o := range cosFSStatusOptions {
@@ -597,12 +612,32 @@ func (a *App) cosOrderListFilter(c *ui.Context, s *cosPanel, p *theme.Palette, s
 			}
 		})
 		ui.TextInput(c.Key(s.key("ord-q-"+scope)), &st.q).Grow(1).MinWidth(0).Placeholder("搜单号 / 客户 / 商品")
+		ui.Box(c).Width(118).Shrink(0).Children(func() {
+			ui.TextInput(c.Key(s.key("ord-df-"+scope)), &st.dateFrom).Placeholder("业务日 起")
+		})
+		ui.Box(c).Width(118).Shrink(0).Children(func() {
+			ui.TextInput(c.Key(s.key("ord-dt-"+scope)), &st.dateTo).Placeholder("业务日 止")
+		})
 		sb := ui.ButtonBase(c.Key(s.key("ord-search-" + scope))).Shrink(0).Label("搜索")
 		sb.Children(func() { ui.Text(c, "搜索").FontSize(textXs).TextColor(p.Primary) })
 		if sb.Clicked() {
 			a.cosOrderListReload(s, st)
 		}
+		if st.q != "" || st.status != "" || st.dateFrom != "" || st.dateTo != "" {
+			cb := ui.ButtonBase(c.Key(s.key("ord-clear-" + scope))).Shrink(0).Label("清空筛选")
+			cb.Children(func() { ui.Text(c, "清空筛选").FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1) })
+			if cb.Clicked() {
+				st.q, st.status, st.dateFrom, st.dateTo = "", "", "", ""
+				a.cosOrderListReload(s, st)
+			}
+		}
 	})
+	if df, dt := strings.TrimSpace(st.dateFrom), strings.TrimSpace(st.dateTo); df != "" && !cosDateIsValid(df) || dt != "" && !cosDateIsValid(dt) {
+		ui.Text(c, "业务日期样式请照 2026-12-29 填（样式不对不会生效）").FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0)
+	}
+	if st.rule == "" && (st.dateFrom != "" || st.dateTo != "") {
+		ui.Text(c, "业务日筛选走后端日期参数，不是本地过滤").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+	}
 }
 
 // cosOrderRowsView 列表本体（rows 逐条）+ 底部：合计/加载更多或分页。
@@ -647,7 +682,7 @@ func (a *App) cosOrderRowsView(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 						st.busy = true
 						off, status, q := st.offset, st.status, strings.TrimSpace(st.q)
 						go func() {
-							pv, err := c2.orderProgress(st.limit, off, status, q, false)
+							pv, err := c2.orderProgressFiltered(st.limit, off, status, q, st.dateFrom, st.dateTo, false)
 							a.cosMutateState(s, func() {
 								st.busy = false
 								if err != nil {
