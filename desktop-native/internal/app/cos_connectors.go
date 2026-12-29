@@ -141,36 +141,55 @@ func (c *cosClient) cosTestConnectorChannelFor(tenant, channel string) (*cosConn
 // ---- 纯函数（测试靶）----
 
 func cosConnectorStatusLabel(status string) (label string, green bool) {
-	switch strings.ToLower(strings.TrimSpace(status)) {
+	s := strings.TrimSpace(status)
+	switch strings.ToLower(s) {
 	case "connected":
 		return "已连接", true
 	case "available":
 		return "可接入", false
 	case "error", "failed":
 		return "异常", false
-	default:
-		return status, false
+	case "disconnected":
+		return "未连接", false
+	case "pending":
+		return "待配置", false
+	case "":
+		return "未知状态", false
 	}
+	if cosHumanHasHan(s) {
+		return s, false
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t, false
+	}
+	return "其他状态", false
 }
 
 func cosConnectorTestStatusLabel(status string) (label string, inkDestructive bool, inkGreen bool) {
-	switch strings.ToLower(strings.TrimSpace(status)) {
+	s := strings.TrimSpace(status)
+	switch strings.ToLower(s) {
 	case "sent", "ok", "success":
 		return "测试成功", false, true
 	case "failed", "error":
 		return "测试失败", true, false
 	case "untested", "":
 		return "未测试", false, false
-	default:
-		return status, false, false
 	}
+	if cosHumanHasHan(s) {
+		return s, false, false
+	}
+	return "状态未知", false, false
 }
 
 func cosConnectorChannelTitle(ch cosConnectorChannel) string {
-	if l := strings.TrimSpace(ch.Label); l != "" {
-		return l + " · " + ch.Channel
+	channelLabel := cosHumanChannelLabel(ch.Channel)
+	if channelLabel == "" {
+		channelLabel = "渠道"
 	}
-	return ch.Channel
+	if l := strings.TrimSpace(ch.Label); l != "" {
+		return l + " · " + channelLabel
+	}
+	return channelLabel
 }
 
 // cosConnectorSecretPlaceholder 已配置时提示留空不改；未配置提示填写密钥。
@@ -181,7 +200,7 @@ func cosConnectorSecretPlaceholder(ch cosConnectorChannel) string {
 		}
 		return "已配置；留空=不改密钥"
 	}
-	return "密钥/Secret（可空；保存后加密存储）"
+	return "密钥（可空；保存后加密存储）"
 }
 
 // ---- 状态与动作 ----
@@ -364,9 +383,23 @@ func (a *App) cosConnectorTest(s *cosPanel, ch cosConnectorChannel) {
 				}
 			}
 			if resp != nil && resp.OK {
-				st.note[ch.Channel] = "测试成功：" + orDash(strings.TrimSpace(resp.Detail))
+				if d := strings.TrimSpace(resp.Detail); d != "" {
+					s, _ := cosHumanDetailSummary(d)
+					if s != "" && s != "详情见技术详情" {
+						st.note[ch.Channel] = "测试成功：" + s
+					} else {
+						st.note[ch.Channel] = "测试成功"
+					}
+				} else {
+					st.note[ch.Channel] = "测试成功"
+				}
 			} else if resp != nil {
-				st.errs[ch.Channel] = "测试失败：" + orDash(strings.TrimSpace(resp.Detail))
+				detail := strings.TrimSpace(resp.Detail)
+				if detail == "" {
+					st.errs[ch.Channel] = "测试失败"
+				} else {
+					st.errs[ch.Channel] = "测试失败：" + detail
+				}
 			}
 		})
 	}()
@@ -401,7 +434,7 @@ func (a *App) cosconnectorsContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 				len(cards.Connectors), cards.Connected, cards.Available, len(chans.Channels))
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
-		ui.Text(c, "只读连接器指引 + owner/ops 原生配置渠道：地址/密钥保存后点「发测试」做真实探活；服务端环境变量类连接器（如包装源）只展示状态与配置指引。").
+		ui.Text(c, "只读连接器指引与渠道配置：地址和密钥保存后点「发测试」做真实检查；由服务端环境变量配置的连接器（如包装源）只展示状态与配置指引。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 6).Wrap()
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
@@ -432,7 +465,7 @@ func (a *App) cosConnectorCard(c *ui.Context, p *theme.Palette, card cosConnecto
 			ui.Text(c, strings.TrimSpace(card.Name+" · "+card.ID)).FontSize(textXs).FontWeight(600).
 				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if cat := strings.TrimSpace(card.Category); cat != "" {
-				g2Badge(c, cat, p.MutedForeground, ui.Color{}, p.Border)
+				g2Badge(c, cosHumanConnectorCategoryLabel(cat), p.MutedForeground, ui.Color{}, p.Border)
 			}
 			if green {
 				g2Badge(c, label, cosIndGreen(p), ui.Color{}, p.Border)
@@ -441,28 +474,44 @@ func (a *App) cosConnectorCard(c *ui.Context, p *theme.Palette, card cosConnecto
 			}
 		})
 		if d := strings.TrimSpace(card.Desc); d != "" {
-			ui.Text(c, d).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			s, fold := cosHumanDetailSummary(d)
+			ui.Text(c, s).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			if fold {
+				cosHumanTechFoldWithLabel(c, p, "conn-desc-"+card.ID, "查看技术详情", d)
+			}
 		}
 		if d := strings.TrimSpace(card.Detail); d != "" {
-			ui.Text(c, "状态："+d).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+			s, fold := cosHumanDetailSummary(d)
+			ui.Text(c, "状态："+s).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+			if fold {
+				cosHumanTechFoldWithLabel(c, p, "conn-detail-"+card.ID, "查看技术详情", d)
+			}
 		}
 		if h := strings.TrimSpace(card.Hint); h != "" {
-			ui.Text(c, "提示："+h).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			s, fold := cosHumanDetailSummary(h)
+			ui.Text(c, "提示："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			if fold {
+				cosHumanTechFoldWithLabel(c, p, "conn-hint-"+card.ID, "查看技术详情", h)
+			}
 		}
-		if ml := strings.TrimSpace(card.Setup.ModeLabel); ml != "" {
+		if ml := cosHumanConnectorModeLabel(card.Setup.Mode, card.Setup.ModeLabel); ml != "" {
 			ui.Text(c, "接入方式："+ml).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 		if len(card.Setup.Need) > 0 {
-			ui.Text(c, "需要："+strings.Join(card.Setup.Need, "；")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "需要："+cosHumanConnectorSetupItems(card.Setup.Need)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 		if len(card.Setup.Where) > 0 {
-			ui.Text(c, "配置位置："+strings.Join(card.Setup.Where, "；")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "配置位置："+cosHumanConnectorSetupItems(card.Setup.Where)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 		if v := strings.TrimSpace(card.Setup.Verify); v != "" {
-			ui.Text(c, "验证："+v).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			s, fold := cosHumanDetailSummary(v)
+			ui.Text(c, "验证："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			if fold {
+				cosHumanTechFoldWithLabel(c, p, "conn-verify-"+card.ID, "查看技术详情", v)
+			}
 		}
 		if o := strings.TrimSpace(card.Setup.Owner); o != "" {
-			ui.Text(c, "负责人/责任方："+o).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "负责人/责任方："+cosHumanActorLabel(o)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 	})
 }
@@ -494,7 +543,11 @@ func (a *App) cosConnectorChannelCard(c *ui.Context, s *cosPanel, p *theme.Palet
 			g2Badge(c, label, ink, ui.Color{}, p.Border)
 		})
 		if w := strings.TrimSpace(ch.What); w != "" {
-			ui.Text(c, w).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			s, fold := cosHumanDetailSummary(w)
+			ui.Text(c, s).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			if fold {
+				cosHumanTechFoldWithLabel(c, p, "conn-what-"+ch.Channel, "查看技术详情", w)
+			}
 		}
 		meta := make([]string, 0, 3)
 		if ch.Endpoint != "" {
@@ -510,10 +563,14 @@ func (a *App) cosConnectorChannelCard(c *ui.Context, s *cosPanel, p *theme.Palet
 			ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 		if d := strings.TrimSpace(ch.LastDetail); d != "" {
-			ui.Text(c, "测试详情："+d).FontSize(textXs).TextColor(ink).Margin(2, 0, 0, 0).Wrap()
+			s, fold := cosHumanDetailSummary(d)
+			ui.Text(c, "测试详情："+s).FontSize(textXs).TextColor(ink).Margin(2, 0, 0, 0).Wrap()
+			if fold {
+				cosHumanTechFoldWithLabel(c, p, "conn-test-detail-"+ch.Channel, "查看技术详情", d)
+			}
 		}
 		if !canWrite {
-			ui.Text(c, "当前角色只读：渠道地址/密钥/测试由 owner/ops 操作。").FontSize(textXs).
+			ui.Text(c, "当前角色只读：渠道地址、密钥和测试需所有者或运营操作。").FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 			return
 		}
@@ -537,7 +594,7 @@ func (a *App) cosConnectorChannelCard(c *ui.Context, s *cosPanel, p *theme.Palet
 		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
 			ui.Text(c, "地址/标识").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(64)
-			ui.TextInput(c.Key(s.key("conn-ep-"+ch.Channel)), epPtr).Grow(1).MinWidth(0).Placeholder("http(s) 地址；wecom-aibot 可为长连接标识")
+			ui.TextInput(c.Key(s.key("conn-ep-"+ch.Channel)), epPtr).Grow(1).MinWidth(0).Placeholder("网络地址；智能机器人可填长连接标识")
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 			ui.Text(c, "密钥").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(64)
@@ -568,7 +625,7 @@ func (a *App) cosConnectorChannelCard(c *ui.Context, s *cosPanel, p *theme.Palet
 			}
 		})
 		if e := st.errs[ch.Channel]; e != "" {
-			ui.Text(c, e).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "conn-err-"+ch.Channel, e)
 		}
 		if n := st.note[ch.Channel]; n != "" {
 			ui.Text(c, n).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(3, 0, 0, 0).Wrap()

@@ -94,7 +94,7 @@ func cosPluginEditValidate(f cosPluginEditState, pl cosDataPlugin) (cosPluginEdi
 			f.AuthType = "bearer_token"
 		}
 		if f.AuthType != "bearer_token" && f.AuthType != "basic" {
-			return f, fmt.Errorf("凭据类型只能是 bearer_token 或 basic")
+			return f, fmt.Errorf("凭据类型只能选择令牌认证或用户名密码认证")
 		}
 	}
 	return f, nil
@@ -203,13 +203,11 @@ func (a *App) cosSourcePluginEditSave(s *cosPanel, pl cosDataPlugin) {
 				st.pluginErr = map[string]string{}
 			}
 			st.pluginErr[pid] = ""
-			msg := "已保存插件配置（PATCH 部分更新："
+			fields := changed
 			if resp != nil && len(resp.Changed) > 0 {
-				msg += strings.Join(resp.Changed, "、")
-			} else {
-				msg += strings.Join(changed, "、")
+				fields = resp.Changed
 			}
-			msg += "；写审计）"
+			msg := "已保存插件配置（更新：" + cosHumanChangedFieldsText(fields) + "；写审计）"
 			if resp != nil && resp.CredentialUpdated {
 				msg += "；凭据已更新（只写不读）"
 			}
@@ -236,21 +234,27 @@ func (a *App) cosSourcePluginEditCard(c *ui.Context, s *cosPanel, p *theme.Palet
 	}
 	ui.Column(c.Key("cos-source-edit-"+pl.ID)).FillWidth().Padding(9).Margin(7, 0, 0, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Text(c, "编辑插件基础配置与凭据（PATCH /app-plugins/{id} 部分更新；只发改动字段，不触碰 config）").
+		ui.Text(c, "编辑插件基础配置与凭据（只提交改动内容，不会触碰其他配置）").
 			FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
-		ui.Text(c, "含脱敏密钥（***）的插件也可安全保存基础字段/凭据：本操作不会发送 config。").
+		ui.Text(c, "已脱敏保存的密钥不会受影响；留空密钥表示不修改。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 			ui.TextInput(c.Key(s.key("source-edit-icon-"+pl.ID)), &e.form.Icon).Width(54).Placeholder("图标")
 			ui.TextInput(c.Key(s.key("source-edit-name-"+pl.ID)), &e.form.Name).Grow(1).MinWidth(0).Placeholder("名称（必填 ≤60）")
 		})
 		ui.TextInput(c.Key(s.key("source-edit-desc-"+pl.ID)), &e.form.Description).FillWidth().Margin(4, 0, 0, 0).Placeholder("描述（≤200）")
-		ui.TextInput(c.Key(s.key("source-edit-url-"+pl.ID)), &e.form.DataURL).FillWidth().Margin(4, 0, 0, 0).Placeholder("data_url（数据地址，≤500，可空）")
-		ui.TextInput(c.Key(s.key("source-edit-actions-"+pl.ID)), &e.form.ActionsURL).FillWidth().Margin(4, 0, 0, 0).Placeholder("actions_url（动作地址，≤500，可空）")
+		ui.TextInput(c.Key(s.key("source-edit-url-"+pl.ID)), &e.form.DataURL).FillWidth().Margin(4, 0, 0, 0).Placeholder("数据地址（≤500 字，可空）")
+		ui.TextInput(c.Key(s.key("source-edit-actions-"+pl.ID)), &e.form.ActionsURL).FillWidth().Margin(4, 0, 0, 0).Placeholder("动作地址（≤500 字，可空）")
+		authLabel := func(v string) string {
+			if v == "basic" {
+				return "用户名密码认证"
+			}
+			return "令牌认证"
+		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.PopoverMenuButton(c, map[string]string{"bearer_token": "Bearer Token", "basic": "Basic 用户名:密码"}[e.form.AuthType], func(m *ui.Menu) {
+			ui.PopoverMenuButton(c, authLabel(e.form.AuthType), func(m *ui.Menu) {
 				for _, at := range []string{"bearer_token", "basic"} {
-					it := m.Item(map[string]string{"bearer_token": "Bearer Token", "basic": "Basic 用户名:密码"}[at]).Checked(e.form.AuthType == at)
+					it := m.Item(authLabel(at)).Checked(e.form.AuthType == at)
 					if it.Chosen() {
 						e.form.AuthType = at
 					}
@@ -259,7 +263,7 @@ func (a *App) cosSourcePluginEditCard(c *ui.Context, s *cosPanel, p *theme.Palet
 			ui.TextInput(c.Key(s.key("source-edit-secret-"+pl.ID)), &e.form.Secret).Grow(1).MinWidth(0).Placeholder("新凭据密钥（留空=不改；只写不读）")
 		})
 		if e.err != "" {
-			ui.Text(c, e.err).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "source-edit-err-"+pl.ID, e.err)
 		}
 		if e.note != "" && e.err == "" {
 			ui.Text(c, e.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(4, 0, 0, 0).Wrap()
@@ -274,7 +278,7 @@ func (a *App) cosSourcePluginEditCard(c *ui.Context, s *cosPanel, p *theme.Palet
 				credHint = "并覆盖写入新凭据（旧凭据失效）"
 			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				ui.Text(c, "确认保存插件 "+pl.ID+"？"+credHint+"；仅 PATCH 改动字段，不触碰 config，写审计。").FontSize(textXs).
+				ui.Text(c, "确认保存插件 "+pl.ID+"？"+credHint+"；仅提交改动内容，其他配置不受影响，并写入审计。").FontSize(textXs).
 					TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("source-edit-cancel-confirm-" + pl.ID)).Shrink(0).OnClick(func() { e.confirm = false })
 				ui.Button(c, "确认保存").Key(s.key("source-edit-confirm-" + pl.ID)).Shrink(0).OnClick(func() {

@@ -118,14 +118,26 @@ func cosInferredLine(in map[string]any) string {
 		return ""
 	}
 	parts := make([]string, 0, 4)
-	for _, k := range []string{"type", "unit", "reason", "meaning"} {
-		if v, ok := in[k]; ok && strings.TrimSpace(fmt.Sprint(v)) != "" {
-			parts = append(parts, k+"="+strings.TrimSpace(fmt.Sprint(v)))
+	for _, kk := range []struct{ key, label string }{{"type", "类型"}, {"unit", "单位"}, {"reason", "原因"}, {"meaning", "含义"}} {
+		v, ok := in[kk.key]
+		if !ok {
+			continue
 		}
+		s := strings.TrimSpace(fmt.Sprint(v))
+		if s == "" || s == "<nil>" || s == "null" {
+			continue
+		}
+		val := s
+		if kk.key == "type" || kk.key == "reason" || kk.key == "meaning" {
+			val = cosHumanInferredValue(s)
+		}
+		if val == "" {
+			continue
+		}
+		parts = append(parts, kk.label+"："+val)
 	}
 	if len(parts) == 0 {
-		raw, _ := json.Marshal(in)
-		return string(raw)
+		return ""
 	}
 	return strings.Join(parts, " · ")
 }
@@ -236,7 +248,7 @@ func (a *App) cosPluginToolDiscover(s *cosPanel) {
 	}
 	st.dErr = ""
 	if strings.TrimSpace(st.dDataURL) == "" {
-		st.dErr = "data_url 必填"
+		st.dErr = "请填写数据地址"
 		return
 	}
 	obj := strings.TrimSpace(st.dObjectType)
@@ -361,10 +373,10 @@ func (a *App) cospluginToolsContent(c *ui.Context, s *cosPanel, p *theme.Palette
 	}
 	canWrite := cosRoleCanManageConsole(s)
 	ui.Column(c.Key("cos-plugin-tools")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Text(c, "插件工具 · 字段发现 / 预览对齐 / Skill 文档（均只读，不落库；写门槛 owner/ops）").
+		ui.Text(c, "插件工具 · 字段发现 / 预览对齐 / Skill 文档（均只读，不写入数据库；需所有者或运营操作）").
 			FontSize(textSm).TextColor(p.MutedForeground).Margin(12, 12, 4, 6).MaxLines(1)
 		if !canWrite {
-			ui.Text(c, "当前角色只读：插件工具需要 owner/ops。").
+			ui.Text(c, "当前角色只读：插件工具需要所有者或运营操作。").
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 12, 4, 12).Wrap()
 			return
 		}
@@ -431,17 +443,17 @@ func (a *App) cospluginToolsContent(c *ui.Context, s *cosPanel, p *theme.Palette
 }
 
 func (a *App) cosPluginDiscoverView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cospluginToolsState) {
-	ui.Text(c, "字段发现（POST /app-plugins/discover-fields，不落库）").
+	ui.Text(c, "字段发现（只读预览，不写入数据库）").
 		FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 	ui.TextInput(c.Key(s.key("pt-discover-url")), &st.dDataURL).FillWidth().Margin(4, 0, 0, 0).
-		Placeholder("data_url（必填；站内可填 /v1/tenants/... 相对路径）")
+		Placeholder("数据地址（必填；站内可填相对路径）")
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-		ui.TextInput(c.Key(s.key("pt-discover-obj")), &st.dObjectType).Width(110).Placeholder("object_type")
-		ui.TextInput(c.Key(s.key("pt-discover-path")), &st.dSourcePath).Grow(1).MinWidth(0).Placeholder("source_path（点分隔，可空）")
-		ui.TextInput(c.Key(s.key("pt-discover-id")), &st.dIDField).Width(120).Placeholder("id_field（可空）")
+		ui.TextInput(c.Key(s.key("pt-discover-obj")), &st.dObjectType).Width(110).Placeholder("对象类型")
+		ui.TextInput(c.Key(s.key("pt-discover-path")), &st.dSourcePath).Grow(1).MinWidth(0).Placeholder("数据路径（点分，可空）")
+		ui.TextInput(c.Key(s.key("pt-discover-id")), &st.dIDField).Width(120).Placeholder("主键字段（可空）")
 	})
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-		ui.TextInput(c.Key(s.key("pt-discover-token")), &st.dToken).Grow(1).MinWidth(0).Placeholder("token（可空）")
+		ui.TextInput(c.Key(s.key("pt-discover-token")), &st.dToken).Grow(1).MinWidth(0).Placeholder("访问凭证（可空）")
 		if st.busy == "discover" {
 			ui.Text(c, "发现中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		} else {
@@ -459,10 +471,15 @@ func (a *App) cosPluginDiscoverView(c *ui.Context, s *cosPanel, p *theme.Palette
 	ui.Text(c, fmt.Sprintf("拉取 %d 行 · 识别 %d 个字段 · 建议映射 %d 个 · 未映射 %d 个", r.Rows, len(r.Fields), len(r.SuggestedMap), len(r.Unmapped))).
 		FontSize(textXs).TextColor(p.Foreground).Margin(8, 0, 0, 0).Wrap()
 	if r.Note != "" {
-		ui.Text(c, r.Note).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		s, _ := cosHumanDetailSummary(r.Note)
+		ui.Text(c, "说明："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
 	if idc := len(r.IDCheck) > 0; idc {
-		ui.Text(c, "主键检查："+cosCompactJSON(r.IDCheck)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		s := cosHumanMapText(r.IDCheck)
+		if s == "" || s == "暂无" {
+			s = "详见技术详情"
+		}
+		ui.Text(c, "主键检查："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
 	if len(r.SuggestedMap) > 0 {
 		keys := make([]string, 0, len(r.SuggestedMap))
@@ -478,22 +495,30 @@ func (a *App) cosPluginDiscoverView(c *ui.Context, s *cosPanel, p *theme.Palette
 		}
 		parts := make([]string, 0, len(keys))
 		for _, k := range keys {
-			parts = append(parts, k+" → "+r.SuggestedMap[k])
+			parts = append(parts, cosHumanDataFieldLabel(k)+" → "+cosHumanDataFieldLabel(r.SuggestedMap[k]))
 		}
 		ui.Text(c, "建议映射："+strings.Join(parts, "；")).FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
 	}
 	for _, f := range r.Fields {
-		line := f.Name
+		line := cosHumanDataFieldLabel(f.Name)
 		if f.Suggested != "" {
-			line += " → " + f.Suggested
+			line += " → " + cosHumanDataFieldLabel(f.Suggested)
 			if f.Confidence != "" {
-				line += "（置信 " + f.Confidence + "）"
+				conf := cosHumanTerm(f.Confidence)
+				if conf == "" {
+					conf = "已推断"
+				}
+				line += "（置信 " + conf + "）"
 			}
 		} else {
 			line += "（未映射）"
 		}
 		if f.Sample != nil {
-			line += " · 样例=" + cosCompactJSON(f.Sample)
+			sample := cosHumanSampleInline(f.Sample)
+			if sample == "" {
+				sample = "详见技术详情"
+			}
+			line += " · 样例：" + sample
 		}
 		if inf := cosInferredLine(f.Inferred); inf != "" {
 			line += " · " + inf
@@ -503,16 +528,17 @@ func (a *App) cosPluginDiscoverView(c *ui.Context, s *cosPanel, p *theme.Palette
 	if len(r.Unmapped) > 0 {
 		ui.Text(c, "未映射字段："+strings.Join(r.Unmapped, "、")).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 	}
+	cosHumanTechFoldWithLabel(c, p, "pt-discover-raw", "查看技术详情（JSON）", cosHumanJSON(r))
 }
 
 func (a *App) cosPluginPreviewView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cospluginToolsState) {
-	ui.Text(c, "预览对齐 · 插件 "+st.selected+"（POST /preview-align，只读真读）").
+	ui.Text(c, "预览对齐 · 插件 "+st.selected+"（只读试读，不写入）").
 		FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 	ui.TextInput(c.Key(s.key("pt-preview-url")), &st.pDataURL).FillWidth().Margin(4, 0, 0, 0).
-		Placeholder("data_url（可空；空=用插件已配置地址，站内相对路径自动配 base_url）")
+		Placeholder("数据地址（可空；留空用插件已配置地址）")
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-		ui.TextInput(c.Key(s.key("pt-preview-path")), &st.pSourcePath).Grow(1).MinWidth(0).Placeholder("source_path（可空）")
-		ui.TextInput(c.Key(s.key("pt-preview-token")), &st.pToken).Grow(1).MinWidth(0).Placeholder("token（可空，留空用已存凭据）")
+		ui.TextInput(c.Key(s.key("pt-preview-path")), &st.pSourcePath).Grow(1).MinWidth(0).Placeholder("数据路径（可空）")
+		ui.TextInput(c.Key(s.key("pt-preview-token")), &st.pToken).Grow(1).MinWidth(0).Placeholder("访问凭证（可空，留空用已存凭据）")
 		if st.busy == "preview" {
 			ui.Text(c, "预览中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		} else {
@@ -527,35 +553,55 @@ func (a *App) cosPluginPreviewView(c *ui.Context, s *cosPanel, p *theme.Palette,
 		return
 	}
 	r := st.pRes
-	ui.Text(c, fmt.Sprintf("只读=%v · will_sync=%v · 行数=%d · access_mode=%s", r.ReadOnly, r.WillSync, r.Rows, r.AccessMode)).
+	access := cosSourceAccessLabel(r.AccessMode)
+	if access == "" {
+		access = "未知接入方式"
+	}
+	ui.Text(c, fmt.Sprintf("只读：%s · 将同步：%s · 行数：%d · 接入方式：%s",
+		cosHumanBool(r.ReadOnly), cosHumanBool(r.WillSync), r.Rows, access)).
 		FontSize(textXs).TextColor(p.Foreground).Margin(8, 0, 0, 0).Wrap()
 	if r.Note != "" {
-		ui.Text(c, r.Note).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		s, _ := cosHumanDetailSummary(r.Note)
+		ui.Text(c, "说明："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
 	if len(r.IDCheck) > 0 {
-		ui.Text(c, "主键检查："+cosCompactJSON(r.IDCheck)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		s := cosHumanMapText(r.IDCheck)
+		if s == "" || s == "暂无" {
+			s = "详见技术详情"
+		}
+		ui.Text(c, "主键检查："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
 	for _, m := range r.MappingPreview {
-		line := m.Source + " → " + m.Target
+		line := "字段映射：" + cosHumanDataFieldLabel(m.Source) + " → " + cosHumanDataFieldLabel(m.Target)
 		if m.Meaning != "" {
-			line += "（" + m.Meaning + "）"
+			s, _ := cosHumanDetailSummary(m.Meaning)
+			line += "（" + s + "）"
 		}
 		if m.Unit != "" {
-			line += " · 单位 " + m.Unit
+			line += " · 单位 " + cosHumanUnitLabel(m.Unit)
 		}
 		ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
 	if len(r.AlignmentReport) > 0 {
-		ui.Text(c, "对齐报告："+cosCompactJSON(r.AlignmentReport)).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		s := cosHumanMapText(r.AlignmentReport)
+		if s == "" || s == "暂无" {
+			s = "详见技术详情"
+		}
+		ui.Text(c, "对齐报告："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 	}
 	if len(r.SampleRows) > 0 {
-		ui.Text(c, fmt.Sprintf("样例行 %d 行：%s", len(r.SampleRows), cosCompactJSON(r.SampleRows[0]))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		sample := cosHumanSampleInline(r.SampleRows[0])
+		if sample == "" {
+			sample = "详见技术详情"
+		}
+		ui.Text(c, fmt.Sprintf("样例行 %d 行：%s", len(r.SampleRows), sample)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
+	cosHumanTechFoldWithLabel(c, p, "pt-preview-raw", "查看技术详情（JSON）", cosHumanJSON(r))
 }
 
 func (a *App) cosPluginSkillView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cospluginToolsState) {
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.Text(c, "Skill 文档 · 插件 "+st.selected+"（GET /skill-doc）").FontSize(textXs).FontWeight(600).
+		ui.Text(c, "Skill 文档 · 插件 "+st.selected).FontSize(textXs).FontWeight(600).
 			TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 		if st.busy == "skill" {
 			ui.Text(c, "加载中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
@@ -583,7 +629,7 @@ func (a *App) cosPluginSkillView(c *ui.Context, s *cosPanel, p *theme.Palette, s
 	}
 	parts := make([]string, 0, len(keys))
 	for _, k := range keys {
-		parts = append(parts, fmt.Sprintf("%s=%d", k, st.sRes.ObjectCounts[k]))
+		parts = append(parts, fmt.Sprintf("%s %d", cosSourceObjectLabel(k), st.sRes.ObjectCounts[k]))
 	}
 	ui.Text(c, "对象计数："+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.Foreground).Margin(8, 0, 0, 0).Wrap()
 	ui.Text(c, st.sRes.Markdown).FontSize(textXs).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap().Selectable()

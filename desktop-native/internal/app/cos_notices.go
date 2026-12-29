@@ -252,7 +252,7 @@ func (a *App) cosNoticeDelete(s *cosPanel, noticeID string) {
 				st.actErr = "删除通知失败：" + err.Error()
 				return
 			}
-			st.note = "已删除自定义通知 " + noticeID + "（写审计；event_log 保留）"
+			st.note = "已删除自定义通知 " + noticeID + "（写审计；审计记录保留）"
 		})
 		a.update(func() { a.cosNoticesFetchList(s) })
 	}()
@@ -320,7 +320,7 @@ func (a *App) cosNoticesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 		})
 		if st.actErr != "" {
-			ui.Text(c, st.actErr).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "notice-act-err", st.actErr)
 		}
 		if st.note != "" && st.actErr == "" {
 			ui.Text(c, st.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 0, 0).Wrap()
@@ -363,18 +363,19 @@ func (a *App) cosNoticeCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 		}
 		meta := []string{nt.ID}
 		if nt.UpdatedAt != "" {
-			meta = append(meta, "更新 "+cosalertsTime(nt.UpdatedAt))
+			meta = append(meta, "更新于 "+cosalertsTime(nt.UpdatedAt))
 		}
 		if nt.UpdatedBy != "" {
-			meta = append(meta, nt.UpdatedBy)
+			meta = append(meta, cosHumanActorLabel(nt.UpdatedBy))
 		}
 		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		cosHumanTechFoldWithLabel(c, p, "notice-raw-"+nt.ID, "查看技术详情（JSON）", cosHumanJSON(nt))
 		if !canWrite {
 			return
 		}
 		if st.confirm == "delete:"+nt.ID {
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "确认删除通知「"+nt.Title+"」？仅从 config.notices 移除，event_log 保留。").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+				ui.Text(c, "确认删除通知「"+nt.Title+"」？仅从插件通知列表中移除，审计记录保留。").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("notice-del-cancel-" + nt.ID)).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认删除").Key(s.key("notice-del-ok-" + nt.ID)).Shrink(0).OnClick(func() { a.cosNoticeDelete(s, nt.ID) })
 			})
@@ -392,7 +393,17 @@ func (a *App) cosNoticeCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 }
 
 func (a *App) cosNoticeFormView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosNoticesState) {
-	title := "新建自定义通知 · 插件 " + st.selected
+	title := "新建自定义通知"
+	if st.selected != "" {
+		name := st.selected
+		for _, pl := range st.plugins {
+			if pl.ID == st.selected && strings.TrimSpace(pl.Name) != "" {
+				name = strings.TrimSpace(pl.Name)
+				break
+			}
+		}
+		title += " · 插件 " + name
+	}
 	if st.editing != "" {
 		title = "编辑通知 " + st.editing
 	}
@@ -404,16 +415,11 @@ func (a *App) cosNoticeFormView(c *ui.Context, s *cosPanel, p *theme.Palette, st
 		ui.TextInput(c.Key(s.key("notice-f-title")), &st.title).FillWidth().Margin(4, 0, 0, 0).Placeholder("标题（必填 ≤200）")
 		ui.TextAreaBase(c.Key(s.key("notice-f-body")), &st.body).Lines(3, 8).MinHeight(72).FillWidth().Margin(4, 0, 0, 0)
 		ui.Row(c).FillWidth().Margin(5, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.PopoverMenuButton(c, func() string {
-				if st.pinned {
-					return "置顶=true"
-				}
-				return "置顶=false"
-			}(), func(m *ui.Menu) {
-				if m.Item("置顶=true").Checked(st.pinned).Chosen() {
+			ui.PopoverMenuButton(c, "置顶："+cosHumanBool(st.pinned), func(m *ui.Menu) {
+				if m.Item("置顶：是").Checked(st.pinned).Chosen() {
 					st.pinned = true
 				}
-				if m.Item("置顶=false").Checked(!st.pinned).Chosen() {
+				if m.Item("置顶：否").Checked(!st.pinned).Chosen() {
 					st.pinned = false
 				}
 			})

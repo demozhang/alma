@@ -135,22 +135,7 @@ func (c *cosClient) cosCapabilityRollbackFor(tenant, pluginID, versionID string)
 // ---- 纯函数（测试靶）----
 
 func cosCapabilityStatusLabel(status string) string {
-	switch strings.TrimSpace(status) {
-	case "draft":
-		return "草稿"
-	case "validated":
-		return "已验证"
-	case "approved":
-		return "已批准"
-	case "published":
-		return "已发布"
-	case "deprecated":
-		return "已淘汰"
-	case "quarantined":
-		return "已隔离"
-	default:
-		return strings.TrimSpace(status)
-	}
+	return cosHumanCapabilityStatusLabel(status)
 }
 
 func cosCapabilityNextStatus(status string) string {
@@ -321,7 +306,7 @@ func (a *App) cosCapabilityAction(s *cosPanel, pluginID, action, versionID, valu
 				return
 			}
 			if err != nil {
-				st.actionErr[key] = cosCapabilityErrorText(action, err)
+				st.actionErr[key] = cosCapabilityRawError(action, err)
 				return
 			}
 			switch action {
@@ -333,7 +318,7 @@ func (a *App) cosCapabilityAction(s *cosPanel, pluginID, action, versionID, valu
 			case "transition":
 				st.note[key] = "已推进版本状态 → " + cosCapabilityStatusLabel(value)
 			case "rollback":
-				st.note[key] = "已回滚：版本快照恢复到插件当前 config.capabilities"
+				st.note[key] = "已回滚：能力快照已恢复到插件当前配置"
 			}
 		})
 		if action != "accept" && err == nil {
@@ -343,14 +328,29 @@ func (a *App) cosCapabilityAction(s *cosPanel, pluginID, action, versionID, valu
 	}()
 }
 
-func cosCapabilityErrorText(action string, err error) string {
+func cosCapabilityErrorPrefix(action string) string {
 	prefix := map[string]string{
 		"register": "登记失败：", "accept": "验收失败：", "transition": "推进失败：", "rollback": "回滚失败：",
 	}[action]
 	if prefix == "" {
 		prefix = "操作失败："
 	}
-	return prefix + err.Error()
+	return prefix
+}
+
+func cosCapabilityErrorText(action string, err error) string {
+	if err == nil {
+		return ""
+	}
+	return cosCapabilityErrorPrefix(action) + cosHumanError(err)
+}
+
+// cosCapabilityRawError 保留原始错误供技术详情折叠区展示；展示时再走 cosHumanErrorBlock。
+func cosCapabilityRawError(action string, err error) string {
+	if err == nil {
+		return ""
+	}
+	return cosCapabilityErrorPrefix(action) + err.Error()
 }
 
 // ---- 视图 ----
@@ -381,7 +381,7 @@ func (a *App) coscapabilitiesContent(c *ui.Context, s *cosPanel, p *theme.Palett
 			head := fmt.Sprintf("能力版本 · 插件 %d 个", len(d.Plugins))
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
-		ui.Text(c, "状态逐级推进 draft→validated→approved→published；验收/回滚以服务端闸为准；写操作 owner/ops，viewer 只读。").
+		ui.Text(c, "状态逐级推进：草稿 → 已验证 → 已批准 → 已发布；验收与回滚以服务端校验为准；写操作需所有者或运营，只读成员仅查看。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 6).Wrap()
 		// 插件选择 chips
 		ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Margin(0, 12, 2, 12).Children(func() {
@@ -418,15 +418,22 @@ func (a *App) coscapabilitiesContent(c *ui.Context, s *cosPanel, p *theme.Palett
 					return
 				}
 				ps := d.Per[st.selected]
-				ui.Text(c, "当前插件："+st.selected).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 0)
+				selLabel := st.selected
+				for _, pl := range d.Plugins {
+					if pl.ID == st.selected && strings.TrimSpace(pl.Name) != "" {
+						selLabel = strings.TrimSpace(pl.Name)
+						break
+					}
+				}
+				ui.Text(c, "当前插件："+selLabel).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 0)
 				if ps == nil || ps.Versions == nil {
 					errText := "能力版本读取失败"
 					if ps != nil && ps.Err != "" {
-						errText = ps.Err
+						errText = "能力版本读取失败：" + ps.Err
 					}
 					cosErrLine(c, p, errText)
 				} else if len(ps.Versions.Versions) == 0 {
-					ui.Text(c, "该插件暂无能力版本（Capability）。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+					ui.Text(c, "该插件暂无能力版本。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 				}
 				if ps != nil && ps.Versions != nil {
 					for _, v := range ps.Versions.Versions {
@@ -439,24 +446,24 @@ func (a *App) coscapabilitiesContent(c *ui.Context, s *cosPanel, p *theme.Palett
 				// 登记版本
 				ui.Column(c.Key("cos-cap-register")).FillWidth().Padding(9).Margin(8, 0, 0, 0).
 					Radius(radiusSm).Border(1, p.Border).Children(func() {
-					ui.Text(c, "登记能力版本（从插件当前 config.capabilities 抓三层 IR 快照，status=draft）").
+					ui.Text(c, "登记能力版本（从插件当前能力配置生成快照，初始为草稿）").
 						FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-						ui.TextInput(c.Key(s.key("cap-reg-id")), &st.regCapID).Grow(1).MinWidth(0).Placeholder("capability_id（须已在 config.capabilities）")
-						ui.TextInput(c.Key(s.key("cap-reg-ver")), &st.regVersion).Width(76).Placeholder("version")
+						ui.TextInput(c.Key(s.key("cap-reg-id")), &st.regCapID).Grow(1).MinWidth(0).Placeholder("能力标识（须已在插件能力配置中）")
+						ui.TextInput(c.Key(s.key("cap-reg-ver")), &st.regVersion).Width(76).Placeholder("版本号")
 					})
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 						ui.TextInput(c.Key(s.key("cap-reg-note")), &st.regNote).Grow(1).MinWidth(0).Placeholder("变更说明（≤500，可空）")
 						ui.Button(c, "登记版本").Key(s.key("cap-reg-submit")).Shrink(0).OnClick(func() {
 							if strings.TrimSpace(st.regCapID) == "" || strings.TrimSpace(st.regVersion) == "" {
-								st.actionErr["register:"+st.selected] = "登记失败：capability_id 与 version 必填"
+								st.actionErr["register:"+st.selected] = "登记失败：能力标识与版本号必填"
 								return
 							}
 							a.cosCapabilityAction(s, st.selected, "register", "", "")
 						})
 					})
 					if e := st.actionErr["register:"+st.selected]; e != "" {
-						ui.Text(c, e).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
+						cosHumanErrorBlock(c, p, "cap-err-register-"+st.selected, e)
 					}
 					if n := st.note["register:"+st.selected]; n != "" {
 						ui.Text(c, n).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(3, 0, 0, 0).Wrap()
@@ -486,7 +493,7 @@ func (a *App) cosCapabilityVersionCard(c *ui.Context, s *cosPanel, p *theme.Pale
 			meta = append(meta, cosalertsTime(ts))
 		}
 		if by := strings.TrimSpace(v.CreatedBy); by != "" {
-			meta = append(meta, by)
+			meta = append(meta, cosHumanActorLabel(by))
 		}
 		if len(meta) > 0 {
 			ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
@@ -494,6 +501,7 @@ func (a *App) cosCapabilityVersionCard(c *ui.Context, s *cosPanel, p *theme.Pale
 		if note := strings.TrimSpace(v.ChangeNote); note != "" {
 			ui.Text(c, "变更："+note).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
+		cosHumanTechFoldWithLabel(c, p, "cap-raw-"+v.ID, "查看技术详情（JSON）", cosHumanJSON(v))
 		if acc := st.lastAccept[v.ID]; acc != nil {
 			ui.Text(c, cosCapabilityAcceptanceSummary(acc)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
@@ -501,13 +509,13 @@ func (a *App) cosCapabilityVersionCard(c *ui.Context, s *cosPanel, p *theme.Pale
 		keyT := "transition:" + v.ID
 		keyR := "rollback:" + v.ID
 		if e := st.actionErr[keyA]; e != "" {
-			ui.Text(c, e).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "cap-err-acc-"+v.ID, e)
 		}
 		if e := st.actionErr[keyT]; e != "" {
-			ui.Text(c, e).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "cap-err-trans-"+v.ID, e)
 		}
 		if e := st.actionErr[keyR]; e != "" {
-			ui.Text(c, e).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "cap-err-rb-"+v.ID, e)
 		}
 		if n := st.note[keyA]; n != "" {
 			ui.Text(c, n).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0).Wrap()
@@ -528,7 +536,7 @@ func (a *App) cosCapabilityVersionCard(c *ui.Context, s *cosPanel, p *theme.Pale
 			})
 		} else if st.confirm == keyR {
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "确认回滚：把 "+v.CapabilityID+"@"+v.Version+" 快照恢复到插件当前 config.capabilities？").FontSize(textXs).
+				ui.Text(c, "确认回滚：把 "+v.CapabilityID+"@"+v.Version+" 的能力快照恢复到插件当前配置？").FontSize(textXs).
 					TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("cap-r-cancel-" + v.ID)).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认回滚").Key(s.key("cap-r-confirm-" + v.ID)).Shrink(0).OnClick(func() {
@@ -553,11 +561,11 @@ func (a *App) cosCapabilityVersionCard(c *ui.Context, s *cosPanel, p *theme.Pale
 					}
 					if v.Status != "draft" && v.Status != "deprecated" && v.Status != "quarantined" {
 						ui.PopoverMenuButton(c, "更多", func(m *ui.Menu) {
-							it := m.Item("淘汰（deprecated）").Checked(false)
+							it := m.Item("淘汰").Checked(false)
 							if it.Chosen() {
 								st.confirm = keyT + ":deprecated"
 							}
-							it2 := m.Item("隔离（quarantined）").Checked(false)
+							it2 := m.Item("隔离").Checked(false)
 							if it2.Chosen() {
 								st.confirm = keyT + ":quarantined"
 							}

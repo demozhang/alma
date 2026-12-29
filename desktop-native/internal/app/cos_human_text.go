@@ -129,6 +129,7 @@ var cosHumanTermDict = map[string]string{
 	"cron":          "定时",
 	"event":         "事件",
 	"wecom":         "企业微信",
+	"wecom-aibot":   "企业微信",
 	"wechat":        "微信",
 	"sms":           "短信",
 	"email":         "邮件",
@@ -188,6 +189,30 @@ var cosHumanTermDict = map[string]string{
 	"deleted":                 "已删除",
 	"approved":                "已批准",
 	"manual_edit":             "人工修改",
+	// 数据源/连接器/能力/自动化（第二批 B1）
+	"customer":   "客户",
+	"vehicle":    "车辆",
+	"site":       "站点",
+	"task":       "任务",
+	"operations": "运营",
+	"string":     "文本",
+	"number":     "数字",
+	"integer":    "整数",
+	"boolean":    "布尔值",
+	"pass":       "通过",
+	"fail":       "失败",
+	"uninstall":  "卸载申请",
+	"sent":       "已发送",
+	"fetch":      "拉取",
+	"push":       "推送",
+	"pull":       "拉取",
+	"workflow":   "流程任务",
+	"general":    "通用",
+	"finance":    "财务",
+	"logistics":  "物流",
+	"reconcile":  "对账",
+	"read_only":  "只读接入",
+	"read_write": "读写接入",
 }
 
 // cosHumanKeyDict 常见技术字段名 → 中文标签；未知字段不原样吐英文 key。
@@ -230,6 +255,7 @@ var cosHumanKeyDict = map[string]string{
 	"assign_gate":        "派车检查",
 	"note":               "备注",
 	"message":            "说明",
+	"detail":             "说明",
 	"status":             "状态",
 	"count":              "数量",
 	"title":              "标题",
@@ -240,6 +266,8 @@ var cosHumanKeyDict = map[string]string{
 	"requested_by":       "申请人",
 	"idempotency_key":    "幂等标识",
 	"total_cents":        "总金额",
+	"balance_cents":      "余额",
+	"battery_percent":    "电量百分比",
 	"eligible_count":     "符合条数",
 	"changed":            "变更条数",
 	"amount_changed":     "金额变更条数",
@@ -263,6 +291,9 @@ var cosHumanKeyDict = map[string]string{
 	"plate_no":           "车牌",
 	"task_no":            "任务编号",
 	"amount_cents":       "金额",
+	"max_amount_cents":   "金额上限",
+	"min_amount_cents":   "金额下限",
+	"order_no":           "订单号",
 	"vehicle_status":     "车辆状态",
 	"distance_km":        "距离（公里）",
 	"origin_site_name":   "起点",
@@ -372,6 +403,82 @@ var cosHumanKeyDict = map[string]string{
 	"scim":                "用户同步",
 	"messages":            "消息数",
 	"files":               "文件数",
+	// 数据源/插件工具/应用市场/映射权限/自动化/通知（第二批 B1）
+	"icon":                      "图标",
+	"data_url":                  "数据地址",
+	"actions_url":               "动作地址",
+	"credential":                "凭据",
+	"config":                    "扩展配置",
+	"auth_type":                 "凭据类型",
+	"key_prefix":                "密钥前缀",
+	"configured":                "是否已配置",
+	"probed_at":                 "探测时间",
+	"last_sync_at":              "最近同步",
+	"last_complete_scan_at":     "最近完整扫描",
+	"complete_watermark_frozen": "完整水位冻结",
+	"data_fresh_window_hours":   "新鲜窗口",
+	"complete":                  "是否完整",
+	"incomplete_reason":         "不完整原因",
+	"total":                     "总数",
+	"total_rows":                "总行数",
+	"aligned_rows":              "已对齐行数",
+	"coverage_pct":              "覆盖率",
+	"missing_id_rows":           "缺少编号行数",
+	"duplicate_id_rows":         "重复编号行数",
+	"unmapped_count":            "未映射数",
+	"id_check":                  "主键检查",
+	"id_field":                  "主键字段",
+	"unique":                    "是否唯一",
+	"dup_count":                 "重复行数",
+	"suggested_map":             "建议映射",
+	"suggested_id_field":        "建议主键字段",
+	"suggested_confidence":      "建议置信度",
+	"mapping_preview":           "映射预览",
+	"sample_rows":               "样例行",
+	"alignment_report":          "对齐报告",
+	"aligned":                   "已对齐",
+	"unmatched":                 "未匹配",
+	"rows":                      "行数",
+	"object_counts":             "对象计数",
+	"pinned":                    "是否置顶",
+	"created_by":                "创建人",
+	"app_id":                    "应用标识",
+	"available_scopes":          "可用权限",
+	"action_scopes":             "动作权限",
+	"installed":                 "是否已安装",
+	"install_approval_required": "安装需审批",
+	"require_reason":            "申请需原因",
+	"source_type":               "来源类型",
+	"source_id":                 "来源标识",
+	"task_type":                 "任务类型",
+	"role":                      "处理角色",
+	"title_template":            "标题模板",
+	"goal_template":             "目标模板",
+	"reply_template":            "回复模板",
+	"approval_required":         "是否需要审批",
+	"condition":                 "触发条件",
+	"rate_limit":                "频率限制",
+	"max_per_hour":              "每小时上限",
+	"output":                    "输出配置",
+	"skill_id":                  "技能标识",
+	"warnings":                  "提示",
+	"change_note":               "变更说明",
+	"capability_id":             "能力标识",
+	"capability":                "能力",
+	"implementation":            "实现",
+	"domain":                    "领域",
+	"risk_level":                "风险等级",
+	"objects":                   "数据对象",
+	"read_scope":                "可见范围",
+	"sensitive_fields":          "敏感字段",
+	"field_map":                 "字段映射",
+	"tenant_config":             "租户配置",
+	"source_url":                "数据地址",
+	"driver":                    "接入方式",
+	"effects":                   "影响",
+	"profile":                   "配置详情",
+	"categories":                "分类",
+	"events":                    "事件",
 }
 
 // cosHumanRuleTokenDict 规则条件里的英文字段名 → 中文（只用于展示，原值留给技术详情）。
@@ -740,7 +847,7 @@ func cosHumanRole(role string) string {
 	switch strings.ToLower(s) {
 	case "owner":
 		return "所有者"
-	case "ops":
+	case "ops", "operations":
 		return "运营"
 	case "viewer":
 		return "只读"
@@ -1169,6 +1276,7 @@ func cosHumanInternalSource(s string) string {
 }
 
 var cosHumanIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]*$`)
+var cosHumanSnakePairRe = regexp.MustCompile(`[A-Za-z]+_[A-Za-z]+`)
 
 // cosHumanIDLike 是否像业务标识/数字/日期（含数字、无空格、不是英文单词枚举）。
 func cosHumanIDLike(s string) bool {
@@ -1407,6 +1515,702 @@ func cosHumanMapTextOrSlice(v any) string {
 		return s
 	}
 	return "—"
+}
+
+// ---- 第二批 B1：数据源/连接器/能力/插件工具/应用市场/映射权限/自动化/通知映射 ----
+
+// cosHumanObjectTypeLabel 数据对象类型中文；未知不露英文 object_type。
+func cosHumanObjectTypeLabel(objectType string) string {
+	s := strings.TrimSpace(objectType)
+	if s == "" {
+		return "未分类（历史）"
+	}
+	switch strings.ToLower(s) {
+	case "order":
+		return "订单"
+	case "order_item":
+		return "订单条目"
+	case "customer":
+		return "客户"
+	case "vehicle":
+		return "车辆"
+	case "site":
+		return "站点"
+	case "task":
+		return "任务"
+	case "goods", "cargo":
+		return "货单"
+	case "waybill", "shipment":
+		return "运单"
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "其他对象"
+}
+
+// cosHumanSourcePluginTypeLabel 数据源插件类型中文。
+func cosHumanSourcePluginTypeLabel(t string) string {
+	s := strings.TrimSpace(t)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "custom":
+		return "自定义"
+	case "builtin", "built-in", "internal", "official":
+		return "内置"
+	case "external", "third_party", "third-party":
+		return "外部"
+	case "data", "datasource", "data_source":
+		return "数据源"
+	case "app":
+		return "应用"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if v := cosHumanTerm(s); v != "" {
+		return v
+	}
+	return "其他类型"
+}
+
+// cosHumanConnectorCategoryLabel 连接器分类徽标中文。
+func cosHumanConnectorCategoryLabel(cat string) string {
+	s := strings.TrimSpace(cat)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "data":
+		return "数据类"
+	case "channel", "channels", "notify", "notification":
+		return "渠道类"
+	case "efficiency":
+		return "效率类"
+	case "ops", "operation", "operations":
+		return "运营类"
+	case "workflow":
+		return "流程类"
+	case "auth", "security":
+		return "认证类"
+	case "system", "infra":
+		return "系统类"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if v := cosHumanTerm(s); v != "" {
+		return v
+	}
+	return "其他分类"
+}
+
+// cosHumanConnectorSetupItemLabel 连接器配置项列表里常见英文键 → 中文。
+func cosHumanConnectorSetupItemLabel(item string) string {
+	s := strings.TrimSpace(item)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "base_url":
+		return "基础地址"
+	case "env", "environment":
+		return "服务端环境变量"
+	case "token", "access_token", "secret":
+		return "访问凭据"
+	case "endpoint", "url":
+		return "接口地址"
+	case "webhook":
+		return "回调地址"
+	case "channel", "chat_id":
+		return "渠道标识"
+	case "host", "port":
+		return "服务地址"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if v := cosHumanTerm(s); v != "" {
+		return v
+	}
+	return "其他配置项"
+}
+
+// cosHumanConnectorModeLabel 连接器接入方式中文（优先后端中文 mode_label）。
+func cosHumanConnectorModeLabel(mode, label string) string {
+	if s := strings.TrimSpace(label); s != "" {
+		if cosHumanHasHan(s) {
+			return s
+		}
+		if t := cosHumanTerm(s); t != "" {
+			return t
+		}
+	}
+	s := strings.ToLower(strings.TrimSpace(mode))
+	switch s {
+	case "pull":
+		return "主动拉取"
+	case "push":
+		return "被动推送"
+	case "long_connection", "long-connection", "websocket":
+		return "长连接"
+	case "env", "environment":
+		return "环境变量配置"
+	case "webhook":
+		return "回调通知"
+	case "":
+		return ""
+	}
+	if cosHumanHasHan(mode) {
+		return mode
+	}
+	return "其他接入方式"
+}
+
+// cosHumanConnectorSetupItems 连接器 need/where 列表 → 中文顿号串。
+func cosHumanConnectorSetupItems(items []string) string {
+	parts := make([]string, 0, len(items))
+	for _, it := range items {
+		if lbl := cosHumanConnectorSetupItemLabel(it); lbl != "" {
+			parts = append(parts, lbl)
+		}
+	}
+	if len(parts) == 0 {
+		return "—"
+	}
+	return strings.Join(parts, "、")
+}
+
+// cosHumanAuthTypeLabel 凭据类型中文。
+func cosHumanAuthTypeLabel(auth string) string {
+	s := strings.TrimSpace(auth)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "bearer_token", "bearer":
+		return "令牌认证"
+	case "basic":
+		return "用户名密码认证"
+	case "none", "anonymous":
+		return "匿名访问"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "其他认证方式"
+}
+
+// cosHumanWorkLedgerModeLabel 工作账本模式中文；原值 off/shadow/enforce 只进技术详情。
+func cosHumanWorkLedgerModeLabel(mode string) string {
+	s := strings.TrimSpace(mode)
+	switch strings.ToLower(s) {
+	case "off":
+		return "关闭"
+	case "shadow":
+		return "影子运行（只记录，不阻断）"
+	case "enforce":
+		return "强制拦截"
+	case "":
+		return "未设置"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "其他模式"
+}
+
+// cosHumanCapabilityStatusLabel 能力版本状态中文；未知英文状态给中性兜底。
+func cosHumanCapabilityStatusLabel(status string) string {
+	s := strings.TrimSpace(status)
+	switch s {
+	case "draft":
+		return "草稿"
+	case "validated":
+		return "已验证"
+	case "approved":
+		return "已批准"
+	case "published":
+		return "已发布"
+	case "deprecated":
+		return "已淘汰"
+	case "quarantined":
+		return "已隔离"
+	case "pass":
+		return "通过"
+	case "fail":
+		return "失败"
+	case "":
+		return "未知状态"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他状态"
+}
+
+// cosHumanDomainLabel 能力领域中文。
+func cosHumanDomainLabel(domain string) string {
+	s := strings.TrimSpace(domain)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "general":
+		return "通用"
+	case "ops", "operation", "operations":
+		return "运营"
+	case "finance":
+		return "财务"
+	case "logistics":
+		return "物流"
+	case "order":
+		return "订单"
+	case "vehicle":
+		return "车辆"
+	case "reconcile", "reconciliation":
+		return "对账"
+	case "workflow":
+		return "流程"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他领域"
+}
+
+// cosHumanRiskLevelLabel 风险等级徽标中文。
+func cosHumanRiskLevelLabel(risk string) string {
+	s := strings.TrimSpace(risk)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "l0":
+		return "无风险"
+	case "l1", "low":
+		return "低风险"
+	case "l2", "medium":
+		return "中风险"
+	case "l3", "high":
+		return "高风险"
+	case "l4", "critical":
+		return "极高风险"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他风险"
+}
+
+// cosHumanTaskTypeLabel 自动化任务类型中文。
+func cosHumanTaskTypeLabel(t string) string {
+	s := strings.TrimSpace(t)
+	if s == "" {
+		return "未指定任务类型"
+	}
+	switch strings.ToLower(s) {
+	case "workflow.custom":
+		return "自定义流程"
+	case "workflow":
+		return "流程任务"
+	case "order":
+		return "订单处理"
+	case "reconcile":
+		return "对账"
+	case "task":
+		return "任务"
+	}
+	if strings.HasPrefix(strings.ToLower(s), "workflow.") {
+		return "流程任务"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if v := cosHumanTerm(s); v != "" {
+		return v
+	}
+	return "其他任务类型"
+}
+
+// cosHumanAutomationSourceLabel 自动化来源类型中文。
+func cosHumanAutomationSourceLabel(source string) string {
+	s := strings.TrimSpace(source)
+	switch strings.ToLower(s) {
+	case "channel":
+		return "频道"
+	case "app":
+		return "应用"
+	case "":
+		return "未指定来源"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "其他来源"
+}
+
+// cosHumanScopeLabel 应用权限 scope 中文说明；未知英文 scope 不裸露。
+func cosHumanScopeLabel(scope string) string {
+	s := strings.TrimSpace(scope)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "workspace:read":
+		return "读取工作区"
+	case "workspace:write":
+		return "管理工作区"
+	case "channels:read":
+		return "读取频道"
+	case "channels:write":
+		return "管理频道"
+	case "chat:read":
+		return "读取消息"
+	case "chat:write":
+		return "发送消息"
+	case "workflow:read":
+		return "读取流程"
+	case "workflow:write":
+		return "管理流程"
+	case "repo:read":
+		return "读取代码仓库"
+	case "repo:write":
+		return "管理代码仓库"
+	case "issue:write":
+		return "写入工单"
+	case "data:read":
+		return "读取数据"
+	case "data:write":
+		return "写入数据"
+	case "app:operate":
+		return "操作应用"
+	case "apps:manage":
+		return "管理应用"
+	case "files:read":
+		return "读取文件"
+	case "files:write":
+		return "写入文件"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他权限"
+}
+
+// cosHumanScopesText 权限列表 → 中文顿号列表（去重）。
+func cosHumanScopesText(scopes []string) string {
+	if len(scopes) == 0 {
+		return "—"
+	}
+	parts := make([]string, 0, len(scopes))
+	seen := map[string]bool{}
+	for _, sc := range scopes {
+		lbl := cosHumanScopeLabel(sc)
+		if lbl == "" || seen[lbl] {
+			continue
+		}
+		seen[lbl] = true
+		parts = append(parts, lbl)
+	}
+	if len(parts) == 0 {
+		return "—"
+	}
+	return strings.Join(parts, "、")
+}
+
+// cosHumanActorLabel 操作人/创建人显示：角色枚举中文，人名/邮箱/ID 保留。
+func cosHumanActorLabel(v string) string {
+	s := strings.TrimSpace(v)
+	if s == "" {
+		return "—"
+	}
+	switch strings.ToLower(s) {
+	case "owner":
+		return "所有者"
+	case "ops", "operations":
+		return "运营"
+	case "viewer":
+		return "只读"
+	case "guest":
+		return "访客"
+	case "admin":
+		return "管理员"
+	case "platform_admin":
+		return "平台管理员"
+	case "console":
+		return "控制台"
+	case "system":
+		return "系统"
+	}
+	if cosHumanHasHan(s) || strings.Contains(s, "@") || cosHumanIDLike(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "成员"
+}
+
+// cosHumanChangedFieldsText PATCH 响应的 changed 字段列表 → 中文。
+func cosHumanChangedFieldsText(changed []string) string {
+	parts := make([]string, 0, len(changed))
+	for _, c := range changed {
+		key := strings.TrimSpace(c)
+		if key == "" {
+			continue
+		}
+		lbl := cosHumanKeyLabel(key)
+		if lbl == "" {
+			lbl = cosHumanTerm(key)
+		}
+		if lbl == "" {
+			if cosHumanHasHan(key) {
+				lbl = key
+			} else {
+				lbl = "其他配置"
+			}
+		}
+		parts = append(parts, lbl)
+	}
+	if len(parts) == 0 {
+		return "无改动"
+	}
+	return strings.Join(parts, "、")
+}
+
+// cosHumanInferredValue 字段推断值中文（type=string 之类技术值不裸露）。
+func cosHumanInferredValue(v string) string {
+	s := strings.TrimSpace(v)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "string":
+		return "文本"
+	case "number":
+		return "数字"
+	case "integer":
+		return "整数"
+	case "boolean", "bool":
+		return "布尔值"
+	case "date":
+		return "日期"
+	case "datetime":
+		return "日期时间"
+	case "array", "list":
+		return "列表"
+	case "object", "map":
+		return "对象"
+	case "money", "cents":
+		return "金额"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if cosHumanIDLike(s) {
+		return s
+	}
+	return "其他"
+}
+
+// cosHumanDataFieldLabel 映射表里的字段名：已知字段中文，未知保留字段标识。
+func cosHumanDataFieldLabel(name string) string {
+	s := strings.TrimSpace(name)
+	if s == "" {
+		return "—"
+	}
+	if lbl := cosHumanRuleTokenDict[s]; lbl != "" {
+		return lbl
+	}
+	if lbl := cosHumanKeyLabel(s); lbl != "" {
+		return lbl
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return s
+}
+
+// cosHumanPlainInline 只让安全中文短语通过；含 URL/JSON/键值/英文枚举的原文返回空。
+func cosHumanPlainInline(raw string) string {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return ""
+	}
+	if !cosHumanHasHan(t) {
+		if term := cosHumanTerm(t); term != "" {
+			return term
+		}
+		return ""
+	}
+	low := strings.ToLower(t)
+	for _, bad := range []string{"http://", "https://", "context deadline", "client.timeout", "timeout",
+		"connection refused", "dial tcp", "no such host", "unexpected eof", "eof", "json:", "code\":", "detail\":",
+		"get \"", "post \"", "put \"", "{", "}", "[", "]", "\"", "=", "null", "<nil>", "error"} {
+		if strings.Contains(low, bad) {
+			return ""
+		}
+	}
+	if cosHumanHTTPStatusRe.MatchString(t) {
+		return ""
+	}
+	if cosHumanUpperTokenRe.MatchString(cosHumanAllowedUpperRe.ReplaceAllString(t, "")) {
+		return ""
+	}
+	if cosHumanSnakePairRe.MatchString(t) {
+		return ""
+	}
+	t = cosHumanLabelText(t)
+	if !cosHumanHasHan(t) {
+		return ""
+	}
+	return t
+}
+
+// cosHumanJSONSummary 把 JSON 对象/数组原文转成中文摘要（second bool 表示确实是 JSON）。
+func cosHumanJSONSummary(raw string) (string, bool) {
+	t := strings.TrimSpace(raw)
+	if t == "" || (t[0] != '{' && t[0] != '[') {
+		return "", false
+	}
+	var v any
+	if err := json.Unmarshal([]byte(t), &v); err != nil {
+		return "", false
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		s := cosHumanMapText(x)
+		if s == "" || s == "暂无" {
+			s = "已返回结构化内容"
+		}
+		return s, true
+	case []any:
+		if len(x) == 0 {
+			return "空列表", true
+		}
+		parts := make([]string, 0, len(x))
+		for _, e := range x {
+			if s := cosHumanDataText(e); s != "" && s != "暂无" {
+				parts = append(parts, s)
+			}
+		}
+		if len(parts) == 0 {
+			return fmt.Sprintf("共 %d 项", len(x)), true
+		}
+		return strings.Join(parts, "、"), true
+	}
+	return "", false
+}
+
+// cosHumanUnitLabel 单位字段中文；未知英文不裸露。
+func cosHumanUnitLabel(unit string) string {
+	s := strings.TrimSpace(unit)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "cent", "cents":
+		return "分"
+	case "yuan":
+		return "元"
+	case "kg":
+		return "公斤"
+	case "km":
+		return "公里"
+	case "percent":
+		return "百分比"
+	case "minute", "minutes", "min":
+		return "分钟"
+	case "hour", "hours":
+		return "小时"
+	}
+	if cosHumanHasHan(s) || s == "%" {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	return "其他单位"
+}
+
+// cosHumanSampleInline 样例值 → 安全中文短语；结构化值走中文摘要，不吐 JSON。
+func cosHumanSampleInline(v any) string {
+	if v == nil {
+		return ""
+	}
+	switch x := v.(type) {
+	case string:
+		if iso := cosHumanDateTime(x); iso != "" {
+			return iso
+		}
+		if t := cosHumanTerm(x); t != "" {
+			return t
+		}
+		if s := cosHumanPlainInline(x); s != "" {
+			return s
+		}
+		if cosHumanIDLike(x) {
+			return x
+		}
+		return ""
+	case bool:
+		return cosHumanBool(x)
+	case float64, int, int64:
+		return cosHumanDataText(x)
+	case []any, map[string]any:
+		s := cosHumanMapTextOrSlice(x)
+		if s == "—" || s == "暂无" {
+			return ""
+		}
+		return s
+	}
+	s := strings.TrimSpace(fmt.Sprint(v))
+	if cosHumanHasHan(s) {
+		return cosHumanPlainInline(s)
+	}
+	return ""
+}
+
+// cosHumanDetailSummary 详情原文 → 主文案中文摘要；fold=true 时原文放默认收起的技术详情。
+func cosHumanDetailSummary(raw string) (summary string, fold bool) {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return "", false
+	}
+	if s, ok := cosHumanJSONSummary(t); ok {
+		return s, true
+	}
+	if s := cosHumanPlainInline(t); s != "" {
+		return s, s != t
+	}
+	if term := cosHumanTerm(t); term != "" {
+		return term, term != t
+	}
+	return "详情见技术详情", true
 }
 
 // cosHumanKeyHash 技术详情折叠 key 的稳定短哈希。

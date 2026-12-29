@@ -30,31 +30,31 @@ func cosSettingsGroups() []cosSettingsGroup {
 	return []cosSettingsGroup{
 		{Key: "rules-approval", Title: "规则与审批", Items: []cosSettingsItem{
 			{cosSecRules, "业务规则", "规则清单、启停、阈值与通知账号（写操作提交审批）"},
-			{cosSecApprovalCenter, "审批分工", "默认审批人与动作指定人（owner-only 修改）"},
-			{cosSecOnboarding, "开通向导", "四件套盘点、Agent 编制与岗位阶段推进"},
+			{cosSecApprovalCenter, "审批分工", "默认审批人与动作指定人（仅所有者可修改）"},
+			{cosSecOnboarding, "开通向导", "基础数据盘点、智能助手编制与岗位阶段推进"},
 		}},
 		{Key: "flow-automation", Title: "流程与自动化", Items: []cosSettingsItem{
-			{cosSecWorkflows, "工作流程", "流程列表、Builder JSON 与变更审批"},
-			{cosSecAutomations, "自动化规则", "频道/应用触发规则 CRUD"},
-			{cosSecNotices, "自定义通知", "插件级通知（notices）管理"},
+			{cosSecWorkflows, "工作流程", "流程列表、流程编排与变更审批"},
+			{cosSecAutomations, "自动化规则", "频道或应用触发的自动化规则管理"},
+			{cosSecNotices, "自定义通知", "插件内的自定义通知管理"},
 		}},
 		{Key: "data-plugins", Title: "数据与插件", Items: []cosSettingsItem{
-			{cosSecSources, "数据源", "插件同步状态、凭证探测、编辑与 Work Ledger 模式"},
+			{cosSecSources, "数据源", "插件同步状态、凭据探测、编辑与工作账本模式"},
 			{cosSecConnectors, "连接器", "连接器状态与渠道配置/测试"},
-			{cosSecCapabilities, "能力版本", "Capability 版本验收、推进与回滚"},
+			{cosSecCapabilities, "能力版本", "能力版本验收、推进与回滚"},
 			{cosSecPluginTools, "插件工具", "字段发现、预览对齐、Skill 文档"},
-			{cosSecApps, "应用市场", "内置应用只读 + 自定义应用与治理申请"},
-			{cosSecConfigCenter, "映射与权限", "字段映射 config.objects 与权限约束 capabilities"},
+			{cosSecApps, "应用市场", "内置应用只读展示、自定义应用与治理申请"},
+			{cosSecConfigCenter, "映射与权限", "字段映射与权限约束"},
 		}},
 		{Key: "system-security", Title: "系统与安全", Items: []cosSettingsItem{
-			{cosSecSystem, "系统与安全", "安全策略、审计日志、设备会话、留存导出、DLP"},
-			{cosSecSysExtra, "系统扩展", "每日应收定时、AI 模型、数据驻留、SCIM 令牌"},
-			{cosSecSsoGroups, "SSO 与用户组", "用户组 CRUD、OIDC/SAML 配置与测试"},
+			{cosSecSystem, "系统与安全", "安全策略、审计日志、设备会话、留存导出、敏感数据防护"},
+			{cosSecSysExtra, "系统扩展", "每日应收定时、AI 模型、数据驻留、用户同步令牌"},
+			{cosSecSsoGroups, "SSO 与用户组", "用户组管理、单点登录配置与测试"},
 			{cosSecOpsIntel, "运维与智能", "可观测案例、主动智能体、健康度与模型用量"},
 		}},
 		{Key: "team-account", Title: "团队与账号", Items: []cosSettingsItem{
 			{cosSecMembers, "成员与角色", "成员、邀请、角色与权限矩阵、工作区设置"},
-			{cosSecMy2FA, "我的 2FA", "个人 TOTP 双重认证设置与恢复码"},
+			{cosSecMy2FA, "我的 2FA", "个人双重认证设置与恢复码"},
 		}},
 	}
 }

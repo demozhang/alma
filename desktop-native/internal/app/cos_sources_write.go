@@ -177,11 +177,11 @@ func cosSourceCredentialText(c *cosDataSourceCredential) string {
 		return "凭据状态未读取"
 	}
 	if !c.Configured {
-		return "凭据：未配置（同步/认证探测将用匿名或请求内 token）"
+		return "凭据：未配置（同步与认证探测将使用匿名访问）"
 	}
 	parts := []string{"凭据：已配置"}
 	if t := strings.TrimSpace(c.AuthType); t != "" {
-		parts = append(parts, "类型 "+t)
+		parts = append(parts, "类型 "+cosHumanAuthTypeLabel(t))
 	}
 	if p := strings.TrimSpace(c.KeyPrefix); p != "" {
 		parts = append(parts, "前缀 "+p)
@@ -201,9 +201,10 @@ func cosSourceProbeSummary(r *cosSourceAuthProbeResp) string {
 	}
 	d := strings.TrimSpace(r.Detail)
 	if d == "" {
-		d = "未知错误"
+		return "认证探测失败，请检查凭据或稍后重试"
 	}
-	return "认证探测失败：" + d
+	s, _ := cosHumanDetailSummary(d)
+	return "认证探测失败：" + s
 }
 
 func cosSourceSyncSummary(r *cosSourceSyncResp) string {
@@ -216,7 +217,8 @@ func cosSourceSyncSummary(r *cosSourceSyncResp) string {
 	} else {
 		out += " · 未完整"
 		if why := strings.TrimSpace(r.IncompleteReason); why != "" {
-			out += "（" + why + "）"
+			s, _ := cosHumanDetailSummary(why)
+			out += "（" + s + "）"
 		}
 	}
 	return out
@@ -259,7 +261,12 @@ func (a *App) cosSourceProbe(s *cosPanel, pluginID string) {
 				ps.Status.Auth.Detail = resp.Detail
 				ps.Status.Auth.ProbedAt = resp.ProbedAt
 			}
-			st.pluginNote[pluginID] = cosSourceProbeSummary(resp)
+			if resp != nil && !resp.OK && strings.TrimSpace(resp.Detail) != "" {
+				// 失败详情走统一错误块（主文案中文 + 技术详情保留原文）。
+				st.pluginErr[pluginID] = "认证探测失败：" + strings.TrimSpace(resp.Detail)
+			} else {
+				st.pluginNote[pluginID] = cosSourceProbeSummary(resp)
+			}
 		})
 	}()
 }
@@ -336,7 +343,7 @@ func (a *App) cosSourceActions(c *ui.Context, s *cosPanel, p *theme.Palette, pl 
 		})
 	}
 	if e := st.pluginErr[pl.ID]; e != "" {
-		ui.Text(c, e).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		cosHumanErrorBlock(c, p, "source-act-err-"+pl.ID, e)
 	}
 	if n := st.pluginNote[pl.ID]; n != "" {
 		ui.Text(c, n).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0).Wrap()
@@ -344,6 +351,6 @@ func (a *App) cosSourceActions(c *ui.Context, s *cosPanel, p *theme.Palette, pl 
 	if ps != nil && ps.Credential != nil {
 		ui.Text(c, cosSourceCredentialText(ps.Credential)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	} else if ps != nil && ps.CredentialErr != "" {
-		ui.Text(c, "凭据状态读取失败："+ps.CredentialErr).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		cosHumanErrorBlock(c, p, "source-cred-err-"+pl.ID, "凭据状态读取失败："+ps.CredentialErr)
 	}
 }

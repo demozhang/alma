@@ -184,22 +184,27 @@ func cosAutomationTriggers(source string) []string {
 }
 
 func cosAutomationTriggerLabel(t string) string {
-	switch strings.TrimSpace(t) {
+	s := strings.TrimSpace(t)
+	switch s {
 	case "mention":
 		return "频道 @ 提及"
 	case "keyword":
 		return "关键词"
 	case "schedule.cron":
-		return "定时 cron"
+		return "定时触发"
 	case "app.action":
 		return "应用动作"
 	case "app.webhook":
-		return "应用 webhook"
+		return "应用回调"
 	case "app.intake":
 		return "应用收件"
-	default:
-		return strings.TrimSpace(t)
+	case "":
+		return "未设置触发方式"
 	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "其他触发方式"
 }
 
 func cosAutomationJSONObject(text, field string) (map[string]any, error) {
@@ -209,7 +214,11 @@ func cosAutomationJSONObject(text, field string) (map[string]any, error) {
 	}
 	var out map[string]any
 	if err := json.Unmarshal([]byte(t), &out); err != nil {
-		return nil, fmt.Errorf("%s 不是合法 JSON 对象：%v", field, err)
+		lbl := map[string]string{"condition": "触发条件", "rate_limit": "频率限制", "output": "输出配置"}[field]
+		if lbl == "" {
+			lbl = "配置"
+		}
+		return nil, fmt.Errorf("%s格式有误，请填写合法的键值对象", lbl)
 	}
 	if out == nil {
 		out = map[string]any{}
@@ -245,7 +254,7 @@ func cosAutomationValidate(f cosAutomationForm) (cosAutomationForm, map[string]a
 		return f, nil, fmt.Errorf("名称必填且不超过 120 字")
 	}
 	if f.SourceType != "channel" && f.SourceType != "app" {
-		return f, nil, fmt.Errorf("source_type 只能是 channel / app")
+		return f, nil, fmt.Errorf("来源类型只能选择频道或应用")
 	}
 	allowed := cosAutomationTriggers(f.SourceType)
 	ok := false
@@ -255,16 +264,20 @@ func cosAutomationValidate(f cosAutomationForm) (cosAutomationForm, map[string]a
 		}
 	}
 	if !ok {
-		return f, nil, fmt.Errorf("source_type=%s 时 trigger_type 只能是 %s", f.SourceType, strings.Join(allowed, "/"))
+		labels := make([]string, 0, len(allowed))
+		for _, a := range allowed {
+			labels = append(labels, cosAutomationTriggerLabel(a))
+		}
+		return f, nil, fmt.Errorf("当前来源类型下，触发方式只能是：%s", strings.Join(labels, "、"))
 	}
 	if f.TriggerType == "keyword" && f.Keyword == "" {
-		return f, nil, fmt.Errorf("keyword 规则必须填写 keyword")
+		return f, nil, fmt.Errorf("关键词规则必须填写触发关键词")
 	}
 	if len([]rune(f.Keyword)) > 160 {
-		return f, nil, fmt.Errorf("keyword 不超过 160 字")
+		return f, nil, fmt.Errorf("触发关键词不超过 160 字")
 	}
 	if len([]rune(f.SourceID)) > 80 || len([]rune(f.TaskType)) > 60 || len([]rune(f.Role)) > 40 || len([]rune(f.SkillID)) > 40 {
-		return f, nil, fmt.Errorf("source_id/task_type/role/skill_id 超长")
+		return f, nil, fmt.Errorf("来源、任务类型、角色或技能标识过长")
 	}
 	if len([]rune(f.TitleTemplate)) > 200 || len([]rune(f.GoalTemplate)) > 500 || len([]rune(f.ReplyTemplate)) > 500 {
 		return f, nil, fmt.Errorf("模板字段超长（标题≤200，目标/回复≤500）")
@@ -284,7 +297,7 @@ func cosAutomationValidate(f cosAutomationForm) (cosAutomationForm, map[string]a
 	if v, ok := rl["max_per_hour"]; ok && v != nil {
 		fv, isFloat := v.(float64)
 		if !isFloat || fv < 1 || fv != float64(int64(fv)) {
-			return f, nil, fmt.Errorf("rate_limit.max_per_hour 必须是不小于 1 的整数")
+			return f, nil, fmt.Errorf("每小时次数上限必须是不小于 1 的整数")
 		}
 	}
 	body := map[string]any{
@@ -405,7 +418,15 @@ func (a *App) cosAutomationSave(s *cosPanel) {
 				st.note = "已创建自动化规则"
 			}
 			if rule != nil && len(rule.Warnings) > 0 {
-				st.note += " · 提示：" + strings.Join(rule.Warnings, "；")
+				ws := make([]string, 0, len(rule.Warnings))
+				for _, w := range rule.Warnings {
+					if s := cosHumanPlainInline(w); s != "" {
+						ws = append(ws, s)
+					}
+				}
+				if len(ws) > 0 {
+					st.note += " · 提示：" + strings.Join(ws, "；")
+				}
 			}
 		})
 		a.update(func() { a.cosAutomationsFetch(s) })
@@ -462,7 +483,7 @@ func (a *App) cosAutomationsContent(c *ui.Context, s *cosPanel, p *theme.Palette
 	canWrite := cosRoleCanManageConsole(s)
 	ui.Column(c.Key("cos-automations")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, fmt.Sprintf("自动化规则 · %d 条（owner/ops 写，viewer 只读）", len(st.rules))).
+			ui.Text(c, fmt.Sprintf("自动化规则 · %d 条（所有者或运营可改，只读成员仅查看）", len(st.rules))).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 			ui.Button(c, "刷新").Key(s.key("auto-refresh")).Shrink(0).OnClick(func() { a.cosAutomationsFetch(s) })
 			if canWrite {
@@ -473,7 +494,7 @@ func (a *App) cosAutomationsContent(c *ui.Context, s *cosPanel, p *theme.Palette
 			}
 		})
 		if st.actErr != "" {
-			ui.Text(c, st.actErr).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "auto-act-err", st.actErr)
 		}
 		if st.note != "" && st.actErr == "" {
 			ui.Text(c, st.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 0, 0).Wrap()
@@ -505,16 +526,20 @@ func (a *App) cosAutomationRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette
 			}
 			g2Badge(c, enabled, p.MutedForeground, ui.Color{}, p.Border)
 		})
-		meta := []string{r.ID, r.SourceType + "/" + r.SourceID, cosAutomationTriggerLabel(r.TriggerType)}
-		if r.TriggerType == "keyword" && r.Keyword != "" {
-			meta = append(meta, "关键词="+r.Keyword)
+		from := strings.TrimSpace(r.SourceID)
+		if from == "*" || from == "" {
+			from = "全部"
 		}
-		meta = append(meta, "任务="+r.TaskType, "角色="+r.Role)
+		meta := []string{r.ID, "来源：" + cosHumanAutomationSourceLabel(r.SourceType) + " " + from, cosAutomationTriggerLabel(r.TriggerType)}
+		if r.TriggerType == "keyword" && r.Keyword != "" {
+			meta = append(meta, "触发关键词："+r.Keyword)
+		}
+		meta = append(meta, "任务类型："+cosHumanTaskTypeLabel(r.TaskType), "处理角色："+cosHumanRole(r.Role))
 		if r.ApprovalRequired {
 			meta = append(meta, "需审批")
 		}
 		if r.SkillID != "" {
-			meta = append(meta, "技能="+r.SkillID)
+			meta = append(meta, "技能："+r.SkillID)
 		}
 		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		if r.TitleTemplate != "" || r.GoalTemplate != "" || r.ReplyTemplate != "" {
@@ -531,8 +556,24 @@ func (a *App) cosAutomationRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette
 			ui.Text(c, strings.TrimSpace(line)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
 		}
 		if len(r.Condition) > 0 || len(r.RateLimit) > 0 || len(r.Output) > 0 {
-			ui.Text(c, fmt.Sprintf("condition=%s · rate_limit=%s · output=%s", cosWLCompact(r.Condition), cosWLCompact(r.RateLimit), cosWLCompact(r.Output))).
+			parts := make([]string, 0, 3)
+			addPart := func(label string, m map[string]any) {
+				if len(m) == 0 {
+					return
+				}
+				s := cosHumanMapText(m)
+				if s == "" || s == "暂无" {
+					s = "详见技术详情"
+				}
+				parts = append(parts, label+"："+s)
+			}
+			addPart("触发条件", r.Condition)
+			addPart("频率限制", r.RateLimit)
+			addPart("输出", r.Output)
+			ui.Text(c, strings.Join(parts, " · ")).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
+			raw := map[string]any{"condition": r.Condition, "rate_limit": r.RateLimit, "output": r.Output}
+			cosHumanTechFoldWithLabel(c, p, "auto-raw-"+r.ID, "查看技术详情（JSON）", cosHumanJSON(raw))
 		}
 		if canWrite {
 			if st.confirm == "delete:"+r.ID {
@@ -568,9 +609,9 @@ func (a *App) cosAutomationFormView(c *ui.Context, s *cosPanel, p *theme.Palette
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 			ui.TextInput(c.Key(s.key("auto-f-name")), &f.Name).Grow(1).MinWidth(0).Placeholder("名称（必填 ≤120）")
-			ui.PopoverMenuButton(c, map[string]string{"channel": "来源 channel", "app": "来源 app"}[f.SourceType], func(m *ui.Menu) {
+			ui.PopoverMenuButton(c, "来源："+cosHumanAutomationSourceLabel(f.SourceType), func(m *ui.Menu) {
 				for _, sv := range []string{"channel", "app"} {
-					if m.Item("来源 " + sv).Checked(f.SourceType == sv).Chosen() {
+					if m.Item("来源：" + cosHumanAutomationSourceLabel(sv)).Checked(f.SourceType == sv).Chosen() {
 						f.SourceType = sv
 						trigs := cosAutomationTriggers(sv)
 						valid := false
@@ -585,7 +626,7 @@ func (a *App) cosAutomationFormView(c *ui.Context, s *cosPanel, p *theme.Palette
 					}
 				}
 			})
-			ui.TextInput(c.Key(s.key("auto-f-sourceid")), &f.SourceID).Width(120).Placeholder("source_id（* 或频道/应用）")
+			ui.TextInput(c.Key(s.key("auto-f-sourceid")), &f.SourceID).Width(120).Placeholder("来源范围（* 表示全部，或频道/应用标识）")
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 			ui.PopoverMenuButton(c, cosAutomationTriggerLabel(f.TriggerType), func(m *ui.Menu) {
@@ -595,12 +636,12 @@ func (a *App) cosAutomationFormView(c *ui.Context, s *cosPanel, p *theme.Palette
 					}
 				}
 			})
-			ui.TextInput(c.Key(s.key("auto-f-keyword")), &f.Keyword).Grow(1).MinWidth(0).Placeholder("keyword（trigger=keyword 必填，≤160）")
+			ui.TextInput(c.Key(s.key("auto-f-keyword")), &f.Keyword).Grow(1).MinWidth(0).Placeholder("触发关键词（关键词触发时必填，≤160 字）")
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("auto-f-task")), &f.TaskType).Grow(1).MinWidth(0).Placeholder("task_type（默认 workflow.custom）")
-			ui.TextInput(c.Key(s.key("auto-f-role")), &f.Role).Width(110).Placeholder("role")
-			ui.TextInput(c.Key(s.key("auto-f-skill")), &f.SkillID).Width(120).Placeholder("skill_id（可空）")
+			ui.TextInput(c.Key(s.key("auto-f-task")), &f.TaskType).Grow(1).MinWidth(0).Placeholder("任务类型（留空默认自定义流程）")
+			ui.TextInput(c.Key(s.key("auto-f-role")), &f.Role).Width(110).Placeholder("处理角色（如运营）")
+			ui.TextInput(c.Key(s.key("auto-f-skill")), &f.SkillID).Width(120).Placeholder("技能标识（可空）")
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 			ui.PopoverMenuButton(c, func() string {
@@ -616,27 +657,22 @@ func (a *App) cosAutomationFormView(c *ui.Context, s *cosPanel, p *theme.Palette
 					f.Enabled = false
 				}
 			})
-			ui.PopoverMenuButton(c, func() string {
-				if f.ApprovalRequired {
-					return "需审批=true"
-				}
-				return "需审批=false"
-			}(), func(m *ui.Menu) {
-				if m.Item("需审批=true").Checked(f.ApprovalRequired).Chosen() {
+			ui.PopoverMenuButton(c, "需审批："+cosHumanBool(f.ApprovalRequired), func(m *ui.Menu) {
+				if m.Item("需审批：是").Checked(f.ApprovalRequired).Chosen() {
 					f.ApprovalRequired = true
 				}
-				if m.Item("需审批=false").Checked(!f.ApprovalRequired).Chosen() {
+				if m.Item("需审批：否").Checked(!f.ApprovalRequired).Chosen() {
 					f.ApprovalRequired = false
 				}
 			})
-			ui.TextInput(c.Key(s.key("auto-f-title")), &f.TitleTemplate).Grow(1).MinWidth(0).Placeholder("title_template（可空 ≤200）")
+			ui.TextInput(c.Key(s.key("auto-f-title")), &f.TitleTemplate).Grow(1).MinWidth(0).Placeholder("标题模板（可空，≤200 字）")
 		})
-		ui.TextInput(c.Key(s.key("auto-f-goal")), &f.GoalTemplate).FillWidth().Margin(4, 0, 0, 0).Placeholder("goal_template（可空 ≤500）")
-		ui.TextInput(c.Key(s.key("auto-f-reply")), &f.ReplyTemplate).FillWidth().Margin(4, 0, 0, 0).Placeholder("reply_template（可空 ≤500）")
+		ui.TextInput(c.Key(s.key("auto-f-goal")), &f.GoalTemplate).FillWidth().Margin(4, 0, 0, 0).Placeholder("目标模板（可空，≤500 字）")
+		ui.TextInput(c.Key(s.key("auto-f-reply")), &f.ReplyTemplate).FillWidth().Margin(4, 0, 0, 0).Placeholder("回复模板（可空，≤500 字）")
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("auto-f-cond")), &f.ConditionJSON).Grow(1).MinWidth(0).Placeholder("condition JSON（默认 {}）")
-			ui.TextInput(c.Key(s.key("auto-f-rate")), &f.RateLimitJSON).Grow(1).MinWidth(0).Placeholder("rate_limit JSON（默认 {}，max_per_hour≥1）")
-			ui.TextInput(c.Key(s.key("auto-f-out")), &f.OutputJSON).Grow(1).MinWidth(0).Placeholder("output JSON（默认 {}）")
+			ui.TextInput(c.Key(s.key("auto-f-cond")), &f.ConditionJSON).Grow(1).MinWidth(0).Placeholder("触发条件（键值对象，默认空）")
+			ui.TextInput(c.Key(s.key("auto-f-rate")), &f.RateLimitJSON).Grow(1).MinWidth(0).Placeholder("频率限制（键值对象，每小时上限至少 1）")
+			ui.TextInput(c.Key(s.key("auto-f-out")), &f.OutputJSON).Grow(1).MinWidth(0).Placeholder("输出配置（键值对象，默认空）")
 		})
 		ui.Row(c).FillWidth().Margin(5, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Box(c).Grow(1)

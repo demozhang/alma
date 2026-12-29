@@ -25,22 +25,13 @@ type cosWorkLedgerModeResp struct {
 }
 
 func cosWorkLedgerModeLabel(mode string) string {
-	switch strings.TrimSpace(mode) {
-	case "off":
-		return "off（关闭）"
-	case "shadow":
-		return "shadow（影子运行，不阻断）"
-	case "enforce":
-		return "enforce（强制）"
-	default:
-		return strings.TrimSpace(mode)
-	}
+	return cosHumanWorkLedgerModeLabel(mode)
 }
 
 func cosWorkLedgerModeValidate(mode, reason string) (string, string, error) {
 	m := strings.TrimSpace(mode)
 	if m != "off" && m != "shadow" && m != "enforce" {
-		return "", "", fmt.Errorf("模式只能是 off / shadow / enforce")
+		return "", "", fmt.Errorf("请选择有效的运行模式（关闭、影子运行或强制拦截）")
 	}
 	r := strings.TrimSpace(reason)
 	if len([]rune(r)) > 200 {
@@ -88,7 +79,7 @@ func (a *App) cosSourceWorkLedgerSet(s *cosPanel, pluginID string) {
 				return
 			}
 			if err != nil {
-				st.wlErr[pluginID] = "切换 Work Ledger 模式失败：" + err.Error()
+				st.wlErr[pluginID] = "切换工作账本模式失败：" + err.Error()
 				return
 			}
 			if st.data != nil && st.data.Per[pluginID] != nil && resp != nil {
@@ -99,7 +90,7 @@ func (a *App) cosSourceWorkLedgerSet(s *cosPanel, pluginID string) {
 			if pr := st.wlReason[pluginID]; pr != nil {
 				*pr = ""
 			}
-			st.wlNote[pluginID] = "已切换 Work Ledger 模式为 " + cosWorkLedgerModeLabel(m) + "（写审计）"
+			st.wlNote[pluginID] = "已切换工作账本模式为 " + cosWorkLedgerModeLabel(m) + "（写审计）"
 		})
 	}()
 }
@@ -129,7 +120,7 @@ func (a *App) cosSourceWorkLedgerCard(c *ui.Context, s *cosPanel, p *theme.Palet
 		return
 	}
 	if ps.WorkLedger == nil && ps.WorkLedgerErr != "" {
-		ui.Text(c, "Work Ledger 模式读取失败："+ps.WorkLedgerErr).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+		cosHumanErrorBlock(c, p, "wl-mode-read-err-"+pl.ID, "工作账本模式读取失败："+ps.WorkLedgerErr)
 		return
 	}
 	if ps.WorkLedger == nil {
@@ -140,14 +131,14 @@ func (a *App) cosSourceWorkLedgerCard(c *ui.Context, s *cosPanel, p *theme.Palet
 		st.wlMode[pl.ID] = wl.Mode
 	}
 	ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-		label := "Work Ledger：" + cosWorkLedgerModeLabel(wl.Mode)
+		label := "工作账本：" + cosWorkLedgerModeLabel(wl.Mode)
 		if wl.ConfigMode != "" || wl.EnvMode != "" {
 			extra := make([]string, 0, 2)
 			if wl.ConfigMode != "" {
-				extra = append(extra, "配置 "+wl.ConfigMode)
+				extra = append(extra, "配置 "+cosWorkLedgerModeLabel(wl.ConfigMode))
 			}
 			if wl.EnvMode != "" && wl.EnvMode != "off" {
-				extra = append(extra, "环境变量 "+wl.EnvMode)
+				extra = append(extra, "环境变量 "+cosWorkLedgerModeLabel(wl.EnvMode))
 			}
 			if len(extra) > 0 {
 				label += "（" + strings.Join(extra, " · ") + "）"
@@ -155,7 +146,7 @@ func (a *App) cosSourceWorkLedgerCard(c *ui.Context, s *cosPanel, p *theme.Palet
 		}
 		ui.Text(c, label).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 		if !cosIsOwner(s) {
-			ui.Text(c, "owner-only 可切换").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, "仅所有者可切换").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		}
 	})
 	meta := make([]string, 0, 2)
@@ -165,13 +156,14 @@ func (a *App) cosSourceWorkLedgerCard(c *ui.Context, s *cosPanel, p *theme.Palet
 	if strings.TrimSpace(wl.UpdatedAt) != "" {
 		ts := "更新 " + cosalertsTime(wl.UpdatedAt)
 		if strings.TrimSpace(wl.UpdatedBy) != "" {
-			ts += " · " + strings.TrimSpace(wl.UpdatedBy)
+			ts += " · " + cosHumanActorLabel(wl.UpdatedBy)
 		}
 		meta = append(meta, ts)
 	}
 	if len(meta) > 0 {
 		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 	}
+	cosHumanTechFoldWithLabel(c, p, "wl-mode-raw-"+pl.ID, "查看技术详情（JSON）", cosHumanJSON(wl))
 	if !cosIsOwner(s) {
 		return
 	}
@@ -179,7 +171,7 @@ func (a *App) cosSourceWorkLedgerCard(c *ui.Context, s *cosPanel, p *theme.Palet
 		if st.busyPlugin == pl.ID {
 			ui.Text(c, "切换中…").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
 		} else if st.confirmMode[pl.ID] {
-			ui.Text(c, "确认切换 Work Ledger 模式为 "+cosWorkLedgerModeLabel(st.wlMode[pl.ID])+"？立即生效并写审计。").FontSize(textXs).
+			ui.Text(c, "确认切换工作账本模式为 "+cosWorkLedgerModeLabel(st.wlMode[pl.ID])+"？立即生效并写审计。").FontSize(textXs).
 				TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 			ui.Button(c, "取消").Key(s.key("wl-mode-cancel-" + pl.ID)).Shrink(0).OnClick(func() {
 				st.confirmMode[pl.ID] = false
@@ -210,7 +202,7 @@ func (a *App) cosSourceWorkLedgerCard(c *ui.Context, s *cosPanel, p *theme.Palet
 		}
 	})
 	if e := st.wlErr[pl.ID]; e != "" {
-		ui.Text(c, e).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		cosHumanErrorBlock(c, p, "wl-mode-err-"+pl.ID, e)
 	}
 	if n := st.wlNote[pl.ID]; n != "" {
 		ui.Text(c, n).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0).Wrap()

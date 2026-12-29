@@ -221,7 +221,7 @@ func cosMappingBuildFieldMap(rows []cosMappingRow) (map[string]any, error) {
 			return nil, fmt.Errorf("平台标准字段重复：%s（%s 与 %s）", dst, prev, src)
 		}
 		if cosNumericStdFields[dst] && unit == "" {
-			return nil, fmt.Errorf("数值字段 %s（%s）必须填写单位（如 分/元/%%）", dst, src)
+			return nil, fmt.Errorf("数值字段「%s」（%s）必须填写单位（如 分、元、%%）", cosHumanDataFieldLabel(dst), src)
 		}
 		seenTargets[dst] = src
 		out[src] = map[string]any{"target": dst, "meaning": meaning, "unit": unit, "transform": nil}
@@ -244,7 +244,11 @@ func cosMappingPatch(objType, idField string, rows []cosMappingRow) (map[string]
 		}
 	}
 	if !ok {
-		return nil, fmt.Errorf("对象类型只能是 %s", strings.Join(cosMappingObjectTypes, "/"))
+		labels := make([]string, 0, len(cosMappingObjectTypes))
+		for _, t := range cosMappingObjectTypes {
+			labels = append(labels, cosHumanObjectTypeLabel(t))
+		}
+		return nil, fmt.Errorf("对象类型只能选择：%s", strings.Join(labels, "、"))
 	}
 	idField = strings.TrimSpace(idField)
 	if idField == "" {
@@ -354,7 +358,7 @@ func cosCapabilitiesPatch(caps []map[string]any, rows []cosCapPermRow, derived, 
 		row := rows[i]
 		scope := strings.TrimSpace(row.ReadScope)
 		if scope != "tenant" && scope != "owner_only" {
-			return nil, fmt.Errorf("能力 %s 的可见范围只能是 tenant/owner_only", row.ID)
+			return nil, fmt.Errorf("能力 %s 的可见范围只能选择租户内可见或仅负责人可见", row.ID)
 		}
 		nc := cosConfigDeepCopyMap(c)
 		tc, _ := nc["tenant_config"].(map[string]any)
@@ -481,9 +485,9 @@ func (a *App) cosConfigSaveMapping(s *cosPanel) {
 				return
 			}
 			if resp != nil && resp.ConfigUpdated {
-				st.note = "已保存字段映射（config.objects 完整新数组，config_updated=true，写审计）"
+				st.note = "已保存字段映射（整份替换并写入审计）"
 			} else {
-				st.note = "映射已保存（config_updated=false：内容无变化）"
+				st.note = "映射已保存（内容没有变化）"
 			}
 			st.confirm = ""
 		})
@@ -520,9 +524,9 @@ func (a *App) cosConfigSavePerm(s *cosPanel) {
 				return
 			}
 			if resp != nil && resp.ConfigUpdated {
-				st.note = "已保存权限约束（config.capabilities 完整新数组，config_updated=true，写审计）"
+				st.note = "已保存权限约束（整份替换并写入审计）"
 			} else {
-				st.note = "权限约束已保存（config_updated=false：内容无变化）"
+				st.note = "权限约束已保存（内容没有变化）"
 			}
 			st.confirm = ""
 		})
@@ -554,7 +558,7 @@ func (a *App) cosConfigCenterContent(c *ui.Context, s *cosPanel, p *theme.Palett
 	canWrite := cosRoleCanManageConsole(s)
 	ui.Column(c.Key("cos-config-center")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "映射与权限 · 字段映射 / 权限约束（PATCH config_patch；owner/ops 写，viewer 只读）").
+			ui.Text(c, "映射与权限 · 字段映射 / 权限约束（保存后写入审计；所有者或运营可改，只读成员仅查看）").
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 			ui.Button(c, "刷新").Key(s.key("cfg-refresh")).Shrink(0).OnClick(func() { a.cosConfigCenterFetch(s) })
 		})
@@ -607,7 +611,7 @@ func (a *App) cosConfigCenterContent(c *ui.Context, s *cosPanel, p *theme.Palett
 			}
 		})
 		if st.actErr != "" {
-			ui.Text(c, st.actErr).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "cfg-act-err", st.actErr)
 		}
 		if st.note != "" && st.actErr == "" {
 			ui.Text(c, st.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 0, 0).Wrap()
@@ -630,20 +634,24 @@ func (a *App) cosConfigCenterContent(c *ui.Context, s *cosPanel, p *theme.Palett
 }
 
 func (a *App) cosConfigMappingView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosConfigCenterState, pl *cosConfigPlugin, canWrite bool) {
-	ui.Text(c, "字段映射 config.objects（当前插件 "+pl.ID+"；保存发送完整新数组，数组内不逐元素合并）").
+	plLabel := strings.TrimSpace(pl.Name)
+	if plLabel == "" {
+		plLabel = pl.ID
+	}
+	ui.Text(c, "字段映射（当前插件 "+plLabel+"；保存时整份替换映射表，不做逐条合并）").
 		FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-		ui.PopoverMenuButton(c, "对象类型："+st.mapObjType, func(m *ui.Menu) {
+		ui.PopoverMenuButton(c, "对象类型："+cosHumanObjectTypeLabel(st.mapObjType), func(m *ui.Menu) {
 			for _, t := range cosMappingObjectTypes {
-				if m.Item(t).Checked(st.mapObjType == t).Chosen() {
+				if m.Item(cosHumanObjectTypeLabel(t)).Checked(st.mapObjType == t).Chosen() {
 					st.mapObjType = t
 					st.confirm = ""
 				}
 			}
 		})
-		ui.TextInput(c.Key(s.key("cfg-map-idfield")), &st.mapIDField).Width(150).Placeholder("id_field（主键字段）")
+		ui.TextInput(c.Key(s.key("cfg-map-idfield")), &st.mapIDField).Width(150).Placeholder("主键字段（业务唯一标识）")
 	})
-	ui.Text(c, "字段映射表（客户字段 → 平台标准字段；数值字段 balance_cents/amount_cents/battery_percent 必须填单位）").
+	ui.Text(c, "字段映射表（客户字段 → 平台标准字段；金额、余额、电量百分比等数值字段必须填写单位）").
 		FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 4, 0).Wrap()
 	if len(st.mapRows) == 0 {
 		ui.Text(c, "还没有字段映射行。").FontSize(textXs).TextColor(p.MutedForeground)
@@ -678,7 +686,7 @@ func (a *App) cosConfigMappingView(c *ui.Context, s *cosPanel, p *theme.Palette,
 			if st.busy == "mapping" {
 				ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if st.confirm == "mapping" {
-				ui.Text(c, "确认保存映射？发送 config_patch.objects 完整新数组，写审计。").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+				ui.Text(c, "确认保存映射？将整份替换当前字段映射并写入审计。").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
 				ui.Button(c, "取消").Key(s.key("cfg-map-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认保存").Key(s.key("cfg-map-ok")).Shrink(0).OnClick(func() { a.cosConfigSaveMapping(s) })
 			} else {
@@ -692,18 +700,22 @@ func (a *App) cosConfigMappingView(c *ui.Context, s *cosPanel, p *theme.Palette,
 			}
 		})
 	} else {
-		ui.Text(c, "viewer 只读：映射修改需 owner/ops。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		ui.Text(c, "当前角色只读：映射修改需所有者或运营操作。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 	}
 }
 
 func (a *App) cosConfigPermView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosConfigCenterState, pl *cosConfigPlugin, canWrite bool) {
-	ui.Text(c, "权限约束（谁能看这些数据 / 敏感字段）· 插件 "+pl.ID).
+	plLabel := strings.TrimSpace(pl.Name)
+	if plLabel == "" {
+		plLabel = pl.ID
+	}
+	ui.Text(c, "权限约束（谁能看这些数据 / 敏感字段）· 插件 "+plLabel).
 		FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 	if st.capDerived {
-		ui.Text(c, "旧格式：当前只有 config.objects，无 config.capabilities；保存时会按旧 console 同款包装为 capabilities 并删除 objects（objects:null）。").
+		ui.Text(c, "旧格式：当前只配置了字段映射，还没有权限约束；保存时会自动升级为新的权限约束格式。").
 			FontSize(textXs).TextColor(cvIndAmber(p)).Margin(3, 0, 0, 0).Wrap()
 	}
-	ui.Text(c, "保存发送 config_patch.capabilities 完整新数组；\"***\" 脱敏占位由后端跳过不写；受保护本地键不在本页写。").
+	ui.Text(c, "保存时整份替换权限约束；已脱敏保存的占位内容会原样跳过，不会覆盖真实密钥。").
 		FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).Wrap()
 	if len(st.capRaw) == 0 {
 		ui.Text(c, "还没有业务能力声明（先保存字段映射生成能力）。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
@@ -742,13 +754,13 @@ func (a *App) cosConfigPermView(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				ui.Text(c, id).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 				g2Badge(c, "v"+orDash(version), p.MutedForeground, ui.Color{}, p.Border)
 				if domain != "" {
-					g2Badge(c, domain, p.MutedForeground, ui.Color{}, p.Border)
+					g2Badge(c, cosHumanDomainLabel(domain), p.MutedForeground, ui.Color{}, p.Border)
 				}
 				if risk != "" {
-					g2Badge(c, "风险 "+risk, p.MutedForeground, ui.Color{}, p.Border)
+					g2Badge(c, cosHumanRiskLevelLabel(risk), p.MutedForeground, ui.Color{}, p.Border)
 				}
 				if otype != "" {
-					g2Badge(c, otype, p.MutedForeground, ui.Color{}, p.Border)
+					g2Badge(c, cosHumanObjectTypeLabel(otype), p.MutedForeground, ui.Color{}, p.Border)
 				}
 				if scope == "owner_only" {
 					g2Badge(c, "仅负责人可见", cvIndAmber(p), ui.Color{}, p.Border)
@@ -758,7 +770,9 @@ func (a *App) cosConfigPermView(c *ui.Context, s *cosPanel, p *theme.Palette, st
 			})
 			meta := fmt.Sprintf("映射 %d 个字段", fmCount)
 			if desc != "" {
-				meta += " · " + desc
+				if s, _ := cosHumanDetailSummary(desc); s != "" {
+					meta += " · " + s
+				}
 			}
 			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			if !canWrite || len(st.capRows) <= ii {
@@ -781,7 +795,7 @@ func (a *App) cosConfigPermView(c *ui.Context, s *cosPanel, p *theme.Palette, st
 						st.confirm = ""
 					}
 				})
-				ui.TextInput(c.Key(s.key(fmt.Sprintf("cfg-cap-sens-%d", ii))), &row.Sensitive).Grow(1).MinWidth(0).Placeholder("敏感字段（逗号分隔，如 phone, customer_name）")
+				ui.TextInput(c.Key(s.key(fmt.Sprintf("cfg-cap-sens-%d", ii))), &row.Sensitive).Grow(1).MinWidth(0).Placeholder("敏感字段（逗号分隔，填写客户字段名）")
 			})
 		})
 	}
@@ -791,7 +805,7 @@ func (a *App) cosConfigPermView(c *ui.Context, s *cosPanel, p *theme.Palette, st
 			if st.busy == "perm" {
 				ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if st.confirm == "perm" {
-				ui.Text(c, "确认保存权限约束？发送 config_patch.capabilities 完整新数组，写审计。").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+				ui.Text(c, "确认保存权限约束？将整份替换当前权限设置并写入审计。").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
 				ui.Button(c, "取消").Key(s.key("cfg-perm-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认保存").Key(s.key("cfg-perm-ok")).Shrink(0).OnClick(func() { a.cosConfigSavePerm(s) })
 			} else {
@@ -805,7 +819,7 @@ func (a *App) cosConfigPermView(c *ui.Context, s *cosPanel, p *theme.Palette, st
 			}
 		})
 	} else {
-		ui.Text(c, "viewer 只读：权限约束修改需 owner/ops。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		ui.Text(c, "当前角色只读：权限约束修改需所有者或运营操作。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 	}
 }
 

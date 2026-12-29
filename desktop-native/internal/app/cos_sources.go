@@ -260,11 +260,7 @@ func (c *cosClient) cosSourceDataFor(tenant string) (*cosSourceData, error) {
 // ---- 纯函数文案（测试靶）----
 
 func cosSourceObjectLabel(objectType string) string {
-	t := strings.TrimSpace(objectType)
-	if t == "" {
-		return "未分类（历史）"
-	}
-	return t
+	return cosHumanObjectTypeLabel(objectType)
 }
 
 func cosSourceAutoSyncText(a *cosDataAutoSync) string {
@@ -293,7 +289,9 @@ func cosSourceAuthText(a cosDataSourceAuth) string {
 	}
 	out := "认证：失败"
 	if d := strings.TrimSpace(a.Detail); d != "" {
-		out += "（" + d + "）"
+		if s, _ := cosHumanDetailSummary(d); s != "" {
+			out += "（" + s + "）"
+		}
 	}
 	if ts := strings.TrimSpace(a.ProbedAt); ts != "" {
 		out += " · 探测于 " + cosalertsTime(ts)
@@ -302,20 +300,24 @@ func cosSourceAuthText(a cosDataSourceAuth) string {
 }
 
 func cosSourceAccessLabel(mode string) string {
-	switch strings.ToLower(strings.TrimSpace(mode)) {
+	s := strings.TrimSpace(mode)
+	switch strings.ToLower(s) {
 	case "read_only":
 		return "只读接入"
 	case "read_write":
 		return "读写接入"
 	case "":
 		return ""
-	default:
-		return mode
 	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "其他接入方式"
 }
 
 func cosSourceBatchStatusLabel(status string) string {
-	switch strings.ToLower(strings.TrimSpace(status)) {
+	s := strings.TrimSpace(status)
+	switch strings.ToLower(s) {
 	case "success":
 		return "成功"
 	case "failed", "error":
@@ -324,9 +326,11 @@ func cosSourceBatchStatusLabel(status string) string {
 		return "进行中"
 	case "":
 		return "未知"
-	default:
-		return status
 	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "其他状态"
 }
 
 func cosSourceBatchSummary(b cosDataBatch) string {
@@ -343,15 +347,24 @@ func cosSourceBatchSummary(b cosDataBatch) string {
 func cosSourceJobStatusLabel(j cosDataJob) string {
 	st := strings.TrimSpace(j.LastStatus)
 	switch {
-	case strings.EqualFold(st, "ok"):
+	case strings.EqualFold(st, "ok"), strings.EqualFold(st, "success"), strings.EqualFold(st, "succeeded"):
 		return "最近成功"
+	case strings.EqualFold(st, "running"), strings.EqualFold(st, "pending"):
+		return "进行中"
 	case st == "" && j.Failed24h == 0 && j.OK24h > 0:
 		return "最近成功"
 	case st == "":
 		return "暂无记录"
-	default:
+	case strings.EqualFold(st, "failed"), strings.EqualFold(st, "error"):
 		return "最近失败"
 	}
+	if cosHumanHasHan(st) {
+		return st
+	}
+	if j.Failed24h > 0 {
+		return "最近失败"
+	}
+	return "状态未知"
 }
 
 // ---- 状态与拉取 ----
@@ -466,12 +479,12 @@ func (a *App) cossourcesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
-		ui.Text(c, "原生操作：认证探测、手动同步、插件基础配置与凭据更新、能力版本、字段发现/预览对齐/Skill 文档均在页内完成（owner/ops 写，viewer 只读）。").
+		ui.Text(c, "原生操作：认证探测、手动同步、插件基础配置与凭据更新均在页内完成（所有者或运营可改，只读成员仅查看）。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
 				if len(d.Plugins) == 0 {
-					cosEmptyLine(c, p, "本租户未安装应用插件（app-plugins 为空）。")
+					cosEmptyLine(c, p, "本租户未安装应用插件。")
 				}
 				for _, pl := range d.Plugins {
 					a.cosSourcePluginCard(c, s, p, d, pl)
@@ -521,7 +534,7 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		// 摘要行：类型 / 更新时间 / 自动同步 / 新鲜窗口。
 		meta := make([]string, 0, 4)
 		if v := strings.TrimSpace(pl.PluginType); v != "" {
-			meta = append(meta, "类型 "+v)
+			meta = append(meta, "类型 "+cosHumanSourcePluginTypeLabel(v))
 		}
 		if v := strings.TrimSpace(pl.UpdatedAt); v != "" {
 			meta = append(meta, "更新 "+cosalertsTime(v))
@@ -546,9 +559,14 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				authInk = p.Destructive
 			}
 			ui.Text(c, auth).FontSize(textXs).TextColor(authInk).Margin(3, 0, 0, 0).Wrap()
+			if d := strings.TrimSpace(ps.Status.Auth.Detail); d != "" {
+				if _, fold := cosHumanDetailSummary(d); fold {
+					cosHumanTechFoldWithLabel(c, p, "source-auth-"+pl.ID, "查看技术详情", d)
+				}
+			}
 		}
 		if isPlaceholderDataURL(pl.DataURL) {
-			ui.Text(c, "data_url 为占位/空地址：认证探测会如实失败；接入真实数据前请先配置真实地址。").
+			ui.Text(c, "数据地址为空或为示例占位地址：认证探测会失败；接入真实数据前请先配置真实地址。").
 				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
 		}
 		// 原生数据源动作（认证探测/手动同步 + 凭据状态）；写门槛 owner/ops 由服务端兜底。
@@ -556,20 +574,24 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		a.cosSourcePluginEditCard(c, s, p, pl, ps)
 		a.cosSourceWorkLedgerCard(c, s, p, pl, ps)
 		if ps != nil && ps.Err != "" {
-			ui.Text(c, "部分状态读取失败："+ps.Err).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "source-state-err-"+pl.ID, "部分状态读取失败："+ps.Err)
 		}
 		// 对象同步状态（sync-state.objects）。
 		if ps != nil && ps.Sync != nil {
 			ui.Text(c, fmt.Sprintf("对象同步状态 · %d 项", len(ps.Sync.Objects))).FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(8, 0, 2, 0)
 			if reason := strings.TrimSpace(ps.Sync.LastIncompleteReason); reason != "" {
-				ui.Text(c, "最近一次不完整原因："+reason).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
+				s, fold := cosHumanDetailSummary(reason)
+				ui.Text(c, "最近一次不完整原因："+s).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
+				if fold {
+					cosHumanTechFoldWithLabel(c, p, "source-last-inc-"+pl.ID, "查看技术详情", reason)
+				}
 			}
 			if len(ps.Sync.Objects) == 0 {
 				ui.Text(c, "暂无对象同步记录（该插件可能不走对象同步）。").FontSize(textXs).
 					TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			}
-			for _, ob := range ps.Sync.Objects {
+			for oi, ob := range ps.Sync.Objects {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
 					ui.Text(c, cosSourceObjectLabel(ob.ObjectType)).FontSize(textXs).TextColor(p.Foreground).
 						Shrink(0).Width(122).MaxLines(1).Ellipsis("…")
@@ -581,7 +603,11 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					}
 				})
 				if r := strings.TrimSpace(ob.IncompleteReason); r != "" {
-					ui.Text(c, "　原因："+r).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(1, 0, 0, 0).Wrap()
+					s, fold := cosHumanDetailSummary(r)
+					ui.Text(c, "　原因："+s).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(1, 0, 0, 0).Wrap()
+					if fold {
+						cosHumanTechFoldWithLabel(c, p, fmt.Sprintf("source-obj-inc-%s-%d", pl.ID, oi), "查看技术详情", r)
+					}
 				}
 			}
 		}
@@ -592,7 +618,7 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			if len(ps.Batches.Batches) == 0 {
 				ui.Text(c, "暂无同步批次记录。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 			}
-			for _, b := range ps.Batches.Batches {
+			for bi, b := range ps.Batches.Batches {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
 					ui.Text(c, strings.TrimSpace(b.ID)+" · "+cosSourceObjectLabel(b.ObjectType)).FontSize(textXs).
 						TextColor(p.Foreground).Shrink(0).MaxLines(1)
@@ -602,7 +628,11 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 						TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 				})
 				if r := strings.TrimSpace(b.IncompleteReason); r != "" {
-					ui.Text(c, "　不完整原因："+r).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(1, 0, 0, 0).Wrap()
+					s, fold := cosHumanDetailSummary(r)
+					ui.Text(c, "　不完整原因："+s).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(1, 0, 0, 0).Wrap()
+					if fold {
+						cosHumanTechFoldWithLabel(c, p, fmt.Sprintf("source-batch-inc-%s-%d", pl.ID, bi), "查看技术详情", r)
+					}
 				}
 			}
 		}
@@ -611,7 +641,7 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 
 func (a *App) cosSourceHealthSection(c *ui.Context, p *theme.Palette, d *cosSourceData) {
 	if strings.TrimSpace(d.HealthErr) != "" {
-		ui.Text(c, "调度健康读取失败："+d.HealthErr).FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 2, 0).Wrap()
+		cosHumanErrorBlock(c, p, "source-health-err", "调度健康读取失败："+d.HealthErr)
 		return
 	}
 	h := d.Health
@@ -629,7 +659,7 @@ func (a *App) cosSourceHealthSection(c *ui.Context, p *theme.Palette, d *cosSour
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 				label := strings.TrimSpace(j.Label)
 				if label == "" {
-					label = strings.TrimSpace(j.Job)
+					label = "定时任务"
 				}
 				ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 				if j.Failed24h > 0 || (j.LastStatus != "" && !strings.EqualFold(j.LastStatus, "ok")) {
@@ -642,7 +672,11 @@ func (a *App) cosSourceHealthSection(c *ui.Context, p *theme.Palette, d *cosSour
 				j.Runs24h, j.OK24h, j.Failed24h, orDash(cosalertsTime(strings.TrimSpace(j.LastRunAt))))).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 			if e := strings.TrimSpace(j.LastError); e != "" {
-				ui.Text(c, "最近错误："+e).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
+				msg := cosHumanErrorText(e)
+				ui.Text(c, "最近错误："+msg).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
+				if msg != e {
+					cosHumanTechFoldWithLabel(c, p, "source-job-err-"+j.Job, "查看技术详情", e)
+				}
 			}
 		})
 	}

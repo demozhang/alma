@@ -203,10 +203,10 @@ func cosAppValidateForm(f cosAppForm, creating bool) (cosAppForm, map[string]any
 		f.AppID = f.editing
 	}
 	if len(f.AppID) < 2 || len(f.AppID) > 40 || strings.ContainsAny(f.AppID, "ABCDEFGHIJKLMNOPQRSTUVWXYZ_ ") || strings.HasPrefix(f.AppID, "-") {
-		return f, nil, fmt.Errorf("app_id 需小写字母/数字/连字符（2-40位，首字符非连字符）")
+		return f, nil, fmt.Errorf("应用标识需小写字母/数字/连字符（2-40 位，首字符不能是连字符）")
 	}
 	if creating && cosBuiltinAppIDs[f.AppID] {
-		return f, nil, fmt.Errorf("app_id 与内置应用冲突：%s", f.AppID)
+		return f, nil, fmt.Errorf("应用标识与内置应用冲突：%s", f.AppID)
 	}
 	if f.Name == "" || len([]rune(f.Name)) > 80 {
 		return f, nil, fmt.Errorf("名称必填且不超过 80 字")
@@ -218,14 +218,14 @@ func cosAppValidateForm(f cosAppForm, creating bool) (cosAppForm, map[string]any
 		return f, nil, fmt.Errorf("描述不超过 300 字")
 	}
 	if len([]rune(f.URL)) > 1000 || len([]rune(f.DataURL)) > 1000 || len([]rune(f.WebhookURL)) > 1000 {
-		return f, nil, fmt.Errorf("url/data_url/webhook_url 不超过 1000 字")
+		return f, nil, fmt.Errorf("操作界面地址、数据地址、回调地址均不超过 1000 字")
 	}
 	scopes := cosAppCSV(f.Scopes)
 	if len(scopes) == 0 {
-		return f, nil, fmt.Errorf("scopes 至少填写 1 个")
+		return f, nil, fmt.Errorf("授权范围至少填写 1 项")
 	}
 	if len(scopes) > 30 {
-		return f, nil, fmt.Errorf("scopes 最多 30 个")
+		return f, nil, fmt.Errorf("授权范围最多 30 个")
 	}
 	for _, sc := range scopes {
 		ok := false
@@ -235,22 +235,22 @@ func cosAppValidateForm(f cosAppForm, creating bool) (cosAppForm, map[string]any
 			}
 		}
 		if !ok {
-			return f, nil, fmt.Errorf("scope 不在词表内：%s", sc)
+			return f, nil, fmt.Errorf("授权范围不在允许的词表内：%s", sc)
 		}
 	}
 	actions := cosAppCSV(f.Actions)
 	if len(actions) > 30 {
-		return f, nil, fmt.Errorf("actions 最多 30 个")
+		return f, nil, fmt.Errorf("可用动作最多 30 个")
 	}
 	tasks := cosAppCSV(f.Tasks)
 	if len(tasks) > 30 {
-		return f, nil, fmt.Errorf("tasks 最多 30 个")
+		return f, nil, fmt.Errorf("可执行任务最多 30 个")
 	}
 	actionScopes := map[string]string{}
 	if strings.TrimSpace(f.ActionScopesJSON) != "" {
 		var m map[string]string
 		if err := json.Unmarshal([]byte(f.ActionScopesJSON), &m); err != nil {
-			return f, nil, fmt.Errorf("action_scopes 不是合法 JSON 对象（值必须是字符串）：%v", err)
+			return f, nil, fmt.Errorf("动作授权范围不是合法的键值对象")
 		}
 		for k, v := range m {
 			actionScopes[strings.TrimSpace(k)] = strings.TrimSpace(v)
@@ -270,16 +270,16 @@ func cosAppValidateForm(f cosAppForm, creating bool) (cosAppForm, map[string]any
 			}
 		}
 		if !okA || !okS {
-			return f, nil, fmt.Errorf("action_scopes 非法：%s → %s（键须在 actions，值须在 scopes）", k, v)
+			return f, nil, fmt.Errorf("动作授权范围有误：%s 需在可用动作中，且 %s 需在授权范围中", k, v)
 		}
 	}
 	if f.WebhookURL != "" && !strings.HasPrefix(f.WebhookURL, "http://") && !strings.HasPrefix(f.WebhookURL, "https://") {
-		return f, nil, fmt.Errorf("webhook_url 必须是 http(s)")
+		return f, nil, fmt.Errorf("回调地址必须是 http 或 https 链接")
 	}
 	config := map[string]any{}
 	if strings.TrimSpace(f.ConfigJSON) != "" {
 		if err := json.Unmarshal([]byte(f.ConfigJSON), &config); err != nil {
-			return f, nil, fmt.Errorf("config 不是合法 JSON 对象：%v", err)
+			return f, nil, fmt.Errorf("扩展配置不是合法的键值对象")
 		}
 	}
 	if config == nil {
@@ -289,7 +289,7 @@ func cosAppValidateForm(f cosAppForm, creating bool) (cosAppForm, map[string]any
 		return f, nil, fmt.Errorf("凭据密钥不超过 500 字")
 	}
 	if f.Secret != "" && f.AuthType != "bearer_token" && f.AuthType != "basic" {
-		return f, nil, fmt.Errorf("凭据类型只能是 bearer_token/basic")
+		return f, nil, fmt.Errorf("凭据类型只能选择令牌认证或用户名密码认证")
 	}
 	body := map[string]any{
 		"app_id": f.AppID, "name": f.Name, "icon": f.Icon, "description": f.Description,
@@ -331,16 +331,29 @@ func cosAppFormFromItem(it cosAppItem) cosAppForm {
 }
 
 func cosAppRequestStatusLabel(st string) string {
-	switch strings.TrimSpace(st) {
+	s := strings.TrimSpace(st)
+	switch s {
 	case "pending":
 		return "待审核"
 	case "approved":
 		return "已批准"
 	case "rejected":
 		return "已驳回"
-	default:
-		return strings.TrimSpace(st)
+	case "cancelled", "canceled":
+		return "已取消"
+	case "revoked":
+		return "已撤销"
 	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if s == "" {
+		return "未知状态"
+	}
+	return "其他状态"
 }
 
 func cosAppKindLabel(kind string) string {
@@ -439,7 +452,7 @@ func (a *App) cosAppAction(s *cosPanel, busyKey, action, path string, body map[s
 				return
 			}
 			if err != nil {
-				st.actErr = cosAppErrText(busyKey, err)
+				st.actErr = cosAppRawErr(busyKey, err)
 				return
 			}
 			st.note = note
@@ -454,25 +467,39 @@ func (a *App) cosAppAction(s *cosPanel, busyKey, action, path string, body map[s
 	}()
 }
 
-func cosAppErrText(key string, err error) string {
-	p := "操作失败："
+func cosAppErrPrefix(key string) string {
 	switch {
 	case key == "save":
-		p = "保存应用失败："
+		return "保存应用失败："
 	case strings.HasPrefix(key, "delete:"):
-		p = "删除应用失败："
+		return "删除应用失败："
 	case strings.HasPrefix(key, "install:"):
-		p = "安装应用失败："
+		return "安装应用失败："
 	case strings.HasPrefix(key, "revoke:"):
-		p = "撤销安装失败："
+		return "撤销安装失败："
 	case key == "req":
-		p = "提交治理申请失败："
+		return "提交治理申请失败："
 	case key == "req-approve":
-		p = "批准申请失败："
+		return "批准申请失败："
 	case key == "req-reject":
-		p = "驳回申请失败："
+		return "驳回申请失败："
 	}
-	return p + err.Error()
+	return "操作失败："
+}
+
+func cosAppErrText(key string, err error) string {
+	if err == nil {
+		return ""
+	}
+	return cosAppErrPrefix(key) + cosHumanError(err)
+}
+
+// cosAppRawErr 保留原始错误供技术详情折叠；展示时走 cosHumanErrorBlock。
+func cosAppRawErr(key string, err error) string {
+	if err == nil {
+		return ""
+	}
+	return cosAppErrPrefix(key) + err.Error()
 }
 
 func (a *App) cosAppSave(s *cosPanel) {
@@ -539,7 +566,7 @@ func (a *App) cosAppsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	canWrite := cosRoleCanManageConsole(s)
 	ui.Column(c.Key("cos-apps")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, fmt.Sprintf("应用市场 · %d 个（内置只读占位；自定义 owner/ops 可管理）", st.apps.Count)).
+			ui.Text(c, fmt.Sprintf("应用市场 · %d 个（内置应用只读展示；自定义应用所有者或运营可管理）", st.apps.Count)).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 			ui.Button(c, "刷新").Key(s.key("apps-refresh")).Shrink(0).OnClick(func() { a.cosAppsFetch(s) })
 			if canWrite {
@@ -550,7 +577,7 @@ func (a *App) cosAppsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 		})
 		if st.actErr != "" {
-			ui.Text(c, st.actErr).FontSize(textXs).TextColor(p.Destructive).Margin(0, 12, 0, 0).Wrap()
+			cosHumanErrorBlock(c, p, "apps-act-err", st.actErr)
 		}
 		if st.note != "" && st.actErr == "" {
 			ui.Text(c, st.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 12, 0, 0).Wrap()
@@ -569,9 +596,12 @@ func (a *App) cosAppsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				// 治理
 				ui.Text(c, "应用治理").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 6, 0)
 				if st.policy != nil {
-					policyLine := fmt.Sprintf("治理策略：安装需审批=%v · 申请需原因=%v（策略修改仅平台管理员）", st.policy.InstallApprovalRequired, st.policy.RequireReason)
+					policyLine := fmt.Sprintf("治理策略：安装需审批：%s · 申请需原因：%s（策略修改仅平台管理员）",
+						cosHumanBool(st.policy.InstallApprovalRequired), cosHumanBool(st.policy.RequireReason))
 					ui.Text(c, policyLine).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
 				}
+				ui.Text(c, "可选权限："+cosHumanScopesText(cosAppScopeCatalog)).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
+				cosHumanTechFoldWithLabel(c, p, "apps-scope-catalog", "查看权限标识（技术详情）", strings.Join(cosAppScopeCatalog, ", "))
 				if canWrite {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).Children(func() {
 						ui.PopoverMenuButton(c, func() string {
@@ -586,7 +616,7 @@ func (a *App) cosAppsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 								}
 							}
 						})
-						ui.TextInput(c.Key(s.key("apps-gov-scopes")), &st.govScopes).Grow(1).MinWidth(0).Placeholder("scopes（逗号分隔，可空=全部）")
+						ui.TextInput(c.Key(s.key("apps-gov-scopes")), &st.govScopes).Grow(1).MinWidth(0).Placeholder("权限范围（逗号分隔，可空=全部权限）")
 						ui.TextInput(c.Key(s.key("apps-gov-reason")), &st.govReason).Grow(1).MinWidth(0).Placeholder("申请原因（≤300）")
 						ui.Button(c, "提交申请").Key(s.key("apps-gov-submit")).Shrink(0).OnClick(func() {
 							if st.busy != "" {
@@ -627,16 +657,17 @@ func (a *App) cosAppCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAp
 		if it.Installed && len(scopes) == 0 {
 			scopes = nil
 		}
-		line := "可申请 scopes：" + strings.Join(it.AvailableScopes, ", ")
+		line := "可申请权限：" + cosHumanScopesText(it.AvailableScopes)
 		if it.Installed {
-			line += " · 已授权：" + strings.Join(scopes, ", ")
+			line += " · 已授权权限：" + cosHumanScopesText(scopes)
 		}
 		ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		if len(it.Actions) > 0 {
-			ui.Text(c, "actions："+strings.Join(it.Actions, ", ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, fmt.Sprintf("可用动作：%d 个", len(it.Actions))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
+		cosHumanTechFoldWithLabel(c, p, "apps-raw-"+it.AppID, "查看技术详情（JSON）", cosHumanJSON(it))
 		if it.Kind != "custom" {
-			ui.Text(c, "内置/外部应用：安装、撤销与治理策略需平台管理员（8011 租户入口 403），此处只读展示。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			ui.Text(c, "内置或外部应用：安装、撤销与治理策略需平台管理员操作，此处只读展示。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 			return
 		}
 		if !canWrite {
@@ -652,7 +683,7 @@ func (a *App) cosAppCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAp
 			})
 		} else if st.confirm == "install:"+it.AppID {
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "确认安装「"+it.Name+"」？将授权其清单全部 scopes："+strings.Join(it.AvailableScopes, ", ")).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+				ui.Text(c, "确认安装「"+it.Name+"」？将授予其全部权限："+cosHumanScopesText(it.AvailableScopes)).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("app-inst-cancel-" + it.AppID)).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认安装").Key(s.key("app-inst-ok-" + it.AppID)).Shrink(0).OnClick(func() {
 					a.cosAppAction(s, "install:"+it.AppID, "POST", "/slack/apps/"+it.AppID+"/install", map[string]any{}, "已安装自定义应用 "+it.AppID)
@@ -660,7 +691,7 @@ func (a *App) cosAppCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAp
 			})
 		} else if st.confirm == "revoke:"+it.AppID {
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "确认撤销「"+it.Name+"」安装？其已授权 scopes 将被收回。").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+				ui.Text(c, "确认撤销「"+it.Name+"」安装？其已授权权限将被收回。").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("app-rev-cancel-" + it.AppID)).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认撤销").Key(s.key("app-rev-ok-" + it.AppID)).Shrink(0).OnClick(func() {
 					a.cosAppAction(s, "revoke:"+it.AppID, "POST", "/slack/apps/"+it.AppID+"/revoke", map[string]any{}, "已撤销自定义应用 "+it.AppID+" 安装")
@@ -692,20 +723,20 @@ func (a *App) cosAppRequestCard(c *ui.Context, s *cosPanel, p *theme.Palette, st
 	isBuiltin := cosBuiltinAppIDs[rq.AppID]
 	ui.Column(c.Key("cos-app-req-"+rq.ID)).FillWidth().Padding(8).Margin(0, 0, 5, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, rq.ID+" · "+rq.AppID+" · "+rq.Kind).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+			ui.Text(c, rq.ID+" · "+rq.AppID+" · "+cosAppKindLabel(rq.Kind)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 			g2Badge(c, cosAppRequestStatusLabel(rq.Status), p.MutedForeground, ui.Color{}, p.Border)
 		})
-		line := "scopes：" + strings.Join(rq.Scopes, ", ")
+		line := "权限范围：" + cosHumanScopesText(rq.Scopes)
 		if rq.Reason != "" {
 			line += " · 原因：" + rq.Reason
 		}
 		if rq.CreatedBy != "" {
-			line += " · 申请 " + rq.CreatedBy
+			line += " · 申请人 " + cosHumanActorLabel(rq.CreatedBy)
 		}
 		ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		if rq.Status == "pending" {
 			if isBuiltin {
-				ui.Text(c, "内置应用审批需平台管理员（8011 租户入口 403），此处只读。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				ui.Text(c, "内置应用审批需平台管理员操作，此处只读展示。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 				return
 			}
 			if !canWrite {
@@ -750,30 +781,37 @@ func (a *App) cosAppFormView(c *ui.Context, s *cosPanel, p *theme.Palette, st *c
 			ui.Button(c, "收起").Key(s.key("app-form-close")).Shrink(0).OnClick(func() { st.formOpen = false; st.confirm, st.actErr = "", "" })
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("app-f-id")), &f.AppID).Width(140).Placeholder("app_id（小写/数字/-）")
-			ui.TextInput(c.Key(s.key("app-f-name")), &f.Name).Grow(1).MinWidth(0).Placeholder("名称（必填 ≤80）")
+			ui.TextInput(c.Key(s.key("app-f-id")), &f.AppID).Width(140).Placeholder("应用标识（小写字母/数字/连字符）")
+			ui.TextInput(c.Key(s.key("app-f-name")), &f.Name).Grow(1).MinWidth(0).Placeholder("名称（必填，≤80 字）")
 			ui.TextInput(c.Key(s.key("app-f-icon")), &f.Icon).Width(50).Placeholder("图标")
 		})
-		ui.TextInput(c.Key(s.key("app-f-desc")), &f.Description).FillWidth().Margin(4, 0, 0, 0).Placeholder("描述（≤300）")
+		ui.TextInput(c.Key(s.key("app-f-desc")), &f.Description).FillWidth().Margin(4, 0, 0, 0).Placeholder("描述（≤300 字）")
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("app-f-url")), &f.URL).Grow(1).MinWidth(0).Placeholder("url 操作界面（≤1000）")
-			ui.TextInput(c.Key(s.key("app-f-dataurl")), &f.DataURL).Grow(1).MinWidth(0).Placeholder("data_url 数据接口（留空=不同步）")
-			ui.TextInput(c.Key(s.key("app-f-webhook")), &f.WebhookURL).Grow(1).MinWidth(0).Placeholder("webhook_url http(s)（可空）")
+			ui.TextInput(c.Key(s.key("app-f-url")), &f.URL).Grow(1).MinWidth(0).Placeholder("操作界面地址（≤1000 字）")
+			ui.TextInput(c.Key(s.key("app-f-dataurl")), &f.DataURL).Grow(1).MinWidth(0).Placeholder("数据接口地址（留空=不同步）")
+			ui.TextInput(c.Key(s.key("app-f-webhook")), &f.WebhookURL).Grow(1).MinWidth(0).Placeholder("回调地址（可空，需为完整链接）")
 		})
-		ui.TextInput(c.Key(s.key("app-f-scopes")), &f.Scopes).FillWidth().Margin(4, 0, 0, 0).Placeholder("scopes 逗号分隔（必填≥1，须在词表内）")
-		ui.Text(c, "词表："+strings.Join(cosAppScopeCatalog, ", ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		ui.TextInput(c.Key(s.key("app-f-scopes")), &f.Scopes).FillWidth().Margin(4, 0, 0, 0).Placeholder("授权范围（逗号分隔，必填至少 1 项，须在可选权限内）")
+		ui.Text(c, "可选权限："+cosHumanScopesText(cosAppScopeCatalog)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		cosHumanTechFoldWithLabel(c, p, "apps-form-scope-catalog", "查看权限标识（技术详情）", strings.Join(cosAppScopeCatalog, ", "))
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("app-f-actions")), &f.Actions).Grow(1).MinWidth(0).Placeholder("actions 逗号分隔（可空）")
-			ui.TextInput(c.Key(s.key("app-f-tasks")), &f.Tasks).Grow(1).MinWidth(0).Placeholder("tasks 逗号分隔（可空）")
-		})
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("app-f-ascopes")), &f.ActionScopesJSON).Grow(1).MinWidth(0).Placeholder("action_scopes JSON 对象（如 {}）")
-			ui.TextInput(c.Key(s.key("app-f-config")), &f.ConfigJSON).Grow(1).MinWidth(0).Placeholder("config JSON 对象（objects 映射，默认 {}）")
+			ui.TextInput(c.Key(s.key("app-f-actions")), &f.Actions).Grow(1).MinWidth(0).Placeholder("可用动作（逗号分隔，可空）")
+			ui.TextInput(c.Key(s.key("app-f-tasks")), &f.Tasks).Grow(1).MinWidth(0).Placeholder("可执行任务（逗号分隔，可空）")
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.PopoverMenuButton(c, map[string]string{"bearer_token": "Bearer Token", "basic": "Basic 用户名:密码"}[f.AuthType], func(m *ui.Menu) {
+			ui.TextInput(c.Key(s.key("app-f-ascopes")), &f.ActionScopesJSON).Grow(1).MinWidth(0).Placeholder("动作授权范围（键值对象，可空）")
+			ui.TextInput(c.Key(s.key("app-f-config")), &f.ConfigJSON).Grow(1).MinWidth(0).Placeholder("扩展配置（对象映射，默认空）")
+		})
+		authLabel := func(v string) string {
+			if v == "basic" {
+				return "用户名密码认证"
+			}
+			return "令牌认证"
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			ui.PopoverMenuButton(c, authLabel(f.AuthType), func(m *ui.Menu) {
 				for _, at := range []string{"bearer_token", "basic"} {
-					if m.Item(at).Checked(f.AuthType == at).Chosen() {
+					if m.Item(authLabel(at)).Checked(f.AuthType == at).Chosen() {
 						f.AuthType = at
 					}
 				}
