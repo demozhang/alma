@@ -501,30 +501,13 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 		// 行2：计数 + 责任人（小字）。
 		ui.Text(c, fmt.Sprintf("%d 条命中 · 负责人 %s", r.Count, orDash(r.Owner))).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
-		// 行3：摘要（默认 2 行折叠，展开就地）。
+		// 行3：下一步短动作（谁做什么）放首屏；完整规则说明默认收起——用户反馈
+		// 「整体问题解释一堆文字，关键参数和怎么处理下步没有」，别再铺摘要长句。
+		if hint := cosWorkRuleHint(r.Rule); hint != "" {
+			ui.Text(c, "下一步："+hint).FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
+		}
 		if sum := strings.TrimSpace(r.Summary); sum != "" {
-			key := "alert-rule-full-" + r.Rule
-			full := cosapprUI().expanded[key]
-			if full {
-				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-			} else {
-				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
-			}
-			if len([]rune(sum)) > 60 { // 长才需要展开钮（短没有意义）
-				tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(2, 0, 0, 0)
-				tb.Children(func() {
-					ui.Text(c, map[bool]string{true: "收起", false: "展开"}[full]).
-						FontSize(textXs).TextColor(p.MutedForeground)
-				})
-				if tb.Clicked() {
-					ast := cosapprUI()
-					if ast.expanded[key] {
-						delete(ast.expanded, key)
-					} else {
-						ast.expanded[key] = true
-					}
-				}
-			}
+			cosOMFold(c, p, "alert-rule-"+r.Rule, "查看规则说明", "收起规则说明", sum)
 		}
 		// Alma Skill（SOP 可见化）：规则对应的驻场 SOP，可一键按 SOP 问 COS 助手。
 		if sk, ok := cosAlmaSkillForRule(r.Rule); ok {

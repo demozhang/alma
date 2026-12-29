@@ -149,10 +149,34 @@ func (a *App) cosSendToBoard(s *cosPanel, title, detail, link string) {
 
 // cosFocusOrderRow 「今日工作」重点订单一行 + 交看板按钮。
 func (a *App) cosFocusOrderRow(c *ui.Context, s *cosPanel, p *theme.Palette, o cosWorkFocusOrder) {
+	status := strings.TrimSpace(o.Status)
+	if status != "" {
+		status = cosFSLabel(status)
+		if status == "—" {
+			status = ""
+		}
+	}
+	params := cosIssueParamsOf(o.Rule, o.Reason, o.Status)
+	if o.Overdue > 0 {
+		params = append(params, cosIssueParam{Label: "超期", Value: itoa(o.Overdue) + " 天", Tone: "danger"})
+	}
+	fullParts := make([]string, 0, 6)
+	for _, v := range []string{o.OrderNo, o.Customer, o.Rule, o.Reason, status, o.Stage} {
+		if s := strings.TrimSpace(v); s != "" {
+			fullParts = append(fullParts, s)
+		}
+	}
+	fullLine := strings.Join(fullParts, " · ")
+	// 有可解析的关键参数时，行内不再铺整句原因（原因放看板/详情）；没有参数才回退显示原因。
 	parts := make([]string, 0, 5)
-	for _, v := range []string{o.OrderNo, o.Customer, o.Rule, o.Reason, o.Status, o.Stage} {
+	for _, v := range []string{o.OrderNo, o.Customer, o.Rule, status, o.Stage} {
 		if s := strings.TrimSpace(v); s != "" {
 			parts = append(parts, s)
+		}
+	}
+	if len(params) == 0 {
+		if r := strings.TrimSpace(o.Reason); r != "" {
+			parts = append(parts, r)
 		}
 	}
 	line := strings.Join(parts, " · ")
@@ -178,7 +202,7 @@ func (a *App) cosFocusOrderRow(c *ui.Context, s *cosPanel, p *theme.Palette, o c
 			b := ui.ButtonBase(c.Key(s.key("mywork-board-" + o.OrderNo + "-" + o.Rule))).Shrink(0).Label("交看板")
 			b.Children(func() { ui.Text(c, "交看板").FontSize(textXs).TextColor(p.Primary) })
 			if b.Clicked() {
-				detail := line
+				detail := fullLine
 				title := "跟进订单 " + o.OrderNo
 				if o.Customer != "" {
 					title += " · " + o.Customer
@@ -186,8 +210,9 @@ func (a *App) cosFocusOrderRow(c *ui.Context, s *cosPanel, p *theme.Palette, o c
 				a.cosSendToBoardRef(s, title, detail, "alma://cos/orders", ref, "重点订单")
 			}
 		})
+		cosIssueParamChips(c, p, params)
 		if hint := cosWorkRuleHint(o.Rule); hint != "" {
-			ui.Text(c, "怎么处理："+hint).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "下一步："+hint).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
 		}
 	})
 }

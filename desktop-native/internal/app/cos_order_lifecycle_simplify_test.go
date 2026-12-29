@@ -145,9 +145,10 @@ func TestCosOrderLifecycleViewSimplified(t *testing.T) {
 	texts := res.texts
 	want := []string{
 		"单号 10720", "父单号 2627401976961283", "当前：已拣货", "自仓 / 组货到自仓",
-		"警告", "归你处理 · R10",
-		"部分发货未发齐：计划 1 件，已拣 1 件，已发 0 件（1 个发货批次），尚差 1 件；需运营履约确认拆批/剩余发货",
-		"怎么处理：核对已发/剩余数量与拆批计划；跟仓管或供应确认剩余货何时发出；全部发齐回读关单",
+		"警告", "归你处理 · R10 · 部分发货未发齐",
+		"计划 1 件", "已拣 1 件", "已发 0 件", "尚差 1 件", "发货批次 1 个",
+		"业务日 2026-12-29", "账龄 1 天",
+		"下一步：运营核对拆批与剩余发货：等仓催仓管、等工厂催供应",
 		"当前步骤：运营确认剩余发货/拆批计划", "去流程看板处理 ›",
 		"查看过程与规则明细（节点 5 个 · 规则命中 1 条）",
 		"照这单再下一单 ›",
@@ -157,12 +158,11 @@ func TestCosOrderLifecycleViewSimplified(t *testing.T) {
 			t.Fatalf("lifecycle view missing %q\n%s", w, texts)
 		}
 	}
-	// 同一段话不再重复：卡点原因只出现一次；重复的建议动作/命中/节点行默认收起。
-	if got := strings.Count(texts, "部分发货未发齐："); got != 1 {
-		t.Fatalf("breakpoint reason shown %d times, want exactly 1\n%s", got, texts)
-	}
+	// 首屏只留问题短名 + 关键参数 + 下一步短动作；完整原因/处理步骤/命中/节点默认收起。
 	for _, bad := range []string{
-		"断点 R10 · 责任", "下一步：", "建议动作：", "补充建议：", "命中 R10", "节点：",
+		"断点 R10 · 责任", "怎么处理：", "建议动作：", "补充建议：", "命中 R10", "节点：",
+		"部分发货未发齐：计划 1 件", "完整处理步骤：",
+		"核对已发/剩余数量与拆批计划；跟仓管或供应确认剩余货何时发出；全部发齐回读关单",
 		"照这单再下一单（发到 #上线·下单）", "确认发送", "下单：客户「石器时代」",
 	} {
 		if strings.Contains(texts, bad) {
@@ -176,7 +176,12 @@ func TestCosOrderLifecycleViewSimplified(t *testing.T) {
 	}
 	res.tt.Frame()
 	opened := strings.Join(res.tt.Texts(), "\n")
-	for _, w := range []string{"收起过程与规则明细", "规则命中", "R10 · 警告", "节点", "✓ 下单", "17:14", "已拣货 · 当前 · 规则 R10"} {
+	for _, w := range []string{
+		"收起过程与规则明细",
+		"原因：部分发货未发齐：计划 1 件，已拣 1 件，已发 0 件（1 个发货批次），尚差 1 件；需运营履约确认拆批/剩余发货",
+		"完整处理步骤：核对已发/剩余数量与拆批计划；跟仓管或供应确认剩余货何时发出；全部发齐回读关单",
+		"规则命中", "R10 · 警告", "节点", "✓ 下单", "17:14", "已拣货 · 当前 · 规则 R10",
+	} {
 		if !strings.Contains(opened, w) {
 			t.Fatalf("opened details missing %q\n%s", w, opened)
 		}
@@ -224,7 +229,7 @@ func TestCosOrderLifecycleViewNonOwnerAndNoBreakpoint(t *testing.T) {
 	res2 := renderLifecycleForTest(t, lc2, nil, "盛包财务")
 	defer res2.cleanup()
 	texts2 := res2.texts
-	if !strings.Contains(texts2, "建议动作：运营履约：核对已发/剩余数量与拆批计划") {
+	if !strings.Contains(texts2, "下一步：运营履约：核对已发/剩余数量与拆批计划") {
 		t.Fatalf("recommended action missing without breakpoint\n%s", texts2)
 	}
 	if strings.Contains(texts2, "怎么处理：") || strings.Contains(texts2, "归你处理") || strings.Contains(texts2, "卡点 ") {

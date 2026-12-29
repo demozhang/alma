@@ -2172,7 +2172,7 @@ func (a *App) cosBriefIssueQueue(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Text(c, "按严重度与命中量列出具体订单；点订单看详情与处理步骤。").
 			FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 		for _, r := range rules {
-			a.cosIssueRuleBlock(c, s, p, r)
+			a.cosIssueRuleBlock(c, s, p, r, "brief")
 		}
 		if hiddenRules > 0 {
 			ui.Text(c, fmt.Sprintf("另有 %d 条规则（共 %d 条命中）未展开，点「异常页全部 ›」查看。", hiddenRules, hiddenHits)).

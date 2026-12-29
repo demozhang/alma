@@ -49,23 +49,48 @@ func TestCosIssueRuleBlockShowsOrderProblemAndHowTo(t *testing.T) {
 		Summary: "70 条订单已发数量小于计划数量，需核对拆批/剩余发货计划并回读发齐。",
 		Samples: []cosOMFocusSample{{
 			ExternalID: "10817", OrderNo: "2656157806016755-01", Customer: "石器时代",
-			Goods: "【石器时代】餐盒专属链接2【WLZT】", Status: "PICKED", Reason: "计划 1 件，已拣 1 件，已发 0 件，尚差 1 件",
+			Goods: "【石器时代】餐盒专属链接2【WLZT】", Status: "PICKED",
+			Reason: "计划 1 件，已拣 1 件，已发 0 件，尚差 1 件", BusinessDate: "2026-12-29",
 		}},
 	}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(1000).Height(600).Children(func() {
-			(&App{}).cosIssueRuleBlock(c, panel, themeLightForTest(), rule)
+			(&App{}).cosIssueRuleBlock(c, panel, themeLightForTest(), rule, "test")
 		})
 	}, 1020, 620)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"警告", "R10 部分发货未发齐", "命中 70 条", "负责人 运营履约",
-		"怎么处理：70 条订单已发数量小于计划数量，需核对拆批/剩余发货计划并回读发齐。",
-		"10817", "石器时代", "已拣货", "计划 1 件，已拣 1 件，已发 0 件，尚差 1 件", "详情 ›",
+		"下一步：运营核对拆批与剩余发货：等仓催仓管、等工厂催供应",
+		"计划 1 件", "已拣 1 件", "已发 0 件", "尚差 1 件", "业务日 2026-12-29",
+		"10817", "石器时代", "已拣货", "详情 ›", "去流程看板 ›", "查看完整说明",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("issue block missing %q\n%s", want, texts)
+		}
+	}
+	// 长解释默认收起：规则摘要与完整原因不在首屏。
+	for _, bad := range []string{
+		"怎么处理：", "70 条订单已发数量小于计划数量，需核对拆批/剩余发货计划并回读发齐。",
+		"计划 1 件，已拣 1 件，已发 0 件，尚差 1 件",
+	} {
+		if strings.Contains(texts, bad) {
+			t.Fatalf("default issue block should fold %q\n%s", bad, texts)
+		}
+	}
+	if err := tt.Click("查看完整说明"); err != nil {
+		t.Fatalf("open issue full text: %v", err)
+	}
+	tt.Frame()
+	opened := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"收起完整说明",
+		"规则说明：70 条订单已发数量小于计划数量，需核对拆批/剩余发货计划并回读发齐。",
+		"· 10817：计划 1 件，已拣 1 件，已发 0 件，尚差 1 件",
+	} {
+		if !strings.Contains(opened, want) {
+			t.Fatalf("opened issue block missing %q\n%s", want, opened)
 		}
 	}
 }
@@ -116,12 +141,21 @@ func TestCosBriefIssueQueueRendersConcreteOrders(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"待处理问题单", "异常页全部 ›", "R2 已签收但应收为 0", "怎么处理：2 条已签收订单应收金额为 0，需核对补应收。",
-		"R10 部分发货未发齐", "怎么处理：70 条订单已发数量小于计划数量，需核对拆批/剩余发货计划并回读发齐。",
-		"10817", "9785", "石器时代", "详情 ›",
+		"待处理问题单", "异常页全部 ›",
+		"R2 已签收但应收为 0", "下一步：财务核对签收单并补应收（补应收/改账走审批）", "应收 0", "9785",
+		"R10 部分发货未发齐", "下一步：运营核对拆批与剩余发货：等仓催仓管、等工厂催供应",
+		"计划 1 件", "已拣 1 件", "已发 0 件", "尚差 1 件", "10817", "石器时代", "详情 ›",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("brief issue queue missing %q\n%s", want, texts)
+		}
+	}
+	for _, bad := range []string{
+		"怎么处理：", "70 条订单已发数量小于计划数量，需核对拆批/剩余发货计划并回读发齐。",
+		"2 条已签收订单应收金额为 0，需核对补应收。",
+	} {
+		if strings.Contains(texts, bad) {
+			t.Fatalf("brief issue queue should fold %q\n%s", bad, texts)
 		}
 	}
 	// 具体问题单在经营风险之前，先回答「哪一单」。
@@ -149,11 +183,31 @@ func TestCosFocusOrderRowShowsHowTo(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"ISSUE-TEST-10720", "R10", "部分发货未发齐",
-		"怎么处理：运营核对拆批与剩余发货：等仓催仓管、等工厂催供应",
+		"下一步：运营核对拆批与剩余发货：等仓催仓管、等工厂催供应",
 		"跟单", "交看板",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("focus order row missing %q\n%s", want, texts)
 		}
+	}
+	// 带数字参数的原因：行内不再铺整句，拆成关键参数 chips（含超期）。
+	o2 := cosWorkFocusOrder{
+		OrderNo: "ISSUE-TEST-10721", Customer: "石器时代", Rule: "R10",
+		Reason: "计划 1 件，已拣 1 件，已发 0 件，尚差 1 件", Status: "PICKED", Stage: "已备货", Overdue: 2,
+	}
+	tt2 := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1000).Height(400).Children(func() {
+			(&App{}).cosFocusOrderRow(c, panel, themeLightForTest(), o2)
+		})
+	}, 1020, 420)
+	tt2.Frame()
+	texts2 := strings.Join(tt2.Texts(), "\n")
+	for _, want := range []string{"计划 1 件", "已拣 1 件", "已发 0 件", "尚差 1 件", "超期 2 天", "已拣货"} {
+		if !strings.Contains(texts2, want) {
+			t.Fatalf("focus order chips missing %q\n%s", want, texts2)
+		}
+	}
+	if strings.Contains(texts2, "计划 1 件，已拣 1 件，已发 0 件，尚差 1 件") {
+		t.Fatalf("full reason must not be repeated inline when params parsed\n%s", texts2)
 	}
 }

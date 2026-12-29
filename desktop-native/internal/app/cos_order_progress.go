@@ -1042,6 +1042,25 @@ func cosLifecycleBreakpointTitle(rule, owner, self string) string {
 	return "卡点 " + r
 }
 
+// cosLifecycleProblemLabel 从原因里取问题短名（冒号前的短语，如「部分发货未发齐」）；
+// 过长或不含冒号就不取，避免把整句解释搬进标题。
+func cosLifecycleProblemLabel(reason string) string {
+	s := strings.TrimSpace(reason)
+	if s == "" {
+		return ""
+	}
+	for _, sep := range []string{"：", ":"} {
+		if i := strings.Index(s, sep); i > 0 {
+			label := strings.TrimSpace(s[:i])
+			if n := len([]rune(label)); n > 0 && n <= 24 {
+				return label
+			}
+			break
+		}
+	}
+	return ""
+}
+
 // cosOrderLifecycleView 单笔生命周期：先给「卡在哪 + 怎么处理」，规则命中/节点时间线
 // 默认收起，不再把同一段说明重复铺三遍；「照这单再下一单」收成底部次要入口。
 // scope 区分同一单出现在不同容器（订单列表行 ord / 只读弹层 due）时的状态 key。
@@ -1081,56 +1100,78 @@ func (a *App) cosOrderLifecycleView(c *ui.Context, s *cosPanel, p *theme.Palette
 	self := cosAlertMentionSelfName(s)
 	hasBP := bp != nil && (reason != "" || next != "" || strings.TrimSpace(bp.Rule) != "" || strings.TrimSpace(bp.Owner) != "")
 	if hasBP {
-		// 卡点块：谁负责 + 卡在哪 + 怎么处理，各说一次。
+		// 卡点块：问题短标题 + 关键参数 chips + 下一步短动作 + 入口；长原因/完整步骤收进折叠。
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 			if strings.TrimSpace(bp.Severity) != "" {
 				cosStatusPill(c, p, cosOMFocusSeverityLabel(bp.Severity))
 			}
-			ui.Text(c, cosLifecycleBreakpointTitle(bp.Rule, bp.Owner, self)).FontSize(textSm).FontWeight(600).
+			title := cosLifecycleBreakpointTitle(bp.Rule, bp.Owner, self)
+			if problem := cosLifecycleProblemLabel(reason); problem != "" && !strings.Contains(title, problem) {
+				title += " · " + problem
+			}
+			ui.Text(c, title).FontSize(textSm).FontWeight(600).
 				TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 		})
-		if reason != "" {
-			ui.Text(c, reason).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		params := cosIssueParamsOf(bp.Rule, reason, lc.CurrentStatus)
+		if d := strings.TrimSpace(lc.BusinessDate); d != "" {
+			params = append(params, cosIssueParam{Label: "业务日", Value: d})
 		}
-		switch {
-		case next != "":
-			ui.Text(c, "怎么处理："+next).FontSize(textSm).TextColor(p.Foreground).FontWeight(500).
-				Margin(4, 0, 0, 0).Wrap()
-			if rec != "" && !cosLifecycleActionRedundant(rec, next) {
-				ui.Text(c, "补充建议："+rec).FontSize(textXs).TextColor(p.MutedForeground).
-					Margin(2, 0, 0, 0).Wrap()
-			}
-		case rec != "":
-			ui.Text(c, "怎么处理："+rec).FontSize(textSm).TextColor(p.Foreground).FontWeight(500).
-				Margin(4, 0, 0, 0).Wrap()
+		if lc.AgeDays > 0 {
+			params = append(params, cosIssueParam{Label: "账龄", Value: fmt.Sprintf("%d 天", lc.AgeDays), Tone: "warn"})
 		}
-		// 有进行中的流程实例时给出当前步骤和入口：真正的人工推进（如 R10「已确认拆批/补发」）
-		// 在流程看板里人点确认；本详情卡只读，不代点。
-		if step := strings.TrimSpace(bp.CurrentStepName); step != "" && strings.EqualFold(strings.TrimSpace(bp.WorkflowStatus), "in_progress") {
+		cosIssueParamChips(c, p, params)
+		step := strings.TrimSpace(bp.CurrentStepName)
+		running := strings.EqualFold(strings.TrimSpace(bp.WorkflowStatus), "in_progress")
+		hint := cosWorkRuleHint(bp.Rule)
+		if hint == "" {
+			hint = next
+		}
+		if hint == "" {
+			hint = rec
+		}
+		if hint != "" || (step != "" && running) {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				ui.Text(c, "当前步骤："+step).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
-				jb := ui.ButtonBase(c.Key(s.key("ord-life-board-" + scope + "-" + lc.ExternalID))).Shrink(0).Label("去流程看板处理 ›")
-				jb.Children(func() {
-					ui.Text(c, "去流程看板处理 ›").FontSize(textXs).TextColor(p.Primary)
-				})
-				if jb.Clicked() {
-					// 从只读弹层点去流程看板时先关弹层，避免之后回到订单页又弹出旧详情。
-					if st := cosOrdersDueDetailSt; st != nil && st.open {
-						a.cosOrdersDueDetailClose()
-					}
-					if cosAskRuleJump(bp.Rule) == cosSecBoard {
-						a.cosboardOpenRule(s, bp.Rule)
-					} else {
-						a.cosEnterSection(s, cosSecBoard)
+				if hint != "" {
+					ui.Text(c, "下一步："+hint).FontSize(textSm).TextColor(p.Foreground).FontWeight(500).Grow(1).MinWidth(0).Wrap()
+				}
+				// 有进行中的流程实例时给出入口：真正的人工推进（如 R10「已确认拆批/补发」）
+				// 在流程看板里人点确认；本详情卡只读，不代点。
+				if step != "" && running {
+					jb := ui.ButtonBase(c.Key(s.key("ord-life-board-" + scope + "-" + lc.ExternalID))).Shrink(0).Label("去流程看板处理 ›")
+					jb.Children(func() {
+						ui.Text(c, "去流程看板处理 ›").FontSize(textXs).TextColor(p.Primary)
+					})
+					if jb.Clicked() {
+						// 从只读弹层点去流程看板时先关弹层，避免之后回到订单页又弹出旧详情。
+						if st := cosOrdersDueDetailSt; st != nil && st.open {
+							a.cosOrdersDueDetailClose()
+						}
+						if cosAskRuleJump(bp.Rule) == cosSecBoard {
+							a.cosboardOpenRule(s, bp.Rule)
+						} else {
+							a.cosEnterSection(s, cosSecBoard)
+						}
 					}
 				}
 			})
 		}
+		if step != "" && running {
+			ui.Text(c, "当前步骤："+step).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
 	} else if rec != "" {
-		ui.Text(c, "建议动作："+rec).FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
+		ui.Text(c, "下一步："+rec).FontSize(textSm).TextColor(p.Foreground).FontWeight(500).Margin(4, 0, 0, 0).Wrap()
 	}
-	// 过程与规则命中默认收起：上面已经给过卡点原因和怎么处理，这里保留完整证据与时间线。
+	// 完整原因/处理步骤/规则命中/节点时间线默认收起；首屏只留问题、关键参数与下一步。
 	var foldLines []string
+	if reason != "" {
+		foldLines = append(foldLines, "原因："+reason)
+	}
+	if next != "" {
+		foldLines = append(foldLines, "完整处理步骤："+next)
+	}
+	if hasBP && next != "" && rec != "" && !cosLifecycleActionRedundant(rec, next) {
+		foldLines = append(foldLines, "建议动作："+rec)
+	}
 	if len(lc.Alerts) > 0 {
 		foldLines = append(foldLines, "规则命中")
 		for _, al := range lc.Alerts {
