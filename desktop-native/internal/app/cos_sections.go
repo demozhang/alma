@@ -337,6 +337,10 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosordersContent(c, s, p)
 					case cosSecAlerts:
 						a.cosalertsContent(c, s, p)
+					case cosSecOpsAlerts:
+						a.cosOpsAlertsContent(c, s, p)
+					case cosSecNotify:
+						a.cosNotifyContent(c, s, p)
 					case cosSecRules:
 						a.cosrulesContent(c, s, p)
 					case cosSecApprovalCenter:
@@ -468,13 +472,23 @@ func cosNavList(s *cosPanel) []cosNavEntry {
 	top := []cosNavEntry{
 		{sec: cosSecWorkbench, label: "工作台", badge: cosWorkbenchBadgeTotal(s)},
 		{sec: cosSecWork, label: "今日工作"},
-		{sec: cosSecBrief, label: "今日运营", badge: cosOpsAlertsBadgeCount(s)},
-		{sec: cosSecAlerts, label: "异常", badge: ab},
-		{sec: cosSecOrders, label: "订单"},
-		{sec: cosSecWorkLedger, label: "工作账本"},
-		{sec: cosSecAI, label: "AI 助手"},
-		{sec: cosSecWorkspaceFiles, label: "工作区文件"},
+		{sec: cosSecBrief, label: "今日运营"},
 	}
+	if cosTenantIsUnmanned(s) {
+		// 无人车保留旧控制台的独立「报警」「通知」两页（精简侧栏时被并入今日运营/工作台，
+		// 用户 2026-12-29 反馈页面没有了，恢复独立入口；盛包的合并页仍是「异常」）。
+		top = append(top,
+			cosNavEntry{sec: cosSecOpsAlerts, label: "报警", badge: cosOpsAlertsBadgeCount(s)},
+			cosNavEntry{sec: cosSecNotify, label: "通知", badge: cosNotifyBadgeCount(s)},
+		)
+	}
+	top = append(top,
+		cosNavEntry{sec: cosSecAlerts, label: "异常", badge: ab},
+		cosNavEntry{sec: cosSecOrders, label: "订单"},
+		cosNavEntry{sec: cosSecWorkLedger, label: "工作账本"},
+		cosNavEntry{sec: cosSecAI, label: "AI 助手"},
+		cosNavEntry{sec: cosSecWorkspaceFiles, label: "工作区文件"},
+	)
 	ops := []cosNavEntry{
 		{sec: cosSecFollow, label: "跟单", group: cosNavGroupOps},
 		{sec: cosSecOrderMonitor, label: "订单监控", group: cosNavGroupOps},
@@ -867,6 +881,10 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cosordersEnsure(s)
 	case cosSecAlerts:
 		a.cosalertsEnsure(s)
+	case cosSecOpsAlerts:
+		a.cosOpsAlertsEnsure(s, false)
+	case cosSecNotify:
+		a.cosNotifyEnsure(s)
 	case cosSecRules:
 		a.cosrulesEnsure(s)
 	case cosSecApprovalCenter:
@@ -990,6 +1008,10 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cosordersEnsure(s)
 	case cosSecAlerts:
 		a.cosalertsFetch(s)
+	case cosSecOpsAlerts:
+		a.cosOpsAlertsEnsure(s, true)
+	case cosSecNotify:
+		a.cosNotifyFetch(s)
 	case cosSecRules:
 		a.cosrulesFetch(s)
 	case cosSecApprovalCenter:
@@ -1616,6 +1638,8 @@ func (a *App) cosInboxDoAction(s *cosPanel, act cosInboxAction) {
 					}
 				})
 			}()
+			// 通知独立页与工作台共用同一个动作出口；办完后同步刷新通知列表（含角标）。
+			a.cosNotifyFetch(s)
 		}
 	}()
 }

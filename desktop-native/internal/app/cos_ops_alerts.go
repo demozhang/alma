@@ -446,7 +446,7 @@ func (a *App) cosOpsLowBatteryRows(c *ui.Context, s *cosPanel, p *theme.Palette,
 		}
 		ref := cosBoardRef{Kind: "unmanned", RefID: "low_battery:" + x.VehicleCode}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Margin(1, 0, 0, 0).Children(func() {
-			text := x.Text
+			text := cosOpsAlertHumanText(x.Text)
 			if x.Executing && x.PendingTaskCount > 0 && len(x.TaskNos) > 0 {
 				text += "（" + strings.Join(x.TaskNos, "、") + "）"
 			}

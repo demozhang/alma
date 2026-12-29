@@ -97,6 +97,13 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		}},
 		{"logout", "退出登录", func() { a.cosLogout(s) }},
 	}
+	// 无人车旧控制台的两个独立入口（2026-12-29 用户反馈恢复）：报警、通知。
+	if cosTenantIsUnmanned(s) {
+		items = append(items,
+			cosPalItem{"uvd-alerts", "报警（无人车低电量与任务延误）", func() { a.cosEnterSection(s, cosSecOpsAlerts) }},
+			cosPalItem{"notifications", "通知（待回复 / 接力闸 / 待复核）", func() { a.cosEnterSection(s, cosSecNotify) }},
+		)
+	}
 	// 平台管理入口仅平台管理员可见（条件追加，不改变既有键/顺序）。
 	if s != nil && s.client != nil && s.client.platform {
 		items = append(items, cosPalItem{"platform-admin", "系统管理（租户列表 / 新建租户 / 平台治理）", func() { a.cosEnterSection(s, cosSecPlatformAdmin) }})

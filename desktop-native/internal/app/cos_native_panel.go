@@ -629,13 +629,18 @@ type cosPanel struct {
 	note      string // 最近一次操作的结果提示
 
 	// —— 主栏功能区的分区状态（cos_sections.go；独立窗不用这些）——
-	section   string // "approvals"（默认）| "todo" | "brief"
-	inbox     *cosInbox
-	inboxErr  string
-	brief     *cosBrief
-	briefErr  string
-	tenants   []cosTenant // 可切换租户（平台管理员多个时顶栏循环切）
-	tenantIdx int
+	section  string // "approvals"（默认）| "todo" | "brief"
+	inbox    *cosInbox
+	inboxErr string
+	// 无人车「通知」独立页（旧控制台同款：/inbox?limit=200 过滤 待回复/接力闸/待复核）。
+	notify        *cosInbox
+	notifyErr     string
+	notifyTenant  string
+	notifyLoading bool
+	brief         *cosBrief
+	briefErr      string
+	tenants       []cosTenant // 可切换租户（平台管理员多个时顶栏循环切）
+	tenantIdx     int
 }
 
 var cosPanelSt *cosPanel
