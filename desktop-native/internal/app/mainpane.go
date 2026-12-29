@@ -104,7 +104,9 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 	start := a.sbTopBarStart()
 	a.cv.barStart = start
 	p = w3BandP(p) // w3_retro.go: on the title band
-	ui.Row(c).Height(w3Num(topBarH, 31)).Shrink(0).Padding(w3Num(chromeTop, 3.625), 0, 0, start).AlignItems(ui.Start).DragWindow().Children(func() {
+	topRow := ui.Row(c).Height(w3Num(topBarH, 31)).Shrink(0).Padding(w3Num(chromeTop, 3.625), 0, 0, start).AlignItems(ui.Start).DragWindow()
+	topRowW := topRow.Bounds().W
+	topRow.Children(func() {
 		a.cvTitleShadow(c, p)
 		nav := !sbNavInCluster()
 		if nav { // else they are in the cluster (sidebar_layer.go)
@@ -115,7 +117,10 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 				a.goForward()
 			}
 		}
-		if a.cvRoute() != cosRoute {
+		if a.cvRoute() != cosRoute && (topRowW <= 0 || topRowW >= cosScopePillMinWinW) {
+			// 窗口太窄时隐藏范围胶囊：它占用的宽度会把标题栏工具条
+			// （tb_strip.go）挤到 sliver 档（rowW<cvCrumbTitle+8+tbToolW），
+			// 工具全部消失（TestStripToolsClearWindowControls 守卫）。
 			ui.Box(c).Width(4).Shrink(0)
 			a.cosScopePill(c, p, true)
 		}

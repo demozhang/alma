@@ -14,6 +14,10 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
+// cosScopePillMinWinW 内容区顶栏宽度低于此值（窗口/缩放后逻辑像素）时，
+// 不渲染范围胶囊（topBar，mainpane.go）：窄窗下胶囊会挤压标题栏工具条。
+const cosScopePillMinWinW = 700
+
 var (
 	cosScopePersonalInk  = ui.Hex("#6D5BD0")
 	cosScopeWorkspaceInk = ui.Hex("#0E7490")
