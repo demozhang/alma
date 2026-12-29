@@ -170,7 +170,7 @@ func (a *App) cosWLItemCard(c *ui.Context, s *cosPanel, p *theme.Palette, it cos
 		meta = append(meta, it.RuleID)
 	}
 	if it.StageName != "" {
-		meta = append(meta, "环节 "+it.StageName)
+		meta = append(meta, "环节 "+cosHumanStageLabel(it.StageName))
 	}
 	if it.WaitingSince != "" {
 		meta = append(meta, "等待自 "+cosalertsTime(it.WaitingSince))
@@ -274,10 +274,10 @@ func (a *App) cosWLDetailView(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 				meta = append(meta, d.RuleTitle)
 			}
 			if d.StageName != "" {
-				meta = append(meta, "环节 "+d.StageName)
+				meta = append(meta, "环节 "+cosHumanStageLabel(d.StageName))
 			}
 			if d.NextStageName != "" {
-				meta = append(meta, "下一环节 "+d.NextStageName)
+				meta = append(meta, "下一环节 "+cosHumanStageLabel(d.NextStageName))
 			}
 			if d.WorkflowID != "" {
 				meta = append(meta, "流程："+cosHumanFlowLabel(d.WorkflowID))
@@ -294,7 +294,7 @@ func (a *App) cosWLDetailView(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 				extra = append(extra, fmt.Sprintf("阶段 %d/%d", d.StagesDone, d.StagesTotal))
 			}
 			if d.CurrentStage != "" {
-				extra = append(extra, "当前阶段 "+d.CurrentStage)
+				extra = append(extra, "当前阶段 "+cosHumanStageLabel(d.CurrentStage))
 			}
 			if d.WaitingSince != "" {
 				extra = append(extra, "等待自 "+cosalertsTime(d.WaitingSince))

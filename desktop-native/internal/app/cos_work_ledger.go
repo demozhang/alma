@@ -522,18 +522,8 @@ func cosWLContractLines(contract map[string]any) []string {
 		if used[k] {
 			continue
 		}
-		v := contract[k]
-		if cosHumanBlank(v) {
-			continue
-		}
-		val := cosHumanValue(v)
-		if val == "" || val == "暂无" {
-			continue
-		}
-		if label := cosHumanKeyLabel(k); label != "" {
-			others = append(others, label+"："+val)
-		} else {
-			others = append(others, val)
+		if line := cosWLContractOtherText(k, contract[k]); line != "" {
+			others = append(others, line)
 		}
 	}
 	if len(others) > 0 {
@@ -543,6 +533,89 @@ func cosWLContractLines(contract map[string]any) []string {
 		return []string{"交付契约：尚未设置"}
 	}
 	return out
+}
+
+// cosWLContractOtherText 契约里未内建的附加条款：ISO 时间 → 友好时间、system 串 → 中文来源；
+// 内部编号/英文枚举不裸露在主文案（原值在明细的技术详情 JSON 里）。
+func cosWLContractOtherText(k string, v any) string {
+	if cosHumanBlank(v) {
+		return ""
+	}
+	label := cosHumanKeyLabel(k)
+	if label == "" {
+		label = cosHumanTerm(k)
+	}
+	switch x := v.(type) {
+	case string:
+		s := strings.TrimSpace(x)
+		if s == "" {
+			return ""
+		}
+		if iso := cosHumanDateTime(s); iso != "" {
+			if label == "" {
+				label = "时间"
+			}
+			return label + "：" + iso
+		}
+		if src := cosHumanInternalSource(s); src != "" {
+			if label != "" {
+				return label + "：" + src
+			}
+			return src
+		}
+		if t := cosHumanTerm(s); t != "" {
+			if label != "" {
+				return label + "：" + t
+			}
+			return t
+		}
+		if lt := cosHumanLabelText(s); cosHumanHasHan(lt) {
+			if label != "" {
+				return label + "：" + lt
+			}
+			return lt
+		}
+		// 未知内部值/内部编号：主文案给中文概述，原值在技术详情 JSON。
+		if label != "" {
+			return label + "：详见技术详情"
+		}
+		return "其他信息（详见技术详情）"
+	case bool:
+		if label == "" {
+			return cosHumanBool(x)
+		}
+		return label + "：" + cosHumanBool(x)
+	default:
+		val := cosHumanDataText(v)
+		if val == "" || val == "暂无" {
+			if label != "" {
+				return label + "：详见技术详情"
+			}
+			return "其他信息（详见技术详情）"
+		}
+		if label != "" {
+			return label + "：" + val
+		}
+		return val
+	}
+}
+
+// cosHumanStageLabel 阶段/环节名称中夹带的英文枚举中文化（如「订单 SIGNED 回读」→「订单已签收回读」）。
+func cosHumanStageLabel(s string) string {
+	t := strings.TrimSpace(s)
+	if t == "" {
+		return ""
+	}
+	if !cosHumanHasHan(t) {
+		if term := cosHumanTerm(t); term != "" {
+			return term
+		}
+		if cosHumanIDLike(t) {
+			return t
+		}
+		return "处理环节"
+	}
+	return cosHumanLabelText(t)
 }
 
 func cosWLAnyList(v any) []any {
@@ -627,11 +700,9 @@ func cosWLContractItemLine(v any) string {
 			if used[k] {
 				continue
 			}
-			val := cosHumanValue(x[k])
-			if val == "" || val == "暂无" {
-				continue
+			if line := cosWLContractOtherText(k, x[k]); line != "" {
+				extra = append(extra, line)
 			}
-			extra = append(extra, val)
 		}
 		if len(extra) > 0 {
 			line += " · 其他说明：" + strings.Join(extra, "、")

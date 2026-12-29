@@ -5,6 +5,8 @@ package app
 // 布局不同的行不走这里（如独立窗登录视图的 Margin 错误行、报警列表流的行内空态），各分区自行内联。
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -32,9 +34,17 @@ func cosEmptyLine(c *ui.Context, p *theme.Palette, text string) {
 
 // cosErrLine 错误行：主文案统一走中文人话（cosHumanErrorText），原始错误留在状态/日志/技术详情。
 func cosErrLine(c *ui.Context, p *theme.Palette, text string) {
-	ui.Text(c, cosHumanErrorText(text)).FontSize(textBody).TextColor(p.Destructive).Padding(10, 12).
+	raw := strings.TrimSpace(text)
+	if raw == "" {
+		return
+	}
+	msg := cosHumanErrorText(raw)
+	ui.Text(c, msg).FontSize(textBody).TextColor(p.Destructive).Padding(10, 12).
 		Radius(radiusSm).Background(p.Destructive.Alpha(0.06)).BorderWidth(1, 0, 0, 0).
 		BorderColor(p.Destructive.Alpha(0.45)).Wrap()
+	if msg != raw {
+		cosHumanTechFoldWithLabel(c, p, "err-"+cosHumanKeyHash(raw), "查看技术详情", raw)
+	}
 }
 
 // cosStatTile 统一统计小卡（标签 muted 小字在上、数值加粗在下），用于统计块/阶段网格。

@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
@@ -22,6 +24,7 @@ import (
 const cosHumanFallback = "操作未完成，请稍后重试或联系管理员"
 
 var cosHumanHTTPStatusRe = regexp.MustCompile("(?i)HTTP\\s*(\\d{3})")
+var cosHumanAllowedUpperRe = regexp.MustCompile(`\b(?:TOTP|SSO|OIDC|SAML|SCIM|DLP|AI|LLM|API|JSON|CSV|ID|URL|ZIP|PEM|PURGE|YYYY)\b`)
 var cosHumanHTTPCodeRe = regexp.MustCompile("(?i)HTTP\\s*\\d{3}\\s+([A-Z][A-Z0-9_]+)")
 var cosHumanUpperTokenRe = regexp.MustCompile("[A-Z][A-Z0-9_]{2,}")
 var cosHumanSnakeTokenRe = regexp.MustCompile("[a-z][a-z0-9_]{2,}")
@@ -132,6 +135,59 @@ var cosHumanTermDict = map[string]string{
 	"feishu":        "飞书",
 	"dingtalk":      "钉钉",
 	"phone":         "电话",
+	// 工作账本/对账/系统/SSO/运维等业务枚举（第二批）
+	"workbench_todo":          "工作台待办",
+	"orders_channel":          "订单履约渠道",
+	"open":                    "未关闭",
+	"closed":                  "已关闭",
+	"fulfilled":               "已履约",
+	"archived":                "已归档",
+	"suspended":               "已暂停",
+	"critical":                "紧急",
+	"partial":                 "部分充分",
+	"sufficient":              "充分",
+	"insufficient":            "不足",
+	"collect_evidence":        "补充证据",
+	"escalate":                "升级处理",
+	"monitor":                 "继续观察",
+	"new":                     "待处理",
+	"triaged":                 "已判别",
+	"reviewer_not_configured": "未配置独立复核模型",
+	"other":                   "其他",
+	"missing_in_os":           "系统账缺单",
+	"unmanned_missing_in_os":  "无人车系统账缺单",
+	"missing_in_source":       "来源账缺单",
+	"supplement":              "认可补单（待补录）",
+	"waive":                   "放弃（无需补录）",
+	"needs_info":              "待核实（暂缓）",
+	"reopen":                  "已恢复待核",
+	"rebilled":                "已补价",
+	"manual_priced":           "人工定价",
+	"written_no_charge":       "核销不计费",
+	"install":                 "安装申请",
+	"revoke":                  "撤销申请",
+	"internal":                "内置",
+	"external":                "外部",
+	"custom":                  "自定义",
+	"forever":                 "永久保留",
+	"90d":                     "保留 90 天",
+	"done":                    "已完成",
+	"zip":                     "压缩包",
+	"password":                "密码登录",
+	"platform":                "平台",
+	"sso":                     "单点登录",
+	"carrier":                 "承运方",
+	"carrier_unmetered":       "承运方未计费",
+	"recent":                  "近期",
+	"stale":                   "超期",
+	"aging":                   "长期未结",
+	"running":                 "进行中",
+	"processing":              "处理中",
+	"expired":                 "已过期",
+	"revoked":                 "已撤销",
+	"deleted":                 "已删除",
+	"approved":                "已批准",
+	"manual_edit":             "人工修改",
 }
 
 // cosHumanKeyDict 常见技术字段名 → 中文标签；未知字段不原样吐英文 key。
@@ -231,6 +287,91 @@ var cosHumanKeyDict = map[string]string{
 	"hit_summary":        "命中摘要",
 	"change_reason":      "修订原因",
 	"ok":                 "是否通过",
+	// 对账/系统/SSO/运维/平台管理（第二批）
+	"created_at":          "创建时间",
+	"updated_at":          "更新时间",
+	"updated_by":          "更新人",
+	"open_total":          "待催办数",
+	"open_stale_count":    "超期未回执数",
+	"open_by_duty_aging":  "按责任与账龄",
+	"total_delta_cents":   "差额合计",
+	"delta_cents":         "差额",
+	"order_id":            "订单编号",
+	"customer_id":         "客户编号",
+	"external_task_no":    "外部任务号",
+	"due_at":              "到期时间",
+	"month":               "月份",
+	"page":                "页码",
+	"page_size":           "每页条数",
+	"total_count":         "总条数",
+	"excluded_test_count": "排除测试数",
+	"excluded_zero_count": "排除零元数",
+	"reviewer":            "审核人",
+	"disposition":         "处置结果",
+	"resolved":            "是否已处理",
+	"skipped":             "跳过条数",
+	"display_name":        "显示名称",
+	"issuer":              "签发地址",
+	"client_id":           "客户端 ID",
+	"client_secret_env":   "客户端密钥环境变量",
+	"redirect_uri":        "回调地址",
+	"token_auth_method":   "令牌认证方式",
+	"scopes":              "授权范围",
+	"email_domains":       "邮箱域名",
+	"idp_entity_id":       "IdP 实体标识",
+	"idp_sso_url":         "IdP 登录地址",
+	"idp_x509_cert":       "IdP 签名证书",
+	"sp_entity_id":        "SP 实体标识",
+	"email_attribute":     "邮箱属性",
+	"secret_configured":   "密钥已配置",
+	"jwks_keys":           "JWKS 密钥数",
+	"latency_ms":          "延迟（毫秒）",
+	"region":              "区域",
+	"storage_declaration": "存储声明",
+	"prefix":              "前缀",
+	"time":                "执行时间",
+	"timezone":            "时区",
+	"channel":             "渠道",
+	"next_run_text":       "下次执行",
+	"last_run_status":     "上次状态",
+	"last_run_error":      "上次错误",
+	"is_default":          "是否默认",
+	"provider":            "提供方",
+	"max_tokens":          "最大输出长度",
+	"capabilities":        "支持能力",
+	"regions":             "可选区域",
+	"open_cases":          "未结错例",
+	"by_status":           "按状态",
+	"by_severity":         "按严重程度",
+	"by_category":         "按分类",
+	"new":                 "待处理",
+	"triaged":             "已判别",
+	"closed":              "已关闭",
+	"total_tokens":        "总 Token 数",
+	"prompt_tokens":       "输入 Token 数",
+	"completion_tokens":   "输出 Token 数",
+	"days":                "统计天数",
+	"today":               "今日",
+	"cost_cents":          "费用",
+	"window_hours":        "统计窗口（小时）",
+	"generated_at":        "生成时间",
+	"jobs":                "任务",
+	"notes":               "说明",
+	"job":                 "任务标识",
+	"last_status":         "上次状态",
+	"last_run_at":         "上次运行",
+	"runs_24h":            "24 小时运行次数",
+	"ok_24h":              "24 小时成功数",
+	"failed_24h":          "24 小时失败数",
+	"last_error":          "上次错误",
+	"version":             "版本",
+	"run":                 "运行记录",
+	"plan":                "规划",
+	"login_flow":          "登录流程",
+	"logout_flow":         "退出流程",
+	"scim":                "用户同步",
+	"messages":            "消息数",
+	"files":               "文件数",
 }
 
 // cosHumanRuleTokenDict 规则条件里的英文字段名 → 中文（只用于展示，原值留给技术详情）。
@@ -525,7 +666,7 @@ func cosHumanReadableChinese(s string) bool {
 	if cosHumanHTTPStatusRe.MatchString(s) {
 		return false
 	}
-	if cosHumanUpperTokenRe.MatchString(s) {
+	if cosHumanUpperTokenRe.MatchString(cosHumanAllowedUpperRe.ReplaceAllString(s, "")) {
 		return false
 	}
 	return true
@@ -648,11 +789,22 @@ func cosHumanValue(v any) string {
 	switch x := v.(type) {
 	case string:
 		s := strings.TrimSpace(x)
+		if iso := cosHumanDateTime(s); iso != "" {
+			return iso
+		}
 		if t := cosHumanTerm(s); t != "" {
 			return t
 		}
+		if src := cosHumanInternalSource(s); src != "" {
+			return src
+		}
 		if t := cosHumanLabelText(s); t != "" {
-			return t
+			if cosHumanHasHan(t) || cosHumanIDLike(t) {
+				return t
+			}
+		}
+		if cosHumanIDLike(s) {
+			return s
 		}
 		return "暂无"
 	case bool:
@@ -695,10 +847,20 @@ func cosHumanMapValue(m map[string]any) string {
 	parts := make([]string, 0, len(keys))
 	others := make([]string, 0, len(keys))
 	for _, k := range keys {
+		label := cosHumanKeyLabel(k)
+		if label == "" {
+			label = cosHumanTerm(k)
+		}
+		if label != "" && strings.HasSuffix(k, "_cents") {
+			if n, ok := cosHumanCentsInt(m[k]); ok {
+				parts = append(parts, label+"："+cosMoneyCentsText(n))
+				continue
+			}
+		}
 		v := cosHumanValue(m[k])
-		if label := cosHumanKeyLabel(k); label != "" {
+		if label != "" {
 			parts = append(parts, label+"："+v)
-		} else if v != "暂无" {
+		} else if v != "暂无" && (cosHumanHasHan(v) || cosHumanIDLike(v)) {
 			others = append(others, v)
 		}
 	}
@@ -842,14 +1004,447 @@ func cosHumanHasHan(s string) bool {
 	return false
 }
 
+// ---- 第二批共用：登录方式/DLP 规则/渠道名 双向映射（展示中文，提交仍用后端 code） ----
+
+func cosHumanLoginMethodLabel(v string) string {
+	s := strings.TrimSpace(v)
+	switch strings.ToLower(s) {
+	case "password":
+		return "密码登录"
+	case "platform":
+		return "平台账号登录"
+	case "sso":
+		return "单点登录"
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "其他登录方式"
+}
+
+func cosHumanLoginMethodCode(label string) string {
+	s := strings.TrimSpace(label)
+	switch strings.ToLower(s) {
+	case "password", "platform", "sso":
+		return strings.ToLower(s)
+	}
+	switch s {
+	case "密码登录", "密码":
+		return "password"
+	case "平台账号登录", "平台账号", "平台":
+		return "platform"
+	case "单点登录":
+		return "sso"
+	}
+	return strings.ToLower(s)
+}
+
+func cosHumanDlpPatternLabel(v string) string {
+	s := strings.TrimSpace(v)
+	switch strings.ToLower(s) {
+	case "cn_id":
+		return "身份证号"
+	case "bank_card":
+		return "银行卡号"
+	case "phone":
+		return "手机号"
+	}
+	if t := cosHumanTerm(s); t != "" && t != "电话" {
+		return t
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "其他规则"
+}
+
+func cosHumanDlpPatternCode(label string) string {
+	s := strings.TrimSpace(label)
+	switch strings.ToLower(s) {
+	case "cn_id", "bank_card", "phone":
+		return strings.ToLower(s)
+	}
+	switch s {
+	case "身份证号", "身份证":
+		return "cn_id"
+	case "银行卡号", "银行卡":
+		return "bank_card"
+	case "手机号", "手机", "电话":
+		return "phone"
+	}
+	return strings.ToLower(s)
+}
+
+func cosHumanChannelLabel(v string) string {
+	s := strings.TrimSpace(v)
+	if s == "" {
+		return ""
+	}
+	if t := cosHumanTerm(s); t != "" {
+		return t
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	return "其他渠道"
+}
+
+func cosHumanChannelCode(label string) string {
+	s := strings.TrimSpace(label)
+	low := strings.ToLower(s)
+	for _, code := range []string{"wecom", "wechat", "sms", "email", "feishu", "dingtalk", "phone"} {
+		if low == code {
+			return code
+		}
+	}
+	for code, zh := range cosHumanTermDict {
+		if zh == s && (code == "wecom" || code == "wechat" || code == "sms" || code == "email" || code == "feishu" || code == "dingtalk") {
+			return code
+		}
+	}
+	return s
+}
+
+// ---- 第二批共用：时间/内部来源/安全值渲染/中文行摘要 ----
+
+// cosHumanDateTime 把 ISO/RFC3339 时间串转成本地友好时间（「01-02 15:04」）；不是时间返回空。
+func cosHumanDateTime(s string) string {
+	t := strings.TrimSpace(s)
+	if t == "" {
+		return ""
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
+		if ts, err := time.Parse(layout, t); err == nil {
+			return ts.Local().Format("01-02 15:04")
+		}
+	}
+	return ""
+}
+
+var cosHumanSourceDict = map[string]string{
+	"work-ledger-backfill": "工作账本补录",
+	"work-ledger":          "工作账本",
+	"reconcile":            "对账",
+	"reconcile-fix":        "对账补漏",
+	"backfill":             "补录",
+	"manual":               "人工录入",
+	"system":               "系统自动",
+	"api":                  "接口写入",
+	"worker":               "云端任务",
+}
+
+// cosHumanInternalSource 内部 system:xxx 串 → 中文说明（原值留给技术详情）。
+func cosHumanInternalSource(s string) string {
+	t := strings.TrimSpace(s)
+	if t == "" {
+		return ""
+	}
+	if parts := strings.SplitN(t, ":", 2); len(parts) == 2 {
+		head := strings.ToLower(strings.TrimSpace(parts[0]))
+		tail := strings.TrimSpace(parts[1])
+		if v, ok := cosHumanSourceDict[strings.ToLower(tail)]; ok {
+			return v
+		}
+		if v, ok := cosHumanSourceDict[head]; ok {
+			if tail == "" {
+				return v
+			}
+			if cosHumanHasHan(tail) {
+				return v + "：" + tail
+			}
+			return v
+		}
+		if cosHumanHasHan(tail) && len([]rune(tail)) <= 40 {
+			return tail
+		}
+		return ""
+	}
+	if v, ok := cosHumanSourceDict[strings.ToLower(t)]; ok {
+		return v
+	}
+	return ""
+}
+
+var cosHumanIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]*$`)
+
+// cosHumanIDLike 是否像业务标识/数字/日期（含数字、无空格、不是英文单词枚举）。
+func cosHumanIDLike(s string) bool {
+	t := strings.TrimSpace(s)
+	if t == "" || !cosHumanIDRe.MatchString(t) {
+		return false
+	}
+	return strings.ContainsAny(t, "0123456789")
+}
+
+// cosHumanDataText 任意 API 数值/字符串的安全中文展示：未知英文枚举返回空（不裸露到主文案）。
+func cosHumanDataText(v any) string {
+	if cosHumanBlank(v) {
+		return "暂无"
+	}
+	switch x := v.(type) {
+	case string:
+		s := strings.TrimSpace(x)
+		if iso := cosHumanDateTime(s); iso != "" {
+			return iso
+		}
+		if t := cosHumanTerm(s); t != "" {
+			return t
+		}
+		if src := cosHumanInternalSource(s); src != "" {
+			return src
+		}
+		if lt := cosHumanLabelText(s); cosHumanHasHan(lt) {
+			return lt
+		}
+		if cosHumanIDLike(s) {
+			return s
+		}
+		return ""
+	case bool:
+		return cosHumanBool(x)
+	case float64:
+		if x == float64(int64(x)) && x < 1e15 && x > -1e15 {
+			return strconv.FormatInt(int64(x), 10)
+		}
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	case int:
+		return strconv.Itoa(x)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case []any:
+		parts := make([]string, 0, len(x))
+		for _, e := range x {
+			if s := cosHumanDataText(e); s != "" && s != "暂无" {
+				parts = append(parts, s)
+			}
+		}
+		if len(parts) == 0 {
+			return "暂无"
+		}
+		return strings.Join(parts, "、")
+	case map[string]any:
+		return cosHumanMapInline(x)
+	default:
+		s := strings.TrimSpace(fmt.Sprint(x))
+		if cosHumanHasHan(s) {
+			return cosHumanLabelText(s)
+		}
+		if cosHumanIDLike(s) {
+			return s
+		}
+		return ""
+	}
+}
+
+func cosHumanKeyLabelOrTerm(k string) string {
+	if l := cosHumanKeyLabel(k); l != "" {
+		return l
+	}
+	if l := cosHumanTerm(k); l != "" {
+		return l
+	}
+	if cosHumanHasHan(k) {
+		return k
+	}
+	return ""
+}
+
+func cosHumanCentsInt(v any) (int, bool) {
+	switch x := v.(type) {
+	case int:
+		return x, true
+	case int64:
+		return int(x), true
+	case float64:
+		if x == float64(int64(x)) {
+			return int(x), true
+		}
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			return int(n), true
+		}
+	case string:
+		if n, err := strconv.Atoi(strings.TrimSpace(x)); err == nil {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+func cosHumanCentsValueText(v any) string {
+	if n, ok := cosHumanCentsInt(v); ok {
+		return cosMoneyCentsText(n)
+	}
+	return cosHumanDataText(v)
+}
+
+// cosHumanMapInline 嵌套 map → 「键 值、键 值」中文短语（不含 JSON/英文键）。
+func cosHumanMapInline(m map[string]any) string {
+	if len(m) == 0 {
+		return "暂无"
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		v := m[k]
+		lbl := cosHumanKeyLabelOrTerm(k)
+		val := cosHumanDataText(v)
+		if strings.HasSuffix(k, "_cents") {
+			val = cosHumanCentsValueText(v)
+		}
+		if val == "" || val == "暂无" {
+			continue
+		}
+		if lbl == "" {
+			if cosHumanHasHan(val) || cosHumanIDLike(val) {
+				parts = append(parts, val)
+			}
+			continue
+		}
+		parts = append(parts, lbl+" "+val)
+	}
+	if len(parts) == 0 {
+		return "暂无"
+	}
+	return strings.Join(parts, "、")
+}
+
+// cosHumanMapText map → 单行中文摘要（不吐 JSON/英文 key）。
+func cosHumanMapText(m map[string]any) string {
+	if len(m) == 0 {
+		return "暂无"
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		v := m[k]
+		lbl := cosHumanKeyLabelOrTerm(k)
+		val := cosHumanDataText(v)
+		if strings.HasSuffix(k, "_cents") {
+			val = cosHumanCentsValueText(v)
+		}
+		if val == "" || val == "暂无" {
+			continue
+		}
+		if lbl == "" {
+			if cosHumanHasHan(val) || cosHumanIDLike(val) {
+				parts = append(parts, "其他信息："+val)
+			}
+			continue
+		}
+		parts = append(parts, lbl+"："+val)
+	}
+	if len(parts) == 0 {
+		return "暂无"
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cosHumanMapLines map → 多行中文摘要（最多 max 行；嵌套值也走中文短语，不露 JSON）。
+func cosHumanMapLines(m map[string]any, max int) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if max > 0 && len(out) >= max {
+			break
+		}
+		v := m[k]
+		lbl := cosHumanKeyLabelOrTerm(k)
+		val := cosHumanDataText(v)
+		if strings.HasSuffix(k, "_cents") {
+			val = cosHumanCentsValueText(v)
+		}
+		if val == "" || val == "暂无" {
+			continue
+		}
+		if lbl == "" {
+			lbl = "其他信息"
+		}
+		out = append(out, lbl+"："+val)
+	}
+	return out
+}
+
+// cosHumanTimeOrText ISO 时间友好化，否则原值（空给「—」）。
+func cosHumanTimeOrText(s string) string {
+	t := strings.TrimSpace(s)
+	if t == "" {
+		return "—"
+	}
+	if iso := cosHumanDateTime(t); iso != "" {
+		return iso
+	}
+	return t
+}
+
+// cosHumanMapTextOrSlice map/数组 → 单行中文摘要（供能力列表等 JSON 主文案替换）。
+func cosHumanMapTextOrSlice(v any) string {
+	if cosHumanBlank(v) {
+		return "—"
+	}
+	if m, ok := v.(map[string]any); ok {
+		if s := cosHumanMapText(m); s != "" && s != "暂无" {
+			return s
+		}
+		return "—"
+	}
+	if s := cosHumanDataText(v); s != "" && s != "暂无" {
+		return s
+	}
+	return "—"
+}
+
+// cosHumanKeyHash 技术详情折叠 key 的稳定短哈希。
+func cosHumanKeyHash(s string) string {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(s))
+	return fmt.Sprintf("%x", h.Sum32())
+}
+
+// cosHumanErrorBlock 内联错误行：主文案中文；原始错误与主文案不同时放默认收起的技术详情。
+func cosHumanErrorBlock(c *ui.Context, p *theme.Palette, key, raw string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return
+	}
+	msg := cosHumanErrorText(raw)
+	ui.Text(c, msg).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
+	if msg != raw {
+		cosHumanTechFoldWithLabel(c, p, key, "查看技术详情", raw)
+	}
+}
+
 // ---- 技术详情折叠区（默认收起；点「查看技术详情（JSON）」展开） ----
 
 var cosTechOpenSt = map[string]bool{}
 
 func cosHumanTechFold(c *ui.Context, p *theme.Palette, key, raw string) {
+	cosHumanTechFoldWithLabel(c, p, key, "查看技术详情（JSON）", raw)
+}
+
+// cosHumanTechFoldWithLabel 技术详情折叠区（默认收起）；label 为空用默认 JSON 文案。
+func cosHumanTechFoldWithLabel(c *ui.Context, p *theme.Palette, key, label, raw string) {
 	k := "tech-" + key
 	open := cosTechOpenSt[k]
-	lbl := "查看技术详情（JSON）"
+	lbl := label
+	if lbl == "" {
+		lbl = "查看技术详情（JSON）"
+	}
 	if open {
 		lbl = "收起技术详情"
 	}
