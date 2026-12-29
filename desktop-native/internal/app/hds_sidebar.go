@@ -145,6 +145,10 @@ func (a *App) hdsFail(key, fallback string, err error) {
 // hdsSidebar is the card the herdr side shows (PersistentSidebar picks it
 // for /agents routes).
 func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
+	if !cosAlmaChromeOn() { // 非 owner 租户岗位：herdr 侧栏整体让位工作区侧栏
+		a.cosWorkspaceSidebarCard(c, p, op)
+		return
+	}
 	collapsed := !a.sidebarShown
 	sel := a.hdsSelected()
 	card := ui.Column(c.Key("hdsCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(a.sb.width).

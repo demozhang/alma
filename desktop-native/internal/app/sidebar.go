@@ -18,7 +18,11 @@ import (
 func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	a.sbMotionTick(c)
 	a.f6.inSide = false
-	a.ux3Begin()          // ⌘1–9 (ux3_jump.go)
+	a.ux3Begin()            // ⌘1–9 (ux3_jump.go)
+	if !cosAlmaChromeOn() { // 非 owner 租户岗位：只留工作区侧栏，隐藏 Alma 通用外壳
+		a.cosWorkspaceSidebarCard(c, p, op)
+		return
+	}
 	if a.hdsSidebarOn() { // herdr: the agents' sidebar (hds_sidebar.go)
 		a.rcRoot().hdsSidebar(c, p, op)
 		return
@@ -85,6 +89,9 @@ func (a *App) sbFooter(c *ui.Context, p *theme.Palette) {
 // sbFooterPad is the footer with its mode's padding and top border (a
 // zero color draws none).
 func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad ...float32) {
+	if !cosAlmaChromeOn() {
+		return // 非 owner 租户岗位：隐藏 Alma 侧栏页脚（更多/设置/配额/插件等通用外壳）
+	}
 	row := ui.Row(c.Key(sbFootKey{pad[0], pad[1]})).Shrink(0).Padding(pad...).AlignItems(ui.Center)
 	if border != (ui.Color{}) {
 		row.BorderWidth(1, 0, 0, 0).BorderColor(border)

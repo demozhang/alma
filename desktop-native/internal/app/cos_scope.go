@@ -29,13 +29,49 @@ func cosScopeIsWorkspace(a *App) bool {
 	return a != nil && a.cvRoute() == cosRoute
 }
 
+// cosAlmaChromeOn 外壳层是否显示 Alma 通用 chrome（机器人列表、终端/产物图标、
+// 个人 | 工作区切换等）：非 owner 租户岗位按 ProfileShowsAlmaChrome 收口；
+// owner 与平台管理员保持现状。
+func cosAlmaChromeOn() bool {
+	p := cosRoleProfileOf(cosMainSt)
+	return p == cosProfilePlatform || ProfileShowsAlmaChrome(p)
+}
+
+// cosWorkspaceSidebarCard 非 owner 租户岗位的侧栏：只保留工作区头与岗位分区导航，
+// 不渲染 Alma 的机器人/个人会话/页脚等通用外壳（sidebar() / hdsSidebar() 早退到此）。
+func (a *App) cosWorkspaceSidebarCard(c *ui.Context, p *theme.Palette, op float32) {
+	collapsed := !a.sidebarShown
+	card := ui.Column(c.Key("sbCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(a.sb.width).
+		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()).
+		Clip()
+	sbCardShadow(card, p)
+	w3Card(card) // w3_retro.go: the flush Explorer pane
+	sbFlat(card, p, a.sb.width)
+	if op < 1 {
+		card.Opacity(op)
+	}
+	defer func() { a.f6.inSide = card.FocusWithin() }()
+	card.Children(func() {
+		ui.Box(c).Height(39).Shrink(0).DragWindow()
+		if !collapsed {
+			a.cosScopeSwitch(c, p) // 只剩「工作区」（非 owner 不给个人入口）
+			a.cosWorkspaceSidebarHeader(c, p)
+			a.cosSidebarNav(c, p)
+		}
+		a.sbResizeHandle(c, p)
+	})
+}
+
 // cosScopeSwitch 侧栏顶部唯一的一等切换：个人 | 工作区。
 func (a *App) cosScopeSwitch(c *ui.Context, p *theme.Palette) {
 	inWS := cosScopeIsWorkspace(a)
+	chrome := cosAlmaChromeOn()
 	ui.Column(c).FillWidth().Shrink(0).Padding(0, 10, 4, 10).Children(func() {
 		ui.Row(c).FillWidth().Padding(3).Radius(11).Background(p.Muted.Alpha(0.55)).
 			Border(1, p.Border.Alpha(0.7)).Gap(3).Children(func() {
-			a.cosScopeTab(c, p, true, inWS)
+			if chrome {
+				a.cosScopeTab(c, p, true, inWS)
+			}
 			a.cosScopeTab(c, p, false, inWS)
 		})
 	})
@@ -67,6 +103,9 @@ func (a *App) cosScopeTab(c *ui.Context, p *theme.Palette, personal, inWS bool) 
 
 // cosScopeSwitchTo 切换空间：回个人区一律回个人首页（新对话），不恢复上次路由。
 func (a *App) cosScopeSwitchTo(personal bool) {
+	if personal && !cosAlmaChromeOn() {
+		return // 非 owner 租户岗位只留工作区，个人入口不可达
+	}
 	cur := a.cvRoute()
 	if personal {
 		if cur != cosRoute {
@@ -106,6 +145,9 @@ func (a *App) cosWorkspaceSidebarHeader(c *ui.Context, p *theme.Palette) {
 
 // cosScopePill 内容区顶栏的范围胶囊：个人（紫）/ 工作区（青）。
 func (a *App) cosScopePill(c *ui.Context, p *theme.Palette, personal bool) {
+	if personal && !cosAlmaChromeOn() {
+		return // 非 owner 租户岗位没有个人区胶囊
+	}
 	label, ink := "工作区", cosScopeWorkspaceInk
 	if personal {
 		label, ink = "个人", cosScopePersonalInk

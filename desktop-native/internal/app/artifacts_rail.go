@@ -34,6 +34,9 @@ func (a *App) artPanelW() float32 { return a.apPanelW() }
 // artRail builds the rail and the handle. It replaces the old static
 // toolRail.
 func (a *App) artRail(c *ui.Context, p *theme.Palette) {
+	if !cosAlmaChromeOn() {
+		return // 非 owner 租户岗位：不显示终端/产物图标栏与边缘把手
+	}
 	s := a.artS()
 	if !s.hd && a.tbStripOn() || s.hd && s.stripAt.Equal(c.Now()) {
 		return // a conversation's title strip, or a herdr chat's header, holds the tools (tb_strip.go)
@@ -179,6 +182,9 @@ func (a *App) artRailButton(c *ui.Context, p *theme.Palette, s *artState, t artT
 // artRailButtonIn is artRailButton on the rail, or in the title strip
 // (strip: tbToolW buttons, the tip below).
 func (a *App) artRailButtonIn(c *ui.Context, p *theme.Palette, s *artState, t artTab, strip bool) ui.Element {
+	if !cosAlmaChromeOn() {
+		return ui.Box(c) // 非 owner 租户岗位：标题条里的终端/产物工具入口也不画
+	}
 	n := artTabCount(s, t.id)
 	label := t.title()
 	if n > 0 {
@@ -234,6 +240,9 @@ func (a *App) artRailIconIn(c *ui.Context, p *theme.Palette, icon *ui.SVG, size 
 
 // artRailIconKeys is artRailIconIn with keys, the shortcut its tip names.
 func (a *App) artRailIconKeys(c *ui.Context, p *theme.Palette, icon *ui.SVG, size float32, fg ui.Color, label, keys string, strip bool, extra func()) ui.Element {
+	if !cosAlmaChromeOn() {
+		return ui.Box(c) // 非 owner 租户岗位：标题条工具与「…」入口都不画
+	}
 	w := size + 9.75
 	if strip {
 		w = tbToolW
