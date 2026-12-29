@@ -206,6 +206,16 @@ func cosVehicleDisplayOrder(counts map[string]int) []string {
 	return append(out, rest...)
 }
 
+// cosVehicleMatchesSearch 车辆关键词本地过滤：车牌/编号/车架号/车型/位置/状态。
+// 后端平台车辆接口没有 q 参数 → 仅当前页本地过滤（UI 如实标注）。纯函数，测试靶。
+func cosVehicleMatchesSearch(v cosVehicle, q string) bool {
+	hay := []string{
+		v.PlateNo, v.Code, v.Vin, v.Model, v.ModelName, v.UvModelCode, v.City, v.AssignCity, v.LocationText,
+		v.UsageType, cosVehicleDisplayLabel(v), cosVehiclePlatformStatusText(v.Status),
+	}
+	return cosMatchText(q, hay...)
+}
+
 func cosVehiclesFiltered(items []cosVehicle, filter string) []cosVehicle {
 	f := strings.TrimSpace(filter)
 	if f == "" {
@@ -238,6 +248,7 @@ type cosvehiclesState struct {
 	err      string
 	data     *cosVehiclesData
 	filter   string
+	search   string // 关键词（后端平台车辆接口没有参数 → 仅当前页本地过滤）
 }
 
 var cosvehiclesSt *cosvehiclesState
@@ -362,9 +373,33 @@ func (a *App) cosvehiclesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						}
 					}
 				})
+				// 搜索（后端平台车辆接口没有参数 → 仅当前页本地过滤）
+				ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Margin(2, 0, 6, 0).Children(func() {
+					cosListSearchInput(c, p, s.key("vehicles"), "搜索", "搜车牌 / 编号 / 车架号 / 车型 / 位置", &st.search, nil)
+					if st.search != "" {
+						cb := ui.ButtonBase(c.Key(s.key("vehicles-search-clear"))).Shrink(0).Label("清空搜索")
+						cb.Children(func() { ui.Text(c, "清空搜索").FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+						if cb.Clicked() {
+							st.search = ""
+							cosListSyncPrev(&st.search)
+						}
+					}
+				})
+				if strings.TrimSpace(st.search) != "" {
+					cosLocalFilterNote(c, p, "后端车辆接口没有关键词参数——仅当前页本地过滤。")
+				}
 				filtered := cosVehiclesFiltered(list.Items, st.filter)
+				if q := strings.TrimSpace(st.search); q != "" {
+					kept := filtered[:0]
+					for _, v := range filtered {
+						if cosVehicleMatchesSearch(v, q) {
+							kept = append(kept, v)
+						}
+					}
+					filtered = kept
+				}
 				if len(filtered) == 0 {
-					ui.Text(c, "该状态当前没有车辆（换个筛选试试）。").FontSize(textBody).
+					ui.Text(c, "当前筛选没有车辆（换个筛选试试）。").FontSize(textBody).
 						TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 					return
 				}
