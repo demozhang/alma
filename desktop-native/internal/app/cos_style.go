@@ -99,7 +99,7 @@ func (a *App) cosMetricStrip(c *ui.Context, p *theme.Palette, metrics []cosMetri
 	if len(metrics) == 0 {
 		return
 	}
-	row := ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(8).Padding(12, 12, 4, 12)
+	row := ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(10).Padding(12, 12, 6, 12)
 	row.Children(func() {
 		for i, m := range metrics {
 			m := m
@@ -107,30 +107,23 @@ func (a *App) cosMetricStrip(c *ui.Context, p *theme.Palette, metrics []cosMetri
 			clickable := m.OnClick != nil
 			var card ui.Element
 			if clickable {
-				card = ui.ButtonBase(c.Key(fmt.Sprintf("cos-metric-%d", i))).MinWidth(150).Grow(1).
+				card = ui.ButtonBase(c.Key(fmt.Sprintf("cos-metric-%d", i))).MinWidth(180).Grow(1).Basis(0).
 					Padding(12).Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).Background(p.Card).AlignItems(ui.Start)
 				if card.Hovered() {
 					card.Background(rowHover(p))
 				}
 			} else {
-				card = ui.Column(c).MinWidth(150).Grow(1).Padding(12).Radius(radiusMd).
+				card = ui.Column(c).MinWidth(180).Grow(1).Basis(0).Padding(12).Radius(radiusMd).
 					Border(1, p.Border.Alpha(0.85)).Background(p.Card)
 			}
 			card.Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, m.Label).FontSize(textXs).LineHeight(lhXs).
-						TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-					if m.Hint != "" {
-						ui.Text(c, m.Hint).FontSize(textXs).LineHeight(lhXs).
-							TextColor(p.Primary).Shrink(0).MaxLines(1)
-					}
-				})
-				ui.Text(c, m.Value).FontSize(20).LineHeight(1.2).FontWeight(600).
-					TextColor(p.Foreground).Margin(2, 0, 0, 0).MaxLines(1)
-				// 三段等高（创始人截图 5）：每卡必有副行——没有写「—」（不编）；
-				// 只有真环比（Directional）才用 ↑↓ 语义色，中性说明（已签收 x/y 等）
-				// 灰字直显（修：Directional 字段此前未在渲染里用，非环比也带 ↓ 绿箭头）。
-				{
+				// 统计卡统一纵向三段：标签（muted 小字）→ 大数字 → 次要说明（最多两行），
+				// 不再把面包屑/数字/说明挤在同一行。
+				ui.Column(c).FillWidth().Children(func() {
+					ui.Text(c, m.Label).FontSize(textXs).LineHeight(lhXs).FontWeight(600).
+						TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+					ui.Text(c, m.Value).FontSize(20).LineHeight(1.2).FontWeight(650).
+						TextColor(p.Foreground).Margin(4, 0, 0, 0).MaxLines(1).Ellipsis("…")
 					line, col := "—", p.MutedForeground
 					if m.Delta != "" {
 						if !m.Directional {
@@ -150,29 +143,29 @@ func (a *App) cosMetricStrip(c *ui.Context, p *theme.Palette, metrics []cosMetri
 						}
 					}
 					ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).
-						TextColor(col).Margin(2, 0, 0, 0).MaxLines(1)
-				}
-				if len(m.Trend) > 1 {
-					maxv := 0.0
-					for _, v := range m.Trend {
-						if v > maxv {
-							maxv = v
+						TextColor(col).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
+					if len(m.Trend) > 1 {
+						maxv := 0.0
+						for _, v := range m.Trend {
+							if v > maxv {
+								maxv = v
+							}
+						}
+						if maxv > 0 {
+							trend := ui.Row(c).FillWidth().Height(16).AlignItems(ui.End).Gap(2).Margin(6, 0, 0, 0)
+							trend.Children(func() {
+								for _, v := range m.Trend {
+									hh := float32(v / maxv * 16)
+									if hh < 1 {
+										hh = 1
+									}
+									ui.Box(c).Width(3).Height(hh).Radius(1).
+										Background(p.MutedForeground.Alpha(0.45))
+								}
+							})
 						}
 					}
-					if maxv > 0 {
-						trend := ui.Row(c).FillWidth().Height(16).AlignItems(ui.End).Gap(2).Margin(4, 0, 0, 0)
-						trend.Children(func() {
-							for _, v := range m.Trend {
-								hh := float32(v / maxv * 16)
-								if hh < 1 {
-									hh = 1
-								}
-								ui.Box(c).Width(3).Height(hh).Radius(1).
-									Background(p.MutedForeground.Alpha(0.45))
-							}
-						})
-					}
-				}
+				})
 			})
 			if clickable && card.Clicked() {
 				m.OnClick()

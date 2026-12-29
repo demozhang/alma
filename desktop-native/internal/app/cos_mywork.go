@@ -916,7 +916,7 @@ func (a *App) cosMyWorkContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 func (a *App) cosMyWorkSection(c *ui.Context, p *theme.Palette, title, hint string) {
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(10, 0, 4, 0).Children(func() {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(14, 0, 6, 0).Children(func() {
 		ui.Text(c, title).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 		if hint != "" {
 			ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
@@ -925,7 +925,8 @@ func (a *App) cosMyWorkSection(c *ui.Context, p *theme.Palette, title, hint stri
 }
 
 func (a *App) cosMyWorkCard(c *ui.Context, p *theme.Palette, fn func()) {
-	ui.Column(c).FillWidth().Padding(10).Radius(radiusSm).Border(1, p.Border).Margin(0, 0, 8, 0).Children(fn)
+	ui.Column(c).FillWidth().Padding(12).Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).
+		Background(p.Card).Margin(0, 0, 10, 0).Children(fn)
 }
 
 // cosWorkDiffForScope 按角色过滤每日变化（个人只看自己规则相关的订单；owner 看全部）。
@@ -1135,12 +1136,15 @@ func (a *App) cosMyWorkPlanSection(c *ui.Context, s *cosPanel, p *theme.Palette,
 		if cosPlanRsGet().ext != "" {
 			a.cosPlanRsCard(c, s, p)
 		}
-		ui.Text(c, fmt.Sprintf("7 天计划：拣货 %d · 发货 %d 单（按计划日；不含终态）", plan.Totals.Pick, plan.Totals.Ship)).
-			FontSize(textXs).TextColor(p.Foreground).Wrap()
-		if plan.Overdue.PickCount > 0 || plan.Overdue.ShipCount > 0 {
-			ui.Text(c, fmt.Sprintf("已过计划日仍未终态：拣货超期 %d · 发货超期 %d", plan.Overdue.PickCount, plan.Overdue.ShipCount)).
-				FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
-		}
+		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+			cosStatTile(c, p, "7 天计划拣货", fmt.Sprintf("%d 单", plan.Totals.Pick), ui.Color{})
+			cosStatTile(c, p, "7 天计划发货", fmt.Sprintf("%d 单", plan.Totals.Ship), ui.Color{})
+			if plan.Overdue.PickCount > 0 || plan.Overdue.ShipCount > 0 {
+				cosStatTile(c, p, "已过计划日仍超期", fmt.Sprintf("拣 %d · 发 %d", plan.Overdue.PickCount, plan.Overdue.ShipCount), p.Destructive)
+			}
+		})
+		ui.Text(c, "按计划日统计（不含终态）；点单号可看/改期计划发货日。").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 		for _, day := range plan.Plan {
 			if day.PickTotal == 0 && day.ShipTotal == 0 {
 				continue
@@ -1160,38 +1164,60 @@ func (a *App) cosMyWorkPlanSection(c *ui.Context, s *cosPanel, p *theme.Palette,
 				}
 				modeParts = append(modeParts, fmt.Sprintf("%s 拣%d/发%d", label, m.Pick, m.Ship))
 			}
-			ui.Text(c, fmt.Sprintf("· %s：拣货 %d · 发货 %d%s", short, day.PickTotal, day.ShipTotal,
-				func() string {
-					if len(modeParts) == 0 {
-						return ""
+			// 每日一行结构化卡片：日期块 + 拣货/发货数字 + 仓模式说明 + 样例单/改期/超期 pill。
+			ui.Column(c.Key(s.key("plan-day-"+day.Day))).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).
+				Radius(radiusSm).Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+					ui.Column(c).Width(46).Shrink(0).Children(func() {
+						ui.Text(c, short).FontSize(textSm).FontWeight(700).TextColor(p.Foreground).MaxLines(1)
+						ui.Text(c, "计划日").FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
+					})
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.Text(c, "拣货").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+							ui.Text(c, itoa(day.PickTotal)).FontSize(textSm).FontWeight(700).TextColor(p.Foreground).Shrink(0)
+							ui.Text(c, "发货").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Shrink(0)
+							ui.Text(c, itoa(day.ShipTotal)).FontSize(textSm).FontWeight(700).TextColor(p.Foreground).Shrink(0)
+							if len(modeParts) > 0 {
+								ui.Text(c, strings.Join(modeParts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).
+									Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+							}
+						})
+						if len(day.Samples) > 0 {
+							smp := day.Samples[0]
+							line := orDash(smp.OrderNo)
+							if line == "—" {
+								line = smp.ExternalID
+							}
+							if smp.Customer != "" {
+								line += " · " + smp.Customer
+							}
+							line += " · " + smp.FulfillmentStatus
+							if smp.Via == "pick" {
+								line += " · 计划拣货"
+							} else if smp.Via == "ship" {
+								line += " · 计划发货"
+							}
+							ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+						}
+					})
+					if len(day.Samples) > 0 {
+						smp := day.Samples[0]
+						role := strings.ToLower(strings.TrimSpace(s.client.role))
+						if smp.Via == "ship" && smp.ExternalID != "" && (role == "owner" || role == "ops") {
+							rb := ui.ButtonBase(c.Key(s.key("plan-rs-open-"+smp.ExternalID+"-"+day.Day))).Shrink(0).
+								Height(26).Radius(6).Padding(0, 9).Border(1, p.Border.Alpha(0.7)).Label("改期")
+							if rb.Hovered() {
+								rb.Background(rowHover(p))
+							}
+							rb.Children(func() { ui.Text(c, "改期（计划发货日）").FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+							if rb.Clicked() {
+								a.cosPlanRsOpen(s, smp, day.Day)
+							}
+						}
 					}
-					return "（" + strings.Join(modeParts, " · ") + "）"
-				}())).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			if len(day.Samples) > 0 {
-				smp := day.Samples[0]
-				line := "  " + orDash(smp.OrderNo)
-				if line == "  —" {
-					line = "  " + smp.ExternalID
-				}
-				if smp.Customer != "" {
-					line += " · " + smp.Customer
-				}
-				line += " · " + smp.FulfillmentStatus
-				if smp.Via == "pick" {
-					line += " · 计划拣货"
-				} else if smp.Via == "ship" {
-					line += " · 计划发货"
-				}
-				ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 0).MaxLines(1).Ellipsis("…")
-				role := strings.ToLower(strings.TrimSpace(s.client.role))
-				if smp.Via == "ship" && smp.ExternalID != "" && (role == "owner" || role == "ops") {
-					rb := ui.ButtonBase(c.Key(s.key("plan-rs-open-" + smp.ExternalID + "-" + day.Day))).Shrink(0).Label("改期")
-					rb.Children(func() { ui.Text(c, "改期（计划发货日）").FontSize(textXs).TextColor(p.Primary) })
-					if rb.Clicked() {
-						a.cosPlanRsOpen(s, smp, day.Day)
-					}
-				}
-			}
+				})
+			})
 		}
 		if plan.NoPickDate > 0 || plan.NoShipDate > 0 {
 			ui.Text(c, fmt.Sprintf("计划日缺失：无计划拣货日 %d · 无计划发货日 %d（不计入上面日期）", plan.NoPickDate, plan.NoShipDate)).
@@ -1346,19 +1372,23 @@ func (a *App) cosMyWorkOwner(c *ui.Context, s *cosPanel, p *theme.Palette, d *co
 	if lc != nil {
 		a.cosMyWorkSection(c, p, "全局环节进展", fmt.Sprintf("存量 %d 单 · 今日 %d 单（逐单明细去订单监控筛选/点单看生命周期）", stockN, todayN))
 		a.cosMyWorkCard(c, p, func() {
-			ui.Text(c, "存量阶段").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(0, 0, 2, 0)
-			for _, stg := range lc.Stock.Stages {
-				if stg.Count == 0 && stg.Key == "picking" {
-					continue
+			ui.Text(c, "存量阶段").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(0, 0, 4, 0)
+			ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+				for _, stg := range lc.Stock.Stages {
+					if stg.Count == 0 && stg.Key == "picking" {
+						continue
+					}
+					cosStatTile(c, p, stg.Label, itoa(stg.Count), ui.Color{})
 				}
-				ui.Text(c, fmt.Sprintf("· %s %d", stg.Label, stg.Count)).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0)
-			}
-			ui.Text(c, "今日阶段").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 2, 0)
-			parts := make([]string, 0, len(lc.Today.Stages))
-			for _, stg := range lc.Today.Stages {
-				parts = append(parts, fmt.Sprintf("%s %d", stg.Label, stg.Count))
-			}
-			ui.Text(c, "· "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+			})
+			ui.Text(c, "今日阶段").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(8, 0, 4, 0)
+			ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
+				for _, stg := range lc.Today.Stages {
+					ui.Text(c, fmt.Sprintf("%s %d", stg.Label, stg.Count)).FontSize(textXs).
+						TextColor(p.MutedForeground).Padding(3, 8).Radius(999).
+						Border(1, p.Border.Alpha(0.7)).Background(p.Muted.Alpha(0.25))
+				}
+			})
 			td := lc.TodayDone
 			ui.Text(c, fmt.Sprintf("今日完成：回单上传 %d · 待审 %d · 已回写 %d · 流程关单 %d", td.ReceiptsUploaded, td.ReceiptsReviewPending, td.ReceiptsWritebackDone, td.WorkflowsClosed)).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()

@@ -423,8 +423,8 @@ func (a *App) cosWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 
 // cosWbRowBase 队列行外壳（紧凑 padding 8）。
 func cosWbRowBase(c *ui.Context, key string, p *theme.Palette) ui.Element {
-	return ui.Column(c.Key(key)).FillWidth().Padding(8).Margin(0, 0, 4, 0).
-		Radius(radiusSm).Border(1, p.Border)
+	return ui.Column(c.Key(key)).FillWidth().Padding(10, 12).Margin(0, 0, 6, 0).
+		Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).Background(p.Card)
 }
 
 // cosWbApprovalRow 审批队列行：单行=[审批] 标题 + 风险徽标 + 计时；hover 出动作；

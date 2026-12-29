@@ -26,6 +26,6 @@ func cosWebGoLogin() {
 		return
 	}
 	if loc := js.Global().Get("location"); loc.Truthy() {
-		loc.Call("assign", "/console/login.html")
+		loc.Call("replace", "/console/login.html")
 	}
 }

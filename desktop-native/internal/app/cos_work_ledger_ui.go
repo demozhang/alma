@@ -149,52 +149,55 @@ func (a *App) cosWLListView(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 }
 
 func (a *App) cosWLItemCard(c *ui.Context, s *cosPanel, p *theme.Palette, it cosWLItem) {
-	ui.Column(c.Key("cos-wl-item-"+it.ID)).FillWidth().Padding(9).Margin(0, 0, 6, 0).
-		Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, it.title()).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
-			g2Badge(c, cosWLStatusLabel(it.Status), p.MutedForeground, ui.Color{}, p.Border)
-		})
-		meta := []string{}
-		if it.ID != "" {
-			meta = append(meta, it.ID)
-		}
-		if it.OwnerRole != "" || it.OwnerUserID != "" {
-			meta = append(meta, "负责 "+it.ownerLabel())
-		}
-		if it.ObjectID != "" {
-			meta = append(meta, it.ObjectType+"/"+it.ObjectID)
-		}
-		if it.RuleTitle != "" {
-			meta = append(meta, it.RuleTitle)
-		} else if it.RuleID != "" {
-			meta = append(meta, it.RuleID)
-		}
-		if it.StageName != "" {
-			meta = append(meta, "环节 "+it.StageName)
-		}
-		if it.ProgressSummary != "" {
-			meta = append(meta, "进度 "+it.ProgressSummary)
-		}
-		if it.WaitingSince != "" {
-			meta = append(meta, "等待自 "+cosalertsTime(it.WaitingSince))
-		}
-		if it.DueAt != "" {
-			meta = append(meta, "截止 "+cosalertsTime(it.DueAt))
-		}
-		if it.BlockerReason != "" {
-			meta = append(meta, "阻塞 "+it.BlockerReason)
-		}
-		if len(meta) > 0 {
-			ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-		}
-		ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
-			ui.Box(c).Grow(1)
-			ui.Button(c, "查看详情").Key(s.key("wl-detail-" + it.ID)).Shrink(0).OnClick(func() {
-				a.cosWLOpenDetail(s, it.ID)
+	b := ui.ButtonBase(c.Key("cos-wl-item-"+it.ID)).FillWidth().Shrink(0).Padding(8, 10).Margin(0, 0, 5, 0).
+		Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).Background(p.Card).AlignItems(ui.Center).Gap(10)
+	if b.Hovered() {
+		b.Background(rowHover(p))
+	}
+	meta := []string{}
+	if it.ID != "" {
+		meta = append(meta, it.ID)
+	}
+	if it.OwnerRole != "" || it.OwnerUserID != "" {
+		meta = append(meta, it.ownerLabel())
+	}
+	if it.ObjectID != "" {
+		meta = append(meta, it.ObjectType+"/"+it.ObjectID)
+	}
+	if it.RuleTitle != "" {
+		meta = append(meta, it.RuleTitle)
+	} else if it.RuleID != "" {
+		meta = append(meta, it.RuleID)
+	}
+	if it.StageName != "" {
+		meta = append(meta, "环节 "+it.StageName)
+	}
+	if it.WaitingSince != "" {
+		meta = append(meta, "等待自 "+cosalertsTime(it.WaitingSince))
+	}
+	if it.DueAt != "" {
+		meta = append(meta, "截止 "+cosalertsTime(it.DueAt))
+	}
+	if it.BlockerReason != "" {
+		meta = append(meta, "阻塞 "+it.BlockerReason)
+	}
+	b.Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, it.title()).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				g2Badge(c, cosWLStatusLabel(it.Status), p.MutedForeground, ui.Color{}, p.Border)
 			})
+			if len(meta) > 0 {
+				ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).
+					MaxLines(1).Ellipsis("…")
+			}
 		})
+		ui.Text(c, "查看详情 ›").FontSize(textXs).FontWeight(600).TextColor(p.Primary).Shrink(0).MaxLines(1)
 	})
+	if b.Clicked() {
+		a.cosWLOpenDetail(s, it.ID)
+	}
 }
 
 func (a *App) cosWLCreateForm(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosWLState) {

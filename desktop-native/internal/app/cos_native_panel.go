@@ -249,6 +249,17 @@ func (c *cosClient) whoami() error {
 		return fmt.Errorf("会话无效或未登录")
 	}
 	tenantID, tenantName := me.User.TenantID, ""
+	if tenantID != "" {
+		// 租户账号也补租户名（顶栏显示「租户 · 用户 [角色]」；取不到不阻塞登录）。
+		if tenants, err := c.listTenants(); err == nil {
+			for _, t := range tenants {
+				if t.ID == tenantID {
+					tenantName = t.Name
+					break
+				}
+			}
+		}
+	}
 	if tenantID == "" {
 		tenants, err := c.listTenants()
 		if err != nil {

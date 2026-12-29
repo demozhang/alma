@@ -36,3 +36,16 @@ func cosErrLine(c *ui.Context, p *theme.Palette, text string) {
 		Radius(radiusSm).Background(p.Destructive.Alpha(0.06)).BorderWidth(1, 0, 0, 0).
 		BorderColor(p.Destructive.Alpha(0.45)).Wrap()
 }
+
+// cosStatTile 统一统计小卡（标签 muted 小字在上、数值加粗在下），用于统计块/阶段网格。
+func cosStatTile(c *ui.Context, p *theme.Palette, label, value string, accent ui.Color) {
+	valCol := p.Foreground
+	if accent != (ui.Color{}) {
+		valCol = accent
+	}
+	ui.Column(c).MinWidth(108).Padding(8, 10).Radius(radiusSm).
+		Border(1, p.Border.Alpha(0.8)).Background(p.Card).Gap(2).Children(func() {
+		ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+		ui.Text(c, value).FontSize(textSm).FontWeight(600).TextColor(valCol).MaxLines(1)
+	})
+}
