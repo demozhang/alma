@@ -671,3 +671,39 @@ func TestCosHumanBatch2B2BMappings(t *testing.T) {
 func cosHumanSeverityTextForTest(v string) string {
 	return cosHumanOrderMonitorText(v)
 }
+
+// TestCosHumanErrorAlmaAPIFormat COS 助手抽屉「消息拉取失败」根因守卫
+// （2026-12-29 创始人截图：全部 Alma API 错误被兜成「操作未完成，请稍后重试
+// 或联系管理员」）：api.Client 错误是 "alma api <status>: <message>" 形态
+// （api/client.go Error.Error()），没有 "HTTP <status>" 字样，旧映射正则
+// 匹配不到状态码 → 一律通用兜底。本测试钉死每种状态的中文主文案与「消息拉取
+// 失败：」前缀保留、原始错误只进技术详情。
+func TestCosHumanErrorAlmaAPIFormat(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"404 线程不存在", "消息拉取失败：alma api 404: Thread not found", "消息拉取失败：未找到请求的内容"},
+		{"401 登录失效", "消息拉取失败：alma api 401: login_required", "消息拉取失败：登录已过期，请重新登录"},
+		{"409 内容已更新", "消息拉取失败：alma api 409: Message is no longer on the thread path", "消息拉取失败：请求的内容已更新，请重试"},
+		{"502 网关上游不可用", "消息拉取失败：alma api 502: Bad Gateway", "消息拉取失败：服务暂时不可用，请稍后重试"},
+		{"409 平台管理员未选租户", "消息拉取失败：alma api 409: tenant_select_required", "消息拉取失败：请先选择要进入的租户工作区"},
+		{"会话创建失败同样走人话", "会话创建失败：alma api 404: Thread not found", "会话创建失败：未找到请求的内容"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := cosHumanErrorText(tc.raw)
+			if got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+			if strings.Contains(got, "操作未完成") {
+				t.Fatalf("可识别的 alma api 状态不应落通用兜底：%q", got)
+			}
+		})
+	}
+	// 旧形态（cosHTTPError 的「HTTP <code>」）行为不变：前缀含数字/字母时不保留前缀。
+	if got := cosHumanErrorText("消息拉取失败（HTTP 404）：boom"); got != "未找到请求的内容" {
+		t.Fatalf("HTTP 形态回归：%q", got)
+	}
+}

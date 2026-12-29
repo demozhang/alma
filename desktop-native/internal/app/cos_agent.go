@@ -44,6 +44,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -86,7 +87,10 @@ type cosAskState struct {
 	thr     map[string]string
 	pages   map[string]*cosAskPage // 每分区已加载消息页（分页）
 	atts    map[string][]string    // 每分区待发送的文件路径（对等切片：首页附件条的轻量路径版）
-	pending string                 // 最近发出、尚未落库的用户消息（乐观气泡）
+	// rebuilt 每分区是否已自动重建过线程（404/409 自愈只试一次，防死循环）；
+	// 开关抽屉/切分区即重置。
+	rebuilt map[string]bool
+	pending string // 最近发出、尚未落库的用户消息（乐观气泡）
 	input   string
 	model   string // 轮询回来的线程模型（只读展示，下拉切换不做）
 	busy    bool   // 线程创建/首条发送中
@@ -102,7 +106,7 @@ var cosAskSt *cosAskState
 // cosAskGet 懒建单例（只在主线程路径调用：视图与开关抽屉）。
 func cosAskGet() *cosAskState {
 	if cosAskSt == nil {
-		cosAskSt = &cosAskState{thr: map[string]string{}, pages: map[string]*cosAskPage{}, atts: map[string][]string{}}
+		cosAskSt = &cosAskState{thr: map[string]string{}, pages: map[string]*cosAskPage{}, atts: map[string][]string{}, rebuilt: map[string]bool{}}
 	}
 	return cosAskSt
 }
@@ -127,6 +131,7 @@ func (a *App) cosAskOpenFor(s *cosPanel, section, firstMessage string) {
 	st.gen++
 	gen := st.gen
 	st.open, st.section, st.err, st.pending, st.generating, st.model = true, section, "", "", false, ""
+	st.rebuilt = map[string]bool{} // 线程自愈重建配额：每次开抽屉/切分区重置
 	if st.thr[section] != "" {
 		st.input = ""
 		if strings.TrimSpace(firstMessage) != "" {
@@ -151,6 +156,23 @@ func (a *App) cosAskClose() {
 // firstMessage 非空则建好后自动发出（乐观气泡先显示；发出是交互的一部分，
 // 页内对话没有「去确认」的机会）。空=只建线程。
 func (a *App) cosAskEnsureThread(s *cosPanel, section, prompt string, gen int) {
+	a.cosAskEnsureThreadEx(s, section, prompt, gen, true)
+}
+
+// cosAskThreadGone 线程已不在：404（被删/换租户）或 409（路径被清，
+// window_anchor_gone）。抽屉轮询遇这两种错误自愈重建而不是永远报通用错。
+// 纯函数，测试靶。
+func cosAskThreadGone(err error) bool {
+	var he *api.Error
+	if errors.As(err, &he) {
+		return he.Status == 404 || he.Status == 409
+	}
+	return false
+}
+
+// cosAskEnsureThreadEx 与 cosAskEnsureThread 相同；startPoll=false 供轮询循环
+// 自愈重建复用（旧循环会自己跟到新线程，再起一个循环会双循环并发合并）。
+func (a *App) cosAskEnsureThreadEx(s *cosPanel, section, prompt string, gen int, startPoll bool) {
 	st := cosAskGet()
 	c := a.client
 	if c == nil {
@@ -202,7 +224,9 @@ func (a *App) cosAskEnsureThread(s *cosPanel, section, prompt string, gen int) {
 		// 首开路径也要起轮询（2026-12-27 创始人真机报「对话无结果」的根因：
 		// 之前只有重开抽屉才起 poll，首开后 bot 回复永远不进抽屉）。
 		// tid 直传：thr 写入还在异步队列，从状态读会拿到空。
-		a.cosAskPollLoop(s, section, gen, tid)
+		if startPoll {
+			a.cosAskPollLoop(s, section, gen, tid)
+		}
 	}()
 }
 
@@ -351,6 +375,9 @@ func (a *App) cosAskStop(s *cosPanel, threadID string) {
 // knownTid：调用方已知的线程 id（首开路径里 thr 的写入还在异步队列里，
 // 从状态读会拿到空串直接退出——2026-12-27 创始人真机报「对话无结果」
 // 的第二层根因）；空则回落到状态。
+// 自愈（2026-12-29 创始人截图「消息拉取失败」根因链）：线程 404/409
+// （被删/换租户/路径被清）时自动重建一次 DM 线程，本循环跟上新 id，
+// 不再永远轮询一个死线程刷通用错误。
 func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int, knownTid ...string) {
 	c := a.client
 	if c == nil {
@@ -372,6 +399,14 @@ func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int, knownTid ...s
 			if st := cosAskGet(); st.gen != gen || !st.open || st.section != section {
 				return
 			}
+			// 自愈重建后 thr 会被换成新线程 id：跟上它，而不是继续拉旧 id。
+			if cur := cosAskGet().thr[section]; cur != tid {
+				if cur == "" {
+					// 重建中（thr 已清、新线程还没建好）：停拉旧线程。
+					continue
+				}
+				tid = cur
+			}
 			ctx, cancel := context.WithTimeout(a.ctxOrBg(), cosAskHTTPTimeout)
 			// 分页轮询：只拉最近一页（tail），不再全量读（旧服务器忽略窗口参数
 			// 仍回全量，MessagesTotal 为 nil 时兼容退化，真值 api/client.go:174）。
@@ -384,6 +419,15 @@ func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int, knownTid ...s
 				}
 				if err != nil {
 					st.err = "消息拉取失败：" + err.Error()
+					// 线程没了：自愈重建一次（防死循环；开关抽屉重置配额）。
+					// 重建写入新 thr 后，本循环下轮自动跟上。
+					if cosAskThreadGone(err) && !st.rebuilt[section] {
+						st.rebuilt[section] = true
+						delete(st.thr, section)
+						delete(st.pages, section)
+						tid = "" // 重建完成前本循环停拉旧线程
+						a.cosAskEnsureThreadEx(s, section, "", gen, false)
+					}
 					return
 				}
 				st.err = ""
@@ -578,6 +622,12 @@ func (a *App) cosAskLoadOlder(s *cosPanel, section string) {
 			}
 			pg.lolder = false
 			if err != nil {
+				if cosAskThreadGone(err) {
+					// 锚点/线程没了（被删/换租户/路径被清）：丢页让轮询用新尾页重建，
+					// 不把可恢复错误挂成死错误行；轮询 404 时另有线程级自愈。
+					delete(st.pages, section)
+					return
+				}
 				st.err = "加载更早消息失败：" + err.Error()
 				return
 			}

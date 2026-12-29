@@ -24,6 +24,12 @@ import (
 const cosHumanFallback = "操作未完成，请稍后重试或联系管理员"
 
 var cosHumanHTTPStatusRe = regexp.MustCompile("(?i)HTTP\\s*(\\d{3})")
+
+// cosHumanAlmaAPIStatusRe api.Client 错误的格式是 "alma api <status>: <message>"
+// （api/client.go Error.Error()），没有 "HTTP <status>" 字样，旧正则匹配不到，
+// 导致所有 Alma API 错误一律落通用兜底「操作未完成，请稍后重试或联系管理员」
+// （创始人 2026-12-29 截图「消息拉取失败：操作未完成…」根因）。
+var cosHumanAlmaAPIStatusRe = regexp.MustCompile("(?i)alma\\s*api\\s*(\\d{3})")
 var cosHumanAllowedUpperRe = regexp.MustCompile(`\b(?:TOTP|SSO|OIDC|SAML|SCIM|DLP|AI|LLM|API|JSON|CSV|ID|URL|ZIP|PEM|PURGE|YYYY)\b`)
 var cosHumanHTTPCodeRe = regexp.MustCompile("(?i)HTTP\\s*\\d{3}\\s+([A-Z][A-Z0-9_]+)")
 var cosHumanUpperTokenRe = regexp.MustCompile("[A-Z][A-Z0-9_]{2,}")
@@ -32,6 +38,7 @@ var cosHumanSnakeTokenRe = regexp.MustCompile("[a-z][a-z0-9_]{2,}")
 // cosHumanCodeDict 常见业务/治理 code 的中文说明（RFC7807 code 与工作账本关单闸 code 共用）。
 var cosHumanCodeDict = map[string]string{
 	"result_missing":               "还没有提交处理结果",
+	"tenant_select_required":       "请先选择要进入的租户工作区",
 	"acceptance_not_accepted":      "还没有通过独立验收",
 	"open_wait_conditions":         "还有等待条件未满足",
 	"TENANT_ADMIN_ONLY":            "仅租户管理员可操作",
@@ -731,6 +738,12 @@ func cosHumanErrorText(msg string) string {
 	if m := cosHumanHTTPStatusRe.FindStringSubmatch(raw); len(m) > 1 {
 		status, _ = strconv.Atoi(m[1])
 	}
+	if status == 0 {
+		// "alma api <status>: …" 形态同样带状态码，解析后走同一条中文映射。
+		if m := cosHumanAlmaAPIStatusRe.FindStringSubmatch(raw); len(m) > 1 {
+			status, _ = strconv.Atoi(m[1])
+		}
+	}
 	if status > 0 {
 		return cosHumanWithPrefix(raw, cosHumanHTTPStatusText(status, raw))
 	}
@@ -780,6 +793,11 @@ func cosHumanHTTPStatusText(status int, raw string) string {
 		return "没有权限执行此操作"
 	case status == 404:
 		return "未找到请求的内容"
+	case status == 409:
+		if c := cosHumanKnownCodeInText(raw); c != "" {
+			return c
+		}
+		return "请求的内容已更新，请重试"
 	case status >= 500:
 		return "服务暂时不可用，请稍后重试"
 	}
