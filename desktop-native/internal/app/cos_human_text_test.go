@@ -505,3 +505,169 @@ func TestCosHumanBatch2B2Mappings(t *testing.T) {
 		}
 	}
 }
+
+func TestCosHumanBatch2B2BMappings(t *testing.T) {
+	oldMembers := cosMemberCache
+	cosMemberCache = cosMemberCacheState{}
+	t.Cleanup(func() { cosMemberCache = oldMembers })
+
+	if got := cosHumanSourcePluginName("aichat", "AI 助手"); got != "AI 对话插件" {
+		t.Errorf("plugin aichat = %q", got)
+	}
+	if got := cosHumanSourcePluginName("shengbao-waylink", "盛包 waylink"); got != "盛包 WayLink 同步" {
+		t.Errorf("plugin waylink = %q", got)
+	}
+	mixed := cosHumanSourceMixedText("LangBot webhook 接收消息；配置 PACKAGING_BASE_URL（超时 PACKAGING_TIMEOUT_SECONDS）")
+	for _, want := range []string{"聊天机器人", "回调通知", "包装服务接口地址", "包装服务超时秒数"} {
+		if !strings.Contains(mixed, want) {
+			t.Errorf("mixed text %q missing %q", mixed, want)
+		}
+	}
+	for _, bad := range []string{"LangBot", "webhook", "PACKAGING_BASE_URL", "PACKAGING_TIMEOUT_SECONDS"} {
+		if strings.Contains(mixed, bad) {
+			t.Errorf("mixed text leaked %q: %q", bad, mixed)
+		}
+	}
+	if got := cosHumanWorkLedgerReasonText("shadow 对账通过，切 enforce"); got != "影子对账通过后切换为强制拦截" {
+		t.Errorf("work ledger reason = %q", got)
+	}
+	if got := cosHumanConnectorSetupItemLabel("base_url"); got != "接口地址" {
+		t.Errorf("base_url label = %q", got)
+	}
+	if got := cosHumanOperatorLabel("USR-F50641BBED65"); got != "操作人编号…" || strings.Contains(got, "USR-") {
+		t.Errorf("operator label = %q", got)
+	}
+	if got := cosHumanOperatorLabel("bot"); got != "自动任务" {
+		t.Errorf("bot label = %q", got)
+	}
+	actions := map[string]string{
+		"shengbao.purge_objects":              "清理盛包对象",
+		"shengbao.rule_settings":              "审批规则设置",
+		"rule_set.change":                     "规则集变更",
+		"reconcile.backfill_missing":          "补漏补账",
+		"decision.outcome.recorded":           "决策结果回写",
+		"platform.capability.invoke":          "能力/工具调用",
+		"platform.reconcile.backfill_missing": "平台补漏补账",
+	}
+	for in, want := range actions {
+		if got := cosHumanDecisionActionLabel(in); got != want {
+			t.Errorf("action %q = %q, want %q", in, got, want)
+		}
+	}
+	if got := cosHumanDecisionActionLabel("shengbao.unknown_new"); got != "盛包业务操作" {
+		t.Errorf("unknown shengbao action = %q", got)
+	}
+	if got := cosHumanDecisionActionLabel("weird.thing"); got != "业务动作" {
+		t.Errorf("unknown action = %q", got)
+	}
+	statuses := map[string]string{
+		"approved": "已通过", "rejected": "已驳回", "pending": "待审批", "failed": "失败", "": "无结果状态",
+	}
+	for in, want := range statuses {
+		if got := cosHumanDecisionStatusLabel(in); got != want {
+			t.Errorf("decision status %q = %q, want %q", in, got, want)
+		}
+	}
+	if got := cosPropSourceLabel("approval"); got != "审批决策" {
+		t.Errorf("source approval = %q", got)
+	}
+	if got := cosPropSourceLabel("auto_dispatch"); got != "非例行自动派车" {
+		t.Errorf("source auto_dispatch = %q", got)
+	}
+	if got := cosPropSourceLabel("weird"); got != "其他来源" {
+		t.Errorf("source unknown = %q", got)
+	}
+	dt := cosHumanDecisionText("shengbao.purge_objects · USR-F50641BBED65")
+	if !strings.Contains(dt, "清理盛包对象") || !strings.Contains(dt, "操作人编号…") {
+		t.Errorf("decision text = %q", dt)
+	}
+	for _, bad := range []string{"shengbao.purge_objects", "USR-F50641BBED65"} {
+		if strings.Contains(dt, bad) {
+			t.Errorf("decision text leaked %q: %q", bad, dt)
+		}
+	}
+	om := cosHumanOrderMonitorText("[WLZT] 状态 PICKED，异常 EXCEPTION/MANUAL_SIGN_SKIP，等级 low_medium，字段 delivery_date/sign_status，warn 提醒")
+	for _, want := range []string{"已拣货", "异常", "人工跳过签收", "中低", "业务日期 / 签收状态", "警告"} {
+		if !strings.Contains(om, want) {
+			t.Errorf("order monitor text %q missing %q", om, want)
+		}
+	}
+	for _, bad := range []string{"WLZT", "PICKED", "EXCEPTION", "MANUAL_SIGN_SKIP", "low_medium", "delivery_date", "sign_status", "warn"} {
+		if strings.Contains(om, bad) {
+			t.Errorf("order monitor text leaked %q: %q", bad, om)
+		}
+	}
+	if got := cosHumanExceptionLabel("EXCEPTION/MANUAL_SIGN_SKIP"); got != "异常 · 人工跳过签收" {
+		t.Errorf("exception label = %q", got)
+	}
+	if got := cosHumanSeverityTextForTest("low_medium"); got != "中低" {
+		t.Errorf("severity low_medium = %q", got)
+	}
+	if got := cosHumanLedgerCompletenessText(0.5); got != "留痕完整度 50%（部分留痕）" {
+		t.Errorf("completeness 50 = %q", got)
+	}
+	if got := cosHumanLedgerCompletenessText(1); got != "留痕完整度 100%（留痕齐全）" {
+		t.Errorf("completeness 100 = %q", got)
+	}
+	if got := cosHumanLedgerMissingText([]string{"rationale", "alternatives"}); got != "决策理由、替代方案" {
+		t.Errorf("missing text = %q", got)
+	}
+	note := cosHumanLedgerNoteText("excluded.expired_approvals=2，未回写为 null 不编造")
+	if !strings.Contains(note, "已排除的过期审批数") || strings.Contains(note, "excluded.") || strings.Contains(note, "null") {
+		t.Errorf("ledger note = %q", note)
+	}
+	lf := cosHumanLearningFeaturesText(map[string]any{
+		"rule_id": "R7", "mode_class": "factory_direct", "delay_bucket": "8d+", "flag": true,
+	})
+	for _, want := range []string{"规则编号 R7", "模式分类 工厂直发", "延期档位 8 天以上", "是"} {
+		if !strings.Contains(lf, want) {
+			t.Errorf("learning features %q missing %q", lf, want)
+		}
+	}
+	for _, bad := range []string{"=", "delay_bucket", "mode_class", "rule_id", "factory_direct", "8d+"} {
+		if strings.Contains(lf, bad) {
+			t.Errorf("learning features leaked %q: %q", bad, lf)
+		}
+	}
+	if got := cosHumanCapabilityName("shengbao.change_order_decide"); got != "改交期决策能力" {
+		t.Errorf("capability name = %q", got)
+	}
+	scope := cosHumanLearningScopeTitle("shengbao-waylink · shengbao.purge_objects · shengbao_cleanup")
+	if !strings.Contains(scope, "盛包 WayLink 同步") || !strings.Contains(scope, "清理盛包对象") || !strings.Contains(scope, "盛包清理") {
+		t.Errorf("learning scope title = %q", scope)
+	}
+	for _, bad := range []string{"shengbao-waylink", "shengbao.purge_objects", "shengbao_cleanup"} {
+		if strings.Contains(scope, bad) {
+			t.Errorf("learning scope title leaked %q: %q", bad, scope)
+		}
+	}
+	if got := cosLearningDecisionLabel("", "reject"); got != "驳回" {
+		t.Errorf("learning decision label = %q", got)
+	}
+	if got := cosLearningReasonText("命中 shengbao.change_order_decide@1.1.0 规则 → 驳回"); strings.Contains(got, "shengbao.change_order_decide") || !strings.Contains(got, "改交期决策能力 1.1.0 版") {
+		t.Errorf("learning reason = %q", got)
+	}
+	if got := cosPropOutcomeSummary(map[string]any{
+		"cost_cents": float64(12345), "duration_seconds": float64(600),
+		"quality": map[string]any{"passed": true, "score": float64(90)}, "writeback_count": float64(0),
+	}); !strings.Contains(got, "成本：¥123.45") || !strings.Contains(got, "完成时长：600 秒") || !strings.Contains(got, "回写次数：0") || strings.Contains(got, "=") || strings.Contains(got, "600s") {
+		t.Errorf("prop outcome summary = %q", got)
+	}
+	if got := cosPropCaseIDText("approval:APV-1"); got != "审批记录 APV-1" {
+		t.Errorf("case id = %q", got)
+	}
+	if got := cosPropObjectRefText("order/123"); got != "订单 123" {
+		t.Errorf("object ref = %q", got)
+	}
+	if got := cosPropDataPathLabel("approval.payload.object_id"); strings.Contains(got, "approval") || strings.Contains(got, "payload") || strings.Contains(got, "object_id") {
+		t.Errorf("data path = %q", got)
+	}
+	if got := cosPropFieldListText([]string{"order_no", "weird_col"}); !strings.Contains(got, "订单号") || !strings.Contains(got, "其他字段 1 个") || strings.Contains(got, "weird_col") {
+		t.Errorf("field list = %q", got)
+	}
+}
+
+// cosHumanSeverityTextForTest 用公开中文化函数验证严重级（低/中/高/警告/中低）。
+func cosHumanSeverityTextForTest(v string) string {
+	return cosHumanOrderMonitorText(v)
+}
