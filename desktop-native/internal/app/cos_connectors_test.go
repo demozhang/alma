@@ -91,16 +91,16 @@ func TestCosConnectorFormatters(t *testing.T) {
 	if l, d, g := cosConnectorTestStatusLabel("untested"); l != "未测试" || d || g {
 		t.Errorf("untested = %q/%v/%v", l, d, g)
 	}
-	if got := cosConnectorChannelTitle(cosConnectorChannel{Channel: "wecom", Label: "企微群"}); got != "企微群 · wecom" {
+	if got := cosConnectorChannelTitle(cosConnectorChannel{Channel: "wecom", Label: "企微群"}); got != "企微群 · 企业微信" {
 		t.Errorf("title = %q", got)
 	}
-	if got := cosConnectorChannelTitle(cosConnectorChannel{Channel: "wecom"}); got != "wecom" {
+	if got := cosConnectorChannelTitle(cosConnectorChannel{Channel: "wecom"}); got != "企业微信" {
 		t.Errorf("title fallback = %q", got)
 	}
 	if got := cosConnectorSecretPlaceholder(cosConnectorChannel{Configured: true, SecretMasked: "abc***"}); !strings.Contains(got, "留空=不改密钥") || !strings.Contains(got, "abc***") {
 		t.Errorf("secret placeholder configured = %q", got)
 	}
-	if got := cosConnectorSecretPlaceholder(cosConnectorChannel{}); !strings.Contains(got, "密钥/Secret") {
+	if got := cosConnectorSecretPlaceholder(cosConnectorChannel{}); !strings.Contains(got, "密钥（可空") {
 		t.Errorf("secret placeholder empty = %q", got)
 	}
 }

@@ -85,13 +85,13 @@ func TestCosSourceWriteFormatters(t *testing.T) {
 	}
 	cred := &cosDataSourceCredential{Configured: true, AuthType: "bearer", KeyPrefix: "wl_abc", UpdatedAt: "2026-12-28T06:00:00Z"}
 	got := cosSourceCredentialText(cred)
-	if !strings.Contains(got, "已配置") || !strings.Contains(got, "类型 bearer") || !strings.Contains(got, "前缀 wl_abc") {
+	if !strings.Contains(got, "已配置") || !strings.Contains(got, "类型 令牌认证") || !strings.Contains(got, "前缀 wl_abc") {
 		t.Errorf("configured = %q", got)
 	}
 	if got := cosSourceProbeSummary(&cosSourceAuthProbeResp{OK: true, ProbedAt: "2026-12-29T02:00:00Z"}); !strings.Contains(got, "认证探测通过") {
 		t.Errorf("probe ok = %q", got)
 	}
-	if got := cosSourceProbeSummary(&cosSourceAuthProbeResp{OK: false, Detail: "401"}); got != "认证探测失败：401" {
+	if got := cosSourceProbeSummary(&cosSourceAuthProbeResp{OK: false, Detail: "401"}); got != "认证探测失败：详情见技术详情" {
 		t.Errorf("probe fail = %q", got)
 	}
 	if got := cosSourceSyncSummary(&cosSourceSyncResp{Total: 10, Complete: true}); got != "同步完成：拉取 10 条 · 完整扫描" {

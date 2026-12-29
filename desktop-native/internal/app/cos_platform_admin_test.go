@@ -381,7 +381,7 @@ func TestCosPlatformAdminGateAndNav(t *testing.T) {
 	for _, e := range nav {
 		if e.sec == cosSecPlatformAdmin {
 			navFound = true
-			if e.label != "平台管理" || e.group != "" {
+			if e.label != "系统管理" || e.group != "" {
 				t.Fatalf("platform nav entry = %+v", e)
 			}
 		}
@@ -409,7 +409,7 @@ func TestCosPlatformAdminGateAndNav(t *testing.T) {
 	})
 	plTT.Frame()
 	texts = strings.Join(plTT.Texts(), "\n")
-	for _, want := range []string{"平台管理", "租户管理", "平台治理（应用）", "新建租户", "盛包", "TEN-1", "进入该租户", "后端暂未提供改名/归档接口"} {
+	for _, want := range []string{"系统管理", "租户管理", "平台治理（应用）", "新建租户", "盛包", "TEN-1", "进入该租户", "后端暂未提供改名/归档接口"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("platform render missing %q; texts=%q", want, texts)
 		}

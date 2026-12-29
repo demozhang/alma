@@ -122,7 +122,7 @@ func TestCosSourceFormatters(t *testing.T) {
 	if got := cosSourceObjectLabel(""); got != "未分类（历史）" {
 		t.Errorf("empty object label = %q", got)
 	}
-	if got := cosSourceObjectLabel("order"); got != "order" {
+	if got := cosSourceObjectLabel("order"); got != "订单" {
 		t.Errorf("object label = %q", got)
 	}
 	if got := cosSourceAutoSyncText(nil); got != "自动同步：未配置" {

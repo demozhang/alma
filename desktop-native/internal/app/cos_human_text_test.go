@@ -245,3 +245,119 @@ func TestCosHumanBatch2Mappings(t *testing.T) {
 		t.Errorf("platform http error = %q", got)
 	}
 }
+
+func TestCosHumanBatch2B1Mappings(t *testing.T) {
+	if got := cosHumanObjectTypeLabel("order"); got != "订单" {
+		t.Errorf("object order = %q", got)
+	}
+	if got := cosHumanObjectTypeLabel("customer"); got != "客户" {
+		t.Errorf("object customer = %q", got)
+	}
+	if got := cosHumanObjectTypeLabel("weird_new"); got != "其他对象" {
+		t.Errorf("object unknown = %q", got)
+	}
+	if got := cosSourceObjectLabel(""); got != "未分类（历史）" {
+		t.Errorf("object empty = %q", got)
+	}
+	for in, want := range map[string]string{
+		"off": "关闭", "shadow": "影子运行（只记录，不阻断）", "enforce": "强制拦截", "weird": "其他模式",
+	} {
+		if got := cosWorkLedgerModeLabel(in); got != want || strings.Contains(got, in) && in != "" {
+			t.Errorf("wl mode %q = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{
+		"draft": "草稿", "published": "已发布", "pass": "通过", "unknown_status": "其他状态", "": "未知状态",
+	} {
+		if got := cosCapabilityStatusLabel(in); got != want {
+			t.Errorf("cap status %q = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{
+		"data": "数据类", "channel": "渠道类", "efficiency": "效率类", "weird": "其他分类",
+	} {
+		if got := cosHumanConnectorCategoryLabel(in); got != want {
+			t.Errorf("connector category %q = %q, want %q", in, got, want)
+		}
+	}
+	if got := cosHumanSourcePluginTypeLabel("custom"); got != "自定义" {
+		t.Errorf("plugin type = %q", got)
+	}
+	if got := cosHumanAuthTypeLabel("bearer_token"); got != "令牌认证" {
+		t.Errorf("auth type = %q", got)
+	}
+	if got := cosHumanAuthTypeLabel("basic"); got != "用户名密码认证" {
+		t.Errorf("auth type basic = %q", got)
+	}
+	for in, want := range map[string]string{"general": "通用", "ops": "运营", "weird": "其他领域"} {
+		if got := cosHumanDomainLabel(in); got != want {
+			t.Errorf("domain %q = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{"L0": "无风险", "L1": "低风险", "L2": "中风险", "L3": "高风险", "high": "高风险", "zz": "其他风险"} {
+		if got := cosHumanRiskLevelLabel(in); got != want {
+			t.Errorf("risk %q = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{"workflow.custom": "自定义流程", "workflow.reconcile": "流程任务", "weird_new": "其他任务类型"} {
+		if got := cosHumanTaskTypeLabel(in); got != want {
+			t.Errorf("task type %q = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{"channel": "频道", "app": "应用", "weird": "其他来源"} {
+		if got := cosHumanAutomationSourceLabel(in); got != want {
+			t.Errorf("auto source %q = %q, want %q", in, got, want)
+		}
+	}
+	if got := cosHumanScopeLabel("workspace:read"); got != "读取工作区" {
+		t.Errorf("scope = %q", got)
+	}
+	if got := cosHumanScopeLabel("unknown:scope"); got != "其他权限" {
+		t.Errorf("scope unknown = %q", got)
+	}
+	if got := cosHumanScopesText([]string{"workspace:read", "chat:write"}); got != "读取工作区、发送消息" {
+		t.Errorf("scopes text = %q", got)
+	}
+	if got := cosHumanActorLabel("owner"); got != "所有者" {
+		t.Errorf("actor owner = %q", got)
+	}
+	if got := cosHumanActorLabel("operations"); got != "运营" {
+		t.Errorf("actor operations = %q", got)
+	}
+	if got := cosHumanActorLabel("老板"); got != "老板" {
+		t.Errorf("actor chinese = %q", got)
+	}
+	if got := cosHumanChangedFieldsText([]string{"description", "credential", "weird_field"}); got != "描述、凭据、其他配置" {
+		t.Errorf("changed fields = %q", got)
+	}
+	if got := cosHumanUnitLabel("cents"); got != "分" {
+		t.Errorf("unit cents = %q", got)
+	}
+	// 详情摘要：JSON → 中文摘要且标记需要折叠；纯中文不折叠；英文枚举映射中文并折叠。
+	if s, fold := cosHumanDetailSummary(`{"ok":true,"detail":"发送成功"}`); !fold || strings.Contains(s, "{") || strings.Contains(s, "ok") || !strings.Contains(s, "是否通过：是") {
+		t.Errorf("detail json summary = %q fold=%v", s, fold)
+	}
+	if s, fold := cosHumanDetailSummary("令牌过期"); fold || s != "令牌过期" {
+		t.Errorf("detail chinese = %q fold=%v", s, fold)
+	}
+	if s, fold := cosHumanDetailSummary("ok"); !fold || s != "正常" {
+		t.Errorf("detail ok = %q fold=%v", s, fold)
+	}
+	if s, fold := cosHumanDetailSummary("Get \"http://x\": timeout"); !fold || s != "详情见技术详情" {
+		t.Errorf("detail raw err = %q fold=%v", s, fold)
+	}
+	// 未知 code 走中文兜底，技术原文由调用方放技术详情。
+	rawErr := "保存失败：HTTP 422 NEW_CODE：bad"
+	if got := cosHumanErrorText(rawErr); !strings.Contains(got, "操作未完成，请稍后重试或联系管理员") || strings.Contains(got, "NEW_CODE") || strings.Contains(got, "HTTP") {
+		t.Errorf("unknown code fallback = %q", got)
+	}
+	if got := cosCapabilityErrorText("accept", cosErrf(500, "boom")); got != "验收失败：服务暂时不可用，请稍后重试" {
+		t.Errorf("capability error text = %q", got)
+	}
+	if got := cosAppErrText("install:my-app", cosErrf(403, "forbidden")); got != "安装应用失败：没有权限执行此操作" && !strings.Contains(got, "没有权限") {
+		t.Errorf("app error text = %q", got)
+	}
+	if got := cosCapabilityRawError("transition", cosErrf(422, "HTTP 422 BAD_TRANSITION：x")); !strings.Contains(got, "BAD_TRANSITION") || !strings.HasPrefix(got, "推进失败：") {
+		t.Errorf("capability raw error = %q", got)
+	}
+}

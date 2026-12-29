@@ -95,7 +95,7 @@ func TestCosCapabilitiesClients(t *testing.T) {
 }
 
 func TestCosCapabilityFormatters(t *testing.T) {
-	for in, want := range map[string]string{"draft": "草稿", "validated": "已验证", "approved": "已批准", "published": "已发布", "deprecated": "已淘汰", "quarantined": "已隔离", "x": "x"} {
+	for in, want := range map[string]string{"draft": "草稿", "validated": "已验证", "approved": "已批准", "published": "已发布", "deprecated": "已淘汰", "quarantined": "已隔离", "x": "其他状态"} {
 		if got := cosCapabilityStatusLabel(in); got != want {
 			t.Errorf("label %s = %q", in, got)
 		}

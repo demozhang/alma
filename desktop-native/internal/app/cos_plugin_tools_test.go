@@ -40,7 +40,7 @@ func TestCosPluginToolsClients(t *testing.T) {
 		t.Fatalf("list = %+v err=%v", list, err)
 	}
 	d, err := c.cosPluginDiscoverFieldsFor("TEN-X", map[string]any{"data_url": "/v1/x", "token": "", "source_path": "", "object_type": "customer", "base_url": "http://127.0.0.1:23301", "id_field": "cust_code"})
-	if err != nil || d.Rows != 2 || len(d.Fields) != 1 || d.Fields[0].Suggested != "code" || !strings.Contains(cosInferredLine(d.Fields[0].Inferred), "type=string") {
+	if err != nil || d.Rows != 2 || len(d.Fields) != 1 || d.Fields[0].Suggested != "code" || !strings.Contains(cosInferredLine(d.Fields[0].Inferred), "类型：文本") {
 		t.Fatalf("discover = %+v err=%v", d, err)
 	}
 	if discoverBody["base_url"] != "http://127.0.0.1:23301" || discoverBody["object_type"] != "customer" {

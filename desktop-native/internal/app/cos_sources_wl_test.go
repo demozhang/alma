@@ -60,13 +60,13 @@ func TestCosPluginWorkLedgerModeClient(t *testing.T) {
 }
 
 func TestCosWorkLedgerModeHelpers(t *testing.T) {
-	if got := cosWorkLedgerModeLabel("off"); !strings.Contains(got, "off") {
+	if got := cosWorkLedgerModeLabel("off"); got != "关闭" {
 		t.Errorf("off = %q", got)
 	}
-	if got := cosWorkLedgerModeLabel("shadow"); !strings.Contains(got, "shadow") {
+	if got := cosWorkLedgerModeLabel("shadow"); !strings.Contains(got, "影子运行") || strings.Contains(got, "shadow") {
 		t.Errorf("shadow = %q", got)
 	}
-	if got := cosWorkLedgerModeLabel("enforce"); !strings.Contains(got, "enforce") {
+	if got := cosWorkLedgerModeLabel("enforce"); got != "强制拦截" {
 		t.Errorf("enforce = %q", got)
 	}
 	if m, r, err := cosWorkLedgerModeValidate(" shadow ", " 原因 "); err != nil || m != "shadow" || r != "原因" {
