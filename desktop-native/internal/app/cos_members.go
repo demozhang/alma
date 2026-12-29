@@ -278,6 +278,35 @@ func cosMemberDisplayName(u cosMember) string {
 	return "—"
 }
 
+// cosMemberMatches 成员本地筛选：关键词（名字/邮箱/角色/状态）+ 角色 chip + 状态 chip。
+// 后端成员接口没有 q/role/status 参数 → 仅当前页本地过滤（UI 如实标注）。纯函数，测试靶。
+func cosMemberMatches(u cosMember, roles map[string]cosConsoleRole, q, roleF, statusF string) bool {
+	if q := strings.TrimSpace(q); q != "" {
+		hay := []string{u.DisplayName, u.Name, u.Email, u.ID, u.Status, cosMemberRoleText(u, roles)}
+		if !cosMatchText(q, hay...) {
+			return false
+		}
+	}
+	if roleF != "" {
+		if !strings.EqualFold(strings.TrimSpace(u.Role), roleF) {
+			return false
+		}
+	}
+	if statusF != "" {
+		switch statusF {
+		case "active":
+			if !strings.EqualFold(strings.TrimSpace(u.Status), "active") {
+				return false
+			}
+		case "disabled":
+			if strings.EqualFold(strings.TrimSpace(u.Status), "active") || strings.TrimSpace(u.Status) == "" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func cosMemberStatusBadge(status string) (label string, active bool) {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "active":
@@ -308,6 +337,10 @@ type cosmembersState struct {
 	err      string
 	data     *cosMembersData
 	ws       *cosmembersWriteState
+	// 成员筛选（后端成员/角色接口没有筛选参数 → 仅当前页本地过滤）
+	search  string
+	roleF   string // ""|owner|ops|viewer|guest
+	statusF string // ""|active|disabled
 }
 
 var cosmembersSt *cosmembersState
@@ -501,16 +534,54 @@ func (a *App) cosmembersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						ui.Text(c, "当前角色为 ops：成员清单只读；邀请成员可用（切到「邀请」页）；改角色/停用/重置密码需所有者。").
 							FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 0).Wrap()
 					}
+					// 成员筛选（后端没有筛选参数 → 仅当前页本地过滤并如实标注）
+					ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Margin(4, 0, 0, 0).Children(func() {
+						cosListSearchInput(c, p, s.key("members"), "搜索", "搜姓名 / 邮箱 / 角色", &st.search, nil)
+						for _, r := range [][2]string{{"", "全部角色"}, {"owner", "所有者"}, {"ops", "运营"}, {"viewer", "只读"}, {"guest", "外部访客"}} {
+							if cosPresetChip(c, p, s.key("members-role-"+r[0]), r[1], st.roleF == r[0]) && st.roleF != r[0] {
+								st.roleF = r[0]
+							}
+						}
+						for _, r := range [][2]string{{"", "全部状态"}, {"active", "启用"}, {"disabled", "停用"}} {
+							if cosPresetChip(c, p, s.key("members-status-"+r[0]), r[1], st.statusF == r[0]) && st.statusF != r[0] {
+								st.statusF = r[0]
+							}
+						}
+						if st.search != "" || st.roleF != "" || st.statusF != "" {
+							cb := ui.ButtonBase(c.Key(s.key("members-clear"))).Shrink(0).Label("清空筛选")
+							cb.Children(func() { ui.Text(c, "清空筛选").FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+							if cb.Clicked() {
+								st.search, st.roleF, st.statusF = "", "", ""
+								cosListSyncPrev(&st.search)
+							}
+						}
+					})
+					if st.search != "" || st.roleF != "" || st.statusF != "" {
+						cosLocalFilterNote(c, p, "后端成员接口没有筛选参数——仅当前页本地过滤。")
+					}
 					if d.UsersErr != "" {
 						ui.Text(c, "成员清单读取受限："+d.UsersErr).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
 					} else if d.Users != nil {
-						ui.Text(c, fmt.Sprintf("成员清单 · %d 人", len(d.Users.Users))).FontSize(textXs).
+						roleMap := cosMembersRoleMap(d.Console)
+						shown := 0
+						for _, u := range d.Users.Users {
+							if cosMemberMatches(u, roleMap, st.search, st.roleF, st.statusF) {
+								shown++
+							}
+						}
+						ui.Text(c, fmt.Sprintf("成员清单 · %d 人（筛选后 %d）", len(d.Users.Users), shown)).FontSize(textXs).
 							TextColor(p.MutedForeground).Margin(6, 0, 4, 0)
 						if len(d.Users.Users) == 0 {
 							ui.Text(c, "当前租户没有成员记录。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 						}
 						for _, u := range d.Users.Users {
+							if !cosMemberMatches(u, roleMap, st.search, st.roleF, st.statusF) {
+								continue
+							}
 							a.cosMemberRowWrite(c, s, p, u, assignable, owner, admin)
+						}
+						if shown == 0 && len(d.Users.Users) > 0 {
+							cosEmptyLine(c, p, "没有匹配的成员（换个筛选试试）。")
 						}
 					}
 				}
