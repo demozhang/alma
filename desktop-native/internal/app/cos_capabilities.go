@@ -201,7 +201,7 @@ func coscapabilitiesGetState() *coscapabilitiesState {
 
 func (a *App) coscapabilitiesEnsure(s *cosPanel) {
 	st := coscapabilitiesGetState()
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	if st.fetching || st.loading {
 		return
 	}
@@ -216,7 +216,7 @@ func (a *App) coscapabilitiesFetch(s *cosPanel) {
 	if st.fetching {
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	if strings.TrimSpace(cur) == "" {
 		st.err = "未登录或没有可用租户"
 		return
@@ -266,7 +266,7 @@ func (a *App) cosCapabilityAction(s *cosPanel, pluginID, action, versionID, valu
 	if st.busy != "" {
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	key := action + ":" + versionID
 	if versionID == "" {
 		key = action + ":" + pluginID
@@ -357,7 +357,15 @@ func cosCapabilityRawError(action string, err error) string {
 
 func (a *App) coscapabilitiesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := coscapabilitiesGetState()
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
+	if cosConsoleDrillNoTenant(s) {
+		// 未选目标租户：不发请求、不报错，中性提示 + 顶部选择器。
+		if st.tenant != "" || st.err != "" {
+			st.tenant, st.err = "", ""
+		}
+		cosConsoleDrillEmptyView(c, p)
+		return
+	}
 	if !st.fetching && (st.tenant != cur || (st.data == nil && st.err == "")) {
 		a.coscapabilitiesFetch(s)
 	}
@@ -527,7 +535,7 @@ func (a *App) cosCapabilityVersionCard(c *ui.Context, s *cosPanel, p *theme.Pale
 		if strings.HasPrefix(st.confirm, keyT+":") {
 			target := strings.TrimPrefix(st.confirm, keyT+":")
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "确认把 "+v.CapabilityID+"@"+v.Version+" 推进到 "+cosCapabilityStatusLabel(target)+"？").FontSize(textXs).
+				ui.Text(c, "确认把 "+v.CapabilityID+"@"+v.Version+" 推进到 "+cosCapabilityStatusLabel(target)+"？"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).
 					TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("cap-t-cancel-" + v.ID)).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认推进").Key(s.key("cap-t-confirm-" + v.ID)).Shrink(0).OnClick(func() {
@@ -536,7 +544,7 @@ func (a *App) cosCapabilityVersionCard(c *ui.Context, s *cosPanel, p *theme.Pale
 			})
 		} else if st.confirm == keyR {
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "确认回滚：把 "+v.CapabilityID+"@"+v.Version+" 的能力快照恢复到插件当前配置？").FontSize(textXs).
+				ui.Text(c, "确认回滚：把 "+v.CapabilityID+"@"+v.Version+" 的能力快照恢复到插件当前配置？"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).
 					TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("cap-r-cancel-" + v.ID)).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认回滚").Key(s.key("cap-r-confirm-" + v.ID)).Shrink(0).OnClick(func() {

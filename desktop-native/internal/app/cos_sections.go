@@ -265,6 +265,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	// 每租户首次进入探一次数据源可用性（cos_avail.go；幂等）；控制台模式不探租户业务数据源。
 	if !cosConsoleMode(s) {
 		a.cosAvailEnsure(s)
+		cosConsoleDrillClear() // 退出控制台模式即清「目标租户」选择（cos_console_drill.go）
 	}
 	a.cosPaletteKey(c) // ⌘K 命令面板（cos_palette.go）
 	ui.Column(c).Fill().Children(func() {
@@ -311,6 +312,10 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				a.cosNavRail(c, s, p)
 			}
 			ui.Column(c.Key("cos-content")).Grow(1).MinWidth(0).FillHeight().Clip().Children(func() {
+				// 控制台模式 + 租户级分区：内容顶部挂「目标租户」选择器（cos_console_drill.go）。
+				if cosConsoleMode(s) && cosConsoleTenantSection(s.section) {
+					a.cosConsoleDrillBar(c, s, p)
+				}
 				// 按租户数据源自动裁剪（cos_avail.go）：当前分区对本租户不可用 → 一行小字提示
 				// （不再铺满屏「换到盛包」大空态）。
 				curT, _ := s.client.tenantInfo()
@@ -2270,4 +2275,5 @@ func cosClearSections(s *cosPanel) {
 	cosNavGroupCollapsed = map[string]bool{}
 	cosOpsIntelSt = nil
 	cosMy2FASt = nil
+	cosConsoleDrillSt = nil
 }

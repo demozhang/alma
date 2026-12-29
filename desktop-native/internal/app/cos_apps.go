@@ -382,7 +382,7 @@ func cosAppKindLabel(kind string) string {
 
 func (a *App) cosAppsEnsure(s *cosPanel) {
 	st := cosAppsGetState()
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	if st.fetching || st.loading {
 		return
 	}
@@ -397,7 +397,7 @@ func (a *App) cosAppsFetch(s *cosPanel) {
 	if st.fetching {
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	if strings.TrimSpace(cur) == "" {
 		st.err = "未登录或没有可用租户"
 		return
@@ -438,7 +438,7 @@ func (a *App) cosAppAction(s *cosPanel, busyKey, action, path string, body map[s
 	if st.busy != "" {
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	st.busy, st.confirm, st.actErr, st.note = busyKey, "", "", ""
 	go func() {
 		err := s.client.cosAppJSONFor(cur, action, path, body)
@@ -546,7 +546,15 @@ func (a *App) cosAppGovSubmit(s *cosPanel) {
 
 func (a *App) cosAppsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosAppsGetState()
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
+	if cosConsoleDrillNoTenant(s) {
+		// 未选目标租户：不发请求、不报错，中性提示 + 顶部选择器。
+		if st.tenant != "" || st.err != "" {
+			st.tenant, st.err = "", ""
+		}
+		cosConsoleDrillEmptyView(c, p)
+		return
+	}
 	if !st.fetching && (st.tenant != cur || (st.apps == nil && st.err == "")) {
 		a.cosAppsFetch(s)
 	}
@@ -675,7 +683,7 @@ func (a *App) cosAppCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAp
 		}
 		if st.confirm == "delete:"+it.AppID {
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "确认删除自定义应用「"+it.Name+"」？删除后不可用（写审计）。").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+				ui.Text(c, "确认删除自定义应用「"+it.Name+"」？删除后不可用（写审计）。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("app-del-cancel-" + it.AppID)).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认删除").Key(s.key("app-del-ok-" + it.AppID)).Shrink(0).OnClick(func() {
 					a.cosAppAction(s, "delete:"+it.AppID, "DELETE", "/slack/apps/"+it.AppID, nil, "已删除自定义应用 "+it.AppID+"（写审计）")
@@ -683,7 +691,7 @@ func (a *App) cosAppCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAp
 			})
 		} else if st.confirm == "install:"+it.AppID {
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "确认安装「"+it.Name+"」？将授予其全部权限："+cosHumanScopesText(it.AvailableScopes)).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+				ui.Text(c, "确认安装「"+it.Name+"」？将授予其全部权限："+cosHumanScopesText(it.AvailableScopes)+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("app-inst-cancel-" + it.AppID)).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认安装").Key(s.key("app-inst-ok-" + it.AppID)).Shrink(0).OnClick(func() {
 					a.cosAppAction(s, "install:"+it.AppID, "POST", "/slack/apps/"+it.AppID+"/install", map[string]any{}, "已安装自定义应用 "+it.AppID)
@@ -691,7 +699,7 @@ func (a *App) cosAppCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAp
 			})
 		} else if st.confirm == "revoke:"+it.AppID {
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "确认撤销「"+it.Name+"」安装？其已授权权限将被收回。").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+				ui.Text(c, "确认撤销「"+it.Name+"」安装？其已授权权限将被收回。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("app-rev-cancel-" + it.AppID)).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认撤销").Key(s.key("app-rev-ok-" + it.AppID)).Shrink(0).OnClick(func() {
 					a.cosAppAction(s, "revoke:"+it.AppID, "POST", "/slack/apps/"+it.AppID+"/revoke", map[string]any{}, "已撤销自定义应用 "+it.AppID+" 安装")
@@ -744,7 +752,7 @@ func (a *App) cosAppRequestCard(c *ui.Context, s *cosPanel, p *theme.Palette, st
 			}
 			if st.confirm == "req-approve:"+rq.ID {
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "确认批准该自定义应用安装申请？").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).Wrap()
+					ui.Text(c, "确认批准该自定义应用安装申请？"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).Wrap()
 					ui.Button(c, "取消").Key(s.key("app-req-acancel-" + rq.ID)).Shrink(0).OnClick(func() { st.confirm = "" })
 					ui.Button(c, "确认批准").Key(s.key("app-req-aok-" + rq.ID)).Shrink(0).OnClick(func() {
 						a.cosAppAction(s, "req-approve", "POST", "/slack/app-governance/requests/"+rq.ID+"/approve", map[string]any{}, "已批准治理申请 "+rq.ID)
@@ -752,7 +760,7 @@ func (a *App) cosAppRequestCard(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				})
 			} else if st.confirm == "req-reject:"+rq.ID {
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "确认驳回该自定义应用申请？").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).Wrap()
+					ui.Text(c, "确认驳回该自定义应用申请？"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).Wrap()
 					ui.Button(c, "取消").Key(s.key("app-req-rcancel-" + rq.ID)).Shrink(0).OnClick(func() { st.confirm = "" })
 					ui.Button(c, "确认驳回").Key(s.key("app-req-rok-" + rq.ID)).Shrink(0).OnClick(func() {
 						a.cosAppAction(s, "req-reject", "POST", "/slack/app-governance/requests/"+rq.ID+"/reject", map[string]any{}, "已驳回治理申请 "+rq.ID)
@@ -827,7 +835,7 @@ func (a *App) cosAppFormView(c *ui.Context, s *cosPanel, p *theme.Palette, st *c
 						return "将覆盖写入凭据（只写不读）。"
 					}
 					return "凭据不变。"
-				}()).
+				}()+cosConsoleDrillConfirmTag(s)).
 					FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("app-f-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认保存").Key(s.key("app-f-save-ok")).Shrink(0).OnClick(func() { a.cosAppSave(s) })

@@ -492,7 +492,7 @@ func cosReconDispositionBody(day, orderID, kind, disp, reason, note, reviewer st
 
 func (a *App) cosReconOpsLoadTab(s *cosPanel, tab string) {
 	st := cosReconOpsGetState()
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	switch tab {
 	case "disposition":
 		if st.dispBusy {
@@ -580,7 +580,7 @@ func (a *App) cosReconDispositionSubmit(s *cosPanel) {
 		st.dispActErr, st.dispNote = "处置失败："+err.Error(), ""
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	st.dispBusy, st.dispConfirm, st.dispActErr, st.dispNote = true, false, "", ""
 	go func() {
 		err := s.client.cosReconDispositionPostFor(cur, body)
@@ -610,7 +610,7 @@ func (a *App) cosReconClaimCreate(s *cosPanel) {
 		st.claimActErr, st.claimNote = "建催办单失败：任务编号必填", ""
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	st.claimBusy, st.claimConfirm, st.claimActErr, st.claimNote = "create", "", "", ""
 	go func() {
 		err := s.client.cosReconFareClaimCreateFor(cur, st.claimTask, cosReconReviewerWire(st.claimOperator))
@@ -649,7 +649,7 @@ func (a *App) cosReconClaimReceipt(s *cosPanel, claimID string) {
 		st.claimActErr, st.claimNote = "回执失败：操作人必填", ""
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	st.claimBusy, st.claimConfirm, st.claimActErr, st.claimNote = "receipt:"+claimID, "", "", ""
 	go func() {
 		err := s.client.cosReconFareClaimReceiptFor(cur, claimID, res, st.claimReceiptNote, cosReconReviewerWire(st.claimReceiptOperator))
@@ -672,7 +672,15 @@ func (a *App) cosReconClaimReceipt(s *cosPanel, claimID string) {
 
 func (a *App) cosReconOpsSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosReconOpsGetState()
-	if st.tenant != "" { /* tenant switch cleared via cosClearSections */
+	cur, _ := cosConsoleDrillTenant(s)
+	if st.tenant != cur {
+		// 换租户清对账操作旧页态并重拉（本分区按 tab 懒加载，不自动按租户失效）。
+		st.tenant = cur
+		st.dispList, st.claims, st.appeals, st.monthly = nil, nil, nil, nil
+		st.dispLoaded, st.claimsLoaded, st.appealsLoaded, st.monthlyLoaded = false, false, false, false
+		st.dispErr, st.claimsErr, st.appealsErr, st.monthlyErr = "", "", "", ""
+		st.dispConfirm, st.claimConfirm = false, ""
+		st.dispNote, st.dispActErr, st.claimNote, st.claimActErr = "", "", "", ""
 	}
 	ui.Text(c, "对账处置 / 追价催办 / 申诉草案 / 月结对账单").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(14, 0, 4, 0)
 	if st.tab == "" {
@@ -751,7 +759,7 @@ func (a *App) cosReconOpsDispositionTab(c *ui.Context, s *cosPanel, p *theme.Pal
 			if st.dispBusy {
 				ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if st.dispConfirm {
-				ui.Text(c, "确认记录处置？只追加审计记录，不删除原差异。").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+				ui.Text(c, "确认记录处置？只追加审计记录，不删除原差异。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
 				ui.Button(c, "取消").Key(s.key("ro-d-cancel")).Shrink(0).OnClick(func() { st.dispConfirm = false })
 				ui.Button(c, "确认处置").Key(s.key("ro-d-ok")).Shrink(0).OnClick(func() { a.cosReconDispositionSubmit(s) })
 			} else {
@@ -887,7 +895,7 @@ func (a *App) cosReconOpsClaimsTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 							if st.claimBusy == "receipt:"+cl.ID {
 								ui.Text(c, "提交中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 							} else if st.claimConfirm == "receipt" {
-								ui.Text(c, "确认登记回执？登记后该催办单将关闭。").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+								ui.Text(c, "确认登记回执？登记后该催办单将关闭。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
 								ui.Button(c, "取消").Key(s.key("ro-claim-rcancel-" + cl.ID)).Shrink(0).OnClick(func() { st.claimConfirm = "" })
 								ui.Button(c, "确认回执").Key(s.key("ro-claim-rok-" + cl.ID)).Shrink(0).OnClick(func() { a.cosReconClaimReceipt(s, cl.ID) })
 							} else {

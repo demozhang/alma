@@ -58,7 +58,7 @@ func (a *App) cosSourceWorkLedgerSet(s *cosPanel, pluginID string) {
 		st.wlErr[pluginID] = err.Error()
 		return
 	}
-	cur, _ := s.client.tenantInfo()
+	cur, _ := cosConsoleDrillTenant(s)
 	st.busyPlugin, st.confirmMode[pluginID] = pluginID, false
 	if st.wlErr == nil {
 		st.wlErr = map[string]string{}
@@ -171,7 +171,7 @@ func (a *App) cosSourceWorkLedgerCard(c *ui.Context, s *cosPanel, p *theme.Palet
 		if st.busyPlugin == pl.ID {
 			ui.Text(c, "切换中…").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
 		} else if st.confirmMode[pl.ID] {
-			ui.Text(c, "确认切换工作账本模式为 "+cosWorkLedgerModeLabel(st.wlMode[pl.ID])+"？立即生效并写审计。").FontSize(textXs).
+			ui.Text(c, "确认切换工作账本模式为 "+cosWorkLedgerModeLabel(st.wlMode[pl.ID])+"？立即生效并写审计。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).
 				TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 			ui.Button(c, "取消").Key(s.key("wl-mode-cancel-" + pl.ID)).Shrink(0).OnClick(func() {
 				st.confirmMode[pl.ID] = false
