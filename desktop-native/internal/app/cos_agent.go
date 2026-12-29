@@ -13,7 +13,8 @@ package app
 //     所以每个分区各调一次 dm/new = 一条独立线程 = 一个分区一个对话。
 //   - 发送：共享 socket（a.socket）发 generate_response，
 //     帧体 {threadId, model?, userMessage:{role:"user",parts}}
-//     （bin/tui/api/websocket.ts:14 注释钉死；model 可省，线程自带模型）。
+//     （bin/tui/api/websocket.ts:14 注释钉死；model 可省，线程自带模型；
+//     用户在底部模型菜单选过则帧内带 model 兑底，见 cos_agent_model.go）。
 //     与主界面 composer 同一帧型（composer_state.go cmpPayload）。
 //   - 回复：不做流式；轮询 GET /api/threads/:id（client.Thread）拿完整消息，
 //     助手回复落库后出现在 Messages 里。抽屉开着才轮询，关/切即停（gen 计数）。
@@ -89,11 +90,18 @@ type cosAskState struct {
 	atts    map[string][]string    // 每分区待发送的文件路径（对等切片：首页附件条的轻量路径版）
 	// rebuilt 每分区是否已自动重建过线程（404/409 自愈只试一次，防死循环）；
 	// 开关抽屉/切分区即重置。
-	rebuilt map[string]bool
-	pending string // 最近发出、尚未落库的用户消息（乐观气泡）
-	input   string
-	model   string // 轮询回来的线程模型（只读展示，下拉切换不做）
-	busy    bool   // 线程创建/首条发送中
+	rebuilt       map[string]bool
+	pending       string // 最近发出、尚未落库的用户消息（乐观气泡）
+	input         string
+	model         string            // 轮询回来的线程模型真值（显示优先 modelSel，见 cos_agent_model.go）
+	modelSel      map[string]string // 每分区用户所选模型 Key（""=跟随机器人默认；显示/发送/切换都以它优先）
+	modelOrig     map[string]string // 每分区机器人默认模型（首次轮询捕获；选「默认」时 PATCH 还原用）
+	modelSeq      map[string]int    // 每分区选择计数：PATCH 回调按它丢弃旧选择结果
+	models        []api.Model       // /api/models 缓存（底部模型菜单列表，首次打开拉一次）
+	modelsAsking  bool              // 模型列表拉取中（防每帧/每次打开重复请求）
+	modelsErr     string            // 模型列表拉取失败信息（菜单里中文报错+重试）
+	modelMenuOpen bool              // 底部模型菜单开/关
+	busy          bool              // 线程创建/首条发送中
 	// generating 是轮询回来的线程 isGenerating（api.Thread 真值字段，2026-12-27）：
 	// COS 助手跑 tool-Bash 查真值时没有 text 部分，没这行指示抽屉会全空白像卡死。
 	generating bool
@@ -106,7 +114,8 @@ var cosAskSt *cosAskState
 // cosAskGet 懒建单例（只在主线程路径调用：视图与开关抽屉）。
 func cosAskGet() *cosAskState {
 	if cosAskSt == nil {
-		cosAskSt = &cosAskState{thr: map[string]string{}, pages: map[string]*cosAskPage{}, atts: map[string][]string{}, rebuilt: map[string]bool{}}
+		cosAskSt = &cosAskState{thr: map[string]string{}, pages: map[string]*cosAskPage{}, atts: map[string][]string{}, rebuilt: map[string]bool{},
+			modelSel: map[string]string{}, modelOrig: map[string]string{}, modelSeq: map[string]int{}}
 	}
 	return cosAskSt
 }
@@ -130,7 +139,7 @@ func (a *App) cosAskOpenFor(s *cosPanel, section, firstMessage string) {
 	}
 	st.gen++
 	gen := st.gen
-	st.open, st.section, st.err, st.pending, st.generating, st.model = true, section, "", "", false, ""
+	st.open, st.section, st.err, st.pending, st.generating, st.model, st.modelMenuOpen = true, section, "", "", false, "", false
 	st.rebuilt = map[string]bool{} // 线程自愈重建配额：每次开抽屉/切分区重置
 	if st.thr[section] != "" {
 		st.input = ""
@@ -218,6 +227,10 @@ func (a *App) cosAskEnsureThreadEx(s *cosPanel, section, prompt string, gen int,
 		if err != nil {
 			return
 		}
+		// 用户在建线程前就选过模型：线程级 PATCH 应用（发送帧还会带 model 兑底）。
+		if cosAskGet().modelSel[section] != "" {
+			a.cosAskApplyModel(s, section)
+		}
 		if strings.TrimSpace(prompt) != "" {
 			a.cosAskSend(s, section, tid, prompt, nil, gen, true)
 		}
@@ -228,6 +241,22 @@ func (a *App) cosAskEnsureThreadEx(s *cosPanel, section, prompt string, gen int,
 			a.cosAskPollLoop(s, section, gen, tid)
 		}
 	}()
+}
+
+// cosAskSendPayload 组装 generate_response 帧体：用户选了模型则帧内带 model
+// （服务端优先帧体，线程级 PATCH 未落库也生效）。纯函数，测试靶。
+func cosAskSendPayload(threadID string, parts []api.Part, selModel string) map[string]any {
+	payload := map[string]any{
+		"threadId": threadID,
+		"userMessage": map[string]any{
+			"role":  "user",
+			"parts": parts,
+		},
+	}
+	if selModel != "" {
+		payload["model"] = selModel
+	}
+	return payload
 }
 
 // cosAskSend 经共享 socket 发一轮 generate_response（与主界面 composer 同帧型）。
@@ -275,13 +304,7 @@ func (a *App) cosAskSend(s *cosPanel, section, threadID, text string, atts []str
 	for _, pth := range atts {
 		parts = append(parts, api.Part{Type: "text", Text: pth})
 	}
-	payload := map[string]any{
-		"threadId": threadID,
-		"userMessage": map[string]any{
-			"role":  "user",
-			"parts": parts,
-		},
-	}
+	payload := cosAskSendPayload(threadID, parts, cosAskGet().modelSel[section])
 	go func() {
 		err := sock.Send(a.ctxOrBg(), "generate_response", payload)
 		a.cosMutateState(s, func() {
@@ -445,6 +468,11 @@ func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int, knownTid ...s
 				cosAskMergePage(pg, twm.Messages, twm.MessagesTotal)
 				st.generating = twm.IsGenerating
 				st.model = twm.Model
+				// 首次轮询捕获机器人默认模型（选「默认」时 PATCH 还原用）；
+				// 用户已选过则不再覆盖（modelOrig 保持最初的机器人默认）。
+				if st.modelSel[section] == "" && st.modelOrig[section] == "" && twm.Model != "" {
+					st.modelOrig[section] = twm.Model
+				}
 				// 服务端已落库那条用户消息 → 乐观气泡退役（按文本对账）。
 				if st.pending != "" {
 					for _, m := range pg.msgs {
@@ -819,14 +847,16 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					return false // 其余键（含 Shift+Enter 换行）交给输入框默认行为
 				})
 			ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 8, 8, 9.8).Children(func() {
-				if st.model != "" { // 只读展示当前线程模型（轮询带回来的真值）
-					ui.Text(c, st.model).FontSize(textXs).LineHeight(lhXs).
-						TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-				}
+				// 模型选择器（可点击切换 + 友好显示，真值 cos_agent_model.go）：
+				// 用户选了显示所选（轮询旧值不覆盖），没选显示轮询回来的机器人默认。
+				ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
+					a.cosAskModelPicker(c, s, p)
+				})
 				if tid != "" {
 					// 优化提示词（对等切片③）：直接复用首页 poAction（slot 按线程 id，
 					// 优化是 Alma 侧能力不涉 COS 边界；真值 prompt_optimize.go:172）。
-					a.poAction(c, p, tid, st.model, &st.input, st.busy || st.generating)
+					// 模型传生效值（用户选了新模型，优化也要用新模型优化）。
+					a.poAction(c, p, tid, cosAskModelShown(st, st.section), &st.input, st.busy || st.generating)
 				}
 				// 添加文件（对等切片②）：同一文件选择对话框（真值 composer_attach.go:84）。
 				if (ghostIcon{w: 26, radius: 13, icon: 13, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luPaperclip, "添加文件").Clicked() {
