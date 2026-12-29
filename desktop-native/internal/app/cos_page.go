@@ -67,6 +67,9 @@ func (a *App) cosMainEnsure() *cosPanel {
 			err := s.client.whoami()
 			if err != nil {
 				a.cosMutateState(s, func() { s.loading = false })
+				if cosWebMode() {
+					cosWebGoLogin() // Web：整页回独立登录页，不在壳内停登录表单
+				}
 				return // 会话过期，安静回登录页
 			}
 			a.cosMutateState(s, func() {
@@ -88,6 +91,9 @@ func (a *App) cosMainEnsure() *cosPanel {
 			err := s.client.whoami()
 			if err != nil {
 				a.cosMutateState(s, func() { s.loading = false })
+				if cosWebMode() {
+					cosWebGoLogin() // Web：整页回独立登录页，不在壳内停登录表单
+				}
 				return // 没登录/过期 → 显示登录视图
 			}
 			a.cosMutateState(s, func() {
@@ -153,6 +159,19 @@ func (a *App) cosPage(c *ui.Context, p *theme.Palette) {
 	s := a.cosMainEnsure()
 	ui.Column(c.Key("cos-page")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		if !s.authed {
+			if s.loading {
+				ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					ui.Text(c, "正在检查登录状态…").FontSize(textSm).TextColor(p.MutedForeground)
+				})
+				return
+			}
+			if cosWebMode() {
+				// Web 登录由独立登录页（/console/login.html）负责；壳内只给过渡文案，不渲染登录表单。
+				ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					ui.Text(c, "正在前往登录页…").FontSize(textSm).TextColor(p.MutedForeground)
+				})
+				return
+			}
 			a.cosLoginView(c, s, p)
 			return
 		}
