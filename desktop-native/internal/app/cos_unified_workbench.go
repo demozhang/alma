@@ -401,7 +401,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 	todo, waiting, done := cosWBTotals(s, d)
 	roleTodos := cosWBFilteredItems(d, role, "todo")
 	roleWaiting := cosWBFilteredItems(d, role, "waiting")
-	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Children(func() {
 		// 一条标题带（不再有第二条“岗位收件箱”大标题 + 重复刷新）
 		ui.Row(c).FillWidth().Shrink(0).Padding(10, 14, 8, 14).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, roleLabel).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Shrink(0)
