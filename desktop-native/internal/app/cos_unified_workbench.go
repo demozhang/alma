@@ -30,10 +30,20 @@ type cosWorkChatMsg struct {
 	Model   string
 	TraceID string
 	Tools   []cosAIToolTrace
+	// SSE tool 事件的原始调用（tool/args/chars）：done 的 tool_trace 没有 args，
+	// 单独保留一份用于折叠展开显示参数与字符数。
+	ToolCalls []cosWBToolCall
 	// 通用工作台协议（SSE view/item/card）：真实收件箱派生，结构化呈现，不再让模型编。
 	View  map[string]any
 	Items []cosWorkStructuredItem
 	Cards []cosWorkStructuredCard
+}
+
+// cosWBToolCall 是 SSE tool 事件的最小落盘形态（args 来自协议，不补造）。
+type cosWBToolCall struct {
+	Tool  string         `json:"tool"`
+	Args  map[string]any `json:"args,omitempty"`
+	Chars int            `json:"chars,omitempty"`
 }
 
 type cosWorkStructuredObject struct {
@@ -83,6 +93,12 @@ type cosWBState struct {
 	scroll       *ui.ScrollState
 	scrollToEnd  bool
 	lastRoleSent string
+	// 会话内卡片：本会话真实成功过的批准/驳回（用于立即变灰，不靠猜）；
+	// 驳回备注只随 reject 走既有接口；工具折叠按消息 key 记展开状态。
+	cardDecisions map[string]string
+	cardNotes     map[string]*string
+	toolOpen      map[string]bool
+	summaryH      float32
 }
 
 var cosWBSt *cosWBState
@@ -93,6 +109,15 @@ func cosWBGet() *cosWBState {
 	}
 	if cosWBSt.chat == nil {
 		cosWBSt.chat = map[string][]cosWorkChatMsg{}
+	}
+	if cosWBSt.cardDecisions == nil {
+		cosWBSt.cardDecisions = map[string]string{}
+	}
+	if cosWBSt.cardNotes == nil {
+		cosWBSt.cardNotes = map[string]*string{}
+	}
+	if cosWBSt.toolOpen == nil {
+		cosWBSt.toolOpen = map[string]bool{}
 	}
 	return cosWBSt
 }
@@ -157,6 +182,10 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.gen++
 		wb.scroll = nil
 		wb.scrollToEnd = false
+		wb.cardDecisions = map[string]string{}
+		wb.cardNotes = map[string]*string{}
+		wb.toolOpen = map[string]bool{}
+		wb.summaryH = 0
 	}
 	return cur
 }
@@ -533,16 +562,36 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 			wb.scroll.Y = math.MaxFloat32
 			wb.scrollToEnd = false
 		}
+		// C7：会话真的滚过值班摘要区域后，在中列顶部浮出橙色胶囊（真实 todo 计数）。
+		scrolledAway := wb.scroll.MaxY > 0 && wb.summaryH > 0 && wb.scroll.Y > wb.summaryH
+		if scrolledAway {
+			ui.Row(c).FillWidth().Shrink(0).Justify(ui.Center).Padding(2, 14, 6, 14).Children(func() {
+				label := fmt.Sprintf("需要你 %d 件 · 查看", todo)
+				pill := mgBtn(c.Key(s.key("wb-scroll-pill")), p, btnOpt{V: btnGhost, Sm: true, Label: label})
+				pill.Shrink(0).Background(cosWBOrangeBg(p)).Border(1, cosWBOrangeInk(p).Alpha(0.35)).Radius(999)
+				if pill.Clicked() {
+					wb.scroll.Y = 0
+					wb.scrollToEnd = false
+				}
+			})
+		}
 		ui.Scroll(c).Grow(1).FillWidth().TrackScroll(wb.scroll).Children(func() {
 			ui.Column(c).FillWidth().Padding(4, 18, 8, 18).Children(func() {
 				ui.Column(c).FillWidth().MaxWidth(736).AlignSelf(ui.Center).Children(func() {
-					a.cosWorkbenchSummary(c, s, p, wi, wb, roleLabel, todo, waiting, done, roleTodos, roleWaiting)
-					msgs := wb.chat[roleKeyForChat(role)]
+					sumEl := ui.Column(c).FillWidth().Children(func() {
+						a.cosWorkbenchSummary(c, s, p, wi, wb, roleLabel, todo, waiting, done, roleTodos, roleWaiting)
+					})
+					if b := sumEl.Bounds(); b.H > 0 {
+						wb.summaryH = b.H
+					}
+					chatRole := roleKeyForChat(role)
+					msgs := wb.chat[chatRole]
+					activeCardKey := cosWBThreadActiveCard(wb, d, msgs)
 					for i := range msgs {
 						if msgs[i].Role == "assistant" && strings.TrimSpace(msgs[i].Text) == "" {
 							continue
 						}
-						a.cosWorkbenchMsg(c, s, p, wb, msgs[i])
+						a.cosWorkbenchMsg(c, s, p, wb, wi, d, msgs[i], chatRole, i, activeCardKey)
 					}
 					if wb.busy {
 						status := wb.status
@@ -668,7 +717,7 @@ func (a *App) cosWorkbenchNeedRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	}
 }
 
-func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, m cosWorkChatMsg) {
+func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, wi *cosWorkInboxState, d *cosWorkInboxResp, m cosWorkChatMsg, chatRole string, idx int, activeCardKey string) {
 	if m.Role == "user" {
 		ui.Row(c).FillWidth().Justify(ui.End).Margin(2, 0, 8, 0).Children(func() {
 			ui.Text(c, m.Text).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
@@ -689,40 +738,31 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			if strings.TrimSpace(meta) != "" {
 				ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 			}
-			if len(m.Cards) > 0 || len(m.Items) > 0 {
+			// D1：工具轨迹折叠（有真实 tool 数据才显示）。
+			if entries := cosWBToolEntries(m); len(entries) > 0 {
+				a.cosWBToolTraceBlock(c, s, p, wb, fmt.Sprintf("%s#%d", chatRole, idx), entries)
+			}
+			viewLabel := cosWBViewLabel(m.View)
+			if viewLabel != "" || len(m.Cards) > 0 || len(m.Items) > 0 {
 				ui.Column(c).FillWidth().Margin(5, 0, 0, 0).Children(func() {
+					// D2：view SSE 事件（真实字段才有）作为结构化行的上下文标签。
+					if viewLabel != "" {
+						ui.Row(c).FillWidth().Shrink(0).Margin(0, 0, 4, 0).Children(func() {
+							ui.Text(c, "视图 · "+viewLabel).FontSize(textXs).TextColor(p.MutedForeground).
+								Padding(1, 6).Radius(5).Background(p.Muted.Alpha(0.35))
+						})
+					}
 					for _, cd := range m.Cards {
 						card := cd
-						ui.Row(c).FillWidth().Shrink(0).Padding(4, 6).Radius(7).Border(1, p.Border).
-							Background(cosWBOrangeBg(p).Alpha(0.55)).AlignItems(ui.Center).Gap(7).Children(func() {
-							ui.Text(c, "待拍板").FontSize(textXs).FontWeight(600).TextColor(cosWBOrangeInk(p)).Shrink(0)
-							ui.Text(c, card.Title).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).
-								MaxLines(1).Ellipsis("…")
-							if mgBtn(c.Key(s.key("wb-msgcard-"+card.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "去处理"}).Shrink(0).Clicked() {
-								if card.WorkItemID != "" {
-									wb.selectedID = card.WorkItemID
-								} else if card.ID != "" {
-									wb.selectedID = "card:" + card.ID
-								}
-							}
-						})
+						key := cosWBCardKey(card)
+						a.cosWBCardDecision(c, s, p, wb, wi, d, card, key != "" && key == activeCardKey)
 					}
 					for _, it := range m.Items {
 						item := it
 						if item.Type == "card" && len(m.Cards) > 0 {
 							continue
 						}
-						ui.Row(c).FillWidth().Shrink(0).Padding(4, 6).AlignItems(ui.Center).Gap(7).Children(func() {
-							ui.Box(c).Width(6).Height(6).Radius(3).Background(cosWBOrangeInk(p)).Shrink(0)
-							if item.RuleID != "" {
-								ui.Text(c, item.RuleID).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-							}
-							ui.Text(c, item.Title).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).
-								MaxLines(1).Ellipsis("…")
-							if mgBtn(c.Key(s.key("wb-msgitem-"+item.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "在右侧查看"}).Shrink(0).Clicked() {
-								wb.selectedID = item.ID
-							}
-						})
+						a.cosWBItemRow(c, s, p, wb, d, item)
 					}
 				})
 			}
@@ -803,6 +843,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 				if strings.TrimSpace(ev.Tool) != "" {
 					wb.status = "已查：" + ev.Tool
 					msgs[idx].Tools = append(msgs[idx].Tools, cosAIToolTrace{Tool: ev.Tool, ResultChars: ev.Chars})
+					msgs[idx].ToolCalls = append(msgs[idx].ToolCalls, cosWBToolCall{Tool: ev.Tool, Args: ev.Args, Chars: ev.Chars})
 					wb.chat[roleKey] = msgs
 				}
 			case "delta":
