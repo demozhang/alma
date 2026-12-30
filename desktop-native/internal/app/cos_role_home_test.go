@@ -254,6 +254,20 @@ func TestCosRoleHomeTaskOf(t *testing.T) {
 	}
 }
 
+// 2026-12-30 审阅：R5 样例的 internal row id(external_id) 不能当源单号展示/复制/发通知。
+func TestCosRoleHomeR5SampleUsesSourceOrderNo(t *testing.T) {
+	r := cosAlertRule{Samples: []cosAlertSample{{ExternalID: "895", OrderNo: "2188002495153671-01", Status: "SIGNED"}}}
+	if got := cosRoleHomeR5FirstOrder(r); got != "2188002495153671-01" {
+		t.Fatalf("R5 首单 = %q，want 源单号 2188002495153671-01", got)
+	}
+	line := cosRoleHomeSampleLine(r.Samples[0])
+	for _, want := range []string{"单号 2188002495153671-01", "行号 895", "已签收"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("R5 样例行缺 %q：%q", want, line)
+		}
+	}
+}
+
 // ---- 流程三栏过滤 ----
 
 func TestCosRoleHomeReadbackClosed(t *testing.T) {

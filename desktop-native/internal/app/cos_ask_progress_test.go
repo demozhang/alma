@@ -45,7 +45,7 @@ func TestCosAskSectionLabelNewIA(t *testing.T) {
 		cosSecFollow:       "跟单",
 		cosSecRules:        "资料与规则",
 		cosSecOrderMonitor: "订单监控",
-		cosSecOrders:       "订单监控",
+		cosSecOrders:       "订单",
 	}
 	for sec, want := range cases {
 		if got := cosAskSectionLabel(sec); got != want {

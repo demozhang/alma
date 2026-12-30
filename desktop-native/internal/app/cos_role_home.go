@@ -218,10 +218,13 @@ func (c *cosClient) cosRoleHomePull() (d *cosRoleHomeData, apprErr, alertsErr, f
 	return d, apprErr, alertsErr, flowsErr
 }
 
-// cosRoleHomeRefresh 「刷新」/各块「重试」共用：清 sig 重拉三块。
+// cosRoleHomeRefresh 「刷新」/各块「重试」共用：用 dirty 触发重拉，不清 sig。
+// 2026-12-30 审阅 P1：原先 st.sig="" 会被 cosRoleHomeEnsure 当成换账号，清掉
+// selected/sessionLog/r5Notified/advBusy/decBusy，导致详情页点推进/批准后跳回三栏、
+// 在途审批防重入失效。dirty 只重拉数据、保留本页身份与选中态。
 func (a *App) cosRoleHomeRefresh(s *cosPanel) {
 	st := cosRoleHomeGet()
-	st.sig = ""
+	st.dirty = true
 	a.cosRoleHomeEnsure(s)
 }
 
@@ -520,11 +523,19 @@ func cosRoleHomeApprovalChips(ap cosApproval) []string {
 }
 
 func cosRoleHomeSampleLine(sp cosAlertSample) string {
-	parts := make([]string, 0, 5)
-	if id := strings.TrimSpace(sp.ExternalID); id != "" {
-		parts = append(parts, "单号 "+id)
+	parts := make([]string, 0, 6)
+	orderNo := strings.TrimSpace(sp.OrderNo)
+	id := strings.TrimSpace(sp.ExternalID)
+	if orderNo != "" {
+		parts = append(parts, "单号 "+orderNo)
 	}
-	for _, v := range []string{sp.Customer, sp.Goods, sp.Status} {
+	if id != "" && id != "***" && id != orderNo {
+		parts = append(parts, "行号 "+id)
+	}
+	if st := strings.TrimSpace(sp.Status); st != "" {
+		parts = append(parts, cosFSLabel(st))
+	}
+	for _, v := range []string{sp.Customer, sp.Goods} {
 		if s := strings.TrimSpace(v); s != "" {
 			parts = append(parts, s)
 		}
@@ -994,6 +1005,11 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 			nWaiting++
 		}
 		nClosed := len(view.Closed)
+		truncNote := ""
+		if d.Flows != nil && d.Flows.Total > len(d.Flows.Instances) {
+			truncNote = fmt.Sprintf("本页只载入最近 %d 条 / 共 %d 条任务；三栏计数仅基于已载入部分，完整列表请到「全部任务」。",
+				len(d.Flows.Instances), d.Flows.Total)
+		}
 		board := func() {
 			a.cosRoleHomeCol(c, s, p, fmt.Sprintf("待你处理·拍板（%d）", nAction), func() {
 				a.cosRoleHomeActionColumn(c, s, p, st, mine, others, alertRows, view, now)
@@ -1006,6 +1022,9 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 			})
 		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			if truncNote != "" {
+				ui.Text(c, truncNote).FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 12, 2, 12).Wrap()
+			}
 			if st.selected != "" {
 				// 2026-12-30 创始人：任意一栏点「看详情」直接进任务详情，
 				// 不再同时渲染被挤窄的三栏（看完点「返回三栏」再回列表）。
@@ -1343,8 +1362,10 @@ func (a *App) cosRoleHomeR5Card(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 					})
 					if sb.Clicked() {
 						st.dirty = true
-						a.cosOrderMonitorSelect(s, sp.ExternalID)
-						a.cosEnterSection(s, cosSecOrderMonitor)
+						ost := cosOCGetState()
+						ost.tab = cosOCTabCenter
+						a.cosOrderCenterSelect(s, ost, sp.ExternalID)
+						a.cosEnterSection(s, cosSecOrders)
 					}
 				} else {
 					ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).MaxLines(1).Ellipsis("…")
@@ -1355,9 +1376,14 @@ func (a *App) cosRoleHomeR5Card(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 	})
 }
 
-// cosRoleHomeR5FirstOrder R5 卡源单号 = 首条样例 external_id（取不到「未关联单号」）。
+// cosRoleHomeR5FirstOrder R5 卡源单号 = 首条样例 source order_no（缺失才回退行号；
+// 都取不到给「未关联单号」）。2026-12-30 审阅：原先把内部行号 external_id 当单号展示/复制/
+// 发通知，数据运维在 WayLink 按源单号找不到。
 func cosRoleHomeR5FirstOrder(r cosAlertRule) string {
 	if len(r.Samples) > 0 {
+		if no := strings.TrimSpace(r.Samples[0].OrderNo); no != "" {
+			return no
+		}
 		if id := strings.TrimSpace(r.Samples[0].ExternalID); id != "" {
 			return id
 		}

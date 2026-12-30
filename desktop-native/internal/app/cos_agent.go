@@ -87,11 +87,15 @@ type cosAskState struct {
 	section string
 	// mode: ""/"alma" = Alma 机器人线程（教练模式等）；"data" = COS 台账数据助手
 	// （POST /v1/tenants/{tid}/chat，只读真值）。底部常驻输入默认走 data。
-	mode     string
-	thr      map[string]string
-	pages    map[string]*cosAskPage     // 每分区已加载消息页（分页）
-	dataMsgs map[string][]cosDataAskMsg // data 模式：每分区本地对话（/chat 无服务端线程）
-	atts     map[string][]string        // 每分区待发送的文件路径（对等切片：首页附件条的轻量路径版）
+	mode            string
+	dataReqGen      int  // data 请求代号：只被新请求/重置推进；收起/切分区不丢在途回答
+	dataScrollToEnd bool // 下一帧数据抽屉滚到末尾（新消息/打开）
+	focusPending    bool // 数据抽屉输入框首次出现时 AutoFocus
+	thr             map[string]string
+	pages           map[string]*cosAskPage     // 每分区已加载消息页（分页）
+	dataMsgs        map[string][]cosDataAskMsg // data 模式：每分区本地对话（/chat 无服务端线程）
+	dataScroll      map[string]*ui.ScrollState // data 模式：每分区滚动位置（跟随最新）
+	atts            map[string][]string        // 每分区待发送的文件路径（对等切片：首页附件条的轻量路径版）
 	// rebuilt 每分区是否已自动重建过线程（404/409 自愈只试一次，防死循环）；
 	// 开关抽屉/切分区即重置。
 	rebuilt       map[string]bool
@@ -125,6 +129,21 @@ func cosAskGet() *cosAskState {
 		cosAskSt.dataMsgs = map[string][]cosDataAskMsg{}
 	}
 	return cosAskSt
+}
+
+// cosAskReset 退出/换账号/换租户时清空 COS 助手对话状态（含 dataMsgs、在途回答代号、滚动）。
+// 2026-12-30 审阅 P0：原先是包级单例且切租户不清理，会把上一账号的对话/历史带给下一个账号。
+func cosAskReset() {
+	nextGen := 1
+	if cosAskSt != nil {
+		nextGen = cosAskSt.gen + 1
+	}
+	cosAskSt = &cosAskState{
+		gen: nextGen, thr: map[string]string{}, pages: map[string]*cosAskPage{},
+		dataMsgs: map[string][]cosDataAskMsg{}, dataScroll: map[string]*ui.ScrollState{},
+		atts: map[string][]string{}, rebuilt: map[string]bool{},
+		modelSel: map[string]string{}, modelOrig: map[string]string{}, modelSeq: map[string]int{},
+	}
 }
 
 // cosAskOpenFor 展开本分区抽屉（入口唯一：底部常驻对话框——创始人 2026-12-28
@@ -1017,7 +1036,63 @@ func cosAskSectionLabel(section string) string {
 	case cosSecKPI:
 		return "运营 KPI"
 	case cosSecOrders:
-		return "订单监控"
+		return "订单"
+	case cosSecWorkLedger:
+		return "工作账本"
+	case cosSecReconcile:
+		return "对账"
+	case cosSecSettings:
+		return "设置"
+	case cosSecMembers:
+		return "成员"
+	case cosSecSources:
+		return "数据源"
+	case cosSecConnectors:
+		return "连接器"
+	case cosSecCapabilities:
+		return "能力"
+	case cosSecVehicles:
+		return "车辆"
+	case cosSecPlan:
+		return "计划"
+	case cosSecBilling:
+		return "计费"
+	case cosSecWorkflows:
+		return "工作流"
+	case cosSecApps:
+		return "应用"
+	case cosSecNotices:
+		return "通知"
+	case cosSecConfigCenter:
+		return "配置中心"
+	case cosSecSystem:
+		return "系统与安全"
+	case cosSecPlatformAdmin:
+		return "系统管理"
+	case cosSecOpsAlerts:
+		return "报警"
+	case cosSecNotify:
+		return "通知"
+	case cosSecOpsIntel:
+		return "运维与智能"
+	case cosSecMy2FA:
+		return "我的 2FA"
+	case cosSecSsoGroups:
+		return "SSO 与用户组"
+	case cosSecSysExtra:
+		return "系统扩展"
+	case cosSecVehicleOps:
+		return "车辆运营"
+	case cosSecApprovalCenter:
+		return "审批中心"
+	case cosSecPluginTools:
+		return "插件工具"
+	case cosSecProprietary:
+		return "专有智能账"
+	case cosSecOnboarding:
+		return "开通向导"
+	case cosSecAutomations:
+		return "自动化"
 	case cosSecAlerts:
 		return "全部任务 · 按规则"
 	case cosSecMentions:

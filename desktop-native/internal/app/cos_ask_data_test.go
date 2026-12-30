@@ -27,6 +27,35 @@ func TestCosAskOpenDataSetsDataMode(t *testing.T) {
 	}
 }
 
+func TestCosAskResetClearsConversationState(t *testing.T) {
+	old := cosAskSt
+	t.Cleanup(func() { cosAskSt = old })
+	cosAskSt = &cosAskState{
+		open: true, section: cosSecWorkbench, mode: "data", busy: true, gen: 5, dataReqGen: 3,
+		dataMsgs: map[string][]cosDataAskMsg{cosSecWorkbench: {{Role: "user", Text: "上一账号的订单数据"}}},
+	}
+	cosAskReset()
+	st := cosAskGet()
+	if st.open || st.busy || st.gen <= 5 || st.dataReqGen != 0 {
+		t.Fatalf("reset 后仍残留状态：open=%v busy=%v gen=%d reqGen=%d", st.open, st.busy, st.gen, st.dataReqGen)
+	}
+	if len(st.dataMsgs) != 0 || len(st.dataMsgs[cosSecWorkbench]) != 0 {
+		t.Fatalf("reset 后仍残留对话：%+v", st.dataMsgs)
+	}
+}
+
+func TestCosDataAskMetaReportsToolUse(t *testing.T) {
+	noTools := cosDataAskMeta(cosDataAskMsg{Role: "assistant", Text: "x", Model: "deepseek-flash", TraceID: "T1"})
+	if !strings.Contains(noTools, "未调用台账工具") || !strings.Contains(noTools, "deepseek-flash") {
+		t.Fatalf("无工具回答 meta = %q", noTools)
+	}
+	withTools := cosDataAskMeta(cosDataAskMsg{Role: "assistant", Model: "m",
+		Tools: []cosAIToolTrace{{Tool: "query_shengbao_orders"}, {Tool: "query_shengbao_alerts"}, {Tool: "query_shengbao_orders"}}})
+	if !strings.Contains(withTools, "已查台账：query_shengbao_orders、query_shengbao_alerts") {
+		t.Fatalf("有工具回答 meta = %q", withTools)
+	}
+}
+
 func TestCosDataAskHistoryKeepsRecentSix(t *testing.T) {
 	msgs := []cosDataAskMsg{
 		{Role: "user", Text: "q1"}, {Role: "assistant", Text: "a1"},
@@ -52,7 +81,8 @@ func TestCosAskDataDrawerRender(t *testing.T) {
 		dataMsgs: map[string][]cosDataAskMsg{
 			cosSecWorkbench: {
 				{Role: "user", Text: "查一下订单 2223726526325834-02"},
-				{Role: "assistant", Text: "这单在台账里是已发货，客户是盛包。", Model: "deepseek-flash", TraceID: "TRACE-ABC"},
+				{Role: "assistant", Text: "这单在台账里是已发货，客户是盛包。", Model: "deepseek-flash", TraceID: "TRACE-ABC",
+					Tools: []cosAIToolTrace{{Tool: "query_shengbao_orders", ResultChars: 100, Turn: 1}}},
 			},
 		},
 	}
@@ -66,9 +96,9 @@ func TestCosAskDataDrawerRender(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"COS 助手 · 我的工作", "只读查 COS 台账",
+		"COS 助手 · 我的工作", "查 COS 台账", "已查台账：query_shengbao_orders",
 		"查一下订单 2223726526325834-02", "这单在台账里是已发货，客户是盛包。",
-		"只读查询", "deepseek-flash", "TRACE-ABC",
+		"deepseek-flash", "TRACE-ABC",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("数据抽屉缺 %q\n%s", want, texts)

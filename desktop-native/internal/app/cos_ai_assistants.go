@@ -95,6 +95,14 @@ type cosAIState struct {
 
 var cosAISt *cosAIState
 
+// cosAIReset 退出/换租户清空小诺 AI 助手对话（避免上一租户的 msgs 被带入新租户 history）。
+func cosAIReset() {
+	if cosAISt == nil {
+		return
+	}
+	cosAISt = &cosAIState{msgs: map[string][]cosAIMsg{}}
+}
+
 func cosAIGet() *cosAIState {
 	if cosAISt == nil {
 		cosAISt = &cosAIState{msgs: map[string][]cosAIMsg{}}
@@ -280,6 +288,7 @@ func (a *App) cosAIEnsure(s *cosPanel) {
 		d, err := s.client.aiAssistantsCatalog()
 		a.cosMutateState(s, func() {
 			if c2, _ := s.client.tenantInfo(); c2 != cur {
+				st.loading = false // 租户已变：别让旧状态的 loading 永远卡住
 				return
 			}
 			st.loading = false
@@ -352,6 +361,7 @@ func (a *App) cosAISend(s *cosPanel, text string) {
 		resp, err := s.client.aiChat(agentID, domain, text, history)
 		a.cosMutateState(s, func() {
 			if c2, _ := s.client.tenantInfo(); c2 != cur {
+				st.busy = false // 租户已变：别让旧状态的 busy 永远卡住
 				return
 			}
 			st.busy = false
@@ -645,7 +655,26 @@ func (a *App) cosAIChat(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAIS
 	})
 	// 底部输入条
 	ui.Row(c).FillWidth().Shrink(0).Padding(8, 12, 12, 12).AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.TextInput(c.Key(s.key("ai-input-"+asst.ID)), &st.input).Grow(1).MinWidth(0).Placeholder("问「" + asst.Name + "」…（只读查真值）")
+		submitKey := "Enter"
+		if sk, _ := a.settingAt("keybindings.sendMessage").(string); sk != "" {
+			submitKey = sk
+		}
+		in := ui.TextInput(c.Key(s.key("ai-input-"+asst.ID)), &st.input).Grow(1).MinWidth(0).
+			Placeholder("问「" + asst.Name + "」…（只读查真值）")
+		in.OnTextKey(func(k ui.TextKey) bool {
+			if k.Composing() {
+				return false
+			}
+			if kbSFormat(k.Mods, k.Key) != submitKey {
+				return false
+			}
+			if text := strings.TrimSpace(k.Text()); text != "" && !st.busy {
+				a.cosAISend(s, text)
+				k.SetText("")
+				st.input = ""
+			}
+			return true
+		})
 		sb := ui.PrimaryButton(c, "发送").Key(s.key("ai-send-" + asst.ID))
 		sb.Shrink(0).OnClick(func() {
 			a.cosAISend(s, st.input)

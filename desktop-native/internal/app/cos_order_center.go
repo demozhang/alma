@@ -807,6 +807,10 @@ func (a *App) cosOrderCenterDetailBody(c *ui.Context, s *cosPanel, p *theme.Pale
 	if sourceNo != "" {
 		titleNo = sourceNo
 	}
+	rowID := strings.TrimSpace(st.selectedID)
+	if rowID == "" {
+		rowID = displayNo
+	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Text(c, titleNo).FontSize(15).FontWeight(700).TextColor(p.Foreground).
 			Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
@@ -823,10 +827,12 @@ func (a *App) cosOrderCenterDetailBody(c *ui.Context, s *cosPanel, p *theme.Pale
 			g2Badge(c, "同步异常", p.Destructive, ui.Color{}, p.Border)
 		}
 	})
-	if titleNo != displayNo || (lc != nil && strings.TrimSpace(lc.ParentOrderNo) != "" && strings.TrimSpace(lc.ParentOrderNo) != displayNo) {
+	showRowID := rowID != "" && rowID != titleNo
+	if showRowID || (lc != nil && strings.TrimSpace(lc.ParentOrderNo) != "" &&
+		strings.TrimSpace(lc.ParentOrderNo) != rowID && strings.TrimSpace(lc.ParentOrderNo) != titleNo) {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Margin(3, 0, 0, 0).Children(func() {
-			if titleNo != displayNo {
-				ui.Text(c, "行号 "+displayNo).Selectable().FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			if showRowID {
+				ui.Text(c, "行号 "+rowID).Selectable().FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			}
 			if lc != nil {
 				if pn := strings.TrimSpace(lc.ParentOrderNo); pn != "" && pn != displayNo && pn != titleNo {

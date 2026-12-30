@@ -65,8 +65,11 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 				a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
 			}
 		}
-		if !collapsed && inWorkspace && !a.hdsSidebarOn() {
-			a.cosSidebarNav(c, p) // 左工作区分区菜单（创始人 2026-12-27）
+		// 承诺 OS 页面左栏始终是 COS 分区菜单（2026-12-30 创始人真机：
+		// Herdr/Alma 侧栏模式下点「承诺 OS」，左菜单消失，只剩 Alma 侧栏与「运营」角色胶囊）。
+		// 与 sidebar_gtd.go / sidebar_project.go 的 COS 分支保持一致；别再被 hdsSidebarOn 抢走。
+		if cosSidebarShowsSections(inWorkspace, collapsed) {
+			a.cosSidebarNav(c, p)
 		} else {
 			a.threadListView(c, p, collapsed)
 		}
@@ -75,6 +78,12 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 		}
 		a.sbResizeHandle(c, p)
 	})
+}
+
+// cosSidebarShowsSections 承诺 OS 路由下左栏是否显示 COS 分区菜单。
+// 与 Herdr/Alma 侧栏模式无关（2026-12-30 创始人真机「点击承诺 OS 左菜单消失」）。
+func cosSidebarShowsSections(inWorkspace, collapsed bool) bool {
+	return inWorkspace && !collapsed
 }
 
 // sbFooter is the Simple footer: the More menu and the plan gem.

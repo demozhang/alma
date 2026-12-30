@@ -324,10 +324,9 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.cosPaletteOverlay(c, s, p) // ⌘K 面板浮层（open 才画）
 		// 主体：导航 | 内容（MinWidth(0)：Grow Row 缺它会保 min-content 宽顶出窗口右缘，创始人 2026-12-27 真机报）
 		ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Children(func() {
-			// 默认模式分区菜单在左工作区（cosSidebarNav）；herdr 侧栏模式左栏没位置才留视图内导航。
-			if a.hdsSidebarOn() {
-				a.cosNavRail(c, s, p)
-			}
+			// 分区菜单统一在左工作区（cosSidebarNav，三个侧栏模式一致）。
+			// 2026-12-30：去掉这里的 cosNavRail 备用导航——它在 prod 的 Herdr 侧栏模式下
+			// 没有显示出来，导致承诺 OS 页面没有任何分区入口；左栏已固定显示 COS 导航。
 			ui.Column(c.Key("cos-content")).Grow(1).MinWidth(0).FillHeight().Clip().Children(func() {
 				// 控制台模式 + 租户级分区：内容顶部挂「目标租户」选择器（cos_console_drill.go）。
 				if cosConsoleMode(s) && cosConsoleTenantSection(s.section) {
@@ -1152,13 +1151,33 @@ func (a *App) cosRefreshMain(s *cosPanel) {
 // 的 goroutine 直接拉，不走这里。
 func (a *App) cosRefreshSectionData(s *cosPanel) {
 	switch s.section {
+	case cosSecWorkbench:
+		// 新 IA 我的工作：重拉三栏数据（不丢详情/本页记忆）。
+		a.cosRoleHomeRefresh(s)
+	case cosSecAI:
+		// 小诺 AI 助手目录：作废缓存重新拉（对话保留）。
+		if st := cosAIGet(); st != nil {
+			st.tenant = ""
+			st.err = ""
+			a.cosAIEnsure(s)
+		}
 	case cosSecKPI:
 		st := coskpiGet()
 		st.data, st.dataErr = nil, "" // 作废当前值让 Ensure 重拉；历史趋势保留，失败时 coskpiLoad 如实报错
 		a.coskpiEnsure(s)
 	case cosSecOrders:
-		cosordersSt = nil // 同旧刷新按钮：作废重拉（含同租户出错标记）
-		a.cosordersEnsure(s)
+		if !cosTenantIsUnmanned(s) {
+			// 新 IA「订单」：订单中心 tab 刷新列表+选中详情；阶段总览 tab 重拉旧看板。
+			if ost := cosOCGetState(); ost != nil && ost.tab == cosOCTabStage {
+				cosordersSt = nil
+				a.cosordersEnsure(s)
+			} else {
+				a.cosOrderCenterRefresh(s, cosOCGetState())
+			}
+		} else {
+			cosordersSt = nil // 同旧刷新按钮：作废重拉（含同租户出错标记）
+			a.cosordersEnsure(s)
+		}
 	case cosSecBrief:
 		// 新 IA「总览」：除 cosRefreshMain 直拉的今日运营外，按当前 tab 刷新订单监控/今日工作。
 		// 无人车租户保持旧今日运营页，不套 tab。
@@ -1277,7 +1296,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 				cosFollowGet().tenant = ""
 				a.cosFollowEnsure(s)
 			default:
-				a.cosboardFetch(s)
+				// 新 IA「全部任务 · 任务」是新任务中心，顶栏刷新要刷它，而不是隐藏旧看板。
+				a.cosTasksFetch(s)
 			}
 		}
 	}
@@ -1360,6 +1380,8 @@ func cosIsEmptyUnmannedDemo(id, name string) bool {
 
 func (a *App) cosSetTenant(s *cosPanel, next cosTenant) {
 	a.cosMutateState(s, func() {
+		cosAskReset() // 换租户清空 COS 助手对话/在途回答（跨租户隔离）
+		cosAIReset()
 		for i, t := range s.tenants {
 			if t.ID == next.ID {
 				s.tenantIdx = i
@@ -2531,6 +2553,8 @@ func cosClearSections(s *cosPanel) {
 	cosmembersSt = nil
 	cosapprovalcenterSt = nil
 	cosCoachReset()
+	cosAskReset()
+	cosAIReset()
 	cosvehiclesSt = nil
 	cosreconcileSt = nil
 	cosplanSt = nil
