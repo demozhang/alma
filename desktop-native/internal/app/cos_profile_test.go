@@ -242,8 +242,8 @@ func TestCosRoleHomeHookWired(t *testing.T) {
 		t.Fatalf("read cos_sections.go: %v", err)
 	}
 	src := string(b)
-	if !strings.Contains(src, "case cosSecWorkbench:\n\t\t\t\t\t\ta.cosRoleHomeContent(c, s, p)") {
-		t.Fatal("cosMainShell 的 cosSecWorkbench 分支未走 cosRoleHomeContent")
+	if !strings.Contains(src, "case cosSecWorkbench:\n\t\t\t\t\t\ta.cosWorkbenchHomeContent(c, s, p)") {
+		t.Fatal("cosMainShell 的 cosSecWorkbench 分支未走 cosWorkbenchHomeContent（租户分流入口）")
 	}
 	if strings.Contains(src, "case cosSecWorkbench:\n\t\t\t\t\t\ta.cosWorkbenchContent(c, s, p)") {
 		t.Fatal("cosMainShell 仍直接调 cosWorkbenchContent（岗位分流被绕过）")
@@ -255,5 +255,15 @@ func TestCosRoleHomeHookWired(t *testing.T) {
 	rsrc := string(rb)
 	if !strings.Contains(rsrc, "func (a *App) cosRoleHomeContent(") || !strings.Contains(rsrc, "func (a *App) cosMyWorkHomeContent(") {
 		t.Fatal("cos_role_home.go 缺 cosRoleHomeContent / cosMyWorkHomeContent")
+	}
+
+	// 租户分发函数必须对盛包回落到 cosRoleHomeContent（岗位首页接得进来）。
+	tb, err := os.ReadFile("cos_workbench_tenant_align.go")
+	if err != nil {
+		t.Fatalf("read cos_workbench_tenant_align.go: %v", err)
+	}
+	tsrc := string(tb)
+	if !strings.Contains(tsrc, "func (a *App) cosWorkbenchHomeContent(") || !strings.Contains(tsrc, "a.cosRoleHomeContent(c, s, p)") {
+		t.Fatal("cosWorkbenchHomeContent 未对盛包回落到 cosRoleHomeContent")
 	}
 }

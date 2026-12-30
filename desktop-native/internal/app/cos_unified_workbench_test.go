@@ -327,7 +327,7 @@ func TestCosUnifiedWorkbenchUVDNavUsesRealFunctions(t *testing.T) {
 	panel := &cosPanel{client: c, prefix: "uvd-", section: cosSecBrief}
 	cosMainSt = panel
 	for _, sec := range []string{
-		cosSecWorkbench, cosSecBrief, cosSecOpsAlerts, cosSecNotify, cosSecOrders,
+		cosSecWorkbench, cosSecBrief, cosSecOpsAlerts, cosSecNotify,
 		cosSecReconcile, cosSecVehicles, cosSecPlan, cosSecBilling, cosSecVehicleOps,
 		cosSecWorkLedger, cosSecWorkspaceFiles,
 	} {
@@ -335,6 +335,11 @@ func TestCosUnifiedWorkbenchUVDNavUsesRealFunctions(t *testing.T) {
 		if !cosWorkbenchSidebarActive() {
 			t.Errorf("无人车 section %q 应保留统一侧栏", sec)
 		}
+	}
+	// 盛包专属的订单中心 / 设置页：无人车不进入统一侧栏（订单中心是 shengbao-waylink 数据源）。
+	cosMainSt.section = cosSecOrders
+	if cosWorkbenchSidebarActive() {
+		t.Fatal("无人车订单中心不应由无人车统一侧栏接管（订单是盛包数据源）")
 	}
 	cosMainSt.section = cosSecSettings
 	if cosWorkbenchSidebarActive() {
@@ -351,16 +356,194 @@ func TestCosUnifiedWorkbenchUVDNavUsesRealFunctions(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"无人车运营", "今日运营 · 任务与车辆", "报警 / 待卸确认", "订单 / 任务",
+		"无人车运营", "工作台", "今日运营 · 任务与车辆", "报警 / 待卸确认", "通知",
 		"财务对账", "车辆", "排布", "计费", "线路车效", "工作账本", "工作区文件",
+		"不显示假的 0",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("无人车侧栏缺真实功能 %q\n%s", want, texts)
 		}
 	}
-	for _, bad := range []string{"运营经理", "供应经理", "财务经理", "自动调度", "需要你 0", "流程看板", "客户", "库存", "分析"} {
+	for _, bad := range []string{"运营经理", "供应经理", "财务经理", "自动调度", "需要你 0", "流程看板", "客户", "库存", "分析", "订单 / 任务"} {
 		if strings.Contains(texts, bad) {
 			t.Errorf("无人车侧栏不应出现盛包专属/假零入口 %q\n%s", bad, texts)
+		}
+	}
+}
+
+// ② 无人车深链/⌘K 误入「岗位 Agent」收件箱：不拉盛包 work-inbox、不渲染 0/0 岗位，给明确说明。
+func TestCosUnifiedWorkbenchContentUnmannedNoWorkInbox(t *testing.T) {
+	oldWI := cosWISt
+	t.Cleanup(func() { cosWISt = oldWI })
+	// 即使预先塞了盛包 work-inbox 数据，无人车也绝不渲染它。
+	cosWISt = &cosWorkInboxState{tenant: "TEN-UVD", data: cosWBTestData(3), role: "运营经理", busy: map[string]bool{}, actErr: map[string]string{}}
+	c := &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "owner", userID: "USR-UVD"}
+	panel := &cosPanel{client: c, prefix: "uvd-"}
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(800).Height(600).Children(func() {
+			a.cosUnifiedWorkbenchContent(ctx, panel, themeLightForTest())
+		})
+	}, 820, 620)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "不使用盛包「岗位 Agent」收件箱") {
+		t.Errorf("无人车误入工作台应给明确说明\n%s", texts)
+	}
+	for _, bad := range []string{"运营经理", "需要你", "自动调度", "10720 申请改期到 12-31"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("无人车工作台不应渲染盛包岗位 Agent %q\n%s", bad, texts)
+		}
+	}
+}
+
+// ③ 无人车 owner 工作台角标 = 真实待审批数（不是假的 0）：2 张待批 → 2。
+func TestCosUVDWorkbenchBadgeUsesRealApprovals(t *testing.T) {
+	s := &cosPanel{
+		authed: true,
+		client: &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "owner", userID: "USR-UVD"},
+		approvals: []cosApproval{
+			{ID: "AP-1", Status: "pending"},
+			{ID: "AP-2", Status: "pending"},
+		},
+	}
+	if got := cosWorkbenchBadgeTotal(s); got != 2 {
+		t.Fatalf("无人车 owner 工作台角标 = %d，want 2（待审批 2 条，来自真实审批）", got)
+	}
+	// viewer 只看不批：可批数为 0，但也不编数。
+	v := &cosPanel{
+		authed: true,
+		client: &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "viewer", userID: "USR-V"},
+		approvals: []cosApproval{
+			{ID: "AP-1", Status: "pending"},
+		},
+	}
+	if got := cosWorkbenchBadgeTotal(v); got != 0 {
+		t.Fatalf("viewer 工作台角标 = %d，want 0（不在审批分工，不冒充待办）", got)
+	}
+}
+
+// ④ 切租户清空工作台状态，不串租户数据。
+func TestCosWBSyncTenantResetsOnSwitch(t *testing.T) {
+	oldWB := cosWBSt
+	t.Cleanup(func() { cosWBSt = oldWB })
+	cosWBSt = &cosWBState{
+		tenant: "TEN-A", roleTenant: "TEN-A", rolePinned: true, selectedID: "card:1",
+		chat: map[string][]cosWorkChatMsg{"运营经理": {{Role: "user", Text: "R10 还有多少没确认？"}}},
+	}
+	c := &cosClient{tenant: "TEN-B", tenantName: "盛包"}
+	panel := &cosPanel{client: c}
+	a := &App{}
+	if got := a.cosWBSyncTenant(panel); got != "TEN-B" {
+		t.Fatalf("sync tenant = %q，want TEN-B", got)
+	}
+	wb := cosWBGet()
+	if wb.tenant != "TEN-B" || wb.rolePinned || wb.selectedID != "" || len(wb.chat) != 0 || wb.input != "" {
+		t.Fatalf("切租户后工作台状态未清（残留跨租户数据）：%+v", wb)
+	}
+}
+
+// 无人车「工作台」(cosSecWorkbench) 渲染真实今日运营（任务与车辆），绝不渲染盛包订单任务闭环台。
+func TestCosWorkbenchHomeContentUnmannedUsesBrief(t *testing.T) {
+	oldUnmanned, oldOps := cosUnmannedSt, cosOpsAlertsSt
+	t.Cleanup(func() { cosUnmannedSt, cosOpsAlertsSt = oldUnmanned, oldOps })
+	cosUnmannedSt = &cosUnmannedState{
+		tenant: "TEN-UVD",
+		tasks: &cosPlatformTasks{
+			Day:    "2026-12-30",
+			Total:  463,
+			Counts: map[string]int{"enroute": 1, "completed": 227, "cancelled": 181, "planned": 6},
+			Items:  []cosPlatformTask{{TaskNo: "T-1", Status: "enroute", Origin: "A", Dest: "B", PlateNo: "鲁B30054T", PlannedDepartAt: "2026-12-30T09:00:00"}},
+			Source: "platform",
+		},
+		veh: &cosVehicleSummary{Total: 98, Counts: map[string]int{"online": 1, "charging": 20, "offline": 29}, LowBattery: 13, Maintenance: 2},
+		screen: &cosScreenBrief{
+			Title: "值班解释",
+			Lines: []cosScreenBriefLine{{Tone: "warn", Text: "待你拍板的审批 2 条、未结任务 3 条"}},
+		},
+	}
+	cosOpsAlertsSt = &cosOpsAlertsState{tenant: "TEN-UVD", data: &cosOpsAlerts{}, at: time.Now()}
+	c := &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "owner", userID: "USR-UVD"}
+	panel := &cosPanel{client: c, prefix: "uvd-", section: cosSecWorkbench}
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(900).Height(1000).Children(func() {
+			a.cosWorkbenchHomeContent(ctx, panel, themeLightForTest())
+		})
+	}, 920, 1020)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"今日运营 · 任务与车辆", "463", "98", "13", "进行中与待发任务",
+		"待你拍板的审批 2 条、未结任务 3 条", "排车 / 派车 / 换车 / 装卸确认",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("无人车工作台缺真实今日运营内容 %q\n%s", want, texts)
+		}
+	}
+	for _, bad := range []string{"订单任务", "流程看板", "岗位 Agent", "需要你 0", "当前租户没有该数据源"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("无人车工作台不应出现盛包文案 %q\n%s", bad, texts)
+		}
+	}
+}
+
+// 盛包「工作台」仍渲染岗位首页（订单任务闭环台），不被无人车分支接管。
+func TestCosWorkbenchHomeContentShengbaoUsesRoleHome(t *testing.T) {
+	oldUnmanned, oldOps, oldRH := cosUnmannedSt, cosOpsAlertsSt, cosRoleHomeSt
+	t.Cleanup(func() { cosUnmannedSt, cosOpsAlertsSt, cosRoleHomeSt = oldUnmanned, oldOps, oldRH })
+	cosUnmannedSt = nil // 盛包不应触到无人车数据
+	cosOpsAlertsSt = &cosOpsAlertsState{}
+	cosRoleHomeSt = nil // 走默认 owner「订单任务」tab
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(404)
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-SB", tenantName: "盛包", role: "owner", userID: "USR-OWNER"}
+	panel := &cosPanel{client: c, prefix: "sb-", section: cosSecWorkbench}
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(900).Height(1000).Children(func() {
+			a.cosWorkbenchHomeContent(ctx, panel, themeLightForTest())
+		})
+	}, 920, 1020)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "今日运营 · 任务与车辆") {
+		t.Errorf("盛包工作台不应渲染无人车今日运营\n%s", texts)
+	}
+	if !strings.Contains(texts, "订单任务") {
+		t.Errorf("盛包工作台应渲染岗位首页（订单任务 tab）\n%s", texts)
+	}
+}
+
+// ⑥ 无人车统一侧栏入口只映射真实分区，不含盛包专属分区；且不重复。
+func TestCosUVDNavItemsAvoidShengbaoSections(t *testing.T) {
+	shengbao := map[string]bool{
+		cosSecOrders: true, cosSecCustomers: true, cosSecInventory: true,
+		cosSecAnalysis: true, cosSecKPI: true, cosSecAlerts: true, cosSecBoard: true,
+		cosSecRules: true, cosSecOrderMonitor: true, cosSecFollow: true,
+	}
+	seen := map[string]bool{}
+	if len(cosUVDNavItems) == 0 {
+		t.Fatal("无人车统一侧栏不应为空")
+	}
+	for _, it := range cosUVDNavItems {
+		if shengbao[it.sec] {
+			t.Errorf("无人车统一侧栏不应含盛包专属分区 %q", it.sec)
+		}
+		if it.label == "" {
+			t.Errorf("无人车统一侧栏分区 %q 缺显示名", it.sec)
+		}
+		if seen[it.sec] {
+			t.Errorf("无人车统一侧栏重复分区 %q", it.sec)
+		}
+		seen[it.sec] = true
+	}
+	// 关键真实分区必须都在（今日运营/报警/财务对账/车辆）。
+	for _, sec := range []string{cosSecBrief, cosSecOpsAlerts, cosSecReconcile, cosSecVehicles} {
+		if !seen[sec] {
+			t.Errorf("无人车统一侧栏缺真实分区 %q", sec)
 		}
 	}
 }

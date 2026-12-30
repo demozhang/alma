@@ -529,6 +529,15 @@ func (a *App) cosUnifiedWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Pa
 	if s == nil || s.client == nil {
 		return
 	}
+	// 无人车租户没有盛包「岗位 Agent」收件箱（work-inbox 是盛包专属岗位体系）；侧栏已切
+	// 真实功能列（cosWorkbenchSidebarActive 对无人车返回 false / cosUVD…）。此分区只可能被
+	// 深链/命令面板误入，给一行说明即可——不拉盛包 work-inbox、不渲染一排「需要你 0」。
+	if cosTenantIsUnmanned(s) {
+		ui.Column(c).Padding(12).Children(func() {
+			cosEmptyLine(c, p, "当前租户（无人车）不使用盛包「岗位 Agent」收件箱；请从左侧「今日运营 / 报警 / 通知 / 财务对账 / 车辆」进入真实功能。")
+		})
+		return
+	}
 	a.cosWBSyncTenant(s)
 	a.cosWIEnsure(s)
 	wi := cosWIGet()

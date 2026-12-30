@@ -19,13 +19,14 @@ type cosUVDNavItem struct {
 	label string
 }
 
-// 无人车真实功能（顺序=界面顺序）；只列统一壳内应保留的，不含盛包的流程看板/客户/库存/分析等。
+// 无人车真实功能（顺序=界面顺序）；只列统一壳内应保留的，不含盛包的流程看板/客户/库存/分析/订单中心等。
+// 注意：cosSecOrders（订单中心）是盛包 shengbao-waylink 数据源，无人车 404，不列——
+// 无人车的「任务跟踪」就在「今日运营 · 任务与车辆」里（platform/tasks）。
 var cosUVDNavItems = []cosUVDNavItem{
-	{cosSecWorkbench, "我的工作"},
+	{cosSecWorkbench, "工作台"},
 	{cosSecBrief, "今日运营 · 任务与车辆"},
 	{cosSecOpsAlerts, "报警 / 待卸确认"},
 	{cosSecNotify, "通知"},
-	{cosSecOrders, "订单 / 任务"},
 	{cosSecReconcile, "财务对账"},
 	{cosSecVehicles, "车辆"},
 	{cosSecPlan, "排布"},
@@ -42,6 +43,18 @@ func cosUVDWorkbenchSidebarActive(sec string) bool {
 		}
 	}
 	return false
+}
+
+// cosWorkbenchHomeContent 「工作台」(cosSecWorkbench) 分区内容分发（cosMainShell 调用）：
+// 无人车 → 无人车版今日运营（真实任务/车辆/值班解释，复用 cosUnmannedBriefContent，不拉盛包
+// work-inbox / 订单任务闭环台 / 流程看板）；盛包 → 岗位首页 cosRoleHomeContent（原样不动）。
+// 单独成函数便于守卫测试与 cosMainShell 共用同一分发口径。
+func (a *App) cosWorkbenchHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if cosTenantIsUnmanned(s) {
+		a.cosUnmannedBriefContent(c, s, p)
+		return
+	}
+	a.cosRoleHomeContent(c, s, p)
 }
 
 // cosUVDWorkbenchSidebarNav 无人车租户的统一侧栏：只列真实功能；不渲染盛包岗位 Agent 的 0/0。

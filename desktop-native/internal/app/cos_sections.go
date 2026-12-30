@@ -466,8 +466,9 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						} else {
 							a.cosIATasksContent(c, s, p)
 						}
+					// 无人车「工作台」= 今日运营（真实任务与车辆）；盛包=岗位首页（cosRoleHomeContent）。
 					case cosSecWorkbench:
-						a.cosRoleHomeContent(c, s, p)
+						a.cosWorkbenchHomeContent(c, s, p)
 					default:
 						// 默认=工作台（运营视角 IA：运营 80% 时间在这）；审批双栏从
 						// 工作台「详情」进入（2'6 闭环照旧可达）。
@@ -1188,8 +1189,13 @@ func (a *App) cosRefreshMain(s *cosPanel) {
 func (a *App) cosRefreshSectionData(s *cosPanel) {
 	switch s.section {
 	case cosSecWorkbench:
-		// 新 IA 我的工作：重拉三栏数据（不丢详情/本页记忆）。
-		a.cosRoleHomeRefresh(s)
+		if cosTenantIsUnmanned(s) {
+			// 无人车工作台 = 今日运营：刷新重拉平台任务/车辆/值班解释。
+			a.cosUnmannedReload(s)
+		} else {
+			// 新 IA 我的工作：重拉三栏数据（不丢详情/本页记忆）。
+			a.cosRoleHomeRefresh(s)
+		}
 	case cosSecAI:
 		// 小诺 AI 助手目录：作废缓存重新拉（对话保留）。
 		if st := cosAIGet(); st != nil {
