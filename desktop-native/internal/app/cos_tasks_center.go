@@ -120,6 +120,7 @@ type cosTasksCenterState struct {
 	moreErr    string
 	moreDone   bool
 	fetchedSig string
+	fetchedAt  time.Time
 
 	q         string // 搜索（服务端 q + 本地兜底）
 	rule      string // 规则筛选（与流程看板 cosboardSt.rule 深链同步）
@@ -271,6 +272,7 @@ func (a *App) cosTasksFetch(s *cosPanel) {
 			}
 			st.tenant = cur
 			st.fetchedSig = sig
+			st.fetchedAt = time.Now()
 			if err != nil {
 				st.err, st.data = err.Error(), nil
 				st.loaded, st.nextOff = 0, 0
@@ -1023,6 +1025,17 @@ func (a *App) cosTasksCenterContent(c *ui.Context, s *cosPanel, p *theme.Palette
 		if cosTasksNeedsFetch(st, cur) {
 			a.cosTasksFetch(s)
 		}
+		// 列表态每 60s 自动重拉一次：后台巡检/值班 Agent 可能已自动建/关流程，
+		// 不能让页面一直停在旧快照；详情态不自动刷，避免冲掉正在填写的推进/催办内容。
+		if strings.TrimSpace(st.openID) == "" && st.data != nil && !st.fetching && !st.loading &&
+			st.fetchedSig == cosTasksSig(st) && !st.fetchedAt.IsZero() {
+			const cosTasksAutoRefresh = 60 * time.Second
+			if age := time.Since(st.fetchedAt); age >= cosTasksAutoRefresh {
+				a.cosTasksFetch(s)
+			} else {
+				c.After(cosTasksAutoRefresh - age)
+			}
+		}
 		if st.err != "" {
 			a.cosTasksError(c, s, p, st)
 			return
@@ -1095,7 +1108,7 @@ func (a *App) cosTasksFilterBar(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				}
 			})
 		})
-		cosLocalFilterNote(c, p, "口径：进行中 = 待你处理（可推进）+ Agent 跟进中（等回读）；已关闭 / 已替代按流程状态；闭单只认源端回读。规则/状态/搜索/我的走后端参数，前端再按角色与账号兜底。")
+		cosLocalFilterNote(c, p, "口径：Agent 已自动建流程/催办/回读；进行中 = 待你确认（人工步骤，Agent 不代批）+ Agent 跟进中（等回读）；已关闭 / 已替代按流程状态；闭单只认源端回读。规则/状态/搜索/我的走后端参数，前端再按角色与账号兜底。")
 	})
 }
 

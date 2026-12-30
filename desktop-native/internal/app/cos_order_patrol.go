@@ -3,7 +3,8 @@ package app
 // 订单巡检 Bot 前端（2026-12-31「要有 bot 巡检所有订单状态和处理问题的结果」）：
 // 数据来自后端 ops_order_patrol 的 EventLog 报告（GET /order-patrol），
 // 自动化组展示「订单巡检 Bot」行；点开报告弹窗看全部订单状态/规则命中/处理结果/异常样本；
-// 「立即巡检」走 POST /order-patrol/run（只生成 EventLog 报告，不改业务表）。
+// 「立即巡检」走 POST /order-patrol/run：后端先让自动调度/值班 Agent 处理能自动处理的，
+// 再写 EventLog 报告；订单/金额/库存仍只读，不自动批准 L2、不外发。
 
 import (
 	"encoding/json"
@@ -23,6 +24,7 @@ type cosOrderPatrolBot struct {
 	Role            string `json:"role"`
 	IntervalMinutes int    `json:"interval_minutes"`
 	ReadOnly        bool   `json:"read_only"`
+	AutoHandles     bool   `json:"auto_handles"`
 }
 
 type cosOrderPatrolOrders struct {
@@ -66,6 +68,42 @@ type cosOrderPatrolAgent struct {
 	LatestMetrics    map[string]any `json:"latest_metrics"`
 }
 
+type cosOrderPatrolAutoAutopilot struct {
+	Ran             bool   `json:"ran"`
+	Throttled       bool   `json:"throttled"`
+	Reason          string `json:"reason"`
+	LastRunAt       string `json:"last_run_at"`
+	Created         int    `json:"created"`
+	Closed          int    `json:"closed"`
+	SkippedExisting int    `json:"skipped_existing"`
+	SkippedCovered  int    `json:"skipped_covered"`
+	Candidates      int    `json:"candidates"`
+	Error           string `json:"error"`
+}
+
+type cosOrderPatrolAutoAgent struct {
+	Ran                bool     `json:"ran"`
+	AgentRunID         string   `json:"agent_run_id"`
+	Status             string   `json:"status"`
+	Reason             string   `json:"reason"`
+	Error              string   `json:"error"`
+	WorkflowCreated    int      `json:"workflow_created"`
+	WorkflowReopened   int      `json:"workflow_reopened"`
+	WorkflowAdvanced   int      `json:"workflow_advanced"`
+	WorkflowClosed     int      `json:"workflow_closed"`
+	WorkflowSuperseded int      `json:"workflow_superseded"`
+	ChasedToday        int      `json:"chased_today"`
+	NewlyChased        int      `json:"newly_chased"`
+	HandledSinceLast   int      `json:"handled_since_last_run"`
+	NextAction         string   `json:"next_action"`
+	Warnings           []string `json:"warnings"`
+}
+
+type cosOrderPatrolAutoActions struct {
+	Autopilot cosOrderPatrolAutoAutopilot `json:"autopilot"`
+	Agent     cosOrderPatrolAutoAgent     `json:"agent"`
+}
+
 type cosOrderPatrolAnomaly struct {
 	Key       string           `json:"key"`
 	Severity  string           `json:"severity"`
@@ -88,21 +126,22 @@ type cosOrderPatrolStale struct {
 }
 
 type cosOrderPatrolRun struct {
-	RunID       string                  `json:"run_id"`
-	Bot         cosOrderPatrolBot       `json:"bot"`
-	Status      string                  `json:"status"`
-	Trigger     string                  `json:"trigger"`
-	RequestedBy string                  `json:"requested_by"`
-	RanAt       string                  `json:"ran_at"`
-	DurationMs  int                     `json:"duration_ms"`
-	Orders      cosOrderPatrolOrders    `json:"orders"`
-	Rules       cosOrderPatrolRules     `json:"rules"`
-	Handling    cosOrderPatrolHandling  `json:"handling"`
-	Agent       cosOrderPatrolAgent     `json:"agent"`
-	Anomalies   []cosOrderPatrolAnomaly `json:"anomalies"`
-	Unhandled   cosOrderPatrolUnhandled `json:"unhandled"`
-	Stale       cosOrderPatrolStale     `json:"stale"`
-	Notes       []string                `json:"notes"`
+	RunID       string                     `json:"run_id"`
+	Bot         cosOrderPatrolBot          `json:"bot"`
+	Status      string                     `json:"status"`
+	Trigger     string                     `json:"trigger"`
+	RequestedBy string                     `json:"requested_by"`
+	RanAt       string                     `json:"ran_at"`
+	DurationMs  int                        `json:"duration_ms"`
+	Orders      cosOrderPatrolOrders       `json:"orders"`
+	Rules       cosOrderPatrolRules        `json:"rules"`
+	Handling    cosOrderPatrolHandling     `json:"handling"`
+	Agent       cosOrderPatrolAgent        `json:"agent"`
+	AutoActions *cosOrderPatrolAutoActions `json:"auto_actions"`
+	Anomalies   []cosOrderPatrolAnomaly    `json:"anomalies"`
+	Unhandled   cosOrderPatrolUnhandled    `json:"unhandled"`
+	Stale       cosOrderPatrolStale        `json:"stale"`
+	Notes       []string                   `json:"notes"`
 }
 
 type cosOrderPatrolHistory struct {
@@ -433,7 +472,11 @@ func (a *App) cosOrderPatrolPanel(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	panel.Children(func() {
 		ui.Row(c).FillWidth().Padding(10, 14, 8, 14).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, "订单巡检报告").FontSize(textSm).FontWeight(600).TextColor(cosWBOrangeInk(p)).Shrink(0)
-			ui.Text(c, "每 30 分钟 · 只读").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).
+			badge := "每 30 分钟 · 自动处理"
+			if st.patrol != nil && st.patrol.Report != nil && st.patrol.Report.Bot.ReadOnly {
+				badge = "每 30 分钟 · 只读"
+			}
+			ui.Text(c, badge).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).
 				Padding(1, 6).Radius(4).Border(1, p.Border).Background(p.Muted.Alpha(0.35))
 			ui.Box(c).Grow(1)
 			if st.patrolRunning {
@@ -468,7 +511,7 @@ func (a *App) cosOrderPatrolPanel(c *ui.Context, s *cosPanel, p *theme.Palette, 
 						cosLoadingLine(c, p)
 					} else {
 						ui.Text(c, "还没有巡检报告。").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
-						ui.Text(c, "每 30 分钟会自动巡检全部订单状态与处理结果；也可以点右上角「立即巡检」生成第一份报告。").
+						ui.Text(c, "每 30 分钟会自动巡检全部订单状态与处理结果，并先让自动调度/值班 Agent 处理能自动处理的项；也可以点右上角「立即巡检」生成第一份报告。").
 							FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 					}
 					return
@@ -531,7 +574,54 @@ func (a *App) cosOrderPatrolPanel(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				}
 				a.cosPatrolKV(c, p, "值班 Agent", agentLine)
 
-				a.cosPatrolSectionTitle(c, p, "异常与待处理", "只提示证据，不在这里改业务数据")
+				if rep.AutoActions != nil {
+					a.cosPatrolSectionTitle(c, p, "本次自动处理", "巡检后先让自动调度/值班 Agent 处理")
+					ap := rep.AutoActions.Autopilot
+					switch {
+					case ap.Error != "":
+						ui.Text(c, "自动调度失败："+cosChatStreamClip(ap.Error, 160)).FontSize(textXs).
+							TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+					case ap.Throttled:
+						ui.Text(c, "自动调度：10 分钟内已跑过，本轮节流（避免重复建单）").
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+					case ap.Ran:
+						ui.Text(c, fmt.Sprintf("自动调度：新建委托 %d · 核销过时自动委托 %d · 跳过已有 %d · 已有流程/卡接管 %d",
+							ap.Created, ap.Closed, ap.SkippedExisting, ap.SkippedCovered)).
+							FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+					default:
+						reason := ap.Reason
+						if reason == "" {
+							reason = "未运行"
+						}
+						ui.Text(c, "自动调度："+reason).FontSize(textXs).TextColor(p.MutedForeground).
+							Margin(2, 0, 0, 0).Wrap()
+					}
+					ag := rep.AutoActions.Agent
+					switch {
+					case ag.Error != "":
+						ui.Text(c, "值班 Agent 失败："+cosChatStreamClip(ag.Error, 160)).FontSize(textXs).
+							TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+					case ag.Ran:
+						ui.Text(c, fmt.Sprintf("值班 Agent：流程新建 %d / 推进 %d / 关闭 %d / 取代 %d · 今日催办 %d（本轮新增 %d）",
+							ag.WorkflowCreated, ag.WorkflowAdvanced, ag.WorkflowClosed, ag.WorkflowSuperseded,
+							ag.ChasedToday, ag.NewlyChased)).
+							FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+					default:
+						if ag.Reason == "watch_cycle_already_ran_agent" {
+							ui.Text(c, "值班 Agent：同一轮 watch 已运行，跳过重复执行").
+								FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+						} else {
+							reason := ag.Reason
+							if reason == "" {
+								reason = "未运行"
+							}
+							ui.Text(c, "值班 Agent："+reason).FontSize(textXs).TextColor(p.MutedForeground).
+								Margin(2, 0, 0, 0).Wrap()
+						}
+					}
+				}
+
+				a.cosPatrolSectionTitle(c, p, "异常与待处理", "能自动处理的已先处理；这里只列剩余项与证据")
 				if len(rep.Anomalies) == 0 {
 					ui.Text(c, "本轮未发现需提示的异常。").FontSize(textXs).TextColor(p.MutedForeground).
 						Margin(3, 0, 0, 0)

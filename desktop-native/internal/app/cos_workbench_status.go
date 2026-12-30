@@ -157,7 +157,8 @@ func (a *App) cosWBExecEnsure(s *cosPanel) {
 	}()
 }
 
-// cosWBExecRunPatrol 点「立即巡检」：POST 只生成 EventLog 报告；结果回填右栏并自动打开报告。
+// cosWBExecRunPatrol 点「立即巡检」：后端巡检后先自动处理（自动调度/值班 Agent）再出报告；
+// 结果回填右栏并自动打开报告，同时刷新收件箱与自动调度状态。
 func (a *App) cosWBExecRunPatrol(s *cosPanel) {
 	if s == nil || s.client == nil || s.client.hc == nil {
 		return
@@ -213,6 +214,17 @@ func (a *App) cosWBExecRunPatrol(s *cosPanel) {
 			st.patrolDone = true
 			st.patrolErr = ""
 			st.patrolRunErr = ""
+			// 巡检触发的自动处理可能新建/关闭委托或流程：刷新自动调度状态与收件箱，
+			// 让右栏列表/计数下一帧反映真实结果（不依赖手工刷新）。
+			ex := cosWBExecGet()
+			if ex.tenant == cur {
+				ex.apDone = false
+			}
+			a.cosWIFetch(s)
+			// 全部任务列表也刷新：巡检可能自动建/关流程或委托，不能等用户手点刷新。
+			if cosTasksSt != nil && cosTasksSt.data != nil {
+				a.cosTasksFetch(s)
+			}
 		})
 	}()
 }
