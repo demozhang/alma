@@ -110,12 +110,25 @@ func cosIAOnSectionEnter(sec string) {
 		// 深链 cosboardOpenRule / 财务日报「看 R2 任务」仍设 cosboardSt.rule；任务中心
 		// 是默认页签，进入分区时把规则过滤带过去（旧看板页签仍保留同一规则过滤）。
 		cosTasksAdoptBoardRule()
+		// 重新进入「全部任务」时收起各页签可能残留的详情态，保证深链/入口每次都先到列表。
+		cosIATasksClearDetails()
 	case cosSecBrief:
 		st.overviewTab = "brief"
 	case cosSecAnalysis:
 		st.analysisTab = "kpi"
 	case cosSecWorkspaceFiles:
 		st.docsTab = "files"
+	}
+}
+
+// cosIATasksClearDetails 收起「全部任务」各页签的详情态。
+// 各页签在 init 时把「当前详情态/返回」注册进 cosIATasksDetailProviders；
+// 重新进入分区时逐个询问，仍在详情的就调用其 back（与点「← 全部任务」等价）。
+func cosIATasksClearDetails() {
+	for _, fn := range cosIATasksDetailProviders {
+		if d, ok := fn(); ok && d.back != nil {
+			d.back()
+		}
 	}
 }
 
