@@ -83,7 +83,16 @@ func cosWorkbenchSidebarActive() bool {
 	if cosConsoleMode(cosMainSt) {
 		return false
 	}
-	return cosMainSt.section == cosSecInbox
+	if cosMainSt.section == cosSecInbox {
+		return true
+	}
+	// 六个领域视图也留在统一工作台壳内：左侧仍是岗位 Agent + 全部功能，
+	// 不再一跳去看板/订单就切回旧「分区导航」。设置等工具页仍走原壳。
+	switch cosMainSt.section {
+	case cosSecBrief, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecAnalysis, cosSecWorkspaceFiles:
+		return true
+	}
+	return false
 }
 
 func (a *App) cosWBSyncTenant(s *cosPanel) string {
@@ -290,6 +299,9 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 				V: btnGhost, Sm: true, Label: fmt.Sprintf("全部岗位（%d）", wi.data.Counts.Todo),
 			}).FillWidth().Shrink(0).Clicked() {
 				cosWBSelectRole(s, "")
+				if s.section != cosSecInbox {
+					a.cosEnterSection(s, cosSecInbox)
+				}
 			}
 			ui.Box(c).Height(1).FillWidth().Background(p.Border.Alpha(0.6)).Margin(9, 0, 7, 0)
 			ui.Row(c).FillWidth().Padding(2, 6, 4, 6).Children(func() {
@@ -348,6 +360,9 @@ func (a *App) cosWorkbenchAgentRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 	})
 	if b.Clicked() {
 		cosWBSelectRole(s, r.Key)
+		if s.section != cosSecInbox {
+			a.cosEnterSection(s, cosSecInbox)
+		}
 	}
 }
 

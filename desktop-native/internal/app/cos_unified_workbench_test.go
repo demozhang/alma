@@ -240,3 +240,18 @@ func TestCosUnifiedWorkbenchSidebarNav(t *testing.T) {
 		}
 	}
 }
+
+func TestCosUnifiedWorkbenchSidebarStaysOnSixViews(t *testing.T) {
+	oldMain := cosMainSt
+	t.Cleanup(func() { cosMainSt = oldMain })
+	for _, sec := range []string{cosSecInbox, cosSecBrief, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecAnalysis, cosSecWorkspaceFiles} {
+		cosMainSt = &cosPanel{section: sec, client: &cosClient{tenant: "TEN-WI"}}
+		if !cosWorkbenchSidebarActive() {
+			t.Errorf("section %q 应保留统一工作台侧栏（不再切回旧分区导航）", sec)
+		}
+	}
+	cosMainSt = &cosPanel{section: cosSecSettings, client: &cosClient{tenant: "TEN-WI"}}
+	if cosWorkbenchSidebarActive() {
+		t.Fatal("设置页仍应走原壳侧栏")
+	}
+}
