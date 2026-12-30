@@ -519,30 +519,45 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		state = "收起"
 	}
 	label := fmt.Sprintf("已查台账 · %d 个工具 · %s", len(entries), state)
-	if mgBtn(c.Key(s.key("wb-tools-"+msgKey)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() {
-		cosWBSetToolOpen(wb, msgKey, !open)
-	}
+	// Orca 更新行：左对齐紧凑一行（不再居中当按钮）；展开后每个工具一行摘要，不铺大段原始 JSON。
+	ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(4).Margin(3, 0, 0, 0).Children(func() {
+		if mgBtn(c.Key(s.key("wb-tools-"+msgKey)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() {
+			cosWBSetToolOpen(wb, msgKey, !open)
+		}
+		chev := "›"
+		if open {
+			chev = "⌄"
+		}
+		ui.Text(c, chev).FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
+	})
 	if !open {
 		return
 	}
-	ui.Column(c).FillWidth().Shrink(0).Margin(3, 0, 3, 0).Padding(6, 8).Radius(6).
-		Background(p.Muted.Alpha(0.35)).Children(func() {
+	ui.Column(c).FillWidth().Shrink(0).Margin(2, 10, 3, 0).Padding(5, 8).Radius(6).
+		Background(p.Muted.Alpha(0.3)).Children(func() {
 		for _, e := range entries {
 			head := e.Tool
 			if e.Chars > 0 {
 				head += fmt.Sprintf(" · %d 字符", e.Chars)
 			}
-			ui.Text(c, head).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+			ui.Text(c, head).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 			if len(e.Args) > 0 {
-				pretty := cosWBJSONPretty(e.Args, 500)
-				for _, line := range strings.Split(pretty, "\n") {
-					ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
-				}
+				ui.Text(c, cosWBCompactJSON(e.Args, 240)).FontSize(textXs).TextColor(p.MutedForeground).
+					MaxLines(1).Ellipsis("…")
 			} else {
-				ui.Text(c, "（无参数）").FontSize(textXs).TextColor(p.MutedForeground)
+				ui.Text(c, "(无参数)").FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
 			}
 		}
 	})
+}
+
+// cosWBCompactJSON 工具参数的单行紧凑摘要（键排序由 encoding/json 保证；过长截断，不编造）。
+func cosWBCompactJSON(v any, maxRunes int) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return cosChatStreamClip(fmt.Sprintf("%v", v), maxRunes)
+	}
+	return cosChatStreamClip(string(b), maxRunes)
 }
 
 func cosWBJSONPretty(v any, maxRunes int) string {
