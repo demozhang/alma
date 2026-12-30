@@ -51,7 +51,7 @@ type cosIAState struct {
 	tenant      string
 	tasksTab    string // tasks | rules | follow
 	overviewTab string // brief | monitor | today
-	analysisTab string // kpi | work-ledger | learning | decision | proprietary
+	analysisTab string // kpi | role-goals | work-ledger | learning | decision | proprietary
 	docsTab     string // files | rules
 	rulesOpen   map[string]bool
 }
@@ -338,8 +338,8 @@ func (a *App) cosIAAnalysisContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 	cosIAPageHead(c, p, "分析",
 		"运营 KPI、工作账本、学习闭环、决策账、专有智能账统一归入分析；KPI 页可跳「全部任务 · 按规则」查看。")
 	cosIATabBar(c, s, p, "ia-analysis", st.analysisTab, []cosIATab{
-		{"kpi", "运营 KPI"}, {"work-ledger", "工作账本"}, {"learning", "学习闭环"},
-		{"decision", "决策账"}, {"proprietary", "专有智能账"},
+		{"kpi", "运营 KPI"}, {"role-goals", "岗位目标"}, {"work-ledger", "工作账本"},
+		{"learning", "学习闭环"}, {"decision", "决策账"}, {"proprietary", "专有智能账"},
 	}, func(id string) { st.analysisTab = id })
 	if st.analysisTab == "kpi" {
 		ui.Row(c).FillWidth().Shrink(0).Padding(0, 14, 6, 14).AlignItems(ui.Center).Gap(6).Children(func() {
@@ -356,6 +356,8 @@ func (a *App) cosIAAnalysisContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 		})
 	}
 	switch st.analysisTab {
+	case "role-goals":
+		a.cosRoleGoalsContent(c, s, p)
 	case "work-ledger":
 		a.cosWLContent(c, s, p)
 	case "learning":
