@@ -253,6 +253,22 @@ func cosWBQuoteFirstLine(text string) string {
 	return ""
 }
 
+// cosWBQuoteExcerpt 引用条/气泡来源行用的摘要：跳过值班机器人的 emoji 标题行
+// （「🤖 履约值班 Agent · 待办催办 · 日期」），避免「通知 · 发送人 · 发送人」重复。
+func cosWBQuoteExcerpt(q *cosWBChatQuote) string {
+	if q == nil {
+		return ""
+	}
+	for _, line := range strings.Split(strings.TrimSpace(q.Text), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "🤖") || strings.HasPrefix(line, "📌") {
+			continue
+		}
+		return line
+	}
+	return cosWBQuoteFirstLine(q.Text)
+}
+
 // cosWBChatQuoteFromMention 把一条真实通知压成可带进聊天的最小上下文。
 // 只存节选（1000 字），不把整篇催办复制进线程文件；完整原文仍在通知列表。
 func cosWBChatQuoteFromMention(it cosMention) *cosWBChatQuote {
@@ -334,7 +350,7 @@ func (a *App) cosWBComposerQuoteStrip(c *ui.Context, s *cosPanel, p *theme.Palet
 		Padding(5, 7).Radius(8).Background(p.Muted.Alpha(0.7)).Children(func() {
 		ui.Icon(c, luMessageSquare).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
 		ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-		if first := cosWBQuoteFirstLine(q.Text); first != "" {
+		if first := cosWBQuoteExcerpt(q); first != "" {
 			ui.Text(c, "· "+cosChatStreamClip(first, 48)).FontSize(textXs).TextColor(p.MutedForeground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…").Tooltip(q.Text)
 		} else {
@@ -358,7 +374,7 @@ func (a *App) cosWBUserQuoteChip(c *ui.Context, p *theme.Palette, q *cosWBChatQu
 	if q.Sender != "" {
 		label += " · " + q.Sender
 	}
-	if first := cosWBQuoteFirstLine(q.Text); first != "" {
+	if first := cosWBQuoteExcerpt(q); first != "" {
 		label += " · " + cosChatStreamClip(first, 48)
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(0, 0, 4, 0).Children(func() {

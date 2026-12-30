@@ -81,6 +81,9 @@ func TestCosWBNotifyQuoteComposerAndQuestion(t *testing.T) {
 	if q == nil {
 		t.Fatal("真实通知应能生成引用上下文")
 	}
+	if got := cosWBQuoteExcerpt(q); got != "需要你处理：" {
+		t.Fatalf("引用摘要应跳过值班标题行，got %q", got)
+	}
 	wb.notice = q
 	a := &App{}
 	tt := ui.NewTester(func(c *ui.Context) {
