@@ -423,7 +423,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 	}
 	card.Children(func() {
 		ui.Box(c).Height(39).Shrink(0).DragWindow()
-		inWorkspace := a.cvRoute() == cosRoute
+		inWorkspace := cosSidebarRouteActive(a)
 		if !collapsed {
 			a.cosScopeSwitch(c, p)
 			if inWorkspace {

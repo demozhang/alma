@@ -1112,7 +1112,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	dropOver := !collapsed && a.w8ProjFolderDrop(card) // w8_dnd.go: folders dropped add projects
 	card.Children(func() {
 		ui.Box(c).Height(sbProjStrip).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(divider).DragWindow()
-		inWorkspace := a.cvRoute() == cosRoute
+		inWorkspace := cosSidebarRouteActive(a)
 		if !collapsed {
 			a.cosScopeSwitch(c, p)
 			if inWorkspace {
