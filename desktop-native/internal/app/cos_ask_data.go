@@ -268,6 +268,7 @@ func (a *App) cosAskDataDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette)
 		if sk, _ := a.settingAt("keybindings.sendMessage").(string); sk != "" {
 			submitKey = sk
 		}
+		a.cosVoiceStatusLine(c, p, cosVoiceTargetAskDrawer)
 		ui.Row(c).FillWidth().Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).
 			Padding(8, 12, 10, 12).AlignItems(ui.Center).Children(func() {
 			ta := ui.TextInput(c.Key(s.key("cos-ask-data-in")), &st.input)
@@ -290,6 +291,7 @@ func (a *App) cosAskDataDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette)
 				}
 				return true
 			})
+			a.cosVoiceMicButton(c, s, p, cosVoiceTargetAskDrawer, 28)
 			ui.Button(c.Key(s.key("cos-ask-data-send")), "发送").Shrink(0).Margin(6, 0, 0, 0).OnClick(func() {
 				if text := strings.TrimSpace(st.input); text != "" && !st.busy {
 					a.cosDataAskSubmit(s, section, text)

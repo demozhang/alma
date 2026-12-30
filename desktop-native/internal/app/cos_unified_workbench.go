@@ -306,6 +306,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 	}
 	wb := cosWBGet()
 	if wb.tenant != cur {
+		cosVoiceCancel() // 切租户先停掉录音并释放麦克风
 		cosTreatClose()
 		cosWBExecInvalidate()
 		// 切租户前先把旧租户线程按旧身份存盘（此时 client 可能已是新租户，不能按新身份写旧消息）。
@@ -1038,6 +1039,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						ta.Focus()
 						wb.focusComposer = false
 					}
+					a.cosVoiceStatusLine(c, p, cosVoiceTargetWB)
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(2, 0, 0, 0).Children(func() {
 						attachDisabled := wb.busy || len(wb.images) >= cosWBMaxImages
 						if (ghostIcon{w: 28, radius: 14, icon: 15, fg: p.MutedForeground,
@@ -1082,6 +1084,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						ui.Box(c).Grow(1)
 						// 模型名仍展示本轮真实响应值；点击打开真实可选模型菜单（下一轮生效）。
 						a.cosWBModelButton(c, s, p, wb, modelLabel, modelActual)
+						a.cosVoiceMicButton(c, s, p, cosVoiceTargetWB, 28)
 						sendDisabled := wb.busy || strings.TrimSpace(wb.input) == ""
 						sendLabel := "发送"
 						sendTip := sendLabel

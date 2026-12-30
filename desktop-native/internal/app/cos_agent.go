@@ -134,6 +134,7 @@ func cosAskGet() *cosAskState {
 // cosAskReset 退出/换账号/换租户时清空 COS 助手对话状态（含 dataMsgs、在途回答代号、滚动）。
 // 2026-12-30 审阅 P0：原先是包级单例且切租户不清理，会把上一账号的对话/历史带给下一个账号。
 func cosAskReset() {
+	cosVoiceCancel() // 换租户/换账号先停掉录音并释放麦克风
 	nextGen := 1
 	if cosAskSt != nil {
 		nextGen = cosAskSt.gen + 1
@@ -183,6 +184,7 @@ func (a *App) cosAskOpenFor(s *cosPanel, section, firstMessage string) {
 
 // cosAskClose 收起回单行。
 func (a *App) cosAskClose() {
+	cosVoiceCancel() // 关抽屉先停掉录音并释放麦克风
 	st := cosAskGet()
 	st.gen++
 	st.open = false
@@ -541,6 +543,7 @@ func (a *App) cosAskBarView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		submitKey = sk
 	}
 	var ta ui.Element
+	a.cosVoiceStatusLine(c, p, cosVoiceTargetAskBar)
 	ui.Row(c).FillWidth().Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).
 		Padding(8, 12, 10, 12).AlignItems(ui.Center).Children(func() {
 		box := ui.Box(c.Key("cos-ask-bar")).Grow(1).MinWidth(0)
@@ -565,6 +568,7 @@ func (a *App) cosAskBarView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 				return true
 			})
+		a.cosVoiceMicButton(c, s, p, cosVoiceTargetAskBar, 28)
 		ui.Button(c.Key("cos-ask-bar-send"), "发送").Shrink(0).Margin(6, 0, 0, 0).
 			OnClick(func() {
 				if text := strings.TrimSpace(st.input); text != "" {
@@ -901,6 +905,7 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					}
 					return false // 其余键（含 Shift+Enter 换行）交给输入框默认行为
 				})
+			a.cosVoiceStatusLine(c, p, cosVoiceTargetAskDrawer)
 			ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 8, 8, 9.8).Children(func() {
 				// 模型选择器（可点击切换 + 友好显示，真值 cos_agent_model.go）：
 				// 用户选了显示所选（轮询旧值不覆盖），没选显示轮询回来的机器人默认。
@@ -913,6 +918,7 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					// 模型传生效值（用户选了新模型，优化也要用新模型优化）。
 					a.poAction(c, p, tid, cosAskModelShown(st, st.section), &st.input, st.busy || st.generating)
 				}
+				a.cosVoiceMicButton(c, s, p, cosVoiceTargetAskDrawer, 26)
 				// 添加文件（对等切片②）：同一文件选择对话框（真值 composer_attach.go:84）。
 				if (ghostIcon{w: 26, radius: 13, icon: 13, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luPaperclip, "添加文件").Clicked() {
 					a.cosAskPickFiles(s)
