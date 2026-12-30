@@ -126,6 +126,12 @@ func TestCosAgentImproveRender(t *testing.T) {
 			t.Errorf("Agent 改进列表不应再出现 KPI 卡片/行内跳转按钮 %q\n--- texts ---\n%s", gone, texts)
 		}
 	}
+	// Orca 分组行列表不再画七列表头（列名若恰好是单独一条文本即视为旧表头残留）。
+	for _, gone := range []string{"类型", "标题", "负责人", "优先级", "截止", "状态", "下一步"} {
+		if _, ok := tt.Find(gone); ok {
+			t.Errorf("Agent 改进 Orca 式分组行列表不应再有旧表头 %q\n--- texts ---\n%s", gone, texts)
+		}
+	}
 	if got := cosAgentImproveCountOfKind([]cosAgentImproveKindCount{{Code: "x", Count: 7}}, "x"); got != 7 {
 		t.Errorf("kind count = %d, want 7", got)
 	}
