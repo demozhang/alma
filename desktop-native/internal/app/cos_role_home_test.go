@@ -1042,7 +1042,7 @@ func TestCosRoleHomeR5Helpers(t *testing.T) {
 	}
 }
 
-// TestCosRoleHomeDetailRender 点卡进详情：任务详情 + 智能体团队 会话/开始/团队。
+// TestCosRoleHomeDetailRender 点卡进详情：Orca BotItem 式头部/字段/活动/底部留言栏。
 func TestCosRoleHomeDetailRender(t *testing.T) {
 	c := cosRoleHomeTestClient("ops", "运营经理", "USR-OPS")
 	c.apprCfgTenant = "TEN-X"
@@ -1077,11 +1077,18 @@ func TestCosRoleHomeDetailRender(t *testing.T) {
 		"下一步：你确认并推进（确认剩余发出时间）",
 		"确认并推进", "去流程看板",
 		"原因、规则口径与催办记录",
-		"智能体团队", "会话", "开始", "团队",
+		"处理记录", "规则动作", "当前步骤",
 		"巡检命中 R10 部分发货未发齐", "催办",
+		"发到 #订单·履约", "1 / 1", "上一件", "下一件",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("详情渲染缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+	// 旧版「智能体团队 会话/开始/团队」三 tab 已被 Orca 式活动流 + 底部留言栏替代。
+	for _, bad := range []string{"智能体团队", "开始团队会话"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("详情不应再渲染旧版占位 %q\n--- texts ---\n%s", bad, texts)
 		}
 	}
 	// 2026-12-30 创始人：看详情直接进详情，不再同时显示被挤窄的三栏。
@@ -1092,8 +1099,9 @@ func TestCosRoleHomeDetailRender(t *testing.T) {
 	}
 }
 
-// TestCosRoleHomeStartSessionRecord 「开始团队会话」落到会话并留下记录（本地记忆，不放假按钮）。
-func TestCosRoleHomeStartSessionRecord(t *testing.T) {
+// TestCosRoleHomeDetailUsesRealComposer 详情不再有本地「开始团队会话」占位动作；
+// 底部是真实发到 #订单·履约 的留言输入/发送 + 上一件/下一件。
+func TestCosRoleHomeDetailUsesRealComposer(t *testing.T) {
 	c := cosRoleHomeTestClient("ops", "运营经理", "USR-OPS")
 	c.apprCfgTenant = "TEN-X"
 	c.apprCfg = &cosApprovalSettings{}
@@ -1108,30 +1116,13 @@ func TestCosRoleHomeStartSessionRecord(t *testing.T) {
 	}
 	st := cosRoleHomeTestState("TEN-X", "USR-OPS", "ops", data)
 	st.selected = "flow:W-1"
-	st.teamTab = "start"
-	old := cosRoleHomeSt
-	cosRoleHomeSt = st
-	panel := cosRoleHomeTestPanel(c)
-	a := &App{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(1500).Height(2400).Children(func() {
-			a.cosMyWorkHomeContent(c, panel, themeLightForTest())
-		})
-	}, 1520, 2420)
-	tt.Frame()
-	if err := tt.Click("开始团队会话"); err != nil {
-		t.Fatalf("click 开始团队会话: %v", err)
+	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
+	for _, want := range []string{"发到 #订单·履约", "发送", "1 / 1", "上一件", "下一件"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("底部留言栏缺 %q\n--- texts ---\n%s", want, texts)
+		}
 	}
-	tt.Frame()
-	if st.teamTab != "session" {
-		t.Errorf("teamTab = %q，want session", st.teamTab)
+	if strings.Contains(texts, "开始团队会话") {
+		t.Errorf("旧版本地占位动作不应再出现：\n%s", texts)
 	}
-	if got := st.sessionLog["flow:W-1"]; len(got) != 1 || !strings.Contains(got[0].Text, "开始团队会话") {
-		t.Errorf("sessionLog = %+v，want 开始团队会话记录", st.sessionLog["flow:W-1"])
-	}
-	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "点了「开始团队会话」。仅在本页记录") {
-		t.Errorf("会话时间线缺开始记录：\n%s", texts)
-	}
-	cosRoleHomeSt = old
 }

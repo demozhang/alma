@@ -1137,17 +1137,16 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 				a.cosRoleHomeClosedColumn(c, s, p, st, view, notHitN, now, delegClosed)
 			})
 		}
+		if st.selected != "" {
+			// Orca BotItemPane：详情独占整页（返回行固定在上、正文滚动、底部输入/切换固定）。
+			ui.Row(c).FillWidth().Grow(1).MinHeight(0).Justify(ui.Center).Children(func() {
+				a.cosRoleHomeDetail(c, s, p, st, mine, view, alertRows, r5, now)
+			})
+			return
+		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			if truncNote != "" {
 				ui.Text(c, truncNote).FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 12, 2, 12).Wrap()
-			}
-			if st.selected != "" {
-				// 2026-12-30 创始人：任意一栏点「看详情」直接进任务详情，
-				// 不再同时渲染被挤窄的三栏（看完点「返回三栏」再回列表）。
-				ui.Row(c).FillWidth().Justify(ui.Center).Padding(12).Children(func() {
-					a.cosRoleHomeDetail(c, s, p, st, mine, view, alertRows, r5, now)
-				})
-				return
 			}
 			// 2026-12-30 UI 友好化第一批（参考创始人截图「今天要做什么？」）：
 			// 一句话入口 + 人话摘要 + 快捷入口；不用记规则号，先看第一栏。
@@ -1711,25 +1710,20 @@ func (a *App) cosRoleHomeTaskClosedRow(c *ui.Context, s *cosPanel, p *theme.Pale
 
 // ---- 任务详情（点卡看详情：单号+问题+状态 → chips → 下一步 → 按钮 → 折叠证据 → 智能体团队）----
 
-// cosRoleHomeDetail 右侧详情面板：flow:<id> / ap:<id> / r5。
+// cosRoleHomeDetail 任务详情（Orca BotItemPane 结构）：flow:<id> / ap:<id> / r5。
+// 返回行在滚动外；头/正文/底部栏由 cosRoleHomeDetailOrcaDispatch 画（源码对照见 cos_task_detail_orca.go）。
 func (a *App) cosRoleHomeDetail(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosRoleHomeState,
 	mine []cosApproval, view cosRoleHomeFlowView, alertRows []cosAlertRule, r5 *cosAlertRule, now time.Time) {
-	ui.Column(c.Key("cos-role-home-detail")).Grow(1).MaxWidth(920).MinWidth(0).Background(p.Card).Radius(radiusMd).
-		Border(1, p.Border.Alpha(0.85)).Padding(16).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Button(c.Key(s.key("rh-detail-close")), "← 返回三栏").Shrink(0).OnClick(func() { st.selected = "" })
-			ui.Text(c, "任务详情").FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+	ui.Column(c.Key("cos-role-home-detail")).Grow(1).MaxWidth(860).MinWidth(0).FillHeight().MinHeight(0).
+		Background(p.Background).Children(func() {
+		ui.Row(c).FillWidth().Shrink(0).Padding(2, 20).AlignItems(ui.Center).Gap(6).Children(func() {
+			if mgBtn(c.Key(s.key("rh-detail-close")), p, btnOpt{V: btnGhost, Sm: true, Label: "← 返回三栏"}).
+				Shrink(0).Clicked() {
+				st.selected = ""
+			}
+			ui.Text(c, "任务详情").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 		})
-		switch {
-		case strings.HasPrefix(st.selected, "ap:"):
-			a.cosRoleHomeApprovalDetail(c, s, p, st, mine)
-		case st.selected == "r5" && r5 != nil:
-			a.cosRoleHomeR5Detail(c, s, p, st, *r5)
-		case strings.HasPrefix(st.selected, "flow:"):
-			a.cosRoleHomeFlowDetail(c, s, p, st, view, alertRows, now)
-		default:
-			ui.Text(c, "点一张任务卡查看详情").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
-		}
+		a.cosRoleHomeDetailOrcaDispatch(c, s, p, st, mine, view, alertRows, r5, now)
 	})
 }
 
