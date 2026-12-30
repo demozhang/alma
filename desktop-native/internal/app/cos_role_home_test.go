@@ -6,6 +6,7 @@ package app
 // 源码守卫）/ 渲染三栏与空态、错误态、只读角色无写按钮。
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -494,6 +495,240 @@ func TestCosRoleHomeNoHeavySources(t *testing.T) {
 		if !strings.Contains(src, want) {
 			t.Fatalf("cos_role_home.go 缺 %q（过滤/跳转/写口必须走既有 helper）", want)
 		}
+	}
+}
+
+// ---- 盛包专属数据源 404 静默降级（创始人 2026-12-30：给无人车没关系的错误不要显示）----
+
+func TestCosRoleHomeQuietErr(t *testing.T) {
+	// 盛包插件专属 404（实际文案）→ 静默降级。
+	for _, raw := range []string{
+		"当前租户没有「流程看板」数据源（盛包插件专属）",
+		"当前租户没有「报警与通知」数据源（盛包插件专属）",
+	} {
+		if !cosRoleHomeQuietErr(cosErrf(404, "%s", raw)) {
+			t.Errorf("quietErr(404 %q) = false，want true", raw)
+		}
+	}
+	if !cosRoleHomeQuietErrText("当前租户没有委托数据源") {
+		t.Errorf("quietErrText(当前租户没有委托数据源) = false，want true")
+	}
+	// 真实故障不吞：5xx / 403 权限 / 网络错 / 无「当前租户没有」语义的其他 404。
+	for _, err := range []error{
+		cosErrf(500, "拉取失败（HTTP 500）"),
+		cosErrf(503, "我的任务拉取失败（HTTP 503）"),
+		cosErrf(403, "没有权限执行此操作"),
+		cosErrf(404, "拉取失败（HTTP 404）：审批不存在"),
+		errors.New("dial tcp 127.0.0.1:8011: connect: connection refused"),
+		errors.New("context deadline exceeded"),
+		nil,
+	} {
+		if cosRoleHomeQuietErr(err) {
+			t.Errorf("quietErr(%v) = true，want false（真实故障不吞）", err)
+		}
+	}
+	for _, raw := range []string{"委托拉取失败（HTTP 500）", "拉取失败（HTTP 403）：TENANT_FORBIDDEN", "dial tcp: no such host", ""} {
+		if cosRoleHomeQuietErrText(raw) {
+			t.Errorf("quietErrText(%q) = true，want false（真实故障不吞）", raw)
+		}
+	}
+}
+
+// TestCosRoleHomePullQuietTenantUnavailable 无人车租户真值：approvals 正常 200、两个盛包
+// 专属 app-plugins 端点 404 —— 拉取不得报错，Alerts 与 Flows 按空数据返回（三栏中性空态）。
+func TestCosRoleHomePullQuietTenantUnavailable(t *testing.T) {
+	var mu sync.Mutex
+	codes := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		mu.Lock()
+		codes[r.URL.Path] = http.StatusOK
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/v1/tenants/TEN-X/approval-settings":
+			fmt.Fprint(w, `{"settings":{"approver_roles":["owner","ops"]},"actions":[]}`)
+		case "/v1/tenants/TEN-X/approvals":
+			fmt.Fprint(w, `[]`)
+		default: // app-plugins/shengbao-waylink/* → 404（PLUGIN_NOT_FOUND）
+			mu.Lock()
+			codes[r.URL.Path] = http.StatusNotFound
+			mu.Unlock()
+			http.Error(w, `{"code":"PLUGIN_NOT_FOUND"}`, http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-X", role: "owner", roleLabel: ""}
+	d, apprErr, alertsErr, flowsErr := c.cosRoleHomePull()
+	if apprErr != nil || alertsErr != nil || flowsErr != nil {
+		t.Fatalf("静默降级后 errs = %v / %v / %v，want 全 nil", apprErr, alertsErr, flowsErr)
+	}
+	if d == nil || d.Pending == nil || d.Alerts == nil || len(d.Alerts) != 0 {
+		t.Fatalf("Alerts 应按空列表返回：%+v", d)
+	}
+	if d.Flows == nil || len(d.Flows.Instances) != 0 {
+		t.Fatalf("Flows 应按空看板返回：%+v", d)
+	}
+	for _, p := range []string{
+		"/v1/tenants/TEN-X/app-plugins/shengbao-waylink/alerts",
+		"/v1/tenants/TEN-X/app-plugins/shengbao-waylink/workflows",
+	} {
+		if codes[p] != http.StatusNotFound {
+			t.Fatalf("端点 %q 应返回 404，got %d", p, codes[p])
+		}
+	}
+}
+
+// TestCosRoleHomePullApprovalsRealErrorOthersQuiet 审批真实失败 + 两盛包源 404：审批错误
+// 保留（栏内中文+重试），Alerts/Flows 仍非 nil 空数据 → 不会误触整页错误。
+func TestCosRoleHomePullApprovalsRealErrorOthersQuiet(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/tenants/TEN-X/approval-settings":
+			fmt.Fprint(w, `{"settings":{"approver_roles":["owner","ops"]},"actions":[]}`)
+		case "/v1/tenants/TEN-X/approvals":
+			http.Error(w, `boom`, http.StatusInternalServerError)
+		default:
+			http.Error(w, `{"code":"PLUGIN_NOT_FOUND"}`, http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-X", role: "owner"}
+	d, apprErr, alertsErr, flowsErr := c.cosRoleHomePull()
+	if apprErr == nil {
+		t.Fatalf("审批 500 应报错，got nil")
+	}
+	if alertsErr != nil || flowsErr != nil {
+		t.Fatalf("两盛包源 404 应静默：alertsErr=%v flowsErr=%v", alertsErr, flowsErr)
+	}
+	if d.Pending != nil || d.Alerts == nil || d.Flows == nil {
+		t.Fatalf("quiet 后数据形态：%+v（Pending nil 但 Alerts/Flows 非 nil，不触发整页错误）", d)
+	}
+}
+
+// TestCosRoleHomePullRealErrorsNotQuiet 真实 5xx：错误照旧返回，不能吞。
+func TestCosRoleHomePullRealErrorsNotQuiet(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/tenants/TEN-X/approval-settings":
+			fmt.Fprint(w, `{"settings":{"approver_roles":["owner","ops"]},"actions":[]}`)
+		case "/v1/tenants/TEN-X/approvals":
+			fmt.Fprint(w, `[]`)
+		default:
+			http.Error(w, `boom`, http.StatusBadGateway)
+		}
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-X", role: "owner"}
+	d, apprErr, alertsErr, flowsErr := c.cosRoleHomePull()
+	if apprErr != nil {
+		t.Fatalf("审批 200 不应报错：%v", apprErr)
+	}
+	if alertsErr == nil || flowsErr == nil {
+		t.Fatalf("502 真实故障不应吞：alertsErr=%v flowsErr=%v", alertsErr, flowsErr)
+	}
+	if d.Alerts != nil || d.Flows != nil {
+		t.Fatalf("真实故障不应伪造空数据：%+v", d)
+	}
+}
+
+// cosRoleHomeTestDelegSt 注入委托小节全局状态（还原函数交给调用方）。
+func cosRoleHomeTestDelegSt(tenant string, data *cosDelegationsResp, errText string) func() {
+	old := cosDelegationsSt
+	cosDelegationsSt = &cosDelegationsState{tenant: tenant, data: data, err: errText}
+	return func() { cosDelegationsSt = old }
+}
+
+// TestCosRoleHomeRenderQuietDegradedColumns 静默降级后的渲染：三栏中性空态、无红字/重试/
+// 无「盛包插件专属」「当前租户没有」字样（含委托 404 静默）。
+func TestCosRoleHomeRenderQuietDegradedColumns(t *testing.T) {
+	c := cosRoleHomeTestClient("ops", "运营经理", "USR-OPS")
+	c.apprCfgTenant = "TEN-X"
+	c.apprCfg = &cosApprovalSettings{}
+	c.apprCfg.Settings.ApproverRoles = []string{"owner", "ops"}
+	data := &cosRoleHomeData{
+		Pending: []cosApproval{},
+		Alerts:  []cosAlertRule{},
+		Flows:   &cosBoardResp{},
+	}
+	st := cosRoleHomeTestState("TEN-X", "USR-OPS", "ops", data)
+	restore := cosRoleHomeTestDelegSt("TEN-X", nil, "当前租户没有委托数据源")
+	t.Cleanup(restore)
+	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
+	for _, want := range []string{
+		"待你处理·拍板（0）", "Agent 跟进中（0）", "已回读闭单（0）",
+		"当前没有需要你处理的订单任务 ✓",
+		"没有 Agent 跟进中的订单任务 ✓",
+		"没有已回读闭单的订单任务 ✓",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("静默降级空态缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+	for _, bad := range []string{"重试", "盛包插件专属", "当前租户没有", "委托："} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("静默降级不应出现 %q\n--- texts ---\n%s", bad, texts)
+		}
+	}
+}
+
+// TestCosRoleHomeRenderRealErrorsKeepRetryAndApprovals 真实 5xx（流程/报警/委托）仍显示
+// 中文错误+重试；审批卡照常显示，不误吞、不弄空。
+func TestCosRoleHomeRenderRealErrorsKeepRetryAndApprovals(t *testing.T) {
+	c := cosRoleHomeTestClient("ops", "运营经理", "USR-OPS")
+	c.apprCfgTenant = "TEN-X"
+	c.apprCfg = &cosApprovalSettings{}
+	c.apprCfg.Settings.ApproverRoles = []string{"owner", "ops"}
+	data := &cosRoleHomeData{
+		Pending: []cosApproval{{
+			ID: "APV-1", Action: "shengbao.business_action", Status: "pending",
+			RequestedAt: "2026-12-29T06:00:00Z",
+		}},
+		Alerts: []cosAlertRule{},
+		Flows:  nil,
+	}
+	st := cosRoleHomeTestState("TEN-X", "USR-OPS", "ops", data)
+	st.flowsErr = "我的任务拉取失败（HTTP 500）"
+	st.alertsErr = "拉取失败（HTTP 500）"
+	restore := cosRoleHomeTestDelegSt("TEN-X", nil, "委托拉取失败（HTTP 500）")
+	t.Cleanup(restore)
+	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
+	for _, want := range []string{"重试", "服务暂时不可用", "委托：委托拉取失败（HTTP 500）", "批准", "驳回", "去处理"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("真实故障态缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+	for _, bad := range []string{"没有 Agent 跟进中的订单任务 ✓", "没有已回读闭单的订单任务 ✓"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("真实故障列不应显示空态 %q\n--- texts ---\n%s", bad, texts)
+		}
+	}
+}
+
+// TestCosRoleHomeRenderApprovalErrorOthersQuiet 审批真实错误 + 光看板/报警静默：① 栏
+// 中文错误+重试，②③ 栏中性空态——不因隐藏盛包源错误而弄空/报错整页。
+func TestCosRoleHomeRenderApprovalErrorOthersQuiet(t *testing.T) {
+	c := cosRoleHomeTestClient("ops", "运营经理", "USR-OPS")
+	c.apprCfgTenant = "TEN-X"
+	c.apprCfg = &cosApprovalSettings{}
+	c.apprCfg.Settings.ApproverRoles = []string{"owner", "ops"}
+	data := &cosRoleHomeData{Pending: nil, Alerts: []cosAlertRule{}, Flows: &cosBoardResp{}}
+	st := cosRoleHomeTestState("TEN-X", "USR-OPS", "ops", data)
+	st.apprErr = "拉取失败（HTTP 500）"
+	restore := cosRoleHomeTestDelegSt("TEN-X", nil, "")
+	t.Cleanup(restore)
+	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
+	for _, want := range []string{
+		"重试", "服务暂时不可用",
+		"没有 Agent 跟进中的订单任务 ✓", "没有已回读闭单的订单任务 ✓",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("审批错+其余静默态缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+	if strings.Contains(texts, "审批、异常与流程数据都拉取失败") {
+		t.Errorf("不应触发整页错误（其余源已静默降级）\n--- texts ---\n%s", texts)
 	}
 }
 

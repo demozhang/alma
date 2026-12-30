@@ -28,9 +28,13 @@ package app
 // cosOrderMonitorSelect（看单详情）。
 //
 // 首屏只拉这三块数据（approval-settings / approvals / alerts / workflows?mine=true）。
+// 无人车/非盛包租户：alerts 与 workflows 是盛包插件专属数据源，后端 404（「当前租户
+// 没有该数据源」）按空列表静默降级为三栏中性空态，不显示红字/假重试（创始人 2026-12-30：
+// 给无人车没关系的错误不要显示）；真实 5xx/网络/权限错误仍中文错误+重试。
 // 只改本文件与 cos_role_home_test.go。
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -204,6 +208,35 @@ func (a *App) cosRoleHomeEnsure(s *cosPanel) {
 	}()
 }
 
+// cosRoleHomeQuietErr 判定该数据源错误是否应按「当前租户没有该数据源」静默降级为空：
+// 只认明确语义——*cosHTTPError 404 且文案是「当前租户没有…数据源/插件专属」（如
+// 「当前租户没有「流程看板」数据源（盛包插件专属）」）。网络/5xx/403 权限等其他错误
+// 一律不吞（真实故障仍显示中文错误+重试）。纯函数，测试靶。
+// 刻意不用 cosAvail 探针缓存：探针在首屏取数完成后才发（延迟 1.5s+让路），且其 hidden
+// 含 403 派生——吞 403 违反「权限错误仍显示」口径；这两个端点的 404 本身就只可能是
+// 插件/数据源不存在，语义已足够明确。
+func cosRoleHomeQuietErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	var he *cosHTTPError
+	if !errors.As(err, &he) || he.Status != 404 {
+		return false
+	}
+	return cosHumanTenantUnavailable(he.Msg)
+}
+
+// cosRoleHomeQuietErrText 文本版（委托小节状态只存了 error 文案，无类型）：只认
+// 「当前租户没有…数据源」语义（如「当前租户没有委托数据源」）；「拉取失败（HTTP 5xx）」/
+// 网络错/权限错不含该语义，不吞。纯函数，测试靶。
+func cosRoleHomeQuietErrText(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || !strings.Contains(raw, "当前租户没有") {
+		return false
+	}
+	return cosHumanTenantUnavailable(raw)
+}
+
 // cosRoleHomePull 并发拉本页数据（2026-12-30 性能：原顺序链 settings→pending→alerts→
 // workflows，首屏 ~13.5s；四块互不依赖——审批设置只在渲染过滤时读，数据齐了才用——
 // 并发后首屏 = 最慢单请求（实测 1.5~3s）。各 goroutine 只写自己的字段，WaitGroup 汇合。
@@ -228,6 +261,12 @@ func (c *cosClient) cosRoleHomePull() (d *cosRoleHomeData, apprErr, alertsErr, f
 		if al, err := c.cosAlerts(); err == nil && al != nil {
 			d.Alerts = al.Alerts
 		} else if err != nil {
+			if cosRoleHomeQuietErr(err) {
+				// 当前租户没有「报警与通知」数据源（盛包插件专属）：按空列表静默降级，
+				// 不设置错误——三栏正常渲染中性空态，不显示无关红字/假重试。
+				d.Alerts = []cosAlertRule{}
+				return
+			}
 			alertsErr = err
 		}
 	}()
@@ -235,7 +274,12 @@ func (c *cosClient) cosRoleHomePull() (d *cosRoleHomeData, apprErr, alertsErr, f
 		defer wg.Done()
 		if mine, err := c.cosWorkflowsMine(200); err == nil {
 			d.Flows = mine
-		} else {
+		} else if err != nil {
+			if cosRoleHomeQuietErr(err) {
+				// 当前租户没有「流程看板」数据源（盛包插件专属）：按空看板静默降级。
+				d.Flows = &cosBoardResp{}
+				return
+			}
 			flowsErr = err
 		}
 	}()
@@ -1055,7 +1099,13 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 		if wb.data != nil {
 			delegItems = wb.data.Delegations
 		}
+		// 委托数据源 404（「当前租户没有委托数据源」）在无人车/未开通租户也静默降级为
+		// 空小节；真实 5xx/网络错误仍显示「委托：…」（与主三块同一口径）。workbench
+		// 快照把委托/待确认卡/计数/价值流合并为一次拉取，wb.err 即该拉取的错误文案。
 		delegErr := wb.err
+		if cosRoleHomeQuietErrText(delegErr) {
+			delegErr = ""
+		}
 		if wb.nudgeErr != "" {
 			if delegErr == "" {
 				delegErr = wb.nudgeErr
