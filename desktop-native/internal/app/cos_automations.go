@@ -417,6 +417,7 @@ func (a *App) cosAutomationSave(s *cosPanel) {
 			} else {
 				st.note = "已创建自动化规则"
 			}
+			cosWBExecInvalidateRules(cur)
 			if rule != nil && len(rule.Warnings) > 0 {
 				ws := make([]string, 0, len(rule.Warnings))
 				for _, w := range rule.Warnings {
@@ -456,6 +457,7 @@ func (a *App) cosAutomationDelete(s *cosPanel, ruleID string) {
 				return
 			}
 			st.note = "已删除自动化规则 " + ruleID
+			cosWBExecInvalidateRules(cur)
 		})
 		a.update(func() { a.cosAutomationsFetch(s) })
 	}()

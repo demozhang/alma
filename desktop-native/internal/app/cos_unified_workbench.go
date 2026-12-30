@@ -157,6 +157,8 @@ type cosWBState struct {
 	msgY map[string]float32
 	// 从通知点「对话」后，待发送提问引用的通知；发送/取消后清空。
 	notice *cosWBChatQuote
+	// 右栏「自动化」→「管理」：工作台内管理抽屉；不再跳到旧的设置/自动化规则页。
+	autoManageOpen bool
 }
 
 var cosWBSt *cosWBState
@@ -259,6 +261,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.status = ""
 		wb.chatErr = ""
 		wb.notice = nil
+		wb.autoManageOpen = false
 		wb.gen++
 		wb.scroll = nil
 		wb.scrollToEnd = false
@@ -650,6 +653,7 @@ func (a *App) cosUnifiedWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Pa
 			a.cosWorkbenchRight(c, s, p, wi, wb, d)
 		}
 	})
+	a.cosWBAutoManageOverlay(c, s, p, wb)
 }
 
 func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState, wb *cosWBState, d *cosWorkInboxResp) {
@@ -1637,7 +1641,7 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 				}
 				// 自动化：自动调度状态 + 启用中的自动化规则。
 				a.cosWBGroupHead(c, s, p, "automation", "自动化", autoCount, false, false, "wb-auto", nil,
-					"管理", func() { a.cosEnterSection(s, cosSecAutomations) })
+					"管理", func() { a.cosWBAutoManageOpen(s) })
 				a.cosWBAutomationRows(c, s, p, execSt)
 			})
 		})

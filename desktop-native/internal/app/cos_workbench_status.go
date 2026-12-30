@@ -75,6 +75,16 @@ func cosWBExecInvalidate() {
 	cosWBExecSt = nil
 }
 
+// cosWBExecInvalidateRules 自动化规则保存/删除后让右栏缓存失效，下一帧重新拉真值；
+// 不丢自动调度状态/巡检报告，避免整个右栏闪回加载态。
+func cosWBExecInvalidateRules(tenant string) {
+	st := cosWBExecSt
+	if st == nil || (tenant != "" && st.tenant != tenant) {
+		return
+	}
+	st.rulesDone, st.rules, st.rulesErr = false, nil, ""
+}
+
 // cosWBExecEnsure 每个租户各拉一次：自动调度状态 + 自动化规则（失败不连累工作台，分组里如实显示）。
 func (a *App) cosWBExecEnsure(s *cosPanel) {
 	if s == nil || s.client == nil || s.client.hc == nil {
