@@ -259,6 +259,11 @@ func (a *App) cosRoleHomeDelegationRow(c *ui.Context, s *cosPanel, p *theme.Pale
 				Grow(1).MinWidth(0).MaxLines(2).Wrap()
 		})
 		ui.Text(c, cosDelegationProgress(dg)).FontSize(textXs).TextColor(ink).Margin(2, 0, 0, 0).Wrap()
+		if dg.NudgeCount > 0 {
+			// Lead 15:25：卡面必须明示「未送达（渠道未接，D-02）」，别让运营以为已催到人。
+			ui.Text(c, fmt.Sprintf("催办未送达（渠道未接，D-02）：仅计数 %d 次，未实际通知本人。", dg.NudgeCount)).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
 		meta := "编号 " + dg.ID
 		if strings.TrimSpace(dg.Customer) != "" {
 			meta += " · 客户 " + dg.Customer

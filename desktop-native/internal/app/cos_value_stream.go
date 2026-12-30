@@ -48,6 +48,7 @@ type cosValueStreamCells struct {
 }
 
 type cosValueStreamRing struct {
+	Signal    *cosValueStreamSignal  `json:"signal,omitempty"`
 	Ring      string                 `json:"ring"`
 	Name      string                 `json:"name"`
 	Connected bool                   `json:"connected"`
@@ -63,8 +64,18 @@ type cosValueStreamSummary struct {
 	Yellow           int `json:"yellow"`
 	Green            int `json:"green"`
 	Unavailable      int `json:"unavailable"`
+	SignalOnly       int `json:"signal_only"`
 	OpenRecords      int `json:"open_records"`
 	OpenUniqueOrders int `json:"open_unique_orders"`
+}
+
+// cosValueStreamSignal 非订单类信号（R3：F-11 复盘/学习 = learning-loop overview 学习案例数）。
+type cosValueStreamSignal struct {
+	Label   string `json:"label"`
+	Value   *int   `json:"value"`
+	Unit    string `json:"unit"`
+	Source  string `json:"source"`
+	Display string `json:"display"`
 }
 
 // cosValueStreamSuggestion 建议条（V-04 基础版）：同单取最严、最多 3 条；动作来自规则口径，不编。
@@ -87,6 +98,21 @@ type cosValueStream struct {
 	Summary          cosValueStreamSummary `json:"summary"`
 	Rings            []cosValueStreamRing  `json:"rings"`
 	Note             string                `json:"note"`
+}
+
+// cosValueStreamIssues 某一环的完整问题单列表（P0-2 下钻；只读）。
+type cosValueStreamIssues struct {
+	Ring      string                 `json:"ring"`
+	Name      string                 `json:"name"`
+	Connected bool                   `json:"connected"`
+	Status    string                 `json:"status"`
+	Missing   string                 `json:"missing"`
+	Total     int                    `json:"total"`
+	Limit     int                    `json:"limit"`
+	Offset    int                    `json:"offset"`
+	Items     []cosValueStreamSample `json:"items"`
+	Note      string                 `json:"note"`
+	AsOfLabel string                 `json:"as_of_label"`
 }
 
 // cosWorkbenchEnsureStream 总览请求带 value_stream 的快照；命中缓存则同 id/同 as_of 复用。
@@ -269,6 +295,9 @@ func (a *App) cosValueStreamTop(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	vs := st.data.ValueStream
 	ui.Column(c).FillWidth().Shrink(0).Padding(2, 12, 0, 12).Children(func() {
 		ui.Text(c, cosValueStreamHeadline(vs)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
+		// Lead 15:25 确认：样本缺停留时长时按 红→黄 + 样本序；必须标口径，不冒充停留时长/ML。
+		ui.Text(c, "排序口径（P0）：严重度（红→黄）+ 样本序；非 ML、非停留时长（停留时长缺源，D-11 待拍）。").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		sugs := cosValueStreamSuggestions(vs)
 		if len(sugs) == 0 {
 			ui.Text(c, "建议条：当前没有红/黄环可给建议（不编）。").FontSize(textXs).
@@ -323,9 +352,12 @@ func (a *App) cosValueStreamBoard(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			ui.Text(c, "价值流看板 · 11 环").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Text(c, "截至 "+orDash(vs.AsOfLabel)+" · 快照 "+orDash(st.data.SnapshotID)).
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			ui.Text(c, fmt.Sprintf("红 %d · 黄 %d · 绿 %d · 未接入 %d",
-				vs.Summary.Red, vs.Summary.Yellow, vs.Summary.Green, vs.Summary.Unavailable)).
-				FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			head := fmt.Sprintf("红 %d · 黄 %d · 绿 %d · 未接入 %d",
+				vs.Summary.Red, vs.Summary.Yellow, vs.Summary.Green, vs.Summary.Unavailable)
+			if vs.Summary.SignalOnly > 0 {
+				head += fmt.Sprintf(" · 仅信号 %d", vs.Summary.SignalOnly)
+			}
+			ui.Text(c, head).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		})
 		if !vs.Available {
 			ui.Text(c, "当前租户没有盛包 waylink 插件：11 环全部未接入（不造假数）。").
@@ -356,6 +388,19 @@ func (a *App) cosValueStreamBoard(c *ui.Context, s *cosPanel, p *theme.Palette) 
 						Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 					return
 				}
+				if r.Signal != nil {
+					sig := r.Signal
+					val := "—"
+					if strings.TrimSpace(sig.Display) != "" {
+						val = sig.Display
+					} else if sig.Value != nil {
+						val = fmt.Sprintf("%d", *sig.Value)
+					}
+					ui.Text(c, fmt.Sprintf("%s %s %s（%s）· 停留 — · 达成率 — · 等待 —（需新增）",
+						orDash(sig.Label), val, orDash(sig.Unit), orDash(sig.Source))).
+						FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+					return
+				}
 				wait := "—"
 				if r.Cells.TopWaitReason != nil && strings.TrimSpace(*r.Cells.TopWaitReason) != "" {
 					wait = *r.Cells.TopWaitReason
@@ -374,47 +419,41 @@ func (a *App) cosValueStreamBoard(c *ui.Context, s *cosPanel, p *theme.Palette) 
 					inProg, overdue, orDash(r.Cells.AvgStayDisplay), orDash(r.Cells.CompletionRateDisplay), wait)
 				ui.Text(c, cells).FontSize(textXs).TextColor(p.MutedForeground).
 					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				if len(r.Samples) > 0 {
-					label := fmt.Sprintf("看 %d 单 ▾", len(r.Samples))
+				fullCount := len(r.Samples)
+				if r.Cells.InProgress != nil {
+					fullCount = *r.Cells.InProgress
+				}
+				if fullCount > 0 {
+					label := fmt.Sprintf("看 %d 单 ▾", fullCount)
 					if st.streamOpen[ring] {
 						label = "收起 ▴"
 					}
 					ui.Button(c.Key(s.key("vs-open-"+ring)), label).Shrink(0).OnClick(func() {
-						if st.streamOpen[ring] {
-							delete(st.streamOpen, ring)
-						} else {
-							st.streamOpen[ring] = true
-						}
+						a.cosValueStreamToggleRing(s, ring)
 					})
 				}
 			})
-			if !r.Connected && r.Missing != "" {
+			if (!r.Connected || r.Signal != nil) && r.Missing != "" {
 				ui.Text(c, r.Missing).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 			}
 			if st.streamOpen[ring] {
-				if len(r.Samples) == 0 {
-					ui.Text(c, "该环当前无命中订单（或样本为空）。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
-				}
-				for si := range r.Samples {
-					smp := r.Samples[si]
-					parts := make([]string, 0, len(smp.Rules))
-					for _, rule := range smp.Rules {
-						label := rule.Rule
-						if rule.Title != "" {
-							label += " " + rule.Title
-						}
-						parts = append(parts, label)
-					}
-					line := fmt.Sprintf("单 %s（%s）· %s · %s", orDash(smp.OrderNo), orDash(smp.ExternalID),
-						orDash(smp.Customer), strings.Join(parts, " / "))
+				// P0-2 第三增量：环下钻 → 完整问题单列表（订单×命中规则）；加载中/失败用快照样本兜底。
+				if is := st.issues[ring]; is != nil {
+					a.cosValueStreamIssueList(c, s, p, ring, is)
+				} else if st.issuesLoading[ring] {
+					ui.Text(c, "该环完整问题单加载中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+					a.cosValueStreamSampleList(c, s, p, ring, r.Samples)
+				} else if msg := st.issuesErr[ring]; msg != "" {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
-						ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-						if strings.TrimSpace(smp.ExternalID) != "" {
-							ui.Button(c.Key(s.key("vs-order-"+ring+"-"+itoa(si))), "去订单").Shrink(0).OnClick(func() {
-								a.cosOpenOrderByNo(s, smp.ExternalID)
-							})
-						}
+						ui.Text(c, "完整问题单拉取失败："+msg).FontSize(textXs).TextColor(p.MutedForeground).
+							Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+						ui.Button(c.Key(s.key("vs-issues-retry-"+ring)), "重试").Shrink(0).OnClick(func() {
+							a.cosValueStreamLoadIssues(s, ring)
+						})
 					})
+					a.cosValueStreamSampleList(c, s, p, ring, r.Samples)
+				} else {
+					a.cosValueStreamSampleList(c, s, p, ring, r.Samples)
 				}
 				ui.Text(c, orDash(r.Missing)).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).MaxLines(1).Ellipsis("…")
 			}
@@ -423,4 +462,160 @@ func (a *App) cosValueStreamBoard(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			ui.Text(c, vs.Note).FontSize(textXs).TextColor(p.MutedForeground).LineHeight(lhXs).Margin(4, 0, 0, 0).Wrap()
 		}
 	})
+}
+
+// cosValueStreamRingIssues 拉某一环的完整问题单列表（GET /value-stream/{ring}/issues；只读）。
+func (c *cosClient) cosValueStreamRingIssues(ring string, limit, offset int) (*cosValueStreamIssues, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	path := fmt.Sprintf("/v1/tenants/%s/value-stream/%s/issues?limit=%d&offset=%d", tenant, ring, limit, offset)
+	resp, err := c.do("GET", path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		if resp.StatusCode == 404 {
+			return nil, cosErrf(404, "没有该环的问题单列表（环号不识别）")
+		}
+		return nil, cosErrf(resp.StatusCode, "问题单列表拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosValueStreamIssues
+	if err := decodeJSONBody(resp.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// cosValueStreamToggleRing 点「看 N 单」：展开则拉该环完整问题单（一次 50 单，可继续翻）。
+func (a *App) cosValueStreamToggleRing(s *cosPanel, ring string) {
+	st := cosWorkbenchGet()
+	if st.streamOpen[ring] {
+		delete(st.streamOpen, ring)
+		return
+	}
+	st.streamOpen[ring] = true
+	if st.issues[ring] == nil && !st.issuesLoading[ring] && st.issuesErr[ring] == "" {
+		a.cosValueStreamLoadIssues(s, ring)
+	}
+}
+
+// cosValueStreamLoadIssues 拉该环下一批问题单（offset=已加载数；首页 offset=0）。
+func (a *App) cosValueStreamLoadIssues(s *cosPanel, ring string) {
+	if s == nil || s.client == nil || s.client.hc == nil {
+		return
+	}
+	st := cosWorkbenchGet()
+	if st.issuesLoading[ring] {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if cur == "" {
+		return
+	}
+	offset := 0
+	if prev := st.issues[ring]; prev != nil {
+		offset = len(prev.Items)
+	}
+	client := s.client
+	st.issuesLoading[ring] = true
+	st.issuesErr[ring] = ""
+	go func() {
+		res, err := client.cosValueStreamRingIssues(ring, 50, offset)
+		a.cosMutateState(s, func() {
+			delete(st.issuesLoading, ring)
+			if cur2, _ := client.tenantInfo(); cur2 != cur {
+				return
+			}
+			if err != nil {
+				st.issuesErr[ring] = err.Error()
+				return
+			}
+			st.issuesErr[ring] = ""
+			if prev := st.issues[ring]; prev != nil && offset > 0 {
+				prev.Items = append(prev.Items, res.Items...)
+				prev.Total, prev.Limit, prev.Offset = res.Total, res.Limit, res.Offset
+			} else {
+				st.issues[ring] = res
+			}
+		})
+	}()
+}
+
+func cosValueStreamRuleParts(rules []cosValueStreamRule) string {
+	parts := make([]string, 0, len(rules))
+	for _, rule := range rules {
+		label := rule.Rule
+		if rule.Title != "" {
+			label += " " + rule.Title
+		}
+		parts = append(parts, label)
+	}
+	return strings.Join(parts, " / ")
+}
+
+// cosValueStreamSampleList 快照里的前 5 条样本（完整列表加载中/失败时兜底）。
+func (a *App) cosValueStreamSampleList(c *ui.Context, s *cosPanel, p *theme.Palette, ring string, samples []cosValueStreamSample) {
+	if len(samples) == 0 {
+		ui.Text(c, "该环当前无命中订单（快照样本为空）。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		return
+	}
+	for si := range samples {
+		smp := samples[si]
+		line := fmt.Sprintf("单 %s（%s）· %s · %s", orDash(smp.OrderNo), orDash(smp.ExternalID),
+			orDash(smp.Customer), cosValueStreamRuleParts(smp.Rules))
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+			ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if strings.TrimSpace(smp.ExternalID) != "" {
+				ui.Button(c.Key(s.key("vs-order-"+ring+"-"+itoa(si))), "去订单").Shrink(0).OnClick(func() {
+					a.cosOpenOrderByNo(s, smp.ExternalID)
+				})
+			}
+		})
+	}
+}
+
+// cosValueStreamIssueList 某一环的完整问题单列表（订单×问题，含命中规则/客户；可继续翻页）。
+func (a *App) cosValueStreamIssueList(c *ui.Context, s *cosPanel, p *theme.Palette, ring string, is *cosValueStreamIssues) {
+	ui.Text(c, fmt.Sprintf("该环完整问题单：共 %d 单（排序：严重度→超期天数→命中数→单号）· 已显示 %d 单",
+		is.Total, len(is.Items))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(4, 0, 0, 0)
+	if len(is.Items) == 0 {
+		ui.Text(c, "该环当前无命中订单。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		return
+	}
+	for ii := range is.Items {
+		item := is.Items[ii]
+		line := fmt.Sprintf("单 %s（%s）· %s · %s", orDash(item.OrderNo), orDash(item.ExternalID),
+			orDash(item.Customer), cosValueStreamRuleParts(item.Rules))
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+			ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if strings.TrimSpace(item.ExternalID) != "" {
+				ui.Button(c.Key(s.key("vs-issue-order-"+ring+"-"+itoa(ii))), "去订单").Shrink(0).OnClick(func() {
+					a.cosOpenOrderByNo(s, item.ExternalID)
+				})
+			}
+		})
+	}
+	remaining := is.Total - len(is.Items)
+	if remaining > 0 {
+		step := remaining
+		if step > 50 {
+			step = 50
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			ui.Text(c, fmt.Sprintf("其余 %d 单未显示（每次最多拉 50 单）。", remaining)).FontSize(textXs).
+				TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			label := fmt.Sprintf("再看 %d 单 ▾", step)
+			if st := cosWorkbenchGet(); st.issuesLoading[ring] {
+				label = "加载中…"
+			}
+			ui.Button(c.Key(s.key("vs-issues-more-"+ring)), label).Shrink(0).OnClick(func() {
+				a.cosValueStreamLoadIssues(s, ring)
+			})
+		})
+	}
 }

@@ -194,3 +194,154 @@ func TestCosValueStreamTopRender(t *testing.T) {
 		}
 	}
 }
+
+func TestCosValueStreamRingIssuesClient(t *testing.T) {
+	var gotURI string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotURI = r.URL.RequestURI()
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"ring":"F-06","name":"拣配/发货/改期","connected":true,"status":"黄",
+			"total":68,"limit":50,"offset":0,"as_of_label":"15:20","note":"只读",
+			"items":[{"external_id":"10864","order_no":"SO-10864","customer":"石器时代","max_overdue_days":5,
+				"rules":[{"rule":"R10","title":"部分发货未发齐","severity":"warn"},{"rule":"R8","title":"发货批次未核对","severity":"warn"}]}]}`)
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client()}
+	c.tenant = "TEN-VS"
+	out, err := c.cosValueStreamRingIssues("F-06", 50, 0)
+	if err != nil {
+		t.Fatalf("cosValueStreamRingIssues err = %v", err)
+	}
+	if gotURI != "/v1/tenants/TEN-VS/value-stream/F-06/issues?limit=50&offset=0" {
+		t.Fatalf("uri = %q", gotURI)
+	}
+	if out.Total != 68 || out.Connected != true || len(out.Items) != 1 || out.Items[0].ExternalID != "10864" {
+		t.Fatalf("out = %+v", out)
+	}
+	if len(out.Items[0].Rules) != 2 || out.Items[0].Rules[0].Title != "部分发货未发齐" {
+		t.Fatalf("rules = %+v", out.Items[0].Rules)
+	}
+	srv404 := httptest.NewServer(http.NotFoundHandler())
+	defer srv404.Close()
+	c2 := &cosClient{base: srv404.URL, hc: srv404.Client()}
+	c2.tenant = "TEN-VS"
+	if _, err := c2.cosValueStreamRingIssues("F-99", 50, 0); err == nil || !strings.Contains(err.Error(), "没有该环") {
+		t.Fatalf("404 err = %v", err)
+	}
+	c3 := &cosClient{}
+	if _, err := c3.cosValueStreamRingIssues("F-06", 50, 0); err == nil {
+		t.Fatal("未登录应报错")
+	}
+}
+
+func TestCosValueStreamIssueListAndSignalRender(t *testing.T) {
+	inProg, overdue := 68, 0
+	wait := "等仓/等工厂"
+	rings := []cosValueStreamRing{
+		{Ring: "F-06", Name: "拣配/发货/改期", Connected: true, Status: "黄", Rules: []string{"R10"},
+			Cells: cosValueStreamCells{InProgress: &inProg, Overdue: &overdue,
+				AvgStayDisplay: "—", CompletionRateDisplay: "—", TopWaitReason: &wait, TopWaitReasonInferred: true},
+			Samples: []cosValueStreamSample{
+				{ExternalID: "10864", OrderNo: "SO-10864", Customer: "石器时代",
+					Rules: []cosValueStreamRule{{Rule: "R10", Title: "部分发货未发齐", Severity: "warn"}}},
+			}},
+		{Ring: "F-11", Name: "复盘/学习", Connected: true, Status: "—", Missing: "部分接入：learning-loop overview 学习案例数；周报需新增",
+			Signal: &cosValueStreamSignal{Label: "学习案例", Unit: "条", Source: "learning-loop overview", Display: "7"}},
+	}
+	for _, code := range []string{"F-01", "F-02", "F-03", "F-04", "F-05", "F-07", "F-08", "F-09", "F-10"} {
+		rings = append(rings, cosValueStreamRing{Ring: code, Name: code, Connected: false, Status: "未接入", Missing: "未接入（需新增：xxx）"})
+	}
+	old := cosWorkbenchSt
+	cosWorkbenchSt = &cosWorkbenchState{
+		tenant: "TEN-X", data: &cosWorkbenchSnapshot{
+			SnapshotID: "WB-TEST", AsOfLabel: "15:20",
+			ValueStream: &cosValueStream{
+				Available: true, AsOfLabel: "15:20", ThresholdsStatus: "待拍（D-11）",
+				Summary: cosValueStreamSummary{Red: 0, Yellow: 1, Green: 0, Unavailable: 9, SignalOnly: 1},
+				Rings:   rings,
+			},
+		},
+		streamOpen: map[string]bool{"F-06": true},
+		issues: map[string]*cosValueStreamIssues{"F-06": {
+			Ring: "F-06", Total: 68, Limit: 50, Offset: 0,
+			Items: []cosValueStreamSample{
+				{ExternalID: "10864", OrderNo: "SO-10864", Customer: "石器时代",
+					Rules: []cosValueStreamRule{{Rule: "R10", Title: "部分发货未发齐", Severity: "warn"}}},
+				{ExternalID: "10865", OrderNo: "SO-10865", Customer: "石器时代",
+					Rules: []cosValueStreamRule{{Rule: "R10", Title: "部分发货未发齐", Severity: "warn"}}},
+			},
+		}},
+	}
+	t.Cleanup(func() { cosWorkbenchSt = old })
+	c := cosRoleHomeTestClient("ops", "运营经理", "USR-OPS")
+	panel := cosRoleHomeTestPanel(c)
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(1500).Height(1600).Children(func() {
+			a.cosValueStreamBoard(ctx, panel, themeLightForTest())
+		})
+	}, 1520, 1620)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"红 0 · 黄 1 · 绿 0 · 未接入 9 · 仅信号 1",
+		"该环完整问题单：共 68 单（排序：严重度→超期天数→命中数→单号）· 已显示 2 单",
+		"单 SO-10864（10864）· 石器时代 · R10 部分发货未发齐",
+		"单 SO-10865（10865）· 石器时代 · R10 部分发货未发齐",
+		"其余 66 单未显示（每次最多拉 50 单）。", "再看 50 单 ▾",
+		"F-11 复盘/学习", "学习案例 7 条（learning-loop overview）· 停留 — · 达成率 — · 等待 —（需新增）",
+		"部分接入：learning-loop overview 学习案例数；周报需新增",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("看板下钻/F-11 缺 %q\n%s", want, texts)
+		}
+	}
+	// 加载失败：如实显示错误 + 重试，并回退快照样本（不让用户白等）。
+	st := cosWorkbenchGet()
+	st.issues = nil
+	st.issuesLoading = map[string]bool{}
+	st.issuesErr = map[string]string{"F-06": "问题单列表拉取失败（HTTP 500）"}
+	tt2 := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(1500).Height(1200).Children(func() {
+			a.cosValueStreamBoard(ctx, panel, themeLightForTest())
+		})
+	}, 1520, 1220)
+	tt2.Frame()
+	texts2 := strings.Join(tt2.Texts(), "\n")
+	for _, want := range []string{"完整问题单拉取失败：问题单列表拉取失败（HTTP 500）", "重试",
+		"单 SO-10864（10864）· 石器时代 · R10 部分发货未发齐"} {
+		if !strings.Contains(texts2, want) {
+			t.Errorf("下钻失败态缺 %q\n%s", want, texts2)
+		}
+	}
+}
+
+func TestCosValueStreamTopShowsSortingCaveat(t *testing.T) {
+	vs := &cosValueStream{
+		Available: true, AsOfLabel: "15:20",
+		Summary: cosValueStreamSummary{Red: 1, Yellow: 1, Unavailable: 3, SignalOnly: 1, OpenUniqueOrders: 12},
+		Rings: []cosValueStreamRing{
+			{Ring: "F-07", Name: "签收/异常", Connected: true, Status: "红",
+				Samples: []cosValueStreamSample{{ExternalID: "9785", OrderNo: "SO-9785", Customer: "石器时代",
+					Rules: []cosValueStreamRule{{Rule: "R2", Title: "已签收但应收为 0", Severity: "error"}}}}},
+		},
+	}
+	old := cosWorkbenchSt
+	cosWorkbenchSt = &cosWorkbenchState{
+		tenant: "TEN-X",
+		data:   &cosWorkbenchSnapshot{SnapshotID: "WB-TEST", AsOfLabel: "15:20", ValueStream: vs},
+	}
+	t.Cleanup(func() { cosWorkbenchSt = old })
+	c := cosRoleHomeTestClient("ops", "运营经理", "USR-OPS")
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(1500).Height(900).Children(func() {
+			a.cosValueStreamTop(ctx, cosRoleHomeTestPanel(c), themeLightForTest())
+		})
+	}, 1520, 920)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "排序口径（P0）：严重度（红→黄）+ 样本序；非 ML、非停留时长") {
+		t.Errorf("总览一句话缺排序口径注明\n%s", texts)
+	}
+}

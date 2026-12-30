@@ -58,6 +58,10 @@ type cosWorkbenchState struct {
 	// P0-3 前端接入：待确认卡批准/驳回进行中 + 错误文本。
 	cardBusy map[string]bool
 	cardErr  string
+	// P0-2 第三增量：看板环下钻——完整问题单列表（按环懒加载）。
+	issues        map[string]*cosValueStreamIssues
+	issuesLoading map[string]bool
+	issuesErr     map[string]string
 }
 
 var cosWorkbenchSt *cosWorkbenchState
@@ -86,6 +90,15 @@ func (st *cosWorkbenchState) ensureMaps() {
 	}
 	if st.cardBusy == nil {
 		st.cardBusy = map[string]bool{}
+	}
+	if st.issues == nil {
+		st.issues = map[string]*cosValueStreamIssues{}
+	}
+	if st.issuesLoading == nil {
+		st.issuesLoading = map[string]bool{}
+	}
+	if st.issuesErr == nil {
+		st.issuesErr = map[string]string{}
 	}
 }
 

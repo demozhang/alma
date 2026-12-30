@@ -144,6 +144,7 @@ func TestCosRoleHomeRendersDelegationsInThreeColumns(t *testing.T) {
 		"看详情",
 		"催办",
 		"快照截至 14:30",
+		"催办未送达（渠道未接，D-02）：仅计数 1 次，未实际通知本人",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("我的工作三栏缺 %q\n%s", want, texts)
