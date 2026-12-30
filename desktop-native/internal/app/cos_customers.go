@@ -409,6 +409,11 @@ func (a *App) cosCustomersContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 				if kbSFormat(k.Mods, k.Key) != "Enter" {
 					return false
 				}
+				// 用 k.Text() 取当前输入框全文：IME/连续输入下 st.input 可能还差最后一字，
+				// 直接读 st.input 会把「二胖」搜成「二」。
+				if text := strings.TrimSpace(k.Text()); text != "" {
+					st.input = text
+				}
 				a.cosCustomersSearch(s)
 				return true
 			})
