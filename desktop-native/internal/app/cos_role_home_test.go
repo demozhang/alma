@@ -634,10 +634,15 @@ func TestCosRoleHomePullRealErrorsNotQuiet(t *testing.T) {
 }
 
 // cosRoleHomeTestDelegSt 注入委托小节全局状态（还原函数交给调用方）。
+// 2026-12-30 workbench 快照把委托并入 cosWorkbenchState；委托 404/5xx 走 wb.err。
 func cosRoleHomeTestDelegSt(tenant string, data *cosDelegationsResp, errText string) func() {
-	old := cosDelegationsSt
-	cosDelegationsSt = &cosDelegationsState{tenant: tenant, data: data, err: errText}
-	return func() { cosDelegationsSt = old }
+	old := cosWorkbenchSt
+	wb := &cosWorkbenchState{tenant: tenant, err: errText}
+	if data != nil {
+		wb.data = &cosWorkbenchSnapshot{Delegations: data.Items}
+	}
+	cosWorkbenchSt = wb
+	return func() { cosWorkbenchSt = old }
 }
 
 // TestCosRoleHomeRenderQuietDegradedColumns 静默降级后的渲染：三栏中性空态、无红字/重试/
@@ -658,7 +663,7 @@ func TestCosRoleHomeRenderQuietDegradedColumns(t *testing.T) {
 	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
 	for _, want := range []string{
 		"待你处理·拍板（0）", "Agent 跟进中（0）", "已回读闭单（0）",
-		"当前没有需要你处理的订单任务 ✓",
+		"现在没有需要你处理的事 ✓",
 		"没有 Agent 跟进中的订单任务 ✓",
 		"没有已回读闭单的订单任务 ✓",
 	} {

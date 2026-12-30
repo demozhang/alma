@@ -91,14 +91,14 @@ type cosAppForm struct {
 }
 
 type cosAppsState struct {
-	tenant    string
-	fetching  bool
-	loading   bool
-	err       string
-	apps      *cosAppsResp
-	policy    *cosAppPolicy
-	requests  []cosAppRequest
-	reqErr    string
+	tenant   string
+	fetching bool
+	loading  bool
+	err      string
+	apps     *cosAppsResp
+	policy   *cosAppPolicy
+	requests []cosAppRequest
+	reqErr   string
 	// 同名数据插件 id 集合（应用↔数据源双向入口用；拉取失败不阻断页面）。
 	pluginIDs  map[string]bool
 	pluginsErr string

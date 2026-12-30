@@ -953,6 +953,44 @@ func cosHumanCleanSuffix(raw string) string {
 	return ""
 }
 
+// cosHumanSourceConnDetail 数据源连接类原始错误 → 中文下一步文案。
+// 覆盖 Python urllib / 证书 / 超时 / 拒绝连接 / HTTP 404/401/403 / 凭据过期等实测形态
+// （本地 8011 实测 aichat 探测与同步返回 <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED]…>）。
+// 返回空串表示不识别，调用方回落原逻辑。注意：返回文案必须纯中文（cosHumanReadableChinese
+// 会把带 SSL/timeout/http 等英文残留的主文案打回兜底）。
+func cosHumanSourceConnDetail(raw string) string {
+	low := strings.ToLower(strings.TrimSpace(raw))
+	switch {
+	case strings.Contains(low, "certificate verify failed") || strings.Contains(low, "[ssl") ||
+		strings.Contains(low, "ssl handshake") || strings.Contains(low, "sslerror") ||
+		strings.Contains(low, "certificate") && strings.Contains(low, "failed"):
+		return "数据地址的证书校验失败（证书不受信任或已过期），请检查数据地址配置"
+	case strings.Contains(low, "connection refused") || strings.Contains(low, "errno 61"):
+		return "数据源拒绝连接，请检查地址与网络"
+	case strings.Contains(low, "timed out") || strings.Contains(low, "timeout") || strings.Contains(low, "deadline"):
+		return "连接数据源超时，请稍后重试"
+	case strings.Contains(low, "urlopen error") || strings.Contains(low, "<urlopen"):
+		return "数据地址打不开，请检查地址配置"
+	case strings.Contains(low, "http error 404") || strings.Contains(low, "404 not found"):
+		return "数据地址不存在（404），请检查数据地址"
+	case strings.Contains(low, "http error 401") || strings.Contains(low, "http error 403"):
+		return "数据源认证被拒绝（401/403），请检查凭据"
+	case strings.Contains(low, "invalid token") || strings.Contains(low, "token expired") ||
+		strings.Contains(low, "令牌过期") || strings.Contains(low, "token 失效") || strings.Contains(low, "凭据过期"):
+		return "数据源凭据已失效，请更新凭据后重试"
+	}
+	return ""
+}
+
+// cosHumanSourceActionErr 数据源动作失败（探测/同步）的中文主文案：
+// 连接类错误给下一步中文；其余走统一错误映射（原始英文留在调用方技术详情）。
+func cosHumanSourceActionErr(prefix, raw string) string {
+	if d := cosHumanSourceConnDetail(raw); d != "" {
+		return prefix + "：" + d
+	}
+	return prefix + "：" + cosHumanErrorText(raw)
+}
+
 var cosHumanStillWaitRe = regexp.MustCompile("仍有\\s*(\\d+)\\s*个等待条件未满足")
 
 func cosHumanNormalizeWaitDetail(s string) string {

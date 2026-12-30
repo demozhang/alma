@@ -72,6 +72,140 @@ type cosCapPermRow struct {
 	Sensitive string
 }
 
+// ---- 平台标准字段语义与对象类型字段表（与后端同源；更新时按 commit message 中的脚本重新生成） ----
+
+// cosStdFieldDef 平台标准字段语义（同源 ontology/field_semantics.json：Label=业务含义，Unit=平台单位）。
+type cosStdFieldDef struct {
+	Label string // 业务含义（空=用字段名展示）
+	Unit  string // 平台单位（分 / % / 元；空=非数值）
+}
+
+var cosStdFieldDefs = map[string]cosStdFieldDef{
+	"address":                         {Label: "地址", Unit: "字符串"},
+	"after_sale_reduced_amount_cents": {Label: "售后减免金额", Unit: "分"},
+	"ai_status":                       {Label: "AI 识别状态", Unit: "枚举"},
+	"allow_monthly_billing":           {Label: "是否允许月结（原码）", Unit: "原码"},
+	"amount_cents":                    {Label: "金额", Unit: "分"},
+	"balance_cents":                   {Label: "余额", Unit: "分"},
+	"base_starting_price_cents":       {Label: "商品起始价", Unit: "分"},
+	"battery_percent":                 {Label: "电量百分比", Unit: "%"},
+	"billing_period":                  {Label: "账期", Unit: "日期"},
+	"cancelled_qty":                   {Label: "已取消数量", Unit: "件"},
+	"cash_on_delivery_due_days":       {Label: "货到付款账期", Unit: "天"},
+	"category_name":                   {Label: "商品品类", Unit: "字符串"},
+	"code":                            {Label: "编码", Unit: "字符串"},
+	"collected_amount_cents":          {Label: "已收金额", Unit: "分"},
+	"collection_accounts":             {Label: "收款账户列表", Unit: "列表"},
+	"created_at":                      {Label: "创建时间", Unit: "ISO 时间"},
+	"credit_limit_cents":              {Label: "信用额度", Unit: "分"},
+	"credit_occupied_cents":           {Label: "已占用授信", Unit: "分"},
+	"customer_code":                   {Label: "客户/门店编码", Unit: "字符串"},
+	"customer_id":                     {Label: "客户节点内部 ID", Unit: "字符串"},
+	"customer_name":                   {Label: "客户名称", Unit: "字符串"},
+	"customer_type":                   {Label: "客户类型（原码）", Unit: "枚举"},
+	"delivery_date":                   {Label: "送货日期", Unit: "日期"},
+	"delivery_days":                   {Label: "送货日", Unit: "字符串"},
+	"delivery_time_windows":           {Label: "送货时段", Unit: "列表"},
+	"dest_site_name":                  {Label: "目的站点", Unit: "字符串"},
+	"detail_id":                       {Label: "订单明细行 ID", Unit: "字符串"},
+	"dropoff_address":                 {Label: "送达地址", Unit: "字符串"},
+	"due_date":                        {Label: "到期日", Unit: "日期"},
+	"email":                           {Label: "电子邮箱", Unit: "字符串"},
+	"expected_receipt_qty":            {Label: "预计入库数量", Unit: "件"},
+	"first_sign_time":                 {Label: "首次签收时间（源端文本，非验收口径结论）", Unit: "字符串"},
+	"fulfillment_status":              {Label: "履约状态", Unit: "枚举"},
+	"goods_name":                      {Label: "商品名称", Unit: "字符串"},
+	"goods_spec":                      {Label: "商品规格", Unit: "字符串"},
+	"image_url":                       {Label: "签收单影像", Unit: "URL"},
+	"is_suspicious":                   {Label: "存疑标记（源端原码）", Unit: "布尔"},
+	"line_order_nos":                  {Label: "父单下子订单号列表", Unit: "列表"},
+	"manual_handle_qty":               {Label: "手工处理数量", Unit: "件"},
+	"monthly_billing_settlement_day":  {Label: "月结结算日", Unit: "日"},
+	"name":                            {Label: "名称", Unit: "字符串"},
+	"node_type":                       {Label: "客户树节点类型（原码）", Unit: "枚举"},
+	"note":                            {Label: "备注", Unit: "字符串"},
+	"order_id":                        {Label: "上游订单内部 ID", Unit: "字符串"},
+	"order_no":                        {Label: "订单号", Unit: "字符串"},
+	"order_time":                      {Label: "下单时刻（源端北京时间文本）", Unit: "字符串"},
+	"order_total_amount_cents":        {Label: "订单级金额合计（同一 orderNo 明细重复）", Unit: "分"},
+	"origin_site_name":                {Label: "始发站点", Unit: "字符串"},
+	"outstanding_amount_cents":        {Label: "未收余额", Unit: "分"},
+	"parent_customer_code":            {Label: "上级客户编码", Unit: "字符串"},
+	"parent_order_no":                 {Label: "父订单号", Unit: "字符串"},
+	"payment_method":                  {Label: "结算方式（原码）", Unit: "枚举"},
+	"pending_fulfillment_qty":         {Label: "待履约数量", Unit: "件"},
+	"phone":                           {Label: "联系电话", Unit: "字符串"},
+	"picked_qty":                      {Label: "已拣数量", Unit: "件"},
+	"pickup_address":                  {Label: "取货地址", Unit: "字符串"},
+	"planned_picking_date":            {Label: "计划拣货日期（不是实际拣货时刻）", Unit: "日期"},
+	"planned_qty":                     {Label: "计划数量（源端 item-page，不是工厂产量）", Unit: "件"},
+	"planned_ship_date":               {Label: "计划发货日期（不是实际发货时刻）", Unit: "日期"},
+	"plate_no":                        {Label: "车牌号", Unit: "字符串"},
+	"product_id":                      {Label: "商品内部 ID", Unit: "字符串"},
+	"quantity":                        {Label: "数量", Unit: "件"},
+	"receipt_no":                      {Label: "签收单号", Unit: "字符串"},
+	"receivable_amount_cents":         {Label: "应收金额", Unit: "分"},
+	"receivable_no":                   {Label: "应收单号", Unit: "字符串"},
+	"receivable_qty":                  {Label: "应收数量", Unit: "件"},
+	"receiver_name":                   {Label: "收货人", Unit: "字符串"},
+	"receiver_phone":                  {Label: "收货人电话", Unit: "字符串"},
+	"recognized_order_no":             {Label: "识别出的订单号", Unit: "字符串"},
+	"recognized_receiver":             {Label: "识别收货方", Unit: "字符串"},
+	"recognized_signer":               {Label: "识别签收人", Unit: "字符串"},
+	"review_status":                   {Label: "审核状态", Unit: "枚举"},
+	"role":                            {Label: "角色/用途", Unit: "枚举"},
+	"saleable_status":                 {Label: "可售状态（原码）", Unit: "枚举"},
+	"sales_unit":                      {Label: "销售单位", Unit: "字符串"},
+	"shelf_status":                    {Label: "上架状态（原码）", Unit: "枚举"},
+	"shipped_qty":                     {Label: "已发货数量", Unit: "件"},
+	"sign_status":                     {Label: "签收状态（源端原码）", Unit: "枚举"},
+	"signed_qty":                      {Label: "已签收数量", Unit: "件"},
+	"sku_count":                       {Label: "SKU 数量", Unit: "个"},
+	"spu_code":                        {Label: "SPU 编码", Unit: "字符串"},
+	"status":                          {Label: "状态", Unit: "枚举"},
+	"status_mixed":                    {Label: "明细履约状态是否不一致", Unit: "布尔"},
+	"task_date":                       {Label: "任务日期", Unit: "日期"},
+	"task_no":                         {Label: "任务号", Unit: "字符串"},
+	"total_amount_cents":              {Label: "金额合计", Unit: "分"},
+	"transferred_qty":                 {Label: "已转单数量", Unit: "件"},
+	"unit_price_cents":                {Label: "商品单价", Unit: "分"},
+	"upload_time":                     {Label: "上传时间（源端文本）", Unit: "字符串"},
+	"uploader_name":                   {Label: "上传人", Unit: "字符串"},
+	"vehicle_code":                    {Label: "车辆编码", Unit: "字符串"},
+	"warehouse_mode":                  {Label: "仓模式", Unit: "枚举"},
+	"write_back_status":               {Label: "回写状态（源端原码）", Unit: "枚举"},
+}
+
+// cosStdFieldsByType 各对象类型的平台标准字段（同源 STANDARD_OBJECT_FIELDS，13 类）。
+var cosStdFieldsByType = map[string][]string{
+	"customer":           {"address", "allow_cash_on_delivery", "allow_monthly_billing", "allow_offline_prepay", "allow_wechat_pay", "balance_cents", "cash_on_delivery_due_days", "create_time", "credit_limit_cents", "credit_occupied_cents", "customer_code", "customer_id", "customer_name", "customer_type", "delivery_days", "delivery_rule_override_enabled", "delivery_time_windows", "email", "goods_view_aggregation", "independent_contract_price", "monthly_billing_settlement_day", "name", "no_price_on_note", "node_type", "note", "parent_customer_code", "parent_id", "phone", "picking_lead_days", "picking_rule_override_enabled", "remark", "small_vehicle_only", "status", "update_time"},
+	"inventory_balance":  {"balance_id", "goods_name", "inventory_unit", "location_id", "location_name", "quantity", "sku_code", "sku_id", "spec_code", "spec_display", "spec_summary", "update_time", "warehouse_id", "warehouse_name", "warning_threshold"},
+	"inventory_movement": {"balance_id", "create_time", "goods_name", "inventory_unit", "location_name", "movement_id", "movement_type", "operator_name", "quantity_after", "quantity_before", "quantity_change", "reason", "remark", "sku_code", "sku_id", "source_no", "spec_code", "spec_summary", "warehouse_name"},
+	"order":              {"amount_cents", "cancelled_qty", "created_at", "customer_name", "delivery_date", "detail_id", "dropoff_address", "expected_receipt_qty", "fulfillment_status", "goods_name", "goods_spec", "manual_handle_qty", "note", "order_no", "order_time", "order_total_amount_cents", "parent_order_no", "pending_fulfillment_qty", "picked_qty", "pickup_address", "planned_picking_date", "planned_qty", "planned_ship_date", "quantity", "receivable_amount_cents", "receivable_qty", "receiver_name", "receiver_phone", "sales_unit", "shipped_qty", "sign_status", "signed_qty", "status", "transferred_qty", "unit_price_cents", "warehouse_mode"},
+	"parent_order":       {"amount_cents", "business_date", "customer_name", "dropoff_address", "fulfillment_status", "goods_name", "line_count", "line_order_nos", "note", "order_no", "parent_order_no", "quantity", "receiver_name", "status_mixed", "total_amount_cents", "warehouse_mode"},
+	"picking_item":       {"actual_qty", "complete_time", "create_time", "diff_label", "diff_qty", "diff_type", "goods_code", "goods_name", "goods_spec", "order_detail_id", "order_id", "order_no", "picker_id", "picker_name", "picking_item_id", "picking_no", "picking_order_id", "picking_order_status", "picking_order_update_time", "picking_status", "plan_qty", "remark", "start_time", "update_time", "warehouse_mode", "warehouse_name"},
+	"picking_order":      {"approve_time", "complete_time", "create_time", "delivery_date", "group_stage", "has_diff", "order_id", "order_no", "picker_id", "picker_name", "picking_id", "picking_no", "planned_picking_date", "remark", "source_type", "start_time", "status", "submit_time", "supplement_picking", "task_id", "task_name", "task_no", "warehouse_id", "warehouse_mode", "warehouse_name"},
+	"product":            {"base_starting_price_cents", "category_name", "create_time", "goods_name", "main_image_thumbnail_url", "main_image_url", "product_id", "saleable_status", "sales_volume", "settlement_subject_id", "shelf_status", "sku_count", "spu_code", "visibility_mode", "visibility_store_count", "visibility_user_count"},
+	"receivable":         {"after_sale_reduced_amount_cents", "billing_period", "collected_amount_cents", "collection_accounts", "create_time", "customer_id", "customer_name", "del_flag", "due_date", "first_sign_time", "outstanding_amount_cents", "overdue_time", "payment_method", "receivable_amount_cents", "receivable_id", "receivable_no", "settled_time", "status", "store_id", "update_time"},
+	"sign_receipt":       {"ai_status", "image_url", "is_suspicious", "note", "order_id", "receipt_no", "recognized_order_no", "recognized_receiver", "recognized_signer", "review_status", "upload_time", "uploader_name", "write_back_status"},
+	"site":               {"address", "code", "name", "note", "role"},
+	"task":               {"customer_name", "dest_site_name", "note", "origin_site_name", "plate_no", "status", "task_date", "task_no", "vehicle_code"},
+	"vehicle":            {"battery_percent", "code", "name", "note", "plate_no", "status"},
+}
+
+// cosNumericStdField 数值型标准字段（后端 _NUMERIC_UNITS 同源：unit∈{分,%%,元}），映射时必须填单位。
+func cosNumericStdField(name string) bool {
+	d, ok := cosStdFieldDefs[name]
+	if !ok {
+		return false
+	}
+	switch d.Unit {
+	case "分", "%", "元":
+		return true
+	}
+	return false
+}
+
 type cosConfigCenterState struct {
 	tenant   string
 	fetching bool
