@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -73,37 +74,92 @@ type cosAgentImproveAgent struct {
 	Readback string   `json:"readback"`
 }
 
+type cosAgentImproveAI struct {
+	RootCause          string   `json:"root_cause"`
+	Diagnosis          string   `json:"diagnosis"`
+	Evidence           []string `json:"evidence"`
+	NextStep           string   `json:"next_step"`
+	Owner              string   `json:"owner"`
+	OwnerLabel         string   `json:"owner_label"`
+	Confidence         string   `json:"confidence"`
+	ConfidenceLabel    string   `json:"confidence_label"`
+	Priority           int      `json:"priority"`
+	CandidateSourceNo  string   `json:"candidate_source_no"`
+	CandidateSource    string   `json:"candidate_source"`
+	CandidateSourceLbl string   `json:"candidate_source_label"`
+	CandidateBasis     string   `json:"candidate_basis"`
+	RequiresHuman      bool     `json:"requires_human"`
+	AnalyzedAt         string   `json:"analyzed_at"`
+	AnalyzedLabel      string   `json:"analyzed_label"`
+	Model              string   `json:"model"`
+	EvidenceHash       string   `json:"evidence_hash"`
+	RiskNote           string   `json:"risk_note"`
+}
+
+type cosAgentImproveAIRun struct {
+	At              string `json:"at"`
+	AtLabel         string `json:"at_label"`
+	Trigger         string `json:"trigger"`
+	Processed       int    `json:"processed"`
+	Analyzed        int    `json:"analyzed"`
+	Failed          int    `json:"failed"`
+	Rejected        int    `json:"rejected"`
+	PriorityChanged int    `json:"priority_changed"`
+	CandidateFound  int    `json:"candidate_found"`
+	Model           string `json:"model"`
+	Tokens          int    `json:"tokens"`
+	DurationMs      int    `json:"duration_ms"`
+}
+
+type cosAgentImproveAISummary struct {
+	Available      bool                  `json:"available"`
+	Model          string                `json:"model"`
+	Reason         string                `json:"reason"`
+	Message        string                `json:"message"`
+	Open           int                   `json:"open"`
+	Analyzed       int                   `json:"analyzed"`
+	Rejected       int                   `json:"rejected"`
+	Pending        int                   `json:"pending"`
+	CandidateFound int                   `json:"candidate_found"`
+	ByConfidence   map[string]int        `json:"by_confidence"`
+	TopCauses      []map[string]any      `json:"top_causes"`
+	LastRun        *cosAgentImproveAIRun `json:"last_run"`
+	Version        string                `json:"version"`
+}
+
 type cosAgentImproveSummary struct {
 	Tasks   cosAgentImproveTaskSummary `json:"tasks"`
 	Sources cosAgentImproveSources     `json:"sources"`
 	LastRun *cosAgentImproveLastRun    `json:"last_run"`
 	Agent   cosAgentImproveAgent       `json:"agent"`
+	AI      cosAgentImproveAISummary   `json:"ai"`
 }
 
 type cosAgentImproveRow struct {
-	ID              string `json:"id"`
-	Kind            string `json:"kind"`
-	KindLabel       string `json:"kind_label"`
-	ItemID          string `json:"item_id"`
-	Title           string `json:"title"`
-	Status          string `json:"status"`
-	StatusLabel     string `json:"status_label"`
-	Priority        int    `json:"priority"`
-	PriorityLabel   string `json:"priority_label"`
-	Role            string `json:"role"`
-	RoleLabel       string `json:"role_label"`
-	OpenedAt        string `json:"opened_at"`
-	OpenedLabel     string `json:"opened_label"`
-	DueAt           string `json:"due_at"`
-	DueLabel        string `json:"due_label"`
-	ClosedAt        string `json:"closed_at"`
-	ClosedLabel     string `json:"closed_label"`
-	LastSyncedAt    string `json:"last_synced_at"`
-	LastSyncedLabel string `json:"last_synced_label"`
-	LinkType        string `json:"link_type"`
-	LinkID          string `json:"link_id"`
-	LinkLabel       string `json:"link_label"`
-	NextAction      string `json:"next_action"`
+	ID              string             `json:"id"`
+	Kind            string             `json:"kind"`
+	KindLabel       string             `json:"kind_label"`
+	ItemID          string             `json:"item_id"`
+	Title           string             `json:"title"`
+	Status          string             `json:"status"`
+	StatusLabel     string             `json:"status_label"`
+	Priority        int                `json:"priority"`
+	PriorityLabel   string             `json:"priority_label"`
+	Role            string             `json:"role"`
+	RoleLabel       string             `json:"role_label"`
+	OpenedAt        string             `json:"opened_at"`
+	OpenedLabel     string             `json:"opened_label"`
+	DueAt           string             `json:"due_at"`
+	DueLabel        string             `json:"due_label"`
+	ClosedAt        string             `json:"closed_at"`
+	ClosedLabel     string             `json:"closed_label"`
+	LastSyncedAt    string             `json:"last_synced_at"`
+	LastSyncedLabel string             `json:"last_synced_label"`
+	LinkType        string             `json:"link_type"`
+	LinkID          string             `json:"link_id"`
+	LinkLabel       string             `json:"link_label"`
+	NextAction      string             `json:"next_action"`
+	AI              *cosAgentImproveAI `json:"ai"`
 }
 
 type cosAgentImproveResp struct {
@@ -117,19 +173,47 @@ type cosAgentImproveResp struct {
 }
 
 type cosAgentImproveRunResult struct {
-	Opened            int    `json:"opened"`
-	Updated           int    `json:"updated"`
-	Reopened          int    `json:"reopened"`
-	Closed            int    `json:"closed"`
-	Unchanged         int    `json:"unchanged"`
-	NegativeInventory int    `json:"negative_inventory"`
-	SourceGap         int    `json:"source_gap"`
-	RanAtLabel        string `json:"ran_at_label"`
+	Opened            int                           `json:"opened"`
+	Updated           int                           `json:"updated"`
+	Reopened          int                           `json:"reopened"`
+	Closed            int                           `json:"closed"`
+	Unchanged         int                           `json:"unchanged"`
+	NegativeInventory int                           `json:"negative_inventory"`
+	SourceGap         int                           `json:"source_gap"`
+	RanAtLabel        string                        `json:"ran_at_label"`
+	AI                *cosAgentImproveAnalyzeResult `json:"ai"`
 }
 
 type cosAgentImproveRunResp struct {
 	OK  bool                     `json:"ok"`
 	Run cosAgentImproveRunResult `json:"run"`
+}
+
+type cosAgentImproveAnalyzeResult struct {
+	Available        bool     `json:"available"`
+	Reason           string   `json:"reason"`
+	Message          string   `json:"message"`
+	Model            string   `json:"model"`
+	Processed        int      `json:"processed"`
+	Analyzed         int      `json:"analyzed"`
+	Rejected         int      `json:"rejected"`
+	Failed           int      `json:"failed"`
+	SkippedUnchanged int      `json:"skipped_unchanged"`
+	ConditionGone    int      `json:"condition_gone"`
+	PriorityChanged  int      `json:"priority_changed"`
+	CandidateFound   int      `json:"candidate_found"`
+	Tokens           int      `json:"tokens"`
+	DurationMs       int      `json:"duration_ms"`
+	OpenTotal        int      `json:"open_total"`
+	AnalyzedTotal    int      `json:"analyzed_total"`
+	RejectedTotal    int      `json:"rejected_total"`
+	PendingAfter     int      `json:"pending_after"`
+	Errors           []string `json:"errors"`
+}
+
+type cosAgentImproveAnalyzeResp struct {
+	OK      bool                         `json:"ok"`
+	Analyze cosAgentImproveAnalyzeResult `json:"analyze"`
 }
 
 type cosAgentImproveState struct {
@@ -142,9 +226,13 @@ type cosAgentImproveState struct {
 	loading     bool
 	moreLoading bool
 	running     bool
+	analyzing   bool
+	aiOpen      int
+	aiCovered   int
 	err         string
 	moreErr     string
 	runErr      string
+	analyzeErr  string
 	gen         int
 }
 
@@ -209,7 +297,8 @@ func (c *cosClient) cosAgentImproveRun() (*cosAgentImproveRunResp, error) {
 	}
 	path := "/v1/tenants/" + url.PathEscape(tenant) + "/app-plugins/" + cosAlertsPlugin +
 		"/agent-improvements/run"
-	resp, err := c.do(http.MethodPost, path, nil)
+	// 巡检后会自动做首小批 AI 研判，可能超过普通 API 的 20 秒客户端超时。
+	resp, err := c.doLong(http.MethodPost, path, nil, 300*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -222,6 +311,38 @@ func (c *cosClient) cosAgentImproveRun() (*cosAgentImproveRunResp, error) {
 		return nil, cosErrf(resp.StatusCode, "Agent 巡检运行失败（HTTP %d）", resp.StatusCode)
 	}
 	var out cosAgentImproveRunResp
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *cosClient) cosAgentImproveAnalyze(limit int) (*cosAgentImproveAnalyzeResp, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	if limit <= 0 || limit > 60 {
+		limit = 12
+	}
+	path := "/v1/tenants/" + url.PathEscape(tenant) + "/app-plugins/" + cosAlertsPlugin +
+		"/agent-improvements/analyze?limit=" + strconv.Itoa(limit)
+	// 单次会并发调用多批模型，走 300 秒长超时；失败时前端停止循环并显示真实错误。
+	resp, err := c.doLong(http.MethodPost, path, nil, 300*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, cosErrf(resp.StatusCode, "AI 研判失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosAgentImproveAnalyzeResp
 	if err := json.Unmarshal(b, &out); err != nil {
 		return nil, err
 	}
@@ -303,7 +424,7 @@ func (a *App) cosAgentImproveLoad(s *cosPanel, reset bool) {
 func (a *App) cosAgentImproveRefresh(s *cosPanel) {
 	st := cosAgentImproveGet()
 	st.openID = ""
-	st.tenant, st.data, st.rows, st.err, st.moreErr = "", nil, nil, "", ""
+	st.tenant, st.data, st.rows, st.err, st.moreErr, st.analyzeErr = "", nil, nil, "", "", ""
 	a.cosAgentImproveLoad(s, true)
 }
 
@@ -331,7 +452,7 @@ func (a *App) cosAgentImproveSetStatus(s *cosPanel, status string) {
 
 func (a *App) cosAgentImproveRunNow(s *cosPanel) {
 	st := cosAgentImproveGet()
-	if st.running || s == nil || s.client == nil || s.client.hc == nil {
+	if st.running || st.analyzing || s == nil || s.client == nil || s.client.hc == nil {
 		return
 	}
 	cur, _ := s.client.tenantInfo()
@@ -358,6 +479,75 @@ func (a *App) cosAgentImproveRunNow(s *cosPanel) {
 		if err == nil {
 			a.cosAgentImproveLoad(s, true)
 		}
+	}()
+}
+
+// cosAgentImproveAnalyzeAll 逐批调用 AI 研判直到没有未分析项（每批 12 项，最多 40 批）。
+// 只触发本地研判/优先级，不改 WayLink；模型失败/输出没过证据校验时停止并如实提示。
+func (a *App) cosAgentImproveAnalyzeAll(s *cosPanel) {
+	st := cosAgentImproveGet()
+	if st.analyzing || st.running || s == nil || s.client == nil || s.client.hc == nil {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if cur == "" {
+		return
+	}
+	if st.data != nil {
+		st.aiOpen = st.data.Summary.AI.Open
+		st.aiCovered = st.data.Summary.AI.Analyzed + st.data.Summary.AI.Rejected
+	}
+	st.analyzing, st.analyzeErr = true, ""
+	client := s.client
+	go func() {
+		lastErr := ""
+		for i := 0; i < 40; i++ {
+			resp, err := client.cosAgentImproveAnalyze(12)
+			if err != nil {
+				lastErr = err.Error()
+				break
+			}
+			if resp == nil {
+				lastErr = "AI 研判返回为空"
+				break
+			}
+			res := resp.Analyze
+			a.cosMutateState(s, func() {
+				if cur2, _ := client.tenantInfo(); cur2 != cur {
+					return
+				}
+				st.aiOpen = res.OpenTotal
+				st.aiCovered = res.AnalyzedTotal + res.RejectedTotal
+				if !res.Available && strings.TrimSpace(res.Message) != "" {
+					st.analyzeErr = res.Message
+				} else if res.Analyzed == 0 && res.Rejected == 0 && len(res.Errors) > 0 {
+					st.analyzeErr = res.Errors[0]
+				}
+			})
+			if !res.Available {
+				lastErr = strings.TrimSpace(res.Message)
+				break
+			}
+			// 没有新进展就停止：模型连续失败或输出全被证据校验拒绝时，不空转重复烧模型。
+			if res.Processed == 0 || (res.Analyzed == 0 && res.Rejected == 0) {
+				break
+			}
+			if res.PendingAfter <= 0 {
+				break
+			}
+		}
+		a.cosMutateState(s, func() {
+			if cur2, _ := client.tenantInfo(); cur2 != cur {
+				return
+			}
+			st.analyzing = false
+			if lastErr != "" {
+				st.analyzeErr = lastErr
+			}
+			st.openID = ""
+			st.tenant, st.data, st.rows, st.err, st.moreErr = "", nil, nil, "", ""
+		})
+		a.cosAgentImproveLoad(s, true)
 	}()
 }
 
@@ -442,6 +632,35 @@ func cosAgentImproveNoticeText(st *cosAgentImproveState) string {
 	if v := strings.TrimSpace(sm.Agent.AutoRun); v != "" {
 		parts = append(parts, v)
 	}
+	ai := sm.AI
+	switch {
+	case st.analyzing:
+		covered := st.aiCovered
+		open := st.aiOpen
+		if open == 0 {
+			open = ai.Open
+		}
+		parts = append(parts, fmt.Sprintf("AI 分析中 %d / %d", covered, open))
+		if ai.Model != "" {
+			parts = append(parts, "模型 "+ai.Model)
+		}
+	case ai.Available:
+		parts = append(parts, fmt.Sprintf("AI 已研判 %d / 待处理 %d（高可信 %d · 候选单号 %d · 未过校验 %d）",
+			ai.Analyzed, ai.Open, ai.ByConfidence["high"], ai.CandidateFound, ai.Rejected))
+		if ai.Pending > 0 {
+			parts = append(parts, fmt.Sprintf("待 AI 研判 %d 项", ai.Pending))
+		}
+		if ai.LastRun != nil && strings.TrimSpace(ai.LastRun.AtLabel) != "" {
+			parts = append(parts, fmt.Sprintf("上次 AI 研判 %s（分析 %d · 调整优先级 %d · 丢弃 %d）",
+				ai.LastRun.AtLabel, ai.LastRun.Analyzed, ai.LastRun.PriorityChanged, ai.LastRun.Rejected))
+		}
+	case ai.Reason != "" || ai.Message != "":
+		msg := strings.TrimSpace(ai.Message)
+		if msg == "" {
+			msg = "未配置模型，仅显示规则清单"
+		}
+		parts = append(parts, "AI 不可用："+msg)
+	}
 	return strings.Join(parts, " · ")
 }
 
@@ -498,6 +717,19 @@ func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palett
 				a.cosAgentImproveSetKind(s, "source_doc_missing")
 			})
 			if canOperate {
+				if sm.AI.Available && sm.AI.Pending > 0 {
+					label := fmt.Sprintf("AI 分析（待 %d）", sm.AI.Pending)
+					if st.analyzing {
+						label = fmt.Sprintf("AI 分析中 %d/%d", st.aiCovered, st.aiOpen)
+					}
+					if mgBtn(c.Key(s.key("agent-improve-analyze")), p, btnOpt{
+						V: btnOutline, Sm: true, Label: label, Disabled: st.analyzing || st.running,
+					}).Shrink(0).Clicked() {
+						a.cosAgentImproveAnalyzeAll(s)
+					}
+				} else if sm.AI.Available && sm.AI.Open > 0 && sm.AI.Pending == 0 {
+					ui.Text(c, "AI 已研判").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+				}
 				label := "运行 Agent 巡检"
 				if st.running {
 					label = "Agent 巡检中…"
@@ -514,6 +746,9 @@ func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palett
 		})
 		if st.runErr != "" {
 			ui.Row(c).FillWidth().Shrink(0).Padding(6, 24).Children(func() { cosErrLine(c, p, st.runErr) })
+		}
+		if st.analyzeErr != "" {
+			ui.Row(c).FillWidth().Shrink(0).Padding(6, 24).Children(func() { cosErrLine(c, p, st.analyzeErr) })
 		}
 		cosOrcaNotice(c, p, cosAgentImproveNoticeText(st))
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
@@ -583,9 +818,75 @@ func (a *App) cosAgentImproveDetail(c *ui.Context, s *cosPanel, p *theme.Palette
 					orDash(r.RoleLabel), orDash(r.PriorityLabel), orDash(r.DueLabel))).
 					FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 			})
-			if strings.TrimSpace(r.NextAction) != "" {
-				ui.Text(c, "下一步："+r.NextAction).FontSize(textSm).TextColor(p.Foreground).
+			nextText := strings.TrimSpace(r.NextAction)
+			nextPrefix := "下一步："
+			if r.AI != nil && strings.TrimSpace(r.AI.NextStep) != "" {
+				nextText = strings.TrimSpace(r.AI.NextStep)
+				nextPrefix = "下一步（AI 建议）："
+			}
+			if nextText != "" {
+				ui.Text(c, nextPrefix+nextText).FontSize(textSm).TextColor(p.Foreground).
 					Margin(8, 0, 0, 0).Wrap()
+			}
+			if ai := r.AI; ai != nil {
+				ui.Column(c).FillWidth().Margin(10, 0, 0, 0).Gap(3).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+						ui.Text(c, "AI 研判").FontSize(textSm).FontWeight(600).TextColor(p.Primary).
+							Shrink(0)
+						cosOrcaPill(c, p, "置信度 "+orDash(ai.ConfidenceLabel), "")
+						meta := ""
+						if ai.AnalyzedLabel != "" {
+							meta = "研判于 " + ai.AnalyzedLabel
+						}
+						if ai.Model != "" {
+							if meta != "" {
+								meta += " · "
+							}
+							meta += "模型 " + ai.Model
+						}
+						if meta != "" {
+							ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).
+								Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+						}
+					})
+					if root := strings.TrimSpace(ai.RootCause); root != "" {
+						ui.Text(c, "根因："+root).FontSize(textSm).TextColor(p.Foreground).Wrap()
+					}
+					if diag := strings.TrimSpace(ai.Diagnosis); diag != "" {
+						ui.Text(c, "诊断："+diag).FontSize(textXs).TextColor(p.Foreground).Wrap()
+					}
+					if len(ai.Evidence) > 0 {
+						ui.Text(c, "证据（均来自当前 COS 快照）：").FontSize(textXs).
+							TextColor(p.MutedForeground).Wrap()
+						for _, ev := range ai.Evidence {
+							if strings.TrimSpace(ev) == "" {
+								continue
+							}
+							ui.Text(c, "· "+ev).FontSize(textXs).TextColor(p.Foreground).Wrap()
+						}
+					}
+					if owner := strings.TrimSpace(ai.OwnerLabel); owner != "" {
+						ui.Text(c, "AI 建议负责人："+owner).FontSize(textXs).
+							TextColor(p.MutedForeground).Wrap()
+					}
+					if cand := strings.TrimSpace(ai.CandidateSourceNo); cand != "" {
+						line := "候选来源单号：" + cand + "（待人工确认"
+						if src := strings.TrimSpace(ai.CandidateSourceLbl); src != "" {
+							line += " · 来自" + src
+						}
+						line += "）"
+						ui.Text(c, line).FontSize(textXs).TextColor(p.Primary).Wrap()
+						if basis := strings.TrimSpace(ai.CandidateBasis); basis != "" {
+							ui.Text(c, "候选依据："+basis).FontSize(textXs).
+								TextColor(p.MutedForeground).Wrap()
+						}
+					}
+					note := strings.TrimSpace(ai.RiskNote)
+					if note == "" {
+						note = "AI 仅基于当前 COS 快照证据给出研判与建议；改库存/期初、回写来源单号/采购/批次仍需人工确认与审批。"
+					}
+					ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+				})
 			}
 			if strings.TrimSpace(r.LinkLabel) != "" {
 				ui.Text(c, r.LinkLabel).FontSize(textXs).TextColor(p.MutedForeground).
@@ -627,6 +928,33 @@ func (a *App) cosAgentImproveDetail(c *ui.Context, s *cosPanel, p *theme.Palette
 	})
 }
 
+// cosAgentImproveAILine 列表行第二行：AI 根因 + 置信度 + 候选单号（如有）。无 AI 返回空。
+func cosAgentImproveAILine(r cosAgentImproveRow) string {
+	if r.AI == nil {
+		return ""
+	}
+	root := strings.TrimSpace(r.AI.RootCause)
+	if root == "" {
+		return ""
+	}
+	line := "AI 根因：" + root
+	if c := strings.TrimSpace(r.AI.ConfidenceLabel); c != "" {
+		line += " · 置信度 " + c
+	}
+	if cand := strings.TrimSpace(r.AI.CandidateSourceNo); cand != "" {
+		line += " · 候选单号 " + cand + "（待人工确认）"
+	}
+	return line
+}
+
+// cosAgentImproveNext AI 研判存在时下一步优先显示 AI 建议（带「AI：」前缀，便于与规则兜底区分）。
+func cosAgentImproveNext(r cosAgentImproveRow) string {
+	if r.AI != nil && strings.TrimSpace(r.AI.NextStep) != "" {
+		return "AI：" + strings.TrimSpace(r.AI.NextStep)
+	}
+	return r.NextAction
+}
+
 func (a *App) cosAgentImproveRow(c *ui.Context, s *cosPanel, p *theme.Palette, r cosAgentImproveRow) {
 	st := cosAgentImproveGet()
 	title := strings.TrimSpace(r.Title)
@@ -643,7 +971,10 @@ func (a *App) cosAgentImproveRow(c *ui.Context, s *cosPanel, p *theme.Palette, r
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, orDash(r.Title)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
 					MaxLines(1).Ellipsis("…")
-				if ll := strings.TrimSpace(r.LinkLabel); ll != "" {
+				if aiLine := cosAgentImproveAILine(r); aiLine != "" {
+					ui.Text(c, aiLine).FontSize(10.5).TextColor(p.Primary).
+						Margin(1, 0, 0, 0).MaxLines(1).Ellipsis("…")
+				} else if ll := strings.TrimSpace(r.LinkLabel); ll != "" {
 					ui.Text(c, ll).FontSize(10.5).TextColor(p.MutedForeground).
 						Margin(1, 0, 0, 0).MaxLines(1).Ellipsis("…")
 				}
@@ -661,7 +992,7 @@ func (a *App) cosAgentImproveRow(c *ui.Context, s *cosPanel, p *theme.Palette, r
 				}
 				cosOrcaPill(c, p, orDash(r.StatusLabel), tone)
 			})
-			ui.Text(c, orDash(r.NextAction)).Width(220).FontSize(textXs).TextColor(p.MutedForeground).
+			ui.Text(c, orDash(cosAgentImproveNext(r))).Width(220).FontSize(textXs).TextColor(p.MutedForeground).
 				MaxLines(1).Ellipsis("…")
 		})
 	})

@@ -317,3 +317,172 @@ func TestCosAgentImproveClient(t *testing.T) {
 		t.Fatalf("run resp = %+v", rr)
 	}
 }
+
+func cosAgentImproveTestAIRows() []cosAgentImproveRow {
+	rows := cosAgentImproveTestRows()
+	rows[0].AI = &cosAgentImproveAI{
+		RootCause:       "缺期初/采购入库未导入",
+		Diagnosis:       "首条流水 M-IN 前库存 0，随后拣货出库 -18，当前 -8，更像缺期初或采购入库未导入。",
+		Evidence:        []string{"流水 M-IN 入库 +10 件", "流水 M-PICK 拣货 -18 件"},
+		NextStep:        "请仓管核对流水 M-IN 前的期初/采购入库记录，再判断是否超卖。",
+		Owner:           "warehouse",
+		OwnerLabel:      "仓管",
+		Confidence:      "high",
+		ConfidenceLabel: "高",
+		RequiresHuman:   true,
+		AnalyzedLabel:   "2026-12-31 02:40",
+		Model:           "deepseek-flash",
+		RiskNote:        "AI 仅基于当前 COS 快照证据给出研判与建议；改库存/期初、回写来源单号/采购/批次仍需人工确认与审批。",
+	}
+	rows[1].AI = &cosAgentImproveAI{
+		RootCause:          "缺采购来源单号，备注有疑似编号",
+		Diagnosis:          "流水 M-IN 缺来源单号；备注中的编号 202612181446001 只是待人工确认的候选。",
+		Evidence:           []string{"流水 M-IN 缺来源单号；备注编号 202612181446001"},
+		NextStep:           "请采购/财务拿原件核对备注编号 202612181446001，确认后再人工补录采购单号/批次/单价。",
+		Owner:              "supply",
+		OwnerLabel:         "供应",
+		Confidence:         "medium",
+		ConfidenceLabel:    "中",
+		CandidateSourceNo:  "202612181446001",
+		CandidateSourceLbl: "备注中的编号",
+		CandidateBasis:     "来自该流水备注中的编号，未确认，需核对原件",
+		RequiresHuman:      true,
+		AnalyzedLabel:      "2026-12-31 02:40",
+		Model:              "deepseek-flash",
+	}
+	return rows
+}
+
+func cosAgentImproveAIState(rows []cosAgentImproveRow) *cosAgentImproveState {
+	st := cosAgentImproveTestState(rows)
+	st.rows = rows
+	st.data.Rows = rows
+	st.data.Summary.AI = cosAgentImproveAISummary{
+		Available: true, Model: "deepseek-flash", Open: 3, Analyzed: 2, Pending: 1,
+		CandidateFound: 1, ByConfidence: map[string]int{"high": 1, "medium": 1},
+		LastRun: &cosAgentImproveAIRun{
+			AtLabel: "2026-12-31 02:40", Analyzed: 2, PriorityChanged: 1, Rejected: 0,
+		},
+	}
+	return st
+}
+
+func TestCosAgentImproveAIRenderAndDetail(t *testing.T) {
+	old := cosAgentImproveSt
+	t.Cleanup(func() { cosAgentImproveSt = old })
+	rows := cosAgentImproveTestAIRows()
+	cosAgentImproveSt = cosAgentImproveAIState(rows)
+	panel := &cosPanel{
+		client: &cosClient{tenant: "TEN-X", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"},
+		prefix: "agent-ai-",
+	}
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1500).Height(2400).Children(func() {
+			a.cosAgentImproveContent(c, panel, themeLightForTest())
+		})
+	}, 1520, 2420)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"AI 已研判 2 / 待处理 3（高可信 1 · 候选单号 1 · 未过校验 0）",
+		"待 AI 研判 1 项",
+		"上次 AI 研判 2026-12-31 02:40（分析 2 · 调整优先级 1 · 丢弃 0）",
+		"AI 分析（待 1）",
+		"AI 根因：缺期初/采购入库未导入 · 置信度 高",
+		"AI：请仓管核对流水 M-IN 前的期初/采购入库记录，再判断是否超卖。",
+		"AI 根因：缺采购来源单号，备注有疑似编号 · 置信度 中 · 候选单号 202612181446001（待人工确认）",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("AI 列表缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+
+	// 详情：AI 研判块（根因/诊断/证据/负责人/时间模型/边界）+ AI 下一步。
+	if err := tt.Click("负库存核账 · 烤五行 · -8件 · 有入库仍为负"); err != nil {
+		t.Fatalf("click AI row: %v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"下一步（AI 建议）：请仓管核对流水 M-IN 前的期初/采购入库记录，再判断是否超卖。",
+		"AI 研判", "置信度 高", "研判于 2026-12-31 02:40 · 模型 deepseek-flash",
+		"根因：缺期初/采购入库未导入",
+		"诊断：首条流水 M-IN 前库存 0，随后拣货出库 -18，当前 -8，更像缺期初或采购入库未导入。",
+		"证据（均来自当前 COS 快照）：",
+		"· 流水 M-IN 入库 +10 件",
+		"· 流水 M-PICK 拣货 -18 件",
+		"AI 建议负责人：仓管",
+		"AI 仅基于当前 COS 快照证据给出研判与建议",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("AI 详情缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+
+	// 源单补录详情：候选单号必须标明待人工确认与来源，不能当成已确认单号。
+	cosAgentImproveSt.openID = ""
+	tt.Frame()
+	if err := tt.Click("补来源单号 · 入库 · 测试商品 · +10件"); err != nil {
+		t.Fatalf("click AI candidate row: %v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"候选来源单号：202612181446001（待人工确认 · 来自备注中的编号）",
+		"候选依据：来自该流水备注中的编号，未确认，需核对原件",
+		"下一步（AI 建议）：请采购/财务拿原件核对备注编号 202612181446001",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("候选单号详情缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+
+	// 只读角色：不能触发 AI 分析/运行巡检。
+	cosAgentImproveSt.openID = ""
+	roPanel := &cosPanel{
+		client: &cosClient{tenant: "TEN-X", role: "viewer", roleLabel: "销售经理", userID: "USR-RO"},
+		prefix: "agent-ai-ro-",
+	}
+	roTT := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1500).Height(2400).Children(func() {
+			a.cosAgentImproveContent(c, roPanel, themeLightForTest())
+		})
+	}, 1520, 2420)
+	roTT.Frame()
+	roTexts := strings.Join(roTT.Texts(), "\n")
+	for _, gone := range []string{"AI 分析（待 1）", "运行 Agent 巡检"} {
+		if strings.Contains(roTexts, gone) {
+			t.Errorf("只读角色不应看到 %q\n%s", gone, roTexts)
+		}
+	}
+}
+
+func TestCosAgentImproveAIClient(t *testing.T) {
+	var gotPath, gotLimit string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/agent-improvements/analyze") {
+			gotPath = r.URL.Path
+			gotLimit = r.URL.Query().Get("limit")
+			if r.Method != http.MethodPost {
+				t.Errorf("analyze method = %s", r.Method)
+			}
+			fmt.Fprint(w, `{"ok":true,"analyze":{"available":true,"model":"deepseek-flash","processed":12,"analyzed":10,"rejected":1,"failed":1,"open_total":100,"analyzed_total":48,"rejected_total":2,"pending_after":50}}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-X", role: "ops"}
+	d, err := c.cosAgentImproveAnalyze(12)
+	if err != nil {
+		t.Fatalf("cosAgentImproveAnalyze err: %v", err)
+	}
+	if gotPath != "/v1/tenants/TEN-X/app-plugins/shengbao-waylink/agent-improvements/analyze" || gotLimit != "12" {
+		t.Errorf("analyze path=%q limit=%q", gotPath, gotLimit)
+	}
+	if d == nil || !d.OK || d.Analyze.Analyzed != 10 || d.Analyze.Rejected != 1 || d.Analyze.PendingAfter != 50 {
+		t.Fatalf("analyze resp = %+v", d)
+	}
+}
