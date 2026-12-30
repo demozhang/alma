@@ -407,7 +407,14 @@ func (a *App) cosWorkbenchAgentRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 			ui.Text(c, r.Label).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…")
 			sub := fmt.Sprintf("需要你 %d · 等待 %d", r.Todo, r.Waiting)
-			ui.Text(c, sub).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+				dot := p.MutedForeground.Alpha(0.5)
+				if r.Todo > 0 {
+					dot = cosWBOrangeInk(p)
+				}
+				ui.Text(c, "●").FontSize(8).TextColor(dot).Shrink(0)
+				ui.Text(c, sub).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			})
 		})
 		if r.Todo > 0 {
 			ui.Text(c, fmt.Sprintf("%d", r.Todo)).FontSize(textXs).FontWeight(600).
@@ -418,10 +425,42 @@ func (a *App) cosWorkbenchAgentRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 		}
 	})
 	if b.Clicked() {
-		cosWBSelectRole(s, r.Key)
+		if active {
+			// 选中岗位再点：直达下一件（待确认卡优先，其次 waiting）。
+			wb := cosWBGet()
+			next := ""
+			if wi.data != nil {
+				cards := make([]cosWorkInboxItem, 0, 4)
+				rest := make([]cosWorkInboxItem, 0, 4)
+				for _, it := range cosWBFilteredItems(wi.data, r.Key, "todo") {
+					if it.Kind == "card" {
+						cards = append(cards, it)
+					} else {
+						rest = append(rest, it)
+					}
+				}
+				items := append(cards, rest...)
+				if len(items) == 0 {
+					items = cosWBFilteredItems(wi.data, r.Key, "waiting")
+				}
+				if len(items) > 0 {
+					next = items[0].ID
+				}
+			}
+			wb.selectedID = next
+			wb.showMore = false
+		} else {
+			cosWBSelectRole(s, r.Key)
+		}
 		if s.section != cosSecInbox {
 			a.cosEnterSection(s, cosSecInbox)
 		}
+	}
+	if active {
+		ui.Row(c).FillWidth().Shrink(0).Padding(0, 38, 4, 38).Gap(10).Children(func() {
+			ui.Text(c, fmt.Sprintf("收件箱 %d", r.Todo)).FontSize(textXs).TextColor(p.MutedForeground)
+			ui.Text(c, fmt.Sprintf("今日完成 %d", r.DoneToday)).FontSize(textXs).TextColor(p.MutedForeground)
+		})
 	}
 }
 
@@ -480,7 +519,6 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		ui.Row(c).FillWidth().Shrink(0).Padding(10, 14, 8, 14).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, roleLabel).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Row(c).AlignItems(ui.Center).Gap(5).Shrink(0).Children(func() {
-				ui.Box(c).Width(6).Height(6).Radius(3).Background(ui.Hex("#2f8f5b"))
 				ui.Text(c, "数据截至 "+orDash(d.AsOfLabel)).FontSize(textXs).TextColor(p.MutedForeground)
 			})
 			ui.Text(c, fmt.Sprintf("需要你 %d · 等待中 %d · 今日完成 %d", todo, waiting, done)).
@@ -497,7 +535,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		}
 		ui.Scroll(c).Grow(1).FillWidth().TrackScroll(wb.scroll).Children(func() {
 			ui.Column(c).FillWidth().Padding(4, 18, 8, 18).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(860).AlignSelf(ui.Center).Children(func() {
+				ui.Column(c).FillWidth().MaxWidth(736).AlignSelf(ui.Center).Children(func() {
 					a.cosWorkbenchSummary(c, s, p, wi, wb, roleLabel, todo, waiting, done, roleTodos, roleWaiting)
 					msgs := wb.chat[roleKeyForChat(role)]
 					for i := range msgs {
@@ -538,7 +576,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 					a.cosWBSend(s, wb.input)
 				}
 			})
-			ui.Text(c, "Enter 发送（可点发送） · 输入会带当前岗位与页面上下文 · 写动作会先出卡片，由你拍板").
+			ui.Text(c, "Enter 发送 · Shift+Enter 换行").
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(5, 2, 0, 2).Wrap()
 		})
 	})
@@ -591,8 +629,6 @@ func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		}
 		ui.Row(c).Gap(5).Margin(2, 0, 0, 0).Children(func() {
 			ui.Text(c, "数据截至 "+orDash(wbAsOf(wi))).FontSize(textXs).TextColor(p.MutedForeground).
-				Padding(2, 6).Radius(5).Background(p.Muted.Alpha(0.35))
-			ui.Text(c, "收件箱实时数据 · 未让模型编数").FontSize(textXs).TextColor(p.MutedForeground).
 				Padding(2, 6).Radius(5).Background(p.Muted.Alpha(0.35))
 		})
 	})
@@ -885,6 +921,16 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 	todos := cosWBFilteredItems(d, role, "todo")
 	waits := cosWBFilteredItems(d, role, "waiting")
 	sel, hasSel := cosWBPickSelected(todos, waits, wb.selectedID)
+	// Orca：先审批、后其余；待确认卡永不折叠（历史规则最多 5 条只折非卡片）。
+	cards := make([]cosWorkInboxItem, 0, len(todos))
+	others := make([]cosWorkInboxItem, 0, len(todos))
+	for _, it := range todos {
+		if it.Kind == "card" {
+			cards = append(cards, it)
+		} else {
+			others = append(others, it)
+		}
+	}
 	ui.Column(c).Width(342).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
 		ui.Row(c).FillWidth().Padding(6, 6, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
@@ -896,25 +942,35 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 		})
 		ui.Text(c, fmt.Sprintf("等待中 %d · 今日完成 %d · 数据截至 %s", waiting, done, orDash(d.AsOfLabel))).
 			FontSize(textXs).TextColor(p.MutedForeground).Padding(0, 6, 5, 6)
+		// 当前事项独立上下文放在列表上方，避免展开长列表后被埋到底部。
+		if hasSel {
+			ui.Box(c).Height(1).FillWidth().Background(p.Border.Alpha(0.6)).Margin(8, 0, 3, 0)
+			a.cosWorkbenchDetail(c, s, p, wi, wb, d, sel)
+			ui.Box(c).Height(1).FillWidth().Background(p.Border.Alpha(0.6)).Margin(7, 0, 4, 0)
+		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(0, 2, 8, 2).Children(func() {
 				ui.Row(c).FillWidth().Padding(4, 6, 3, 6).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, "需要你处理").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
-					ui.Text(c, fmt.Sprintf("%d / %d 已显示", min(len(todos), cosWBListLimit), todo)).FontSize(textXs).
+					shownN := len(cards) + min(len(others), cosWBListLimit)
+					ui.Text(c, fmt.Sprintf("%d / %d 已显示", shownN, todo)).FontSize(textXs).
 						TextColor(p.MutedForeground).Margin(0, 0, 0, 0).Grow(1).TextAlign(ui.End)
 				})
 				if len(todos) == 0 {
 					ui.Text(c, "现在没有需要你处理的事 ✓").FontSize(textXs).TextColor(p.MutedForeground).Padding(4, 6, 4, 6)
 				}
-				shown := todos
-				if !wb.showMore && len(shown) > cosWBListLimit {
-					shown = shown[:cosWBListLimit]
+				for i := range cards {
+					a.cosWorkbenchRightRow(c, s, p, wb, cards[i], hasSel && sel.ID == cards[i].ID)
 				}
-				for i := range shown {
-					a.cosWorkbenchRightRow(c, s, p, wb, shown[i], hasSel && sel.ID == shown[i].ID)
+				shownOthers := others
+				if !wb.showMore && len(shownOthers) > cosWBListLimit {
+					shownOthers = shownOthers[:cosWBListLimit]
 				}
-				if len(todos) > cosWBListLimit {
-					label := fmt.Sprintf("显示其余 %d 项", len(todos)-cosWBListLimit)
+				for i := range shownOthers {
+					a.cosWorkbenchRightRow(c, s, p, wb, shownOthers[i], hasSel && sel.ID == shownOthers[i].ID)
+				}
+				if len(others) > cosWBListLimit {
+					label := fmt.Sprintf("显示其余 %d 项", len(others)-cosWBListLimit)
 					if wb.showMore {
 						label = "收起"
 					}
@@ -945,13 +1001,6 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 					ui.Text(c, "今日完成").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
 					ui.Text(c, fmt.Sprintf("%d", done)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 				})
-				ui.Box(c).Height(1).FillWidth().Background(p.Border.Alpha(0.6)).Margin(6, 0, 4, 0)
-				if !hasSel {
-					ui.Text(c, "点一条待办，打开当前事项详情与动作。").FontSize(textXs).TextColor(p.MutedForeground).
-						Padding(4, 6, 4, 6).Wrap()
-				} else {
-					a.cosWorkbenchDetail(c, s, p, wi, wb, d, sel)
-				}
 			})
 		})
 	})
@@ -963,6 +1012,7 @@ func (a *App) cosWorkbenchRightRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
+				ui.Text(c, cosWIKindGlyph(it.Kind)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 				ui.Text(c, it.Title).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).
 					MaxLines(1).Ellipsis("…")
 				if w := cosWIWaitedText(it.WaitedMinutes); w != "" {
@@ -994,6 +1044,19 @@ func (a *App) cosWorkbenchRightRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 	} else if b.Hovered() {
 		b.Background(rowHover(p))
 	}
+}
+
+// cosWIKindGlyph 右栏行的类型图标（Orca：审批/问题/登录/host 有各自 glyph；这里映射三类真实 WorkItem）。
+func cosWIKindGlyph(kind string) string {
+	switch kind {
+	case "card":
+		return "☑"
+	case "flow":
+		return "↻"
+	case "delegation":
+		return "→"
+	}
+	return "·"
 }
 
 func (a *App) cosWorkbenchDetail(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState, wb *cosWBState, d *cosWorkInboxResp, it cosWorkInboxItem) {
@@ -1044,7 +1107,7 @@ func (a *App) cosWorkbenchDetail(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		if e := wi.actErr[it.ID]; e != "" {
 			ui.Text(c, "失败："+e).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
 		}
-		ui.Text(c, "动作走既有接口（流程推进 / 确认卡 / 委托催办）；不改源端，闭单只认源端回读。").
+		ui.Text(c, "处理结果以源端回读为准。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 	})
 }

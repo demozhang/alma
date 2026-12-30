@@ -86,25 +86,25 @@ func TestCosUnifiedWorkbenchRenderAndFold(t *testing.T) {
 		"现在有 8 件需要你处理，另有 1 件等待中；今日已完成 2 件。",
 		"10720 申请改期到 12-31", "第2件待确认：SO-10001", "第3件待确认：SO-10002",
 		"其余 5 件按分组折叠在右侧「待办」",
-		"5 / 8 已显示", "显示其余 3 项", "当前事项", "批准", "驳回", "看订单",
-		"发送", "收件箱实时数据 · 未让模型编数",
+		"6 / 8 已显示", "显示其余 2 项", "当前事项", "批准", "驳回", "看订单",
+		"发送",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("新工作台缺 %q\n%s", want, texts)
 		}
 	}
 	// 第 6 件默认不铺在右侧；旧页的重复导航/个人企业切换/常驻催办 note 不该出现。
-	for _, bad := range []string{"第6件待确认", "岗位频道", "个人", "工作区", "已催一下", "岗位收件箱"} {
+	for _, bad := range []string{"第7件待确认", "岗位频道", "个人", "工作区", "已催一下", "岗位收件箱"} {
 		if strings.Contains(texts, bad) {
 			t.Errorf("新工作台不应出现 %q\n%s", bad, texts)
 		}
 	}
-	if err := tt.Click("显示其余 3 项"); err != nil {
+	if err := tt.Click("显示其余 2 项"); err != nil {
 		t.Fatalf("点击显示其余失败: %v", err)
 	}
 	tt.Frame()
 	expanded := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(expanded, "第6件待确认") || !strings.Contains(expanded, "第8件待确认") {
+	if !strings.Contains(expanded, "第7件待确认") || !strings.Contains(expanded, "第8件待确认") {
 		t.Errorf("展开后应显示其余待办\n%s", expanded)
 	}
 	// 角色过滤：切到财务经理，列表只剩财务的那一条，摘要标题也换人。
@@ -115,6 +115,33 @@ func TestCosUnifiedWorkbenchRenderAndFold(t *testing.T) {
 	fin := strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(fin, "财务经理") || strings.Contains(fin, "第2件待确认") {
 		t.Errorf("财务岗位过滤没生效\n%s", fin)
+	}
+}
+
+func TestCosUnifiedWorkbenchApprovalsNeverFoldAndRowsHaveKindGlyph(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wbt-"}
+	data := cosWBTestData(8)
+	// 把待确认卡放到列表最后：右栏必须仍先显示全部审批（永不折），其余最多 5 条。
+	card := data.Items[0]
+	rest := append([]cosWorkInboxItem{}, data.Items[1:]...)
+	data.Items = append(rest, card)
+	_, wb := cosWBTestGlobals(t, panel, data)
+	wb.showMore = false
+	a := &App{}
+	tt := cosWBRenderTester(t, a, panel)
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "10720 申请改期到 12-31") {
+		t.Errorf("待确认卡（审批）不应被折叠到 5 条之外\n%s", texts)
+	}
+	if !strings.Contains(texts, "显示其余 2 项") {
+		t.Errorf("非卡片待办 7 条，默认显示 5 条后应显示其余 2 项\n%s", texts)
+	}
+	if strings.Contains(texts, "第8件待确认") {
+		t.Errorf("非卡片第 8 项不应默认展开\n%s", texts)
+	}
+	if !strings.Contains(texts, "☑") || !strings.Contains(texts, "↻") {
+		t.Errorf("右栏行缺 kind 图标（☑ 审批 / ↻ 流程）\n%s", texts)
 	}
 }
 
