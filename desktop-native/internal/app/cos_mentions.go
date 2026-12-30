@@ -202,6 +202,7 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 // 折叠 + 「展开全文」就地（全文即全部可得上下文，API 无频道历史端点，不编 surround）。
 func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it cosMention) {
 	key := "mention-full-" + it.ID
+	digestKey := "mention-digest-" + it.ID
 	full := cosapprUI().expanded[key]
 	ui.Column(c.Key("mention-"+it.ID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
@@ -234,6 +235,14 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 				}
 			}
 		})
+		// 值班 Agent 长摘要（待办催办 / R4 日报）：按 Orca 卡片结构化为标题/KPI/分区/行；
+		// 解析失败回退下面的旧长文折叠渲染（正常提及/普通 @ 完全不受影响）。
+		if cosMentionIsAgentDigest(it) {
+			if d := cosParseAgentDigest(it.Text); d != nil {
+				a.cosAgentDigestMentionBody(c, s, p, it, d, digestKey)
+				return
+			}
+		}
 		if full {
 			ui.Text(c, it.Text).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 				Margin(4, 0, 0, 0).Wrap()

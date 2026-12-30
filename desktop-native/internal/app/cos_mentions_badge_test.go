@@ -64,10 +64,14 @@ func TestCosMentionCardShowsHandlingEntryForAgentDigest(t *testing.T) {
 	}, 1220, 820)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"去全部任务看单", "单号 SO-1", "下一步：点「已核对并提交」", "展开全文"} {
+	for _, want := range []string{"去全部任务看单", "单号 SO-1", "下一步：点「已核对并提交」", "查看通知原文", "查看说明"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("机器人催办卡缺 %q\n%s", want, texts)
 		}
+	}
+	// 值班摘要不再直接把整段长文铺开：原文/说明默认折叠，按需展开。
+	if strings.Contains(texts, "怎么处理：打开承诺 OS") {
+		t.Errorf("机器人催办卡默认不应铺开长说明：\n%s", texts)
 	}
 	// 处理入口收口到统一处理窗口：「处理」不再是跳到工作台，而是在当前页弹处理单。
 	if _, ok := tt.Find("处理"); !ok {
