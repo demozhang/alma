@@ -270,7 +270,7 @@ func TestCosUnifiedWorkbenchSidebarNav(t *testing.T) {
 	}
 	for _, moved := range []string{"全部功能", "看板", "订单", "客户", "库存", "分析", "资料", "设置"} {
 		if strings.Contains(texts, moved) {
-			t.Errorf("工作台侧栏不应再出现 %q（已移到最左 rail）\n%s", moved, texts)
+			t.Errorf("工作台侧栏不应再出现 %q（功能模块在右栏顶部）\n%s", moved, texts)
 		}
 	}
 	for _, bad := range []string{"分区导航", "个人", "工作区"} {

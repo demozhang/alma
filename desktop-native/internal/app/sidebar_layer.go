@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
+
 // The collapse motion is magpie's sidebar morph (--morph-t .32s,
 // --morph-ease cubic-bezier(.42,0,.58,1)): the layer, the main pane's
 // margin and the card's opacity move as one.
@@ -69,7 +70,7 @@ func (a *App) sbClusterRest(open bool) float32 {
 		// traffic lights hold the left end anyway; on Windows and Linux
 		// nothing does, and a cluster pushed right left the corner empty,
 		// as if kept for traffic lights (Discord: WuSix).
-		return max(rest, a.sb.width-sbClusterEndPad-sbClusterW)
+		return max(rest, a.sb.width-sbClusterEndPad-sbClusterShownW())
 	}
 	return rest
 }
@@ -146,7 +147,12 @@ func (a *App) sbAnimating() bool { return a.sb.fv.mainAnimating }
 // held at the left would put it under the sidebar.
 func (a *App) sbTopBarStart() float32 {
 	if sbNavInCluster() {
-		return max(a.sb.fv.clusterX+sbClusterW+10-a.sb.fv.mainLeft, 12)
+		return max(a.sb.fv.clusterX+sbClusterShownW()+10-a.sb.fv.mainLeft, 12)
+	}
+	if cosHideWorkbenchHistoryNav() {
+		// 统一 COS 工作台在 retro 主题下也隐藏了主区顶栏的后退/前进；
+		// 标题从实际按钮组之后开始，不再为隐藏的箭头留 91px。
+		return max(a.sb.fv.clusterX+sbClusterShownW()+10-a.sb.fv.mainLeft, 12)
 	}
 	return max(a.sb.fv.clusterX+91-a.sb.fv.mainLeft, 3)
 }
@@ -155,6 +161,29 @@ func (a *App) sbTopBarStart() float32 {
 // toggle and search. A retro theme's title band keeps them in the top
 // bar, its cluster at the sidebar's right edge.
 func sbNavInCluster() bool { return !w3On() }
+
+// cosHideWorkbenchHistoryNav 统一 COS 工作台隐藏会话历史的后退/前进按钮：
+// 主区固定显示当前岗位会话、功能模块都在右栏，后退/前进只会跳回旧页面。
+// 其它界面（普通 Alma、无人车旧壳、控制台）保持原样。
+func cosHideWorkbenchHistoryNav() bool {
+	return cosWorkbenchSidebarActive()
+}
+
+// sbClusterNavVisible 这一帧是否在侧栏按钮组里画后退/前进。retro 主题原本
+// 把它们放在主区顶栏（sbNavInCluster 为 false）；统一 COS 工作台两边都不画。
+func sbClusterNavVisible() bool {
+	return sbNavInCluster() && !cosHideWorkbenchHistoryNav()
+}
+
+// sbClusterShownW 是这一帧 sbChrome 实际画出的按钮组宽度：正常为
+// 开关 + 后退 + 前进 + 搜索 + 新建五个；隐藏历史箭头后为开关 + 搜索 + 新建三个。
+func sbClusterShownW() float32 {
+	n := 3
+	if sbClusterNavVisible() {
+		n = 5
+	}
+	return float32(n)*iconBtn + float32(n-1)*sbClusterGap
+}
 
 const (
 	sbClusterGap = 3.25
@@ -191,7 +220,7 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 		if tog.Clicked() {
 			a.sidebarShown = !a.sidebarShown
 		}
-		if sbNavInCluster() {
+		if sbClusterNavVisible() {
 			if a.cvNavButton(c, p, luChevronLeft, true).Clicked() {
 				a.goBack()
 			}
@@ -212,16 +241,16 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 
 // sbClusterSplit is the extra room before search on Windows and Linux,
 // where the cluster stays at the window's top left: over an open
-// sidebar the toggle, back and forward keep the corner, and search and
-// new chat end where the sidebar's rows end, as the cluster does on
-// macOS (Discord: Alex). It follows the layer as it closes, so the two
-// halves meet again past forward.
+// sidebar the toggle and whatever history buttons remain keep the corner,
+// and search and new chat end where the sidebar's rows end, as the cluster
+// does on macOS (Discord: Alex). It follows the layer as it closes, so the
+// two halves meet again past the hidden arrows' slot.
 func (a *App) sbClusterSplit() float32 {
 	s := &a.sb
 	if gwmGOOS == "darwin" || !sbNavInCluster() || s.width <= 0 {
 		return 0
 	}
-	lead := s.fv.clusterX + 3*iconBtn + 3*sbClusterGap // where search sits, joined
+	lead := s.fv.clusterX + sbClusterShownW() - 2*iconBtn - sbClusterGap // where search sits, joined
 	end := s.fv.layerW - sbClusterEndPad - 2*iconBtn - sbClusterGap
 	return max(end-lead, 0)
 }

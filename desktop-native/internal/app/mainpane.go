@@ -108,7 +108,7 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 	topRowW := topRow.Bounds().W
 	topRow.Children(func() {
 		a.cvTitleShadow(c, p)
-		nav := !sbNavInCluster()
+		nav := !sbNavInCluster() && !cosHideWorkbenchHistoryNav()
 		if nav { // else they are in the cluster (sidebar_layer.go)
 			if a.cvNavButton(c, p, luChevronLeft, true).Clicked() {
 				a.goBack()
