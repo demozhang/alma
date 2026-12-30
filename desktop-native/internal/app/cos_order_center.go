@@ -4,7 +4,13 @@ package app
 // 查单、办单主视图——顶部搜索/状态筛选/刷新 + 权限内的真实入口（＋下单、卸货确认）；
 // 左侧订单结果（order-progress 服务端分页：单号/客户/商品/状态/业务日/账龄/规则命中）；
 // 右侧选中订单详情：
-//   - 订单头（单号 + 复制 + 状态 / 客户 / 商品/ 同步异常）；
+//   - 订单头（单号 + 复制 + 复制摘要 + 状态 / 客户 / 商品/ 同步异常）；
+//
+// 文字可复制（创始人 2026-12-30 反馈「订单中心文字选不中」）：右侧详情整块套 .Selectable()
+// （拖选/双击选词/右键复制，按钮等控件交互不受影响）；左侧列表行整体是可点选单的按钮，
+// 按钮内文字引擎不允许拖选（control owns its text），所以每行给「复制」小按钮直接复制单号；
+// 任务卡展开区给「复制任务摘要」（单号/规则/问题/当前步骤/下一步/负责人，一行）。
+// 复制入口一律跳过空段，绝不复制空内容；内层复制控件先拿点击，不会连带选中/展开所在行。
 //   - 关键参数（数量/业务日/金额/父单号/当前节点/路径/账龄/计划发货/仓模式/已拣/已发）；
 //   - 「这单的任务」= 该单关联的 workflows 流程实例（真实任务）+ 无流程实例时回落到
 //     lifecycle.alerts 的规则命中；展示源单号/对象、问题、参数 chips、当前步骤、下一步、
@@ -549,6 +555,20 @@ func (a *App) cosOrderCenterRow(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 				g2Badge(c, cosFSLabel(o.FulfillmentStatus), cosFSInk(p, o.FulfillmentStatus), ui.Color{}, p.Border)
+				// 行内复制单号：行整体是可点按钮，按钮内文字不可拖选（引擎语义），
+				// 给一个小复制按钮；内层控件先拿点击，不会连带选中该行。
+				copyNo := strings.TrimSpace(o.OrderNo)
+				if copyNo == "" {
+					copyNo = strings.TrimSpace(o.ExternalID)
+				}
+				if copyNo != "" {
+					rcb := ui.ButtonBase(c.Key(s.key("oc-row-copy-" + o.ExternalID))).Shrink(0).Label("复制")
+					rcb.Children(func() { ui.Text(c, "复制").FontSize(textXs).TextColor(p.MutedForeground) })
+					if rcb.Clicked() {
+						c.WriteClipboard(copyNo)
+						a.cosMutateState(s, func() { s.note = "已复制单号 " + copyNo })
+					}
+				}
 			})
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
 				ui.Text(c, orDash(o.Customer)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
@@ -687,7 +707,8 @@ func (a *App) cosOrderCenterDetail(c *ui.Context, s *cosPanel, p *theme.Palette,
 			return
 		}
 		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(12).Children(func() {
+			// 详情整块可选中：拖选跨段落、复制用换行连接（mygo Selectable 容器语义）。
+			ui.Column(c).FillWidth().Padding(12).Selectable().Children(func() {
 				a.cosOrderCenterDetailBody(c, s, p, st, lst)
 			})
 		})
@@ -739,6 +760,61 @@ func cosOCObjStr(obj map[string]any, key string) string {
 		return ""
 	}
 	return strings.TrimSpace(cosStrField(obj, key))
+}
+
+// cosOCSummaryLine 拼「复制摘要」的一行摘要（单号 · 客户 · 商品 · 业务日）：
+// 空段与占位值（未提供/客户名缺失）跳过；全空返回 ""，调用方据此不复制。
+// 纯函数，测试靶。
+func cosOCSummaryLine(nos, cust, goods, bizDate string) string {
+	var parts []string
+	for _, v := range []string{nos, cust, goods, bizDate} {
+		v = strings.TrimSpace(v)
+		if v == "" || v == "未提供" || v == "（客户名缺失）" {
+			continue
+		}
+		parts = append(parts, v)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cosOCTaskSummaryText 拼「复制任务摘要」的一行（订单/行号 · 规则 · 问题 · 状态 ·
+// 当前步骤 · 下一步 · 负责人）：空段跳过；全空返回 ""，调用方据此不复制。
+// 纯函数，测试靶。
+func cosOCTaskSummaryText(in cosBoardInstance) string {
+	var parts []string
+	add := func(v string) {
+		if v = strings.TrimSpace(v); v != "" {
+			parts = append(parts, v)
+		}
+	}
+	if in.Order != nil && strings.TrimSpace(in.Order.OrderNo) != "" {
+		add("订单 " + strings.TrimSpace(in.Order.OrderNo))
+	} else if oid := strings.TrimSpace(in.ObjectID); oid != "" {
+		add("行号 " + oid)
+	}
+	if r := cosOCTaskRule(in); r != "" {
+		add("规则 " + r)
+	}
+	if in.BreakInfo != nil {
+		add("问题：" + strings.TrimSpace(cosHumanWorkbenchText(in.BreakInfo.Reason)))
+	}
+	if strings.TrimSpace(in.Status) != "" || strings.TrimSpace(in.StatusLabel) != "" {
+		add("状态 " + cosOCTaskStatusLabel(in))
+	}
+	if step := strings.TrimSpace(cosHumanWorkbenchText(in.CurrentStepName)); step != "" {
+		add("当前步骤：" + step)
+	}
+	if next := strings.TrimSpace(cosHumanWorkbenchText(cosboardNextStepName(in.Steps, in.CurrentStep))); next != "" {
+		add("下一步：" + next)
+	} else if cosOCTaskStatusKey(in) == "todo" {
+		if lbl := strings.TrimSpace(cosHumanWorkbenchText(in.AdvanceLabel)); lbl != "" {
+			add("下一步：在流程看板人工确认「" + lbl + "」")
+		}
+	}
+	if owner := cosOCTaskOwner(in); owner != "" {
+		add("负责人：" + owner)
+	}
+	return strings.Join(parts, " · ")
 }
 
 func cosOCQuantity(obj map[string]any, key string) string {
@@ -811,14 +887,30 @@ func (a *App) cosOrderCenterDetailBody(c *ui.Context, s *cosPanel, p *theme.Pale
 	if rowID == "" {
 		rowID = displayNo
 	}
+	bizDate := ""
+	if lc != nil {
+		bizDate = strings.TrimSpace(lc.BusinessDate)
+	}
+	if bizDate == "" && row != nil {
+		bizDate = strings.TrimSpace(row.BusinessDate)
+	}
+	summary := cosOCSummaryLine(titleNo, custText, goods, bizDate)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Text(c, titleNo).FontSize(15).FontWeight(700).TextColor(p.Foreground).
 			Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		cb := ui.ButtonBase(c.Key(s.key("oc-copy-" + titleNo))).Shrink(0).Label("复制")
 		cb.Children(func() { ui.Text(c, "复制").FontSize(textXs).TextColor(p.Primary) })
-		if cb.Clicked() {
+		if cb.Clicked() && strings.TrimSpace(titleNo) != "" {
 			c.WriteClipboard(titleNo)
 			a.cosMutateState(s, func() { s.note = "已复制单号 " + titleNo })
+		}
+		if summary != "" {
+			sumb := ui.ButtonBase(c.Key(s.key("oc-copy-summary"))).Shrink(0).Label("复制摘要")
+			sumb.Children(func() { ui.Text(c, "复制摘要").FontSize(textXs).TextColor(p.MutedForeground) })
+			if sumb.Clicked() {
+				c.WriteClipboard(summary)
+				a.cosMutateState(s, func() { s.note = "已复制订单摘要" })
+			}
 		}
 		if status != "" {
 			g2Badge(c, cosFSLabel(status), cosFSInk(p, status), ui.Color{}, p.Border)
@@ -871,10 +963,6 @@ func (a *App) cosOrderCenterDetailBody(c *ui.Context, s *cosPanel, p *theme.Pale
 		} else {
 			qty = "未提供"
 		}
-	}
-	bizDate := strings.TrimSpace(lc.BusinessDate)
-	if bizDate == "" && row != nil {
-		bizDate = strings.TrimSpace(row.BusinessDate)
 	}
 	ui.Row(c).FillWidth().Gap(8).Margin(8, 0, 0, 0).Children(func() {
 		cosOCMetaCell(c, p, "客户", custText)
@@ -1192,6 +1280,16 @@ func (a *App) cosOrderCenterTaskCard(c *ui.Context, s *cosPanel, p *theme.Palett
 					})
 					if gb.Clicked() {
 						a.cosOCGoBoard(s, in)
+					}
+					// 复制任务摘要：任务卡头部是整卡可点按钮（内文字不可拖选），
+					// 展开区给一键复制：单号/规则/问题/状态/当前步骤/下一步/负责人一行。
+					tcb := ui.ButtonBase(c.Key(s.key("oc-task-copy-" + in.ID))).Shrink(0).Label("复制任务摘要")
+					tcb.Children(func() { ui.Text(c, "复制任务摘要").FontSize(textXs).TextColor(p.MutedForeground) })
+					if tcb.Clicked() {
+						if sum := cosOCTaskSummaryText(in); sum != "" {
+							c.WriteClipboard(sum)
+							a.cosMutateState(s, func() { s.note = "已复制任务摘要" })
+						}
 					}
 					if cosOCTaskStatusKey(in) == "todo" && s.client != nil && s.client.cosCanOperate() {
 						ui.Text(c, "可推进：去流程看板由人点确认").FontSize(textXs).
