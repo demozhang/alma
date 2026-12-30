@@ -80,6 +80,8 @@ type cosConfigCenterState struct {
 	plugins  []cosConfigPlugin
 	selected string
 	tab      string // mapping | perm
+	// pendingSelect 从其他分区跳转时的待选插件：fetch 完成后优先选它（跨页入口不丢）。
+	pendingSelect string
 	// mapping
 	mapObjType string
 	mapIDField string
@@ -552,6 +554,22 @@ func (a *App) cosConfigCenterSelectPlugin(s *cosPanel, p *cosConfigPlugin) {
 	st.busy, st.confirm, st.note, st.actErr = "", "", "", ""
 }
 
+// cosConfigCenterOpenPlugin 从其他分区（数据源页/应用市场）跳转打开指定插件的
+// 映射与权限：状态已加载且同租户时立即选中；否则记 pendingSelect，fetch 完成后
+// 优先选它（插件列表为空时按 pendingSelect 兜底，不被默认第一项覆盖）。
+func (a *App) cosConfigCenterOpenPlugin(s *cosPanel, pluginID string) {
+	st := cosConfigCenterGetState()
+	st.pendingSelect = strings.TrimSpace(pluginID)
+	cur, _ := cosConsoleDrillTenant(s)
+	if st.plugins != nil && st.tenant == cur && st.err == "" {
+		if p := cosConfigPluginByID(st.plugins, st.pendingSelect); p != nil {
+			st.pendingSelect = ""
+			a.cosConfigCenterSelectPlugin(s, p)
+		}
+	}
+	a.cosEnterSection(s, cosSecConfigCenter)
+}
+
 func (a *App) cosConfigCenterLoadPlugin(p *cosConfigPlugin) {
 	st := cosConfigCenterGetState()
 	if p == nil {
@@ -593,6 +611,12 @@ func (a *App) cosConfigCenterFetch(s *cosPanel) {
 				st.mapObjIdx, st.mapVerify = 0, nil
 			}
 			st.tenant, st.err, st.plugins = cur, "", list
+			if st.pendingSelect != "" {
+				if p := cosConfigPluginByID(list, st.pendingSelect); p != nil {
+					st.selected = st.pendingSelect
+				}
+				st.pendingSelect = ""
+			}
 			if st.selected == "" && len(list) > 0 {
 				st.selected = list[0].ID
 			}

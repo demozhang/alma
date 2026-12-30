@@ -99,15 +99,18 @@ type cosAppsState struct {
 	policy    *cosAppPolicy
 	requests  []cosAppRequest
 	reqErr    string
-	formOpen  bool
-	form      cosAppForm
-	busy      string
-	confirm   string
-	note      string
-	actErr    string
-	govApp    string
-	govScopes string
-	govReason string
+	// 同名数据插件 id 集合（应用↔数据源双向入口用；拉取失败不阻断页面）。
+	pluginIDs  map[string]bool
+	pluginsErr string
+	formOpen   bool
+	form       cosAppForm
+	busy       string
+	confirm    string
+	note       string
+	actErr     string
+	govApp     string
+	govScopes  string
+	govReason  string
 }
 
 var cosAppsSt *cosAppsState
@@ -410,6 +413,22 @@ func (a *App) cosAppsFetch(s *cosPanel) {
 			return
 		}
 		pol, reqs, rerr := s.client.cosAppsGovernanceFor(cur)
+		// 同名数据插件清单（只取 id 集合；失败不阻断页面，只影响「已关联数据源」状态）。
+		pluginIDs := map[string]bool{}
+		var pluginsErr string
+		if b, berr := s.client.cosTenantGetBytesFor(cur, "/app-plugins"); berr != nil {
+			pluginsErr = berr.Error()
+		} else if v, derr := cosDecodeSource[struct {
+			Plugins []struct {
+				ID string `json:"id"`
+			} `json:"plugins"`
+		}](b); derr != nil {
+			pluginsErr = derr.Error()
+		} else {
+			for _, p := range v.Plugins {
+				pluginIDs[p.ID] = true
+			}
+		}
 		a.cosMutateState(s, func() {
 			st.fetching, st.loading = false, false
 			if st.tenant != cur {
@@ -421,6 +440,7 @@ func (a *App) cosAppsFetch(s *cosPanel) {
 				return
 			}
 			st.tenant, st.apps, st.err = cur, apps, ""
+			st.pluginIDs, st.pluginsErr = pluginIDs, pluginsErr
 			if rerr != nil {
 				st.reqErr = rerr.Error()
 				st.requests = nil
@@ -674,6 +694,35 @@ func (a *App) cosAppCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAp
 			ui.Text(c, fmt.Sprintf("可用动作：%d 个", len(it.Actions))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 		cosHumanTechFoldWithLabel(c, p, "apps-raw-"+it.AppID, "查看技术详情", cosHumanJSON(it))
+		if it.Kind == "custom" {
+			// 应用↔数据源双向入口（2026-12-30 P0 G2）：同名数据插件/认领标记=已关联。
+			linked := strings.TrimSpace(it.PluginOwned) != "" || st.pluginIDs[it.AppID]
+			if linked {
+				ui.Text(c, "已关联数据源 "+it.AppID+"：应用与同名数据源已打通，可在数据源页看同步状态、在映射与权限页改映射。").
+					FontSize(textXs).TextColor(cosIndGreen(p)).Margin(4, 0, 0, 0).Wrap()
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+					ui.Text(c, "数据对齐入口：").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					ui.Button(c, "去数据源").Key(s.key("app-ds-" + it.AppID)).Shrink(0).OnClick(func() {
+						a.cosEnterSection(s, cosSecSources)
+					})
+					ui.Button(c, "映射与权限").Key(s.key("app-cfg-" + it.AppID)).Shrink(0).OnClick(func() {
+						a.cosConfigCenterOpenPlugin(s, it.AppID)
+					})
+				})
+			} else {
+				ui.Text(c, "尚未关联数据源：该应用还没有同名数据插件（保存应用时若带对象映射会一并生成；也可直接创建）。").
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+				if canWrite && !cosConsoleMode(s) {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+						ui.Text(c, "数据对齐入口：").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+						ui.Button(c, "创建/关联数据源").Key(s.key("app-newds-" + it.AppID)).Shrink(0).OnClick(func() {
+							a.cosWizardOpenForApp(s, it.AppID, it.Name, it.DataURL)
+							a.cosEnterSection(s, cosSecSources)
+						})
+					})
+				}
+			}
+		}
 		if it.Kind != "custom" {
 			ui.Text(c, "内置或外部应用：安装、撤销与治理策略需平台管理员操作，此处只读展示。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 			return

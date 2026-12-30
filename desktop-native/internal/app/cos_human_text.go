@@ -66,6 +66,15 @@ var cosHumanCodeDict = map[string]string{
 	"INVALID_RULE_PROPOSAL":        "规则提案内容不完整，请检查后再提交",
 	"APPROVAL_REQUIRED":            "该操作需要审批",
 	"RATE_LIMITED":                 "操作过于频繁，请稍后重试",
+	// 新建数据源向导（2026-12-30 feat/data-align-wizard-20261230）：注册/发现/预览对齐
+	// 与「应用↔数据源」冲突的后端 RFC7807 code 中文口径。
+	"INVALID_PLUGIN_ID":       "数据源标识只能用小写字母/数字/连字符（2-31 位，首字符不能是连字符）",
+	"INVALID_OBJECT_MAPPING":  "字段映射声明有误，请回到「字段映射」步骤检查",
+	"INVALID_CAPABILITY":      "数据源能力声明有误，请检查后重试",
+	"INVALID_DATA_URL":        "数据地址为空或不是合法的接口地址",
+	"DISCOVER_FETCH_FAILED":   "连接数据源失败，请检查地址与凭据后重试",
+	"PREVIEW_FETCH_FAILED":    "预览对齐拉取数据失败，请检查地址与凭据后重试",
+	"PLUGIN_MAPPING_CONFLICT": "同名数据源已有一套不同的字段映射（数据源页单独配置的），请先到「数据源 / 映射与权限」处理那一处",
 }
 
 // cosHumanTermDict 界面上的英文枚举/术语 → 中性中文（按语境通用；未知返回空由调用方兜底）。

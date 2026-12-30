@@ -87,7 +87,9 @@ func (c *cosClient) cosPluginToolsListFor(tenant string) ([]cosPluginToolPlugin,
 
 func (c *cosClient) cosPluginDiscoverFieldsFor(tenant string, body map[string]any) (*cosDiscoverFieldsResp, error) {
 	var out cosDiscoverFieldsResp
-	if err := c.cosPluginPostJSONFor(tenant, "/app-plugins/discover-fields", body, &out, 60*time.Second); err != nil {
+	// 保留 code 的错误构造（DISCOVER_FETCH_FAILED 等）→ cosHumanErrorText 中文映射；
+	// 插件工具页与新建向导共用（都经 cosErrLine/cosHumanErrorText 转中文）。
+	if err := c.cosWizardPostJSONFor(tenant, "/app-plugins/discover-fields", body, &out, 60*time.Second); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -95,7 +97,7 @@ func (c *cosClient) cosPluginDiscoverFieldsFor(tenant string, body map[string]an
 
 func (c *cosClient) cosPluginPreviewAlignFor(tenant, pluginID string, body map[string]any) (*cosPreviewAlignResp, error) {
 	var out cosPreviewAlignResp
-	if err := c.cosPluginPostJSONFor(tenant, "/app-plugins/"+pluginID+"/preview-align", body, &out, 60*time.Second); err != nil {
+	if err := c.cosWizardPostJSONFor(tenant, "/app-plugins/"+pluginID+"/preview-align", body, &out, 60*time.Second); err != nil {
 		return nil, err
 	}
 	return &out, nil

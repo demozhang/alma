@@ -143,11 +143,21 @@ type cosDataPluginState struct {
 	Err           string
 }
 
+type cosSourceAppLink struct {
+	AppID       string `json:"app_id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	PluginOwned string `json:"plugin_owned"`
+}
+
 type cosSourceData struct {
 	Plugins   []cosDataPlugin
 	Per       map[string]*cosDataPluginState
 	Health    *cosDataHealth
 	HealthErr string
+	// 应用市场同名应用映射（app_id → 来源应用；数据源页显示「来源应用」入口用）。
+	Apps    map[string]cosSourceAppLink
+	AppsErr string
 }
 
 // ---- 拉取（按显式租户，换租户不串数据）----
@@ -253,6 +263,20 @@ func (c *cosClient) cosSourceDataFor(tenant string) (*cosSourceData, error) {
 		out.HealthErr = derr.Error()
 	} else {
 		out.Health = &h
+	}
+	// 应用↔数据源双向入口（2026-12-30 P0 G2）：拉应用市场清单找同名应用；
+	// 失败不阻断数据源页（只影响「来源应用」徽标）。
+	out.Apps = map[string]cosSourceAppLink{}
+	if b, err := c.cosTenantGetBytesFor(tenant, "/slack/apps"); err != nil {
+		out.AppsErr = err.Error()
+	} else if v, derr := cosDecodeSource[struct {
+		Items []cosSourceAppLink `json:"items"`
+	}](b); derr != nil {
+		out.AppsErr = derr.Error()
+	} else {
+		for _, it := range v.Items {
+			out.Apps[it.AppID] = it
+		}
 	}
 	return out, nil
 }
@@ -479,6 +503,7 @@ func (a *App) cossourcesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	d := st.data
+	wizCanWrite := cosRoleCanManageConsole(s) && !cosConsoleMode(s)
 	ui.Column(c.Key("cos-sources")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 			head := fmt.Sprintf("数据源与同步 · 插件 %d 个", len(d.Plugins))
@@ -486,13 +511,26 @@ func (a *App) cossourcesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				head += fmt.Sprintf(" · 调度窗口 %d 小时", d.Health.WindowHours)
 			}
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			if wizCanWrite {
+				ui.Button(c, "＋添加数据源").Key(s.key("sources-new")).Shrink(0).OnClick(func() {
+					a.cosWizardOpen(s)
+				})
+			}
 		})
+		// 新建数据源向导（owner/ops；平台控制台 drill-in 只读不渲染写入口）。
+		if wiz := cosWizardGetState(); wiz != nil && wiz.open && wizCanWrite {
+			a.cosSourceWizardView(c, s, p, wiz)
+		}
 		ui.Text(c, "原生操作：认证探测、手动同步、插件基础配置与凭据更新均在页内完成（所有者或运营可改，只读成员仅查看）。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
 				if len(d.Plugins) == 0 {
-					cosEmptyLine(c, p, "本租户未安装应用插件。")
+					if wizCanWrite {
+						cosEmptyLine(c, p, "本租户未安装应用插件。点右上角「＋添加数据源」接入第一个数据源。")
+					} else {
+						cosEmptyLine(c, p, "本租户未安装应用插件。")
+					}
 				}
 				for _, pl := range d.Plugins {
 					a.cosSourcePluginCard(c, s, p, d, pl)
@@ -582,6 +620,29 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			ui.Text(c, "数据地址为空或为示例占位地址：认证探测会失败；接入真实数据前请先配置真实地址。").
 				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
 		}
+		// 应用↔数据源双向入口（2026-12-30 P0 G2）：来源应用徽标 + 去应用市场/映射与权限。
+		if appLink, ok := d.Apps[pl.ID]; ok {
+			label := strings.TrimSpace(appLink.Name)
+			if label == "" {
+				label = appLink.AppID
+			}
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+				g2Badge(c, "来源应用 "+label, cosIndGreen(p), ui.Color{}, p.Border)
+				ui.Text(c, "该数据源由应用「"+label+"」登记：同步状态在这里看，应用在「应用市场」看。").FontSize(textXs).
+					TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+			})
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			ui.Text(c, "数据对齐入口：").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			ui.Button(c, "映射与权限").Key(s.key("source-cfg-" + pl.ID)).Shrink(0).OnClick(func() {
+				a.cosConfigCenterOpenPlugin(s, pl.ID)
+			})
+			if _, ok := d.Apps[pl.ID]; ok {
+				ui.Button(c, "去应用市场").Key(s.key("source-app-" + pl.ID)).Shrink(0).OnClick(func() {
+					a.cosEnterSection(s, cosSecApps)
+				})
+			}
+		})
 		// 原生数据源动作（认证探测/手动同步 + 凭据状态）；写门槛 owner/ops 由服务端兜底。
 		a.cosSourceActions(c, s, p, pl, ps)
 		a.cosSourcePluginEditCard(c, s, p, pl, ps)
