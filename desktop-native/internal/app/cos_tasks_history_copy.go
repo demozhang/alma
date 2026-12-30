@@ -29,6 +29,13 @@ func cosTasksHistoryActorName(actor string) string {
 	switch {
 	case strings.Contains(lower, "shengbao-fulfillment") || strings.HasPrefix(lower, "agent:"):
 		return "履约值班 Agent"
+	case strings.HasPrefix(lower, "approval:"):
+		return "审批"
+	case strings.HasPrefix(lower, "system:"):
+		return "系统"
+	case strings.HasPrefix(strings.ToUpper(a), "USR-"):
+		// 规则设置/同步动作里写的是内部账号 ID，界面上不直接暴露；备注会说明是规则同步。
+		return "系统"
 	case strings.Contains(lower, "scheduler"):
 		return "定时调度"
 	case lower == "user" || lower == "unknown" || strings.HasPrefix(lower, "user:"):
@@ -141,13 +148,16 @@ func cosTasksHistoryPlainNote(action, note string) string {
 		"订单 fulfillment_status=SIGNED，回读自动关单", "订单在源端已签收，系统回读后自动关单",
 		"waylink 源侧发货事实 shipped_qty=", "源端回读已发货 ",
 		"（替代人点击）", "（系统自动处理，无需人工点击）",
+		"规则管理更新负责人/账号，同步到进行中实例", "规则管理里更新了负责人/账号，已同步到进行中的任务",
+		"同步到进行中实例", "已同步到进行中的任务",
+		"建实例", "已创建跟进任务",
 		"回读自动关单", "系统回读后自动关单",
+		"流程实例", "流程任务",
+		"实例", "任务",
+		"runner", "系统",
 		"WayLink", "数据源",
 		"waylink", "数据源",
 	).Replace(n)
-	if a == "created" {
-		n = strings.ReplaceAll(n, "建实例", "已创建跟进任务")
-	}
 	n = strings.TrimSpace(n)
 	if n != "" {
 		r := []rune(n)

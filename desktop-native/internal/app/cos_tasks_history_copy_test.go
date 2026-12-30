@@ -55,6 +55,7 @@ func TestCosTasksHistoryEntryText(t *testing.T) {
 		{"发货事实自动推进", "advanced", "waylink 源侧发货事实 shipped_qty=20.0，物流确认自动推进（替代人点击）", "源端回读已发货 20，物流确认自动推进（系统自动处理，无需人工点击）。"},
 		{"暂结", "superseded", "规则口径已调整（不算解决）", "规则口径已调整（不算解决）。"},
 		{"中文动作加备注", "催办", "已通知盛包仓管", "催办：已通知盛包仓管。"},
+		{"规则负责人同步", "owner_synced", "规则管理更新负责人/账号，同步到进行中实例", "规则管理里更新了负责人/账号，已同步到进行中的任务。"},
 		{"未登记内部码不暴露", "some_new_code", "", "任务动态。"},
 		{"中文动作无备注", "回读闭单", "", "回读闭单。"},
 	}
@@ -68,11 +69,13 @@ func TestCosTasksHistoryEntryText(t *testing.T) {
 
 func TestCosTasksHistoryActorName(t *testing.T) {
 	cases := map[string]string{
-		"agent:shengbao-fulfillment": "履约值班 Agent",
-		"":                           "系统",
-		"user":                       "你",
-		"scheduler":                  "定时调度",
-		"盛包财务":                       "盛包财务",
+		"agent:shengbao-fulfillment":    "履约值班 Agent",
+		"approval:APV-D44036884FFE4DC0": "审批",
+		"USR-F50641BBED65":              "系统",
+		"":                              "系统",
+		"user":                          "你",
+		"scheduler":                     "定时调度",
+		"盛包财务":                          "盛包财务",
 	}
 	for in, want := range cases {
 		if got := cosTasksHistoryActorName(in); got != want {
