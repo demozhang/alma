@@ -131,7 +131,8 @@ func cosWBRightWidth(c *ui.Context, wb *cosWBState) float32 {
 }
 
 // cosWBRightResizeHandle 右栏左缘拖动调宽（同 Orca RightSidebarResizeHandle：min 220、左拖变宽、双击复位）。
-func cosWBRightResizeHandle(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState) {
+// 松开时把宽度写回 settings.ui.cosWorkbenchRightWidth（同原生侧栏 sbSaveWidth 持久化）。
+func (a *App) cosWBRightResizeHandle(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState) {
 	if wb == nil {
 		return
 	}
@@ -153,9 +154,54 @@ func cosWBRightResizeHandle(c *ui.Context, s *cosPanel, p *theme.Palette, wb *co
 		wb.rightWidth = cosWBRightWidth(c, wb)
 	} else if wb.rightResizing {
 		wb.rightResizing = false
+		if wb.rightWidth != wb.rightDragFrom {
+			cosWBSaveRightWidthUI(a, wb)
+		}
 	}
 	if h.DoubleClicked() {
 		wb.rightWidth = 342
+		cosWBSaveRightWidthUI(a, wb)
+	}
+}
+
+// cosWBSaveRightWidthUI 持久化右栏宽度到 settings.ui（应用级 UI 状态；不随会话/租户丢失）。
+func cosWBSaveRightWidthUI(a *App, wb *cosWBState) {
+	if a == nil || wb == nil {
+		return
+	}
+	if a.settingsTree == nil && a.launchTree == nil {
+		return // 单元测试/未加载设置时不写
+	}
+	w := wb.rightWidth
+	if w < 220 {
+		w = 220
+	}
+	if w > 640 {
+		w = 640
+	}
+	a.sbSaveUI(map[string]any{"cosWorkbenchRightWidth": float64(w)})
+}
+
+// cosWBLoadRightWidthFromUI 应用设置加载/广播时恢复右栏宽度（Orca：面板宽度是窗口级持久状态）。
+func cosWBLoadRightWidthFromUI(tree map[string]any) {
+	u, _ := tree["ui"].(map[string]any)
+	if u == nil {
+		return
+	}
+	v, ok := u["cosWorkbenchRightWidth"].(float64)
+	if !ok {
+		return
+	}
+	w := float32(v)
+	if w < 220 {
+		w = 220
+	}
+	if w > 640 {
+		w = 640
+	}
+	wb := cosWBGet()
+	if !wb.rightResizing {
+		wb.rightWidth = w
 	}
 }
 
@@ -173,7 +219,7 @@ func (a *App) cosWBRightTabsPanel(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			a.cosWBRightRulesTab(c, s, p)
 		}
 		// 最后画：覆盖在右栏左缘之上，保证能抓到拖动（同原生侧栏 sbResizeHandle）。
-		cosWBRightResizeHandle(c, s, p, wb)
+		a.cosWBRightResizeHandle(c, s, p, wb)
 	})
 }
 

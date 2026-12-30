@@ -3,12 +3,12 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/egoist/mygo/ui"
 	"math"
 	"sort"
 	"sync"
 	"time"
 	"unsafe"
-	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
@@ -16,12 +16,12 @@ import (
 // sbState is the sidebar's own state: the persisted width, the caches the
 // three modes build their rows from, the menus and confirms.
 type sbState struct {
-	shift  ux21Shift                // ux21_shift.go: clicks on rows that just slid in
-	pers   sbPersonal               // sidebar_personal.go: Alma's own conversation, pinned on top
-	sz     ux28Snooze               // ux28_snooze.go: snoozed threads
-	bg     bgRunShelf               // ux_bg_runs.go: tucked metadata.personalRun sessions
-	foot   map[sbFootKey]*sbFootFit // sx_sidebar.go: the footers' pills, icons alone when they do not fit
-	footIn *sbFootFit
+	shift     ux21Shift                // ux21_shift.go: clicks on rows that just slid in
+	pers      sbPersonal               // sidebar_personal.go: Alma's own conversation, pinned on top
+	sz        ux28Snooze               // ux28_snooze.go: snoozed threads
+	bg        bgRunShelf               // ux_bg_runs.go: tucked metadata.personalRun sessions
+	foot      map[sbFootKey]*sbFootFit // sx_sidebar.go: the footers' pills, icons alone when they do not fit
+	footIn    *sbFootFit
 	quota     quotaGlance     // quota_glance.go: what is left on each account, in the foot
 	fresh     map[string]bool // sb_fresh.go: chats made by a project's +, untouched so far
 	freshGone []string        // sb_fresh.go: untouched chats left mid-list, removed right after the list builds
@@ -33,7 +33,7 @@ type sbState struct {
 	// modes cross-fade, built together. glideIn is the one whose list is
 	// building its rows.
 	glide, gtdGlide, projGlide, smartGlide navGlide
-	glideIn                    *navGlide
+	glideIn                                *navGlide
 
 	// width is settings.ui.sidebarWidth (200–500); resizing drags it.
 	width        float32
@@ -80,23 +80,23 @@ type sbState struct {
 	proj         sbProjState
 
 	// GTD mode.
-	gtdOpen     map[string]bool // gtdSidebarSections: true = open
-	gtdMore     map[string]bool
-	gtdKey      sbProjKey
-	gtdItems    []sbGtdItem
-	gtdLead     int     // leading scrollable top-section rows before gtdItems
-	gtdLeadH    float32 // measured height of the leading top-section row
-	gtdList     ui.ListState
-	gtdRev      int
-	gtdDragAll       bool                 // a conversation drags: every status shows, empty ones too, to drop it on
-	gtdLinger        int                  // frames the empty statuses stay past a drag
-	gtdInProgressLive bool                // in_progress has live running/active-lead threads (auto-opens unless explicitly closed)
-	gtdLabels        []api.UISThreadLabel // the labels the items were built from
-	gtdFlat     []int                // the shown rows' threads, for Shift ranges
-	gtdMenu     *sbGtdMenuState
-	gtdMenuLast sbGtdMenuState
-	gtdMenuPres presence
-	settingsVer int
+	gtdOpen           map[string]bool // gtdSidebarSections: true = open
+	gtdMore           map[string]bool
+	gtdKey            sbProjKey
+	gtdItems          []sbGtdItem
+	gtdLead           int     // leading scrollable top-section rows before gtdItems
+	gtdLeadH          float32 // measured height of the leading top-section row
+	gtdList           ui.ListState
+	gtdRev            int
+	gtdDragAll        bool                 // a conversation drags: every status shows, empty ones too, to drop it on
+	gtdLinger         int                  // frames the empty statuses stay past a drag
+	gtdInProgressLive bool                 // in_progress has live running/active-lead threads (auto-opens unless explicitly closed)
+	gtdLabels         []api.UISThreadLabel // the labels the items were built from
+	gtdFlat           []int                // the shown rows' threads, for Shift ranges
+	gtdMenu           *sbGtdMenuState
+	gtdMenuLast       sbGtdMenuState
+	gtdMenuPres       presence
+	settingsVer       int
 
 	// Smart classification mode (sidebar_smart.go).
 	smart sbSmartState
@@ -130,14 +130,14 @@ type sbState struct {
 	simpleLead      int // leading scrollable top-section rows before simpleItems/rows
 	// The arrays threadListView builds its rows in, kept from frame to
 	// frame (sidebar.go): written over in place by the next build.
-	flatBuf  []lgFlatRow
-	itemsBuf []sbSimpleItem
-	groupMenu       *sbGroupMenuState
-	groupMenuShown  sbGroupMenuState
-	groupMenuPres   presence
-	groupDlg        *sbGroupDialogState
-	groupDlgShown   sbGroupDialogState
-	groupDlgPres    presence
+	flatBuf        []lgFlatRow
+	itemsBuf       []sbSimpleItem
+	groupMenu      *sbGroupMenuState
+	groupMenuShown sbGroupMenuState
+	groupMenuPres  presence
+	groupDlg       *sbGroupDialogState
+	groupDlgShown  sbGroupDialogState
+	groupDlgPres   presence
 
 	fv          sbFrameVals
 	teamHosting bool // GET /api/team/status: mode host and running
@@ -389,6 +389,7 @@ func (a *App) sbApplySettings(tree map[string]any) {
 		s.width = sbClampW(float32(w))
 		s.widthSaved = s.width
 	}
+	cosWBLoadRightWidthFromUI(tree) // 统一工作台右栏宽度随应用设置持久化（Orca 三栏可拖）
 	if m, ok := u["projectSidebarSections"].(map[string]any); ok {
 		s.projCollapsed = map[string]bool{}
 		for k, v := range m {
@@ -537,7 +538,7 @@ func (a *App) sbFetchThreads() {
 			a.ux34Adopt(live, asked)
 			a.threads = live
 			a.threadsReady = true
-			a.ux25SettleLoaded() // ux25_autosettle.go
+			a.ux25SettleLoaded()  // ux25_autosettle.go
 			a.rsApplyReadAt(live) // rs_readsync.go
 		})
 	}()

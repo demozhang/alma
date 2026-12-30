@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -787,7 +788,17 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 				ui.Text(c, "›").FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
 			}
 		})
-		ui.Text(c, m.Text).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Margin(1, 0, 0, 0).Wrap()
+		// 正文：复用 Alma 既有 Markdown 渲染（表格/代码块/列表/粗体等），流式用 Stream、终态用 View。
+		if strings.TrimSpace(m.Text) != "" {
+			a.applyMarkdownTheme(p)
+			ui.Column(c).FillWidth().Margin(1, 0, 0, 0).Children(func() {
+				if m.StartedAt > 0 && m.WorkedSeconds == 0 {
+					markdown.Stream(c, m.Text, &a.md)
+				} else {
+					markdown.View(c, m.Text, &a.md)
+				}
+			})
+		}
 		// D1：工具轨迹折叠（真实 tool 数据才显示；Orca 的更新行在正文之后）。
 		if len(entries) > 0 {
 			a.cosWBToolTraceBlock(c, s, p, wb, msgKey, entries)
@@ -1122,7 +1133,7 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 				})
 			})
 		})
-		cosWBRightResizeHandle(c, s, p, wb)
+		a.cosWBRightResizeHandle(c, s, p, wb)
 	})
 }
 

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,11 @@ import (
 
 // Orca 对齐：助手消息小头像 + 真实耗时「工作了 …」，不再显示「Agent / 台账问答」工程头；
 // 输入框底部显示真实模型名（来自响应），不是假模型选择器。
+func jsonMarshalForTest(v any) (string, error) {
+	b, err := json.Marshal(v)
+	return string(b), err
+}
+
 func TestCosWBChatOrcaMessageLayout(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -64,5 +70,67 @@ func TestCosWBRightWidthClampsLikeOrca(t *testing.T) {
 	}
 	if got := cosWBRightWidth(nil, &cosWBState{rightWidth: 900}); got != 640 {
 		t.Errorf("wide clamp = %v, want 640", got)
+	}
+}
+
+// 助手正文走既有 Markdown 渲染：表格变成真表格、代码块保留内容，不再把原始 |---|---| 直接显示。
+func TestCosWBChatMarkdownRendering(t *testing.T) {
+	answer := "| 单号 | 客户 |\n|---|---|\n| SO-1 | 石器时代 |\n\n```go\nfmt.Println(\"hi\")\n```"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"type\":\"delta\",\"text\":\"```\\n```\"}\n\n")
+		done, _ := jsonMarshalForTest(map[string]any{
+			"type": "done", "response": map[string]any{"answer": answer, "model": "test-md"},
+		})
+		_, _ = io.WriteString(w, "data: "+done+"\n\n")
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "md-"}
+	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(2))
+	a := &App{}
+	a.cosWBSend(panel, "给我表格和代码")
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if !wb.busy && len(wb.chat[wi.role]) >= 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	tt := cosWBRenderTester(t, a, panel)
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"单号", "客户", "SO-1", "石器时代", "fmt.Println", "hi"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("Markdown 渲染缺 %q\n%s", want, texts)
+		}
+	}
+	if strings.Contains(texts, "|---|---|") {
+		t.Errorf("不应把 Markdown 表格原始分隔行直接显示\n%s", texts)
+	}
+}
+
+func TestCosWBRightWidthPersistsInUIState(t *testing.T) {
+	old := cosWBSt
+	cosWBSt = &cosWBState{}
+	t.Cleanup(func() { cosWBSt = old })
+	a := &App{settingsTree: map[string]any{"ui": map[string]any{}}}
+	cosWBLoadRightWidthFromUI(map[string]any{"ui": map[string]any{"cosWorkbenchRightWidth": float64(380)}})
+	if got := cosWBGet().rightWidth; got != 380 {
+		t.Fatalf("load right width = %v, want 380", got)
+	}
+	wb := cosWBGet()
+	wb.rightWidth = 420
+	cosWBSaveRightWidthUI(a, wb)
+	u, _ := a.settingsTree["ui"].(map[string]any)
+	if got, _ := u["cosWorkbenchRightWidth"].(float64); got != 420 {
+		t.Fatalf("saved right width = %v, want 420 (ui=%v)", u["cosWorkbenchRightWidth"], u)
+	}
+	cosWBLoadRightWidthFromUI(map[string]any{"ui": map[string]any{"cosWorkbenchRightWidth": float64(900)}})
+	if got := cosWBGet().rightWidth; got != 640 {
+		t.Fatalf("oversize clamp = %v, want 640", got)
+	}
+	cosWBLoadRightWidthFromUI(map[string]any{"ui": map[string]any{"cosWorkbenchRightWidth": float64(100)}})
+	if got := cosWBGet().rightWidth; got != 220 {
+		t.Fatalf("undersize clamp = %v, want 220", got)
 	}
 }
