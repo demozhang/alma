@@ -675,7 +675,8 @@ func (a *App) cosRoleHomeR5DetailOrca(c *ui.Context, s *cosPanel, p *theme.Palet
 	}
 	chips := make([]cosODChip, 0, 6)
 	for _, txt := range cosRoleHomeAlertChips(r) {
-		chips = append(chips, cosODChip{ID: "fact", Label: txt})
+		// 这些是第一条命中样本的业务日/状态，不是规则级属性：前缀「样例」避免误读。
+		chips = append(chips, cosODChip{ID: "sample", Label: "样例 " + txt})
 	}
 	chips = append(chips, cosODChip{ID: "alerts", Label: "去异常页", Icon: luList, Click: func() {
 		st.dirty = true
@@ -720,7 +721,8 @@ func (a *App) cosRoleHomeR5DetailOrca(c *ui.Context, s *cosPanel, p *theme.Palet
 				}
 			}
 			entries := []cosRoleHomeSessionEntry{{
-				At: cosalertsTime(time.Now().Format(time.RFC3339)), Who: "履约值班 Agent",
+				// 告警响应没有命中时间字段：不拿当前时间冒充发生时间（留空，Orca 也允许无时间的卡）。
+				At: "", Who: "履约值班 Agent",
 				Text: fmt.Sprintf("巡检命中 R5：%d 条订单缺客户名，平台无补录口，需通知盛包数据运维在源端 WayLink 补名。", r.Count),
 				Tone: "agent",
 			}}
