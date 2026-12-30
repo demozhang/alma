@@ -18,7 +18,14 @@ import (
 func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	a.sbMotionTick(c)
 	a.f6.inSide = false
-	a.ux3Begin()          // ⌘1–9 (ux3_jump.go)
+	a.ux3Begin() // ⌘1–9 (ux3_jump.go)
+	// 承诺 OS 页面左栏固定为 COS 分区菜单：Herdr/Alma 侧栏模式（hdsSidebarOn）下，
+	// 原逻辑先把整条侧栏交给 hdsSidebar，进入 /cos 后 COS 菜单永远没机会出现
+	// （2026-12-30 创始人真机：线上变成「这台电脑/Orvia/Herdr/智能分类」，左边菜单消失）。
+	if a.cvRoute() == cosRoute && a.hdsSidebarOn() {
+		a.sbSimpleCard(c, p, op)
+		return
+	}
 	if a.hdsSidebarOn() { // herdr: the agents' sidebar (hds_sidebar.go)
 		a.rcRoot().hdsSidebar(c, p, op)
 		return
