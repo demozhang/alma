@@ -694,7 +694,6 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			itemOpen := wb != nil && wb.toolItemOpen[itemKey]
 			verb := cosWBToolLabel(e.Tool)
 			target := cosWBToolTarget(e.Args)
-			resultText := cosWBToolPrettyResult(e.Result)
 			hasDetail := len(e.Args) > 0 || strings.TrimSpace(e.Result) != ""
 			aria := verb
 			if target != "" {
@@ -738,31 +737,11 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			if !itemOpen || !hasDetail {
 				continue
 			}
-			// 第二层详情：Orca ToolLineDetail（ml-5、max-h-64、圆角代码块、复制按钮）。
-			ui.Column(c).FillWidth().Margin(2, 22, 6, 0).Gap(3).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
-					ui.Icon(c, cosWBToolIcon(e.Tool)).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
-					ui.Text(c, e.Tool).Font(theme.FontMono).FontSize(meta).TextColor(p.MutedForeground).
-						Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				})
-				if len(e.Args) > 0 {
-					argText := cosWBJSONPretty(e.Args, 2000)
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
-						ui.Text(c, "参数").FontSize(meta).TextColor(p.MutedForeground).Grow(1)
-						a.ux58Copy(c, p, "wbtoolarg:"+itemKey, argText)
-					})
-					cosWBToolCodeCard(c, s, p, "wb-tool-args-"+itemKey, argText)
-				}
-				if resultText != "" {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
-						ui.Text(c, "返回内容").FontSize(meta).TextColor(p.MutedForeground).Grow(1)
-						a.ux58Copy(c, p, "wbtoolres:"+itemKey, resultText)
-					})
-					cosWBToolCodeCard(c, s, p, "wb-tool-res-"+itemKey, resultText)
-				} else if e.Chars > 0 {
-					ui.Text(c, "本次未记录返回内容（旧消息或后端未上报）").
-						FontSize(meta).TextColor(p.MutedForeground).Wrap()
-				}
+			// 第二层详情（2026-12-31 创始人「还是代码啊」）：默认给运营人话版
+			// 「查询条件 / 查询结果」（中文标签、计数、口径说明、样例卡片）；原始 JSON 只放在
+			// 默认折叠的「查看原始数据」里（cos_tool_detail_human.go）。
+			ui.Column(c).FillWidth().Margin(2, 22, 6, 0).Gap(2).Children(func() {
+				a.cosWBToolHumanDetail(c, s, p, itemKey, e)
 			})
 		}
 	})

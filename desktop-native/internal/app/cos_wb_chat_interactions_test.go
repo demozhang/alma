@@ -332,15 +332,20 @@ func TestCosWBChatDecisionCardApproveKeyboardAndResolved(t *testing.T) {
 			t.Errorf("工具第一层不应直接暴露 %q\n%s", bad, expanded)
 		}
 	}
-	// 第二层：点单条工具行才看原始工具名 + 格式化参数。
+	// 第二层：点单条工具行才看人话参数（这条旧消息没上报返回内容，如实说明）。
 	if err := tt.Click("查岗位待办"); err != nil {
 		t.Fatalf("点击工具行失败: %v", err)
 	}
 	tt.Frame()
 	detail := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"query_work_inbox", `"role_label": "运营经理"`, `"limit": 5`} {
+	for _, want := range []string{"查询条件", "岗位", "运营经理", "最多返回", "5 条", "本次未记录返回内容（旧消息或后端未上报）"} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("展开单条工具详情缺 %q\n%s", want, detail)
+		}
+	}
+	for _, bad := range []string{`"role_label"`, `"limit"`, "query_work_inbox"} {
+		if strings.Contains(detail, bad) {
+			t.Errorf("单条工具详情人话版不应再出现 %q\n%s", bad, detail)
 		}
 	}
 	// 点击意见卡头部/「在右栏查看」→ 对应工作项成为右栏当前事项。

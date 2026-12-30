@@ -225,7 +225,8 @@ func TestCosWIRowDisplay(t *testing.T) {
 	}
 }
 
-// 工具第二层详情带真实返回内容：第一层/参数层不提前泄露，点单条工具行后出现“返回内容”+ pretty JSON。
+// 工具第二层详情带真实返回内容：第一层/参数层不提前泄露，点单条工具行后先看人话版
+// 「查询条件 / 查询结果」（不铺 JSON），原始 JSON 只在「查看原始数据」折叠里。
 func TestCosWBToolDetailShowsResult(t *testing.T) {
 	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
 	panel := &cosPanel{client: c, prefix: "toolres-", section: cosSecInbox}
@@ -260,10 +261,33 @@ func TestCosWBToolDetailShowsResult(t *testing.T) {
 	}
 	tt.Frame()
 	detail := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"query_work_inbox", "参数", "返回内容", `"order_no": "SO-10001"`, `"title": "协议待办"`} {
+	for _, want := range []string{
+		"查询条件", "岗位", "运营经理", "最多返回", "5 条",
+		"查询结果", "查到", "1 条", "明细", "SO-10001", "协议待办",
+	} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("工具详情缺 %q\n%s", want, detail)
 		}
+	}
+	// 人话版默认不出现字段名/花括号/原始工具名/代码字体内容。
+	for _, bad := range []string{"query_work_inbox", `"order_no"`, `"title"`, `"total"`, `"role_label"`, `"limit"`} {
+		if strings.Contains(detail, bad) {
+			t.Errorf("工具详情默认不应出现原始 JSON/工具名 %q\n%s", bad, detail)
+		}
+	}
+	// 原始数据折叠后才出现完整 JSON 与工具标识（排查用，不丢内容）。
+	if err := tt.Click("查看原始数据"); err != nil {
+		t.Fatalf("展开原始数据失败: %v", err)
+	}
+	tt.Frame()
+	raw := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"工具标识：query_work_inbox", `"order_no": "SO-10001"`, `"title": "协议待办"`} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("原始数据缺 %q\n%s", want, raw)
+		}
+	}
+	if !strings.Contains(raw, "收起原始数据") {
+		t.Errorf("原始数据展开后应给出收起入口\n%s", raw)
 	}
 }
 
