@@ -372,11 +372,21 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					case cosSecInbox:
 						a.cosUnifiedWorkbenchContent(c, s, p)
 					case cosSecAnalysis:
-						a.cosIAAnalysisContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosIAAnalysisContent(c, s, p)
+						} else {
+							// 分析新 View 模板（metrics）：标题带 + 一句话 + 真实 tabs + 既有指标/账本内容。
+							a.cosWorkbenchAnalysisView(c, s, p)
+						}
 					case cosSecKPI:
 						a.coskpiContent(c, s, p)
 					case cosSecCustomers:
-						a.cosCustomersContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosCustomersContent(c, s, p)
+						} else {
+							// 客户新 View 模板（master-detail）：左列表 + 客户 360 + 右上下文。
+							a.cosWorkbenchCustomersView(c, s, p)
+						}
 					case cosSecInventory:
 						a.cosInventoryContent(c, s, p)
 					case cosSecOrders:
@@ -413,7 +423,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						if cosTenantIsUnmanned(s) {
 							a.cosWorkspaceFilesContent(c, s, p)
 						} else {
-							a.cosIADocsContent(c, s, p)
+							// 资料新 View 模板（docs）：标题带 + 一句话 + 工作区文件/规则口径 + 右侧元信息。
+							a.cosWorkbenchDocsView(c, s, p)
 						}
 					case cosSecProprietary:
 						a.cosProprietaryContent(c, s, p)
