@@ -158,7 +158,12 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		for _, it := range st.data.Items {
 			ids = append(ids, it.ID)
 		}
-		cosReadsGet().markRead(cur, ids)
+		if cosUnreadCount(cosReadsGet().readsFor(cur), ids) > 0 {
+			cosReadsGet().markRead(cur, ids)
+			// 本帧侧栏先于内容渲染，角标还是旧的未读数；记完已读再排一帧重画，
+			// 否则要等到下一次交互才清零（2026-12-30 真机：打开通知归档后角标仍显示 6）。
+			go a.update(func() {})
+		}
 	}
 	items := st.data.Items
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Children(func() {
