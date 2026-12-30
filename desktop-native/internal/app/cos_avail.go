@@ -172,6 +172,11 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 	}
 	go func() {
 		time.Sleep(cosAvailProbeDelay) // 让我的工作的首屏取数先发
+		// 首屏取数还在途就继续让路（最多 8s）：操作 KPI/订单生命周期这些重探针与
+		// alerts 抢服务端 CPU，实测把 alerts 从 2.7s 拖到 5.9s、整页拖到 8.5s。
+		for i := 0; i < 40 && cosRoleHomeBusy.Load(); i++ {
+			time.Sleep(200 * time.Millisecond)
+		}
 		if cur, _ := s.client.tenantInfo(); cur != id {
 			// 延迟期间切了租户：旧租户的探针不发了，结果不能记到旧租户键上。
 			cosAvailMu.Lock()

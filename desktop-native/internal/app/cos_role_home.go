@@ -37,6 +37,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -117,6 +118,10 @@ type cosRoleHomeState struct {
 
 var cosRoleHomeSt *cosRoleHomeState
 
+// cosRoleHomeBusy 「我的工作」首屏取数在途（原子标志，供可用性探针让路：
+// 2026-12-30 实测探针并发时 alerts 由 2.7s 拖到 5.9s，整页 8.5s；让路后 ~5s）。
+var cosRoleHomeBusy atomic.Bool
+
 func cosRoleHomeGet() *cosRoleHomeState {
 	if cosRoleHomeSt == nil {
 		cosRoleHomeSt = &cosRoleHomeState{
@@ -167,7 +172,9 @@ func (a *App) cosRoleHomeEnsure(s *cosPanel) {
 	}
 	st.loading, st.err, st.sig, st.dirty = true, "", sig, false
 	st.apprErr, st.alertsErr, st.flowsErr = "", "", ""
+	cosRoleHomeBusy.Store(true)
 	go func() {
+		defer cosRoleHomeBusy.Store(false)
 		data, apprErr, alertsErr, flowsErr := s.client.cosRoleHomePull()
 		if a.cosAuthGone(s, apprErr) || a.cosAuthGone(s, alertsErr) || a.cosAuthGone(s, flowsErr) {
 			return // 阶段三：401 自愈回登录页
