@@ -970,6 +970,12 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 				}
 			}
 			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			if mgBtn(c.Key(s.key("rh-agent-improve")), p, btnOpt{
+				V: btnGhost, Sm: true, Label: "Agent 改进",
+			}).Shrink(0).Clicked() {
+				cosIAGetState().tasksTab = "agent"
+				a.cosEnterSection(s, cosSecBoard)
+			}
 			ui.Button(c.Key(s.key("rh-refresh")), "刷新").Shrink(0).OnClick(func() { a.cosRoleHomeRefresh(s) })
 		})
 		// 财务日报短卡（原型 v1）：不按岗位硬编码——谁被财务日报 @ 到（有结构化 digest 提及）

@@ -20,16 +20,17 @@ func TestCosRoleHomeR5NotifyTextMentionsDataOps(t *testing.T) {
 
 // 只读角色（viewer/sales）在「全部任务」不应看到仍带写入口的「跟单」页签；有操作权限才显示。
 // 2026-12-30 任务中心改造：原「任务」页签升级为任务中心，旧流程看板保留为同名的
-// 「流程看板」页签，因此页签变为 任务 / 流程看板 / 按规则(/ 跟单)。
+// 「流程看板」页签；本轮新增 Agent 改进（只读可看，运行按钮由角色控制）。
 func TestCosIATaskTabsByOperate(t *testing.T) {
 	op := cosIATaskTabs(true)
-	if len(op) != 4 || op[0].id != "tasks" || op[1].id != "board" || op[1].label != "流程看板" ||
-		op[2].id != "rules" || op[3].id != "follow" || op[3].label != "跟单" {
-		t.Fatalf("可操作角色应看到 任务/流程看板/按规则/跟单，got %+v", op)
+	if len(op) != 5 || op[0].id != "tasks" || op[1].id != "board" || op[1].label != "流程看板" ||
+		op[2].id != "rules" || op[3].id != "agent" || op[3].label != "Agent 改进" ||
+		op[4].id != "follow" || op[4].label != "跟单" {
+		t.Fatalf("可操作角色应看到 任务/流程看板/按规则/Agent 改进/跟单，got %+v", op)
 	}
 	ro := cosIATaskTabs(false)
-	if len(ro) != 3 || ro[0].id != "tasks" || ro[1].id != "board" || ro[2].id != "rules" {
-		t.Fatalf("只读角色只应看到 任务/流程看板/按规则，got %+v", ro)
+	if len(ro) != 4 || ro[0].id != "tasks" || ro[1].id != "board" || ro[2].id != "rules" || ro[3].id != "agent" {
+		t.Fatalf("只读角色只应看到 任务/流程看板/按规则/Agent 改进，got %+v", ro)
 	}
 	for _, tab := range ro {
 		if tab.id == "follow" {
