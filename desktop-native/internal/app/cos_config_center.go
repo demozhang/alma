@@ -30,7 +30,6 @@ const cosSecConfigCenter = "config-center"
 var cosMappingObjectTypes = []string{"customer", "order", "vehicle", "site", "task",
 	"sign_receipt", "parent_order", "inventory_balance", "inventory_movement",
 	"picking_order", "picking_item", "product", "receivable"}
-var cosNumericStdFields = map[string]bool{"balance_cents": true, "amount_cents": true, "battery_percent": true}
 
 type cosConfigPlugin struct {
 	ID          string         `json:"id"`
@@ -72,6 +71,145 @@ type cosCapPermRow struct {
 	Sensitive string
 }
 
+// ---- 平台标准字段语义与对象类型字段表（与后端同源；更新时按 commit message 中的脚本重新生成） ----
+
+// cosStdFieldDef 平台标准字段语义（同源 ontology/field_semantics.json：Label=业务含义，Unit=平台单位）。
+type cosStdFieldDef struct {
+	Label string // 业务含义（空=用字段名展示）
+	Unit  string // 平台单位（分 / % / 元；空=非数值）
+}
+
+var cosStdFieldDefs = map[string]cosStdFieldDef{
+	"address":                         {Label: "地址", Unit: "字符串"},
+	"after_sale_reduced_amount_cents": {Label: "售后减免金额", Unit: "分"},
+	"ai_status":                       {Label: "AI 识别状态", Unit: "枚举"},
+	"allow_monthly_billing":           {Label: "是否允许月结（原码）", Unit: "原码"},
+	"amount_cents":                    {Label: "金额", Unit: "分"},
+	"balance_cents":                   {Label: "余额", Unit: "分"},
+	"base_starting_price_cents":       {Label: "商品起始价", Unit: "分"},
+	"battery_percent":                 {Label: "电量百分比", Unit: "%"},
+	"billing_period":                  {Label: "账期", Unit: "日期"},
+	"cancelled_qty":                   {Label: "已取消数量", Unit: "件"},
+	"cash_on_delivery_due_days":       {Label: "货到付款账期", Unit: "天"},
+	"category_name":                   {Label: "商品品类", Unit: "字符串"},
+	"code":                            {Label: "编码", Unit: "字符串"},
+	"collected_amount_cents":          {Label: "已收金额", Unit: "分"},
+	"collection_accounts":             {Label: "收款账户列表", Unit: "列表"},
+	"created_at":                      {Label: "创建时间", Unit: "ISO 时间"},
+	"credit_limit_cents":              {Label: "信用额度", Unit: "分"},
+	"credit_occupied_cents":           {Label: "已占用授信", Unit: "分"},
+	"customer_code":                   {Label: "客户/门店编码", Unit: "字符串"},
+	"customer_id":                     {Label: "客户节点内部 ID", Unit: "字符串"},
+	"customer_name":                   {Label: "客户名称", Unit: "字符串"},
+	"customer_type":                   {Label: "客户类型（原码）", Unit: "枚举"},
+	"delivery_date":                   {Label: "送货日期", Unit: "日期"},
+	"delivery_days":                   {Label: "送货日", Unit: "字符串"},
+	"delivery_time_windows":           {Label: "送货时段", Unit: "列表"},
+	"dest_site_name":                  {Label: "目的站点", Unit: "字符串"},
+	"detail_id":                       {Label: "订单明细行 ID", Unit: "字符串"},
+	"dropoff_address":                 {Label: "送达地址", Unit: "字符串"},
+	"due_date":                        {Label: "到期日", Unit: "日期"},
+	"email":                           {Label: "电子邮箱", Unit: "字符串"},
+	"expected_receipt_qty":            {Label: "预计入库数量", Unit: "件"},
+	"first_sign_time":                 {Label: "首次签收时间（源端文本，非验收口径结论）", Unit: "字符串"},
+	"fulfillment_status":              {Label: "履约状态", Unit: "枚举"},
+	"goods_name":                      {Label: "商品名称", Unit: "字符串"},
+	"goods_spec":                      {Label: "商品规格", Unit: "字符串"},
+	"image_url":                       {Label: "签收单影像", Unit: "URL"},
+	"is_suspicious":                   {Label: "存疑标记（源端原码）", Unit: "布尔"},
+	"line_order_nos":                  {Label: "父单下子订单号列表", Unit: "列表"},
+	"manual_handle_qty":               {Label: "手工处理数量", Unit: "件"},
+	"monthly_billing_settlement_day":  {Label: "月结结算日", Unit: "日"},
+	"name":                            {Label: "名称", Unit: "字符串"},
+	"node_type":                       {Label: "客户树节点类型（原码）", Unit: "枚举"},
+	"note":                            {Label: "备注", Unit: "字符串"},
+	"order_id":                        {Label: "上游订单内部 ID", Unit: "字符串"},
+	"order_no":                        {Label: "订单号", Unit: "字符串"},
+	"order_time":                      {Label: "下单时刻（源端北京时间文本）", Unit: "字符串"},
+	"order_total_amount_cents":        {Label: "订单级金额合计（同一 orderNo 明细重复）", Unit: "分"},
+	"origin_site_name":                {Label: "始发站点", Unit: "字符串"},
+	"outstanding_amount_cents":        {Label: "未收余额", Unit: "分"},
+	"parent_customer_code":            {Label: "上级客户编码", Unit: "字符串"},
+	"parent_order_no":                 {Label: "父订单号", Unit: "字符串"},
+	"payment_method":                  {Label: "结算方式（原码）", Unit: "枚举"},
+	"pending_fulfillment_qty":         {Label: "待履约数量", Unit: "件"},
+	"phone":                           {Label: "联系电话", Unit: "字符串"},
+	"picked_qty":                      {Label: "已拣数量", Unit: "件"},
+	"pickup_address":                  {Label: "取货地址", Unit: "字符串"},
+	"planned_picking_date":            {Label: "计划拣货日期（不是实际拣货时刻）", Unit: "日期"},
+	"planned_qty":                     {Label: "计划数量（源端 item-page，不是工厂产量）", Unit: "件"},
+	"planned_ship_date":               {Label: "计划发货日期（不是实际发货时刻）", Unit: "日期"},
+	"plate_no":                        {Label: "车牌号", Unit: "字符串"},
+	"product_id":                      {Label: "商品内部 ID", Unit: "字符串"},
+	"quantity":                        {Label: "数量", Unit: "件"},
+	"receipt_no":                      {Label: "签收单号", Unit: "字符串"},
+	"receivable_amount_cents":         {Label: "应收金额", Unit: "分"},
+	"receivable_no":                   {Label: "应收单号", Unit: "字符串"},
+	"receivable_qty":                  {Label: "应收数量", Unit: "件"},
+	"receiver_name":                   {Label: "收货人", Unit: "字符串"},
+	"receiver_phone":                  {Label: "收货人电话", Unit: "字符串"},
+	"recognized_order_no":             {Label: "识别出的订单号", Unit: "字符串"},
+	"recognized_receiver":             {Label: "识别收货方", Unit: "字符串"},
+	"recognized_signer":               {Label: "识别签收人", Unit: "字符串"},
+	"review_status":                   {Label: "审核状态", Unit: "枚举"},
+	"role":                            {Label: "角色/用途", Unit: "枚举"},
+	"saleable_status":                 {Label: "可售状态（原码）", Unit: "枚举"},
+	"sales_unit":                      {Label: "销售单位", Unit: "字符串"},
+	"shelf_status":                    {Label: "上架状态（原码）", Unit: "枚举"},
+	"shipped_qty":                     {Label: "已发货数量", Unit: "件"},
+	"sign_status":                     {Label: "签收状态（源端原码）", Unit: "枚举"},
+	"signed_qty":                      {Label: "已签收数量", Unit: "件"},
+	"sku_count":                       {Label: "SKU 数量", Unit: "个"},
+	"spu_code":                        {Label: "SPU 编码", Unit: "字符串"},
+	"status":                          {Label: "状态", Unit: "枚举"},
+	"status_mixed":                    {Label: "明细履约状态是否不一致", Unit: "布尔"},
+	"task_date":                       {Label: "任务日期", Unit: "日期"},
+	"task_no":                         {Label: "任务号", Unit: "字符串"},
+	"total_amount_cents":              {Label: "金额合计", Unit: "分"},
+	"transferred_qty":                 {Label: "已转单数量", Unit: "件"},
+	"unit_price_cents":                {Label: "商品单价", Unit: "分"},
+	"upload_time":                     {Label: "上传时间（源端文本）", Unit: "字符串"},
+	"uploader_name":                   {Label: "上传人", Unit: "字符串"},
+	"vehicle_code":                    {Label: "车辆编码", Unit: "字符串"},
+	"warehouse_mode":                  {Label: "仓模式", Unit: "枚举"},
+	"write_back_status":               {Label: "回写状态（源端原码）", Unit: "枚举"},
+}
+
+// cosStdFieldsByType 各对象类型的平台标准字段（同源 STANDARD_OBJECT_FIELDS，13 类）。
+var cosStdFieldsByType = map[string][]string{
+	"customer":           {"address", "allow_cash_on_delivery", "allow_monthly_billing", "allow_offline_prepay", "allow_wechat_pay", "balance_cents", "cash_on_delivery_due_days", "create_time", "credit_limit_cents", "credit_occupied_cents", "customer_code", "customer_id", "customer_name", "customer_type", "delivery_days", "delivery_rule_override_enabled", "delivery_time_windows", "email", "goods_view_aggregation", "independent_contract_price", "monthly_billing_settlement_day", "name", "no_price_on_note", "node_type", "note", "parent_customer_code", "parent_id", "phone", "picking_lead_days", "picking_rule_override_enabled", "remark", "small_vehicle_only", "status", "update_time"},
+	"inventory_balance":  {"balance_id", "goods_name", "inventory_unit", "location_id", "location_name", "quantity", "sku_code", "sku_id", "spec_code", "spec_display", "spec_summary", "update_time", "warehouse_id", "warehouse_name", "warning_threshold"},
+	"inventory_movement": {"balance_id", "create_time", "goods_name", "inventory_unit", "location_name", "movement_id", "movement_type", "operator_name", "quantity_after", "quantity_before", "quantity_change", "reason", "remark", "sku_code", "sku_id", "source_no", "spec_code", "spec_summary", "warehouse_name"},
+	"order":              {"amount_cents", "cancelled_qty", "created_at", "customer_name", "delivery_date", "detail_id", "dropoff_address", "expected_receipt_qty", "fulfillment_status", "goods_name", "goods_spec", "manual_handle_qty", "note", "order_no", "order_time", "order_total_amount_cents", "parent_order_no", "pending_fulfillment_qty", "picked_qty", "pickup_address", "planned_picking_date", "planned_qty", "planned_ship_date", "quantity", "receivable_amount_cents", "receivable_qty", "receiver_name", "receiver_phone", "sales_unit", "shipped_qty", "sign_status", "signed_qty", "status", "transferred_qty", "unit_price_cents", "warehouse_mode"},
+	"parent_order":       {"amount_cents", "business_date", "customer_name", "dropoff_address", "fulfillment_status", "goods_name", "line_count", "line_order_nos", "note", "order_no", "parent_order_no", "quantity", "receiver_name", "status_mixed", "total_amount_cents", "warehouse_mode"},
+	"picking_item":       {"actual_qty", "complete_time", "create_time", "diff_label", "diff_qty", "diff_type", "goods_code", "goods_name", "goods_spec", "order_detail_id", "order_id", "order_no", "picker_id", "picker_name", "picking_item_id", "picking_no", "picking_order_id", "picking_order_status", "picking_order_update_time", "picking_status", "plan_qty", "remark", "start_time", "update_time", "warehouse_mode", "warehouse_name"},
+	"picking_order":      {"approve_time", "complete_time", "create_time", "delivery_date", "group_stage", "has_diff", "order_id", "order_no", "picker_id", "picker_name", "picking_id", "picking_no", "planned_picking_date", "remark", "source_type", "start_time", "status", "submit_time", "supplement_picking", "task_id", "task_name", "task_no", "warehouse_id", "warehouse_mode", "warehouse_name"},
+	"product":            {"base_starting_price_cents", "category_name", "create_time", "goods_name", "main_image_thumbnail_url", "main_image_url", "product_id", "saleable_status", "sales_volume", "settlement_subject_id", "shelf_status", "sku_count", "spu_code", "visibility_mode", "visibility_store_count", "visibility_user_count"},
+	"receivable":         {"after_sale_reduced_amount_cents", "billing_period", "collected_amount_cents", "collection_accounts", "create_time", "customer_id", "customer_name", "del_flag", "due_date", "first_sign_time", "outstanding_amount_cents", "overdue_time", "payment_method", "receivable_amount_cents", "receivable_id", "receivable_no", "settled_time", "status", "store_id", "update_time"},
+	"sign_receipt":       {"ai_status", "image_url", "is_suspicious", "note", "order_id", "receipt_no", "recognized_order_no", "recognized_receiver", "recognized_signer", "review_status", "upload_time", "uploader_name", "write_back_status"},
+	"site":               {"address", "code", "name", "note", "role"},
+	"task":               {"customer_name", "dest_site_name", "note", "origin_site_name", "plate_no", "status", "task_date", "task_no", "vehicle_code"},
+	"vehicle":            {"battery_percent", "code", "name", "note", "plate_no", "status"},
+}
+
+// cosNumericStdField 数值型标准字段（后端 _NUMERIC_UNITS 同源：unit∈{分,%%,元}），映射时必须填单位。
+func cosNumericStdField(name string) bool {
+	d, ok := cosStdFieldDefs[name]
+	if !ok {
+		return false
+	}
+	switch d.Unit {
+	case "分", "%", "元":
+		return true
+	}
+	return false
+}
+
+type cosPermVerify struct {
+	pluginID string
+	rows     []cosCapPermRow // 本次真正写入的能力（保存后回读校验）
+}
+
 type cosConfigCenterState struct {
 	tenant   string
 	fetching bool
@@ -90,6 +228,7 @@ type cosConfigCenterState struct {
 	capRaw     []map[string]any
 	capDerived bool
 	capRows    []cosCapPermRow
+	permVerify *cosPermVerify // 权限保存后回读校验期望（非 nil 时下次 fetch 完成即校验并清空）
 	hadObjects bool
 	hadCaps    bool
 	// shared
@@ -275,8 +414,17 @@ func cosMappingBuildFieldMap(rows []cosMappingRow) (map[string]any, error) {
 		if prev, dup := seenTargets[dst]; dup {
 			return nil, fmt.Errorf("平台标准字段重复：%s（%s 与 %s）", dst, prev, src)
 		}
-		if cosNumericStdFields[dst] && unit == "" {
-			return nil, fmt.Errorf("数值字段「%s」（%s）必须填写单位（如 分、元、%%）", cosHumanDataFieldLabel(dst), src)
+		if cosNumericStdField(dst) && unit == "" {
+			def := cosStdFieldDefs[dst]
+			label := def.Label
+			if label == "" {
+				label = cosHumanDataFieldLabel(dst)
+			}
+			hint := "如 分、元、%"
+			if def.Unit != "" {
+				hint = "平台单位为" + def.Unit + "（源数据若是元/件等请按实际填写）"
+			}
+			return nil, fmt.Errorf("数值字段「%s」（%s）必须填写单位（%s）", label, src, hint)
 		}
 		seenTargets[dst] = src
 		out[src] = map[string]any{"target": dst, "meaning": meaning, "unit": unit, "transform": nil}
@@ -322,15 +470,29 @@ func cosMappingPatchFor(cfg map[string]any, idx int, objType, idField string, ro
 	for _, it := range raw {
 		if m, ok := it.(map[string]any); ok {
 			objects = append(objects, cosConfigDeepCopyMap(m))
+		} else if it != nil {
+			// 非 map 条目（罕见，但 read-modify-write 必须原样保留，不丢未知数据）。
+			objects = append(objects, cosConfigDeepCopyAny(it))
 		}
 	}
-	targetIdx := idx
-	if targetIdx < 0 || targetIdx > len(objects) {
-		targetIdx = len(objects)
+	// 编辑下标按「第 idx 个可编辑对象（map 条目）」定位到数组下标；负数/越界=末尾追加。
+	targetArr := -1
+	seen := 0
+	for i, it := range objects {
+		if _, ok := it.(map[string]any); ok {
+			if seen == idx {
+				targetArr = i
+				break
+			}
+			seen++
+		}
+	}
+	if targetArr < 0 {
+		targetArr = len(objects)
 	}
 	var base map[string]any
-	if targetIdx < len(objects) {
-		base, _ = objects[targetIdx].(map[string]any)
+	if targetArr < len(objects) {
+		base, _ = objects[targetArr].(map[string]any)
 	} else {
 		base = map[string]any{}
 	}
@@ -368,12 +530,25 @@ func cosMappingPatchFor(cfg map[string]any, idx int, objType, idField string, ro
 	base["type"] = objType
 	base["id_field"] = idField
 	base["field_map"] = merged
-	if targetIdx == len(objects) {
+	if targetArr == len(objects) {
 		objects = append(objects, base)
 	} else {
-		objects[targetIdx] = base
+		objects[targetArr] = base
 	}
 	return map[string]any{"objects": objects}, nil
+}
+
+// cosConfigDeepCopyAny JSON 往返深拷贝任意值（保真保留非 map 条目；失败原样返回）。
+func cosConfigDeepCopyAny(v any) any {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	var out any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return v
+	}
+	return out
 }
 
 // cosConfigVerifyMapping 保存后回读校验：服务端 objects[idx].field_map 必须含每个期望源字段，
@@ -451,12 +626,21 @@ func cosCapabilitiesFromConfig(cfg map[string]any, pluginID string) (caps []map[
 			if len(sens) > 0 {
 				tc["sensitive_fields"] = sens
 			}
+			impl := map[string]any{"driver": "http", "source_url": srcURL, "id_field": idField, "field_map": fm}
+			// 对象级 view/source_path 一并搬进 implementation：view 控制同一响应取哪份行
+			// （waylink 父单聚合用，实测盛包 10 对象全部 view=raw），丢它会改变取行行为。
+			if v := strings.TrimSpace(fmt.Sprint(m["view"])); v != "" && v != "<nil>" {
+				impl["view"] = v
+			}
+			if v := strings.TrimSpace(fmt.Sprint(m["source_path"])); v != "" && v != "<nil>" {
+				impl["source_path"] = v
+			}
 			caps = append(caps, map[string]any{
 				"capability": map[string]any{
 					"id": pluginID + "." + otype + ".query", "version": "1.0.0", "domain": "general",
 					"object_type": otype, "description": "（旧格式自动包装）", "effects": []any{"read"}, "risk_level": "L1",
 				},
-				"implementation": map[string]any{"driver": "http", "source_url": srcURL, "id_field": idField, "field_map": fm},
+				"implementation": impl,
 				"tenant_config":  tc,
 			})
 		}
@@ -530,6 +714,50 @@ func cosCapabilitiesPatch(caps []map[string]any, rows []cosCapPermRow, derived, 
 	return patch, nil
 }
 
+// cosPermApplyEdits 保存前重读后，把 UI 编辑行按能力 ID 应用到最新能力列表（read-modify-write）：
+// 只改 matched 的能力，其余（含别人并发新增/删除的）以服务端最新为准；UI 行在服务端已
+// 消失（ID 匹配不到）不复活。返回应用后的完整行列表与真正应用的行（用于保存后回读校验）。
+func cosPermApplyEdits(freshRows, edited []cosCapPermRow) ([]cosCapPermRow, []cosCapPermRow) {
+	out := append([]cosCapPermRow(nil), freshRows...)
+	var applied []cosCapPermRow
+	for i := range out {
+		for _, e := range edited {
+			if e.ID == out[i].ID && (e.ReadScope != out[i].ReadScope || e.Sensitive != out[i].Sensitive) {
+				out[i].ReadScope, out[i].Sensitive = e.ReadScope, e.Sensitive
+				applied = append(applied, out[i])
+				break
+			}
+		}
+	}
+	return out, applied
+}
+
+// cosConfigVerifyPerm 权限保存后回读校验：只比对本次真正写入的能力（可见范围/敏感字段），
+// 其它能力被并发修改不误报。
+func cosConfigVerifyPerm(cfg map[string]any, pluginID string, want []cosCapPermRow) error {
+	_, rows, _, _ := cosCapabilitiesFromConfig(cfg, pluginID)
+	var diffs []string
+	for _, w := range want {
+		found := false
+		for _, r := range rows {
+			if r.ID == w.ID {
+				found = true
+				if r.ReadScope != w.ReadScope || r.Sensitive != w.Sensitive {
+					diffs = append(diffs, fmt.Sprintf("%s 可见范围保存 %q、回读 %q；敏感字段保存 %q、回读 %q",
+						w.ID, w.ReadScope, r.ReadScope, w.Sensitive, r.Sensitive))
+				}
+			}
+		}
+		if !found {
+			diffs = append(diffs, fmt.Sprintf("能力 %s 在服务端消失", w.ID))
+		}
+	}
+	if len(diffs) > 0 {
+		return fmt.Errorf("服务端返回与刚才保存的权限约束不一致（%s）——可能被并发修改，请刷新后重试", strings.Join(diffs, "；"))
+	}
+	return nil
+}
+
 // ---- 状态/动作 ----
 
 func (a *App) cosConfigCenterEnsure(s *cosPanel) {
@@ -550,6 +778,7 @@ func (a *App) cosConfigCenterSelectPlugin(s *cosPanel, p *cosConfigPlugin) {
 	st.mapObjIdx = 0
 	a.cosConfigCenterLoadPlugin(p)
 	st.busy, st.confirm, st.note, st.actErr = "", "", "", ""
+	st.mapVerify, st.permVerify = nil, nil
 }
 
 func (a *App) cosConfigCenterLoadPlugin(p *cosConfigPlugin) {
@@ -586,11 +815,12 @@ func (a *App) cosConfigCenterFetch(s *cosPanel) {
 			if err != nil {
 				st.tenant, st.err, st.plugins = cur, err.Error(), nil
 				st.mapVerify = nil
+				st.permVerify = nil
 				return
 			}
 			if st.tenant != cur {
 				st.selected, st.tab, st.busy, st.confirm, st.note, st.actErr = "", "mapping", "", "", "", ""
-				st.mapObjIdx, st.mapVerify = 0, nil
+				st.mapObjIdx, st.mapVerify, st.permVerify = 0, nil, nil
 			}
 			st.tenant, st.err, st.plugins = cur, "", list
 			if st.selected == "" && len(list) > 0 {
@@ -604,22 +834,31 @@ func (a *App) cosConfigCenterFetch(s *cosPanel) {
 	}()
 }
 
-// cosConfigCenterVerifyAfterFetch 保存后回读校验：只比对 UI 编辑过的 target/meaning/unit；
-// 插件不在列表（目标租户已切换/插件被删）时不误报；不一致走中文错误块。
+// cosConfigCenterVerifyAfterFetch 保存后回读校验：只比对 UI 编辑过的 target/meaning/unit（映射）
+// 与本次真正写入的能力（权限）；插件不在列表（目标租户已切换/插件被删）时不误报；不一致走中文错误块。
 func (a *App) cosConfigCenterVerifyAfterFetch(list []cosConfigPlugin) {
 	st := cosConfigCenterGetState()
-	if st.mapVerify == nil {
-		return
+	if st.mapVerify != nil {
+		v := st.mapVerify
+		st.mapVerify = nil
+		p := cosConfigPluginByID(list, v.pluginID)
+		if p != nil {
+			if err := cosConfigVerifyMapping(p.Config, v.objIdx, v.fieldMap); err != nil {
+				st.actErr = "保存回读校验失败：" + err.Error()
+				st.note = ""
+			}
+		}
 	}
-	v := st.mapVerify
-	st.mapVerify = nil
-	p := cosConfigPluginByID(list, v.pluginID)
-	if p == nil {
-		return
-	}
-	if err := cosConfigVerifyMapping(p.Config, v.objIdx, v.fieldMap); err != nil {
-		st.actErr = "保存回读校验失败：" + err.Error()
-		st.note = ""
+	if st.permVerify != nil {
+		v := st.permVerify
+		st.permVerify = nil
+		p := cosConfigPluginByID(list, v.pluginID)
+		if p != nil {
+			if err := cosConfigVerifyPerm(p.Config, v.pluginID, v.rows); err != nil {
+				st.actErr = "保存回读校验失败：" + err.Error()
+				st.note = ""
+			}
+		}
 	}
 }
 
@@ -724,15 +963,53 @@ func (a *App) cosConfigSavePerm(s *cosPanel) {
 	if st.busy != "" || st.selected == "" {
 		return
 	}
-	patch, err := cosCapabilitiesPatch(st.capRaw, st.capRows, st.capDerived, st.hadObjects)
-	if err != nil {
+	// 先用当前缓存配置做同步预检：输入错误（可见范围非法/无能力）就地中文提示，不发请求。
+	if _, err := cosCapabilitiesPatch(st.capRaw, st.capRows, st.capDerived, st.hadObjects); err != nil {
 		st.actErr, st.note = "保存权限失败："+err.Error(), ""
 		return
 	}
 	cur, _ := cosConsoleDrillTenant(s)
 	pid := st.selected
+	edited := append([]cosCapPermRow(nil), st.capRows...)
 	st.busy, st.confirm, st.actErr, st.note = "perm", "", "", ""
 	go func() {
+		// 保存前重读服务端最新 config（同映射保存）：能力数组整体替换，不用旧快照盖掉并发改动。
+		freshList, ferr := s.client.cosConfigPluginsFor(cur)
+		if ferr != nil && a.cosAuthGone(s, ferr) {
+			a.cosMutateState(s, func() { st.busy = "" })
+			return
+		}
+		if ferr != nil {
+			a.cosMutateState(s, func() {
+				st.busy = ""
+				st.actErr = "保存权限失败：保存前读取最新配置失败：" + ferr.Error()
+			})
+			return
+		}
+		var freshCfg map[string]any
+		if freshList != nil {
+			if fp := cosConfigPluginByID(freshList, pid); fp != nil {
+				freshCfg = fp.Config
+			}
+		}
+		freshCaps, freshRows, freshDerived, freshHadObjects := cosCapabilitiesFromConfig(freshCfg, pid)
+		if len(freshCaps) == 0 {
+			a.cosMutateState(s, func() {
+				st.busy = ""
+				st.actErr = "保存权限失败：服务端当前没有可配置权限的业务能力（先保存字段映射生成能力），请刷新后重试"
+			})
+			return
+		}
+		// read-modify-write：把 UI 编辑按能力 ID 应用到最新列表，其余以服务端为准。
+		rows, applied := cosPermApplyEdits(freshRows, edited)
+		patch, err := cosCapabilitiesPatch(freshCaps, rows, freshDerived, freshHadObjects)
+		if err != nil {
+			a.cosMutateState(s, func() {
+				st.busy = ""
+				st.actErr = "保存权限失败：" + err.Error()
+			})
+			return
+		}
 		resp, err := s.client.cosConfigPatchFor(cur, pid, patch)
 		if err != nil && a.cosAuthGone(s, err) {
 			a.cosMutateState(s, func() { st.busy = "" })
@@ -748,7 +1025,12 @@ func (a *App) cosConfigSavePerm(s *cosPanel) {
 				return
 			}
 			if resp != nil && resp.ConfigUpdated {
-				st.note = "已保存权限约束（整份替换并写入审计）"
+				if len(applied) == 0 && len(edited) > 0 {
+					st.note = "已保存权限约束（本次编辑未匹配到服务端能力，可能已被并发修改；已按最新数据刷新，请检查）"
+				} else {
+					st.note = "已保存权限约束（仅更新所选能力的可见范围/敏感字段，其余原样保留并写入审计）"
+					st.permVerify = &cosPermVerify{pluginID: pid, rows: applied}
+				}
 			} else {
 				st.note = "权限约束已保存（内容没有变化）"
 			}
@@ -787,7 +1069,8 @@ func (a *App) cosConfigCenterContent(c *ui.Context, s *cosPanel, p *theme.Palett
 		cosLoadingLine(c, p)
 		return
 	}
-	canWrite := cosRoleCanManageConsole(s)
+	canWrite := cosRoleCanManageConsole(s) && !cosConsoleMode(s)
+	consoleRO := cosConsoleMode(s)
 	ui.Column(c.Key("cos-config-center")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, "映射与权限 · 字段映射 / 权限约束（保存后写入审计；所有者或运营可改，只读成员仅查看）").
@@ -822,7 +1105,7 @@ func (a *App) cosConfigCenterContent(c *ui.Context, s *cosPanel, p *theme.Palett
 		})
 		// tabs
 		ui.Row(c).FillWidth().Shrink(0).Gap(6).Margin(0, 12, 2, 6).Children(func() {
-			for _, tb := range []struct{ id, label string }{{"mapping", "② 保存映射"}, {"perm", "③ 权限约束"}} {
+			for _, tb := range []struct{ id, label string }{{"mapping", "字段映射"}, {"perm", "权限约束"}} {
 				active := st.tab == tb.id
 				b := ui.ButtonBase(c.Key(s.key("cfg-tab-"+tb.id))).Shrink(0).Radius(999).
 					Padding(3.25, 9.75).AlignItems(ui.Center).Label(tb.label)
@@ -856,16 +1139,16 @@ func (a *App) cosConfigCenterContent(c *ui.Context, s *cosPanel, p *theme.Palett
 					return
 				}
 				if st.tab == "mapping" {
-					a.cosConfigMappingView(c, s, p, st, pl, canWrite)
+					a.cosConfigMappingView(c, s, p, st, pl, canWrite, consoleRO)
 				} else {
-					a.cosConfigPermView(c, s, p, st, pl, canWrite)
+					a.cosConfigPermView(c, s, p, st, pl, canWrite, consoleRO)
 				}
 			})
 		})
 	})
 }
 
-func (a *App) cosConfigMappingView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosConfigCenterState, pl *cosConfigPlugin, canWrite bool) {
+func (a *App) cosConfigMappingView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosConfigCenterState, pl *cosConfigPlugin, canWrite, consoleRO bool) {
 	plLabel := strings.TrimSpace(pl.Name)
 	if plLabel == "" {
 		plLabel = pl.ID
@@ -904,7 +1187,7 @@ func (a *App) cosConfigMappingView(c *ui.Context, s *cosPanel, p *theme.Palette,
 		})
 		ui.TextInput(c.Key(s.key("cfg-map-idfield")), &st.mapIDField).Width(150).Placeholder("主键字段（业务唯一标识）")
 	})
-	ui.Text(c, "字段映射表（客户字段 → 平台标准字段；金额、余额、电量百分比等数值字段必须填写单位）").
+	ui.Text(c, "字段映射表（客户字段 → 平台标准字段；可点 ▾ 从该对象类型的标准字段词典里选，也可手输；金额、余额、电量等数值字段必须填单位）").
 		FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 4, 0).Wrap()
 	if len(st.mapRows) == 0 {
 		ui.Text(c, "还没有字段映射行。").FontSize(textXs).TextColor(p.MutedForeground)
@@ -918,6 +1201,39 @@ func (a *App) cosConfigMappingView(c *ui.Context, s *cosPanel, p *theme.Palette,
 				ui.TextInput(c.Key(s.key(fmt.Sprintf("cfg-map-src-%d", ii))), &row.Source).Grow(1).MinWidth(0).Placeholder("客户字段（源）")
 				ui.Text(c, "→").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 				ui.TextInput(c.Key(s.key(fmt.Sprintf("cfg-map-dst-%d", ii))), &row.Target).Grow(1).MinWidth(0).Placeholder("平台标准字段")
+				if canWrite {
+					ui.PopoverMenuButton(c, "▾", func(m *ui.Menu) {
+						fields := cosStdFieldsByType[st.mapObjType]
+						if len(fields) == 0 {
+							m.Item("（该对象类型暂无标准字段词典，请手输）").Disabled(true)
+							return
+						}
+						for _, f := range fields {
+							def := cosStdFieldDefs[f]
+							label := f
+							if def.Label != "" && def.Label != f {
+								label += " · " + def.Label
+							}
+							if cosNumericStdField(f) {
+								label += "（数值·需单位）"
+							}
+							usedElsewhere := false
+							for j := range st.mapRows {
+								if j != ii && st.mapRows[j].Target == f {
+									usedElsewhere = true
+									break
+								}
+							}
+							if m.Item(label).Disabled(usedElsewhere).Chosen() {
+								row.Target = f
+								if row.Meaning == "" && def.Label != "" {
+									row.Meaning = def.Label
+								}
+								st.confirm = ""
+							}
+						}
+					})
+				}
 				ui.TextInput(c.Key(s.key(fmt.Sprintf("cfg-map-mean-%d", ii))), &row.Meaning).Grow(1).MinWidth(0).Placeholder("含义")
 				ui.TextInput(c.Key(s.key(fmt.Sprintf("cfg-map-unit-%d", ii))), &row.Unit).Width(90).Placeholder("单位")
 				if canWrite {
@@ -956,12 +1272,14 @@ func (a *App) cosConfigMappingView(c *ui.Context, s *cosPanel, p *theme.Palette,
 				})
 			}
 		})
+	} else if consoleRO {
+		ui.Text(c, "控制台模式为只读：目标租户的映射需用该租户的运营或所有者账号登录后修改。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 	} else {
 		ui.Text(c, "当前角色只读：映射修改需所有者或运营操作。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 	}
 }
 
-func (a *App) cosConfigPermView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosConfigCenterState, pl *cosConfigPlugin, canWrite bool) {
+func (a *App) cosConfigPermView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosConfigCenterState, pl *cosConfigPlugin, canWrite, consoleRO bool) {
 	plLabel := strings.TrimSpace(pl.Name)
 	if plLabel == "" {
 		plLabel = pl.ID
@@ -969,10 +1287,10 @@ func (a *App) cosConfigPermView(c *ui.Context, s *cosPanel, p *theme.Palette, st
 	ui.Text(c, "权限约束（谁能看这些数据 / 敏感字段）· 插件 "+plLabel).
 		FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 	if st.capDerived {
-		ui.Text(c, "旧格式：当前只配置了字段映射，还没有权限约束；保存时会自动升级为新的权限约束格式。").
+		ui.Text(c, "旧格式：当前只配置了字段映射，还没有权限约束；保存时会自动升级为新的权限约束格式（字段映射会并入能力声明，不会丢）。").
 			FontSize(textXs).TextColor(cvIndAmber(p)).Margin(3, 0, 0, 0).Wrap()
 	}
-	ui.Text(c, "保存时整份替换权限约束；已脱敏保存的占位内容会原样跳过，不会覆盖真实密钥。").
+	ui.Text(c, "保存时只更新你改过的能力（可见范围/敏感字段），其余能力以服务端最新为准；已脱敏保存的占位内容会原样跳过。").
 		FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).Wrap()
 	if len(st.capRaw) == 0 {
 		ui.Text(c, "还没有业务能力声明（先保存字段映射生成能力）。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
@@ -1043,11 +1361,11 @@ func (a *App) cosConfigPermView(c *ui.Context, s *cosPanel, p *theme.Palette, st
 					}
 					return "租户内可见（默认）"
 				}(), func(m *ui.Menu) {
-					if m.Item("租户内可见（默认）").Checked(row.ReadScope != "owner_only").Chosen() {
+					if m.Item("改为 租户内可见（默认）").Checked(row.ReadScope != "owner_only").Chosen() {
 						row.ReadScope = "tenant"
 						st.confirm = ""
 					}
-					if m.Item("仅负责人可见").Checked(row.ReadScope == "owner_only").Chosen() {
+					if m.Item("改为 仅负责人可见").Checked(row.ReadScope == "owner_only").Chosen() {
 						row.ReadScope = "owner_only"
 						st.confirm = ""
 					}
@@ -1062,7 +1380,7 @@ func (a *App) cosConfigPermView(c *ui.Context, s *cosPanel, p *theme.Palette, st
 			if st.busy == "perm" {
 				ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if st.confirm == "perm" {
-				ui.Text(c, "确认保存权限约束？将整份替换当前权限设置并写入审计。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+				ui.Text(c, "确认保存权限约束？仅更新所选能力的可见范围与敏感字段（其余能力原样保留）并写入审计。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
 				ui.Button(c, "取消").Key(s.key("cfg-perm-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认保存").Key(s.key("cfg-perm-ok")).Shrink(0).OnClick(func() { a.cosConfigSavePerm(s) })
 			} else {
@@ -1075,6 +1393,8 @@ func (a *App) cosConfigPermView(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				})
 			}
 		})
+	} else if consoleRO {
+		ui.Text(c, "控制台模式为只读：目标租户的权限约束需用该租户的运营或所有者账号登录后修改。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 	} else {
 		ui.Text(c, "当前角色只读：权限约束修改需所有者或运营操作。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 	}

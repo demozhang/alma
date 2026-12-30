@@ -523,10 +523,10 @@ var cosWorkRoleRules = map[string][]string{
 
 // cosWorkRuleForRole 个人视角的规则过滤（viewer 销售经理由前端收窄；ops 后端已按角色过滤）。
 func cosWorkRuleForRole(rule, roleLabel string) bool {
-	if roleLabel == "" {
+	if strings.TrimSpace(roleLabel) == "" {
 		return true
 	}
-	switch roleLabel {
+	switch cosWorkRoleAlias(roleLabel) {
 	case "销售经理":
 		return rule == "R5" || rule == "R14"
 	case "财务经理":
@@ -539,6 +539,37 @@ func cosWorkRuleForRole(rule, roleLabel string) bool {
 		return rule == "R3" || rule == "R4" || rule == "R5" || rule == "R8" || rule == "R9" || rule == "R10" || rule == "R11" || rule == "R14" || rule == "R15"
 	}
 	return true
+}
+
+// cosWorkRoleAlias 把岗位标签归一到 cosWorkRoleRules 的键。后端 role_label 可能是
+// 「运营」「财务」「供应」「仓管」「数据运维」等短名或自定义名（与 profile 的包含匹配一致），
+// 若只认「财务经理/运营经理/供应经理」全名，未知标签会退化成「显示全部规则」，导致
+// 财务看到 R4、仓管看到 R2 这类串岗。精确键优先，再做包含匹配。
+func cosWorkRoleAlias(roleLabel string) string {
+	label := strings.TrimSpace(roleLabel)
+	if _, ok := cosWorkRoleRules[label]; ok {
+		return label
+	}
+	switch {
+	case strings.Contains(label, "财务"):
+		return "财务经理"
+	case strings.Contains(label, "供应"):
+		return "供应经理"
+	case strings.Contains(label, "仓"):
+		// 仓储/仓管岗的可见规则先归入运营履约集合（R3 待拣、R9 少拣等都在其中），
+		// 至少不会串到财务 R2 / 供应 R7；更细的仓管专属规则待后端岗位口径补齐。
+		return "运营经理"
+	case strings.Contains(label, "销售"):
+		return "销售经理"
+	case strings.Contains(label, "数据"):
+		return "数据运维"
+	case strings.Contains(label, "运营经理"):
+		// 注意：prod 的财务/供应/仓管/数据等账号实测共用基础标签「运营」，它们不是运营经理；
+		// 不能把通用「运营」收窄成运营规则（会隐藏财务名下的 R2、供应名下的 R7 等本岗任务）。
+		// 通用「运营」走下面的兜底（返回原标签 → 显示全部规则），与上线前行为一致。
+		return "运营经理"
+	}
+	return label
 }
 
 type cosWorkScopeAlerts struct {

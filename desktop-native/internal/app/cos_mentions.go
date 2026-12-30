@@ -16,6 +16,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -158,7 +159,12 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		for _, it := range st.data.Items {
 			ids = append(ids, it.ID)
 		}
-		cosReadsGet().markRead(cur, ids)
+		if cosUnreadCount(cosReadsGet().readsFor(cur), ids) > 0 {
+			cosReadsGet().markRead(cur, ids)
+			// 本帧侧栏先于内容渲染，角标还是旧的未读数；记完已读再排一帧重画，
+			// 否则要等到下一次交互才清零（2026-12-30 真机：打开通知归档后角标仍显示 6）。
+			go a.update(func() {})
+		}
 	}
 	items := st.data.Items
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Children(func() {
@@ -221,5 +227,23 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 				}
 			}
 		}
+		if cosMentionIsAgentDigest(it) {
+			// 2026-12-30：机器人催办/日报展开后按单号处理；给两步直达入口
+			// （左边菜单已无「待办」，旧文案引导的入口失效）。
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+				ui.Button(c.Key(s.key("mention-go-work-"+it.ID)), "去我的工作处理").Shrink(0).OnClick(func() {
+					a.cosEnterSection(s, cosSecWorkbench)
+				})
+				ui.Button(c.Key(s.key("mention-go-tasks-"+it.ID)), "去全部任务看单").Shrink(0).OnClick(func() {
+					a.cosEnterSection(s, cosSecBoard)
+				})
+			})
+		}
 	})
+}
+
+// cosMentionIsAgentDigest 是否机器人值班催办/日报（含待办清单的通知）。
+func cosMentionIsAgentDigest(it cosMention) bool {
+	t := it.Text
+	return strings.Contains(t, "履约值班 Agent · 待办催办") || strings.Contains(t, "履约值班员 · R4 签收催办日报")
 }

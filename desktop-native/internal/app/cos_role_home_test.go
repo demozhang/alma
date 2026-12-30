@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -254,6 +255,20 @@ func TestCosRoleHomeTaskOf(t *testing.T) {
 	}
 }
 
+// 2026-12-30 审阅：R5 样例的 internal row id(external_id) 不能当源单号展示/复制/发通知。
+func TestCosRoleHomeR5SampleUsesSourceOrderNo(t *testing.T) {
+	r := cosAlertRule{Samples: []cosAlertSample{{ExternalID: "895", OrderNo: "2188002495153671-01", Status: "SIGNED"}}}
+	if got := cosRoleHomeR5FirstOrder(r); got != "2188002495153671-01" {
+		t.Fatalf("R5 首单 = %q，want 源单号 2188002495153671-01", got)
+	}
+	line := cosRoleHomeSampleLine(r.Samples[0])
+	for _, want := range []string{"单号 2188002495153671-01", "行号 895", "已签收"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("R5 样例行缺 %q：%q", want, line)
+		}
+	}
+}
+
 // ---- 流程三栏过滤 ----
 
 func TestCosRoleHomeReadbackClosed(t *testing.T) {
@@ -408,6 +423,54 @@ func TestCosRoleHomePullOnlyThreeSources(t *testing.T) {
 		if !strings.Contains(strings.Join(called, ","), p) {
 			t.Fatalf("三块端点没拉全：%v", called)
 		}
+	}
+}
+
+// TestCosRoleHomePullIsConcurrent 首屏 4 个取数必须并发：原顺序链 settings→pending→
+// alerts→workflows 在 prod 要 7~13s（等连接+串行）。每个端点人工延迟 200ms：
+// 串行 ≥800ms，并发 ≈200~300ms。
+func TestCosRoleHomePullIsConcurrent(t *testing.T) {
+	var cur, peak int32
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := atomic.AddInt32(&cur, 1)
+		mu.Lock()
+		if n > peak {
+			peak = n
+		}
+		mu.Unlock()
+		time.Sleep(200 * time.Millisecond)
+		atomic.AddInt32(&cur, -1)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/tenants/TEN-X/approval-settings":
+			fmt.Fprint(w, `{"settings":{"approver_roles":["owner","ops"]},"actions":[]}`)
+		case "/v1/tenants/TEN-X/approvals":
+			fmt.Fprint(w, `[]`)
+		case "/v1/tenants/TEN-X/app-plugins/shengbao-waylink/alerts":
+			fmt.Fprint(w, `{"alerts":[{"rule":"R8","title":"父子单状态核对","count":2}],"counts":{}}`)
+		case "/v1/tenants/TEN-X/app-plugins/shengbao-waylink/workflows":
+			fmt.Fprint(w, `{"instances":[{"id":"W-1","rule_id":"R8","status":"in_progress"}],"counts":{},"total":1}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-X", role: "ops", roleLabel: "运营经理"}
+	t0 := time.Now()
+	d, apprErr, alertsErr, flowsErr := c.cosRoleHomePull()
+	elapsed := time.Since(t0)
+	if apprErr != nil || alertsErr != nil || flowsErr != nil {
+		t.Fatalf("pull errs: %v / %v / %v", apprErr, alertsErr, flowsErr)
+	}
+	if d == nil || len(d.Alerts) != 1 || d.Flows == nil || len(d.Flows.Instances) != 1 {
+		t.Fatalf("数据缺失：%+v", d)
+	}
+	if elapsed >= 700*time.Millisecond {
+		t.Fatalf("cosRoleHomePull 用了 %v（4×200ms 串行会 ≥800ms），应并发", elapsed)
+	}
+	if atomic.LoadInt32(&peak) < 3 {
+		t.Fatalf("峰值并发 = %d，应 ≥3（四块同时发）", peak)
 	}
 }
 
@@ -768,7 +831,7 @@ func TestCosRoleHomeDetailRender(t *testing.T) {
 	st.teamTab = "session"
 	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
 	for _, want := range []string{
-		"任务详情", "单号 SO-101",
+		"任务详情", "← 返回三栏", "单号 SO-101",
 		"下一步：你确认并推进（确认剩余发出时间）",
 		"确认并推进", "去流程看板",
 		"原因、规则口径与催办记录",
@@ -777,6 +840,12 @@ func TestCosRoleHomeDetailRender(t *testing.T) {
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("详情渲染缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+	// 2026-12-30 创始人：看详情直接进详情，不再同时显示被挤窄的三栏。
+	for _, bad := range []string{"待你处理·拍板（", "Agent 跟进中（", "已回读闭单（"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("详情渲染不应再显示三栏 %q\n--- texts ---\n%s", bad, texts)
 		}
 	}
 }
@@ -819,7 +888,7 @@ func TestCosRoleHomeStartSessionRecord(t *testing.T) {
 		t.Errorf("sessionLog = %+v，want 开始团队会话记录", st.sessionLog["flow:W-1"])
 	}
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "开始团队会话：按规则手册跟进") {
+	if !strings.Contains(texts, "点了「开始团队会话」。仅在本页记录") {
 		t.Errorf("会话时间线缺开始记录：\n%s", texts)
 	}
 	cosRoleHomeSt = old

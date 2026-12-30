@@ -44,7 +44,8 @@ func TestCosHumanErrorBranches(t *testing.T) {
 		{"500", cosErrf(500, "拉取失败（HTTP 500）：boom"), "服务暂时不可用，请稍后重试"},
 		{"503", cosErrf(503, "Service Unavailable"), "服务暂时不可用，请稍后重试"},
 		{"unknown", errors.New("boom"), "操作未完成，请稍后重试或联系管理员"},
-		{"unknown code in text", errors.New("失败（HTTP 422 UNKNOWN_CODE）：bad"), "操作未完成，请稍后重试或联系管理员"},
+		// 422 新增专箱：未知 code 也归到「提交内容不符合要求」（应用管理审核 2026-12-30）。
+		{"unknown code in text", errors.New("失败（HTTP 422 UNKNOWN_CODE）：bad"), "提交内容不符合要求，请检查后重试"},
 	}
 	for _, tc := range cases {
 		if got := cosHumanError(tc.err); got != tc.want {
@@ -380,9 +381,9 @@ func TestCosHumanBatch2B1Mappings(t *testing.T) {
 	if s, fold := cosHumanDetailSummary("Get \"http://x\": timeout"); !fold || s != "详情见技术详情" {
 		t.Errorf("detail raw err = %q fold=%v", s, fold)
 	}
-	// 未知 code 走中文兜底，技术原文由调用方放技术详情。
+	// 未知 code 走中文兜底（422 有专箱「提交内容不符合要求」），技术原文由调用方放技术详情。
 	rawErr := "保存失败：HTTP 422 NEW_CODE：bad"
-	if got := cosHumanErrorText(rawErr); !strings.Contains(got, "操作未完成，请稍后重试或联系管理员") || strings.Contains(got, "NEW_CODE") || strings.Contains(got, "HTTP") {
+	if got := cosHumanErrorText(rawErr); !strings.Contains(got, "提交内容不符合要求，请检查后重试") || strings.Contains(got, "NEW_CODE") || strings.Contains(got, "HTTP") {
 		t.Errorf("unknown code fallback = %q", got)
 	}
 	if got := cosCapabilityErrorText("accept", cosErrf(500, "boom")); got != "验收失败：服务暂时不可用，请稍后重试" {

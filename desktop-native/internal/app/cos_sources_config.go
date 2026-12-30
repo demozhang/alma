@@ -269,7 +269,7 @@ func (a *App) cosSourcePluginEditCard(c *ui.Context, s *cosPanel, p *theme.Palet
 			ui.Text(c, e.note).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(4, 0, 0, 0).Wrap()
 		}
 		if st.busyPlugin == pl.ID {
-			ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+			ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 			return
 		}
 		if e.confirm {

@@ -18,7 +18,14 @@ import (
 func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	a.sbMotionTick(c)
 	a.f6.inSide = false
-	a.ux3Begin()          // ⌘1–9 (ux3_jump.go)
+	a.ux3Begin() // ⌘1–9 (ux3_jump.go)
+	// 承诺 OS 页面左栏固定为 COS 分区菜单：主内容可能是前端/远端 App 渲染的（侧栏 App
+	// 自己的 cvRoute 不是 /cos），只看侧栏 App 的 route 会在 HDS 模式下漏掉 COS 菜单
+	// （2026-12-30 创始人真机：线上变成「这台电脑/Orvia/Herdr/智能分类」，左边菜单消失）。
+	if cosSidebarRouteActive(a) {
+		a.sbSimpleCard(c, p, op)
+		return
+	}
 	if a.hdsSidebarOn() { // herdr: the agents' sidebar (hds_sidebar.go)
 		a.rcRoot().hdsSidebar(c, p, op)
 		return
@@ -55,7 +62,7 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 	card.Children(func() {
 		// The h-12 drag strip; the button cluster floats over it (sbChrome).
 		ui.Box(c).Height(39).Shrink(0).DragWindow()
-		inWorkspace := a.cvRoute() == cosRoute
+		inWorkspace := cosSidebarRouteActive(a)
 		if !collapsed {
 			a.cosScopeSwitch(c, p)
 			if inWorkspace {
@@ -65,8 +72,11 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 				a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
 			}
 		}
-		if !collapsed && inWorkspace && !a.hdsSidebarOn() {
-			a.cosSidebarNav(c, p) // 左工作区分区菜单（创始人 2026-12-27）
+		// 承诺 OS 页面左栏始终是 COS 分区菜单（2026-12-30 创始人真机：
+		// Herdr/Alma 侧栏模式下点「承诺 OS」，左菜单消失，只剩 Alma 侧栏与「运营」角色胶囊）。
+		// 与 sidebar_gtd.go / sidebar_project.go 的 COS 分支保持一致；别再被 hdsSidebarOn 抢走。
+		if cosSidebarShowsSections(inWorkspace, collapsed) {
+			a.cosSidebarNav(c, p)
 		} else {
 			a.threadListView(c, p, collapsed)
 		}
@@ -75,6 +85,27 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 		}
 		a.sbResizeHandle(c, p)
 	})
+}
+
+// cosSidebarShowsSections 承诺 OS 路由下左栏是否显示 COS 分区菜单。
+// 与 Herdr/Alma 侧栏模式无关（2026-12-30 创始人真机「点击承诺 OS 左菜单消失」）。
+func cosSidebarShowsSections(inWorkspace, collapsed bool) bool {
+	return inWorkspace && !collapsed
+}
+
+// cosSidebarRouteActive 当前窗口主内容是否在承诺 OS（/cos）：
+// 侧栏 App 与前端 App 可能不同（HDS/远端模式），两个都要看。
+func cosSidebarRouteActive(a *App) bool {
+	if a == nil {
+		return false
+	}
+	if a.cvRoute() == cosRoute {
+		return true
+	}
+	if f := a.rcFront(); f != nil && f != a && f.cvRoute() == cosRoute {
+		return true
+	}
+	return false
 }
 
 // sbFooter is the Simple footer: the More menu and the plan gem.

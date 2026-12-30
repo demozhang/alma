@@ -36,6 +36,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -46,7 +48,25 @@ import (
 // cosRoleHomeContent 工作台分区按岗位分流（底座契约，cos_sections.go cosMainShell 调用）。
 func (a *App) cosRoleHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	switch cosRoleProfileOf(s) {
-	case cosProfileOwner, cosProfilePlatform:
+	case cosProfileOwner:
+		// 原型 v1：owner 的「我的工作」默认也进订单任务台三栏；保留「全局工作台」页签（审批/待办/
+		// 提及的全局视图不丢）。平台管理员仍直接进全局工作台。
+		st := cosRoleHomeGet()
+		tab := strings.TrimSpace(st.ownerTab)
+		if tab == "" {
+			tab = "tasks"
+		}
+		ui.Column(c).Key("cos-owner-home").FillWidth().Grow(1).MinHeight(0).Children(func() {
+			cosIATabBar(c, s, p, "rh-owner", tab, []cosIATab{
+				{"tasks", "订单任务"}, {"global", "全局工作台"},
+			}, func(id string) { st.ownerTab = id })
+			if tab == "global" {
+				a.cosWorkbenchContent(c, s, p)
+			} else {
+				a.cosMyWorkHomeContent(c, s, p)
+			}
+		})
+	case cosProfilePlatform:
 		a.cosWorkbenchContent(c, s, p)
 	default:
 		a.cosMyWorkHomeContent(c, s, p)
@@ -80,11 +100,13 @@ type cosRoleHomeState struct {
 	dirty     bool              // 置位后下次 ensure 重拉（去处理离开本页时置位，回来能看到最新状态）
 	advBusy   map[string]bool   // 推进中的流程实例 id
 	advErr    map[string]string // 推进失败的流程实例 id → 错误
+	decBusy   map[string]bool   // 审批处理中（批准/驳回防重复提交）
 	// 上一轮成功拉到的报警快照（「已不命中」对比基线；换租户/账号清空，拉取失败保留旧基线不误报）。
 	prevAlerts []cosAlertRule
 	// 任务详情：选中的卡（"flow:<id>" / "ap:<id>" / "r5"）+ 团队 tab。
 	selected string
 	teamTab  string // session | start | team
+	ownerTab string // owner 的「我的工作」页签：tasks(默认) | global(全局工作台)
 	// 本地动作记录（人点确认/推进/催办/批准后追加到会话时间线；刷新重拉后保留本页记忆）。
 	sessionLog map[string][]cosRoleHomeSessionEntry
 	// R5 已核对并通知 IT（本地记忆：点过后本页移到「等源端回读」；刷新后回到待处理，如实不冒充持久化）。
@@ -96,10 +118,15 @@ type cosRoleHomeState struct {
 
 var cosRoleHomeSt *cosRoleHomeState
 
+// cosRoleHomeBusy 「我的工作」首屏取数在途（原子标志，供可用性探针让路：
+// 2026-12-30 实测探针并发时 alerts 由 2.7s 拖到 5.9s，整页 8.5s；让路后 ~5s）。
+var cosRoleHomeBusy atomic.Bool
+
 func cosRoleHomeGet() *cosRoleHomeState {
 	if cosRoleHomeSt == nil {
 		cosRoleHomeSt = &cosRoleHomeState{
 			advBusy: map[string]bool{}, advErr: map[string]string{},
+			decBusy:    map[string]bool{},
 			sessionLog: map[string][]cosRoleHomeSessionEntry{},
 		}
 	}
@@ -134,11 +161,20 @@ func (a *App) cosRoleHomeEnsure(s *cosPanel) {
 		return
 	}
 	if st.sig != sig {
-		st.prevAlerts = nil // 换租户/换账号：报警「已不命中」基线重来
+		// 换租户/换账号：报警基线、R5 本页记忆、会话时间线与选中态全部重来，避免上一账号的痕迹。
+		st.prevAlerts = nil
+		st.sessionLog = map[string][]cosRoleHomeSessionEntry{}
+		st.r5Notified, st.r5NotifiedAt, st.r5Busy, st.r5Err = false, time.Time{}, false, ""
+		st.selected, st.teamTab = "", ""
+		st.ownerTab = ""
+		st.advBusy, st.advErr = map[string]bool{}, map[string]string{}
+		st.decBusy = map[string]bool{}
 	}
 	st.loading, st.err, st.sig, st.dirty = true, "", sig, false
 	st.apprErr, st.alertsErr, st.flowsErr = "", "", ""
+	cosRoleHomeBusy.Store(true)
 	go func() {
+		defer cosRoleHomeBusy.Store(false)
 		data, apprErr, alertsErr, flowsErr := s.client.cosRoleHomePull()
 		if a.cosAuthGone(s, apprErr) || a.cosAuthGone(s, alertsErr) || a.cosAuthGone(s, flowsErr) {
 			return // 阶段三：401 自愈回登录页
@@ -168,32 +204,52 @@ func (a *App) cosRoleHomeEnsure(s *cosPanel) {
 	}()
 }
 
-// cosRoleHomePull 顺序拉本页三块数据（设置先行，审批分工过滤依赖它）。
+// cosRoleHomePull 并发拉本页数据（2026-12-30 性能：原顺序链 settings→pending→alerts→
+// workflows，首屏 ~13.5s；四块互不依赖——审批设置只在渲染过滤时读，数据齐了才用——
+// 并发后首屏 = 最慢单请求（实测 1.5~3s）。各 goroutine 只写自己的字段，WaitGroup 汇合。
 func (c *cosClient) cosRoleHomePull() (d *cosRoleHomeData, apprErr, alertsErr, flowsErr error) {
-	c.fetchApprovalSettings()
 	d = &cosRoleHomeData{}
-	if p, err := c.pending(); err == nil {
-		d.Pending = p
-	} else {
-		apprErr = err
-	}
-	if al, err := c.cosAlerts(); err == nil && al != nil {
-		d.Alerts = al.Alerts
-	} else if err != nil {
-		alertsErr = err
-	}
-	if mine, err := c.cosWorkflowsMine(200); err == nil {
-		d.Flows = mine
-	} else {
-		flowsErr = err
-	}
+	var wg sync.WaitGroup
+	wg.Add(4)
+	go func() {
+		defer wg.Done()
+		c.fetchApprovalSettings()
+	}()
+	go func() {
+		defer wg.Done()
+		if p, err := c.pending(); err == nil {
+			d.Pending = p
+		} else {
+			apprErr = err
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		if al, err := c.cosAlerts(); err == nil && al != nil {
+			d.Alerts = al.Alerts
+		} else if err != nil {
+			alertsErr = err
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		if mine, err := c.cosWorkflowsMine(200); err == nil {
+			d.Flows = mine
+		} else {
+			flowsErr = err
+		}
+	}()
+	wg.Wait()
 	return d, apprErr, alertsErr, flowsErr
 }
 
-// cosRoleHomeRefresh 「刷新」/各块「重试」共用：清 sig 重拉三块。
+// cosRoleHomeRefresh 「刷新」/各块「重试」共用：用 dirty 触发重拉，不清 sig。
+// 2026-12-30 审阅 P1：原先 st.sig="" 会被 cosRoleHomeEnsure 当成换账号，清掉
+// selected/sessionLog/r5Notified/advBusy/decBusy，导致详情页点推进/批准后跳回三栏、
+// 在途审批防重入失效。dirty 只重拉数据、保留本页身份与选中态。
 func (a *App) cosRoleHomeRefresh(s *cosPanel) {
 	st := cosRoleHomeGet()
-	st.sig = ""
+	st.dirty = true
 	a.cosRoleHomeEnsure(s)
 }
 
@@ -229,7 +285,7 @@ func cosRoleHomeAlertsFor(alerts []cosAlertRule, roleLabel string) []cosAlertRul
 }
 
 func cosRoleHomeRuleHint(roleLabel string) string {
-	if rules, ok := cosWorkRoleRules[roleLabel]; ok && len(rules) > 0 {
+	if rules, ok := cosWorkRoleRules[cosWorkRoleAlias(roleLabel)]; ok && len(rules) > 0 {
 		return "按岗位职责过滤：" + roleLabel + " → " + strings.Join(rules, "/")
 	}
 	return "岗位未配置规则映射，显示全部异常"
@@ -492,11 +548,19 @@ func cosRoleHomeApprovalChips(ap cosApproval) []string {
 }
 
 func cosRoleHomeSampleLine(sp cosAlertSample) string {
-	parts := make([]string, 0, 5)
-	if id := strings.TrimSpace(sp.ExternalID); id != "" {
-		parts = append(parts, "单号 "+id)
+	parts := make([]string, 0, 6)
+	orderNo := strings.TrimSpace(sp.OrderNo)
+	id := strings.TrimSpace(sp.ExternalID)
+	if orderNo != "" {
+		parts = append(parts, "单号 "+orderNo)
 	}
-	for _, v := range []string{sp.Customer, sp.Goods, sp.Status} {
+	if id != "" && id != "***" && id != orderNo {
+		parts = append(parts, "行号 "+id)
+	}
+	if st := strings.TrimSpace(sp.Status); st != "" {
+		parts = append(parts, cosFSLabel(st))
+	}
+	for _, v := range []string{sp.Customer, sp.Goods} {
 		if s := strings.TrimSpace(v); s != "" {
 			parts = append(parts, s)
 		}
@@ -730,30 +794,24 @@ func cosRoleHomeSessionOf(in cosBoardInstance, rule cosAlertRule) []cosRoleHomeS
 		text := fmt.Sprintf("巡检命中 %s %s（%d 条），生成订单任务。", rule.Rule, rule.Title, rule.Count)
 		out = append(out, cosRoleHomeSessionEntry{At: cosalertsTime(in.CreatedAt), Who: "履约值班 Agent", Text: text, Tone: "agent"})
 	}
-	for _, h := range in.History {
-		actor := strings.TrimSpace(h.Actor)
-		if actor == "" {
-			actor = "系统"
-		}
-		text := strings.TrimSpace(h.Action)
-		if step := strings.TrimSpace(h.ToStep); step != "" {
-			if text != "" {
-				text += " → " + step
-			} else {
-				text = "推进到 " + step
-			}
-		}
-		if note := strings.TrimSpace(h.Note); note != "" && note != text {
-			text += "：" + note
-		}
-		if text == "" {
+	for i := 0; i < len(in.History); i++ {
+		h := in.History[i]
+		if strings.EqualFold(strings.TrimSpace(h.Action), "agent_chased") {
+			j := cosTasksHistoryChasedSpan(in.History, i)
+			latest := in.History[j]
+			who := cosTasksHistoryActorName(latest.Actor)
+			out = append(out, cosRoleHomeSessionEntry{
+				At: cosalertsTime(latest.At), Who: who,
+				Text: cosTasksHistoryChasedText(latest.Note, j-i+1),
+				Tone: cosTasksHistoryTone(latest, in, who),
+			})
+			i = j
 			continue
 		}
-		tone := "agent"
-		if in.Status != "in_progress" {
-			tone = "done"
-		}
-		out = append(out, cosRoleHomeSessionEntry{At: cosalertsTime(h.At), Who: actor, Text: text, Tone: tone})
+		who := cosTasksHistoryActorName(h.Actor)
+		text := cosTasksHistoryEntryText(h, in)
+		tone := cosTasksHistoryTone(h, in, who)
+		out = append(out, cosRoleHomeSessionEntry{At: cosalertsTime(h.At), Who: who, Text: text, Tone: tone})
 	}
 	if in.Status == "in_progress" && !in.CanAdvance {
 		step := strings.TrimSpace(cosHumanWorkbenchText(in.CurrentStepName))
@@ -912,11 +970,22 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 				}
 			}
 			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			if mgBtn(c.Key(s.key("rh-agent-improve")), p, btnOpt{
+				V: btnGhost, Sm: true, Label: "Agent 改进",
+			}).Shrink(0).Clicked() {
+				a.cosEnterSection(s, cosSecBoard)
+				// cosEnterSection 会按分区默认把 tasksTab 重置为 tasks；必须在它之后切到 Agent 改进。
+				ia := cosIAGetState()
+				// 首次进全部任务时 cosIASyncTenant 还会按“换租户”重置一次 tab；先把租户同步好再设 tab。
+				cosIASyncTenant(ia, s)
+				ia.tasksTab = "agent"
+			}
 			ui.Button(c.Key(s.key("rh-refresh")), "刷新").Shrink(0).OnClick(func() { a.cosRoleHomeRefresh(s) })
 		})
-		// 财务日报短卡（原型 v1）：仅财务岗；有结构化 digest 提及时出现，完整底稿走抽屉。
-		// 数据来自 /slack/mentions（后端只 @ R2 负责人；无 digest 时本组件不占位）。
-		if cosRoleProfileOf(s) == cosProfileFinance {
+		// 财务日报短卡（原型 v1）：不按岗位硬编码——谁被财务日报 @ 到（有结构化 digest 提及）
+		// 谁看到；未被 @ 的账号本组件不占位。prod 的角色账号共用基础标签「运营」，
+		// 若只在 finance profile 显示，财务账号（R2 负责人）反而看不到日报卡。
+		if s != nil && s.client != nil && s.client.hc != nil && strings.TrimSpace(s.client.base) != "" {
 			ui.Column(c).FillWidth().Shrink(0).Padding(0, 12, 0, 0).Children(func() {
 				a.cosFinanceDigestStrip(c, s, p)
 			})
@@ -971,6 +1040,11 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 			nWaiting++
 		}
 		nClosed := len(view.Closed)
+		truncNote := ""
+		if d.Flows != nil && d.Flows.Total > len(d.Flows.Instances) {
+			truncNote = fmt.Sprintf("本页只载入最近 %d 条 / 共 %d 条任务；三栏计数仅基于已载入部分，完整列表请到「全部任务」。",
+				len(d.Flows.Instances), d.Flows.Total)
+		}
 		board := func() {
 			a.cosRoleHomeCol(c, s, p, fmt.Sprintf("待你处理·拍板（%d）", nAction), func() {
 				a.cosRoleHomeActionColumn(c, s, p, st, mine, others, alertRows, view, now)
@@ -983,11 +1057,13 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 			})
 		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			if truncNote != "" {
+				ui.Text(c, truncNote).FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 12, 2, 12).Wrap()
+			}
 			if st.selected != "" {
-				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(10).Padding(12).Children(func() {
-					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(10).Children(board)
-					})
+				// 2026-12-30 创始人：任意一栏点「看详情」直接进任务详情，
+				// 不再同时渲染被挤窄的三栏（看完点「返回三栏」再回列表）。
+				ui.Row(c).FillWidth().Justify(ui.Center).Padding(12).Children(func() {
 					a.cosRoleHomeDetail(c, s, p, st, mine, view, alertRows, r5, now)
 				})
 				return
@@ -1231,18 +1307,49 @@ func cosRoleHomeApprovalSubjectOrDash(ap cosApproval) string {
 	return "未关联单号"
 }
 
-// cosRoleHomeDecide 批准/驳回：复用 cosDecide；成功后追加会话记录并重拉本页。
+// cosRoleHomeDecide 批准/驳回：校验权限 + 防重复提交；只有成功后才追加会话记录并重拉本页，
+// 失败只在页面报错，不写「已批准/已驳回」假记录。
 func (a *App) cosRoleHomeDecide(s *cosPanel, id string, approve bool) {
 	st := cosRoleHomeGet()
+	if s == nil || s.client == nil {
+		return
+	}
+	if !s.client.cosCanDecide() {
+		a.cosMutateState(s, func() {
+			s.note = "当前账号角色不能审批——审批需 owner 或被审批分工点名的运营账号"
+		})
+		return
+	}
+	if st.decBusy == nil {
+		st.decBusy = map[string]bool{}
+	}
+	if st.decBusy[id] {
+		return
+	}
+	st.decBusy[id] = true
 	verb := map[bool]string{true: "批准", false: "驳回"}[approve]
-	cosRoleHomeLog(st, "ap:"+id, "你", verb+"了该审批（"+"ap:"+id+"）")
-	a.cosDecide(s, id, approve)
-	time.AfterFunc(1200*time.Millisecond, func() {
-		if cur, _ := s.client.tenantInfo(); cur == "" {
-			return
-		}
-		a.cosRoleHomeRefresh(s)
-	})
+	s.note = verb + "中…"
+	reason := cosApprReasonText(id)
+	if reason == "" {
+		reason = s.origin + verb
+	} else {
+		cosapprUI().lastReason = reason
+	}
+	client := s.client
+	go func() {
+		err := client.decide(id, approve, reason)
+		a.cosMutateState(s, func() {
+			st.decBusy[id] = false
+			if err != nil {
+				s.note = err.Error()
+				s.err = err.Error()
+				return
+			}
+			cosRoleHomeLog(st, "ap:"+id, "你", verb+"了该审批")
+			s.note = "已" + verb
+			a.cosRoleHomeRefresh(s)
+		})
+	}()
 }
 
 // cosRoleHomeR5Card R5 数据质量卡（创始人口径）：平台无补录口，补名在源端 WayLink 由
@@ -1290,8 +1397,10 @@ func (a *App) cosRoleHomeR5Card(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 					})
 					if sb.Clicked() {
 						st.dirty = true
-						a.cosOrderMonitorSelect(s, sp.ExternalID)
-						a.cosEnterSection(s, cosSecOrderMonitor)
+						ost := cosOCGetState()
+						ost.tab = cosOCTabCenter
+						a.cosOrderCenterSelect(s, ost, sp.ExternalID)
+						a.cosEnterSection(s, cosSecOrders)
 					}
 				} else {
 					ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).MaxLines(1).Ellipsis("…")
@@ -1302,9 +1411,14 @@ func (a *App) cosRoleHomeR5Card(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 	})
 }
 
-// cosRoleHomeR5FirstOrder R5 卡源单号 = 首条样例 external_id（取不到「未关联单号」）。
+// cosRoleHomeR5FirstOrder R5 卡源单号 = 首条样例 source order_no（缺失才回退行号；
+// 都取不到给「未关联单号」）。2026-12-30 审阅：原先把内部行号 external_id 当单号展示/复制/
+// 发通知，数据运维在 WayLink 按源单号找不到。
 func cosRoleHomeR5FirstOrder(r cosAlertRule) string {
 	if len(r.Samples) > 0 {
+		if no := strings.TrimSpace(r.Samples[0].OrderNo); no != "" {
+			return no
+		}
 		if id := strings.TrimSpace(r.Samples[0].ExternalID); id != "" {
 			return id
 		}
@@ -1327,10 +1441,7 @@ func (a *App) cosRoleHomeR5Notify(s *cosPanel, r cosAlertRule) {
 		return
 	}
 	st.r5Busy, st.r5Err = true, ""
-	text := "已核对客户归属并通知盛包数据运维：缺客户名订单请在源端 WayLink 补名（平台无补录口）"
-	if no := cosRoleHomeR5FirstOrder(r); no != "" {
-		text += "，首单 " + no
-	}
+	text := cosRoleHomeR5NotifyText(r)
 	client := s.client
 	go func() {
 		err := client.cosBoardPostMessage("orders", text)
@@ -1345,6 +1456,16 @@ func (a *App) cosRoleHomeR5Notify(s *cosPanel, r cosAlertRule) {
 			s.note = "已登记核对并通知 IT，等源端补名回读"
 		})
 	}()
+}
+
+// cosRoleHomeR5NotifyText R5「已核对并通知 IT」的真实频道消息文本。
+// 必须带 "@盛包数据运维"：后端 mention 识别靠 "@display_name"，不带 @ 不会进对方提及/通知。
+func cosRoleHomeR5NotifyText(r cosAlertRule) string {
+	text := "@盛包数据运维 已核对客户归属，请补客户名：缺客户名订单请在源端 WayLink 补名（平台无补录口）"
+	if no := cosRoleHomeR5FirstOrder(r); no != "" {
+		text += "，首单 " + no
+	}
+	return text
 }
 
 // cosRoleHomeR5WaitingCard R5 已通知后落 ② 栏：等盛包数据运维在源端 WayLink 补名。
@@ -1477,11 +1598,11 @@ func (a *App) cosRoleHomeTaskClosedRow(c *ui.Context, s *cosPanel, p *theme.Pale
 // cosRoleHomeDetail 右侧详情面板：flow:<id> / ap:<id> / r5。
 func (a *App) cosRoleHomeDetail(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosRoleHomeState,
 	mine []cosApproval, view cosRoleHomeFlowView, alertRows []cosAlertRule, r5 *cosAlertRule, now time.Time) {
-	ui.Column(c.Key("cos-role-home-detail")).Width(380).Shrink(0).Background(p.Card).Radius(radiusMd).
-		Border(1, p.Border.Alpha(0.85)).Padding(12).Children(func() {
+	ui.Column(c.Key("cos-role-home-detail")).Grow(1).MaxWidth(920).MinWidth(0).Background(p.Card).Radius(radiusMd).
+		Border(1, p.Border.Alpha(0.85)).Padding(16).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "任务详情").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-			ui.Button(c.Key(s.key("rh-detail-close")), "关闭").Shrink(0).OnClick(func() { st.selected = "" })
+			ui.Button(c.Key(s.key("rh-detail-close")), "← 返回三栏").Shrink(0).OnClick(func() { st.selected = "" })
+			ui.Text(c, "任务详情").FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 		})
 		switch {
 		case strings.HasPrefix(st.selected, "ap:"):
@@ -1670,9 +1791,11 @@ func (a *App) cosRoleHomeSessionTab(c *ui.Context, s *cosPanel, p *theme.Palette
 		entries = append(entries, st.sessionLog["flow:"+in.ID]...)
 	}
 	if len(entries) == 0 {
-		ui.Text(c, "暂无会话记录（Agent 巡检记录在详情折叠里）").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		ui.Text(c, "暂无任务动态（Agent 巡检记录在详情折叠里；你在本页的操作会记在这里）").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 		return
 	}
+	ui.Text(c, "任务动态（系统自动记录）。本页点的「开始团队会话」只记在这里，不会通知或启动 Agent。").
+		FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 2, 0).Wrap()
 	ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
 		for _, e := range entries {
 			ink := p.MutedForeground
@@ -1721,10 +1844,11 @@ func (a *App) cosRoleHomeStartTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	}
 	ui.Row(c).FillWidth().Margin(8, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Button(c.Key(s.key("rh-start-session")), "开始团队会话").Shrink(0).OnClick(func() {
-			cosRoleHomeLog(st, "flow:"+in.ID, "你", "开始团队会话：按规则手册跟进「"+strings.TrimSpace(rule.Rule+" "+rule.Title)+"」。")
+			// 只记在本页：不写后端、不通知或启动 Agent，也不推进任务。
+			cosRoleHomeLog(st, "flow:"+in.ID, "你", "点了「开始团队会话」。仅在本页记录，不会通知或启动 Agent，也不会推进任务。")
 			st.teamTab = "session"
 		})
-		ui.Text(c, "开始后落到会话时间线并留下记录").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		ui.Text(c, "仅在本页留一条记录，不会通知或启动 Agent").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 	})
 }
 

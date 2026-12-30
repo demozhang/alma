@@ -451,6 +451,8 @@ func cosPlatformRequestKindLabel(k string) string {
 	switch strings.ToLower(s) {
 	case "install":
 		return "安装申请"
+	case "reauthorize":
+		return "重新授权申请"
 	case "uninstall":
 		return "卸载申请"
 	case "revoke":
@@ -1323,7 +1325,7 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
 			case st.confirm == actApprove:
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "确认批准申请 "+rq.ID+"（"+rqAppName+"）？将执行安装并写审计。").
+					ui.Text(c, "确认批准申请 "+rq.ID+"（"+rqAppName+"）？将安装并授予权限："+cosPlatformScopesText(rq.Scopes)+"（写审计）").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 					ui.Button(c, "取消").Key(s.key("plat-rq-cancel-" + rq.ID)).Shrink(0).OnClick(func() { st.confirm = "" })
 					ui.Button(c, "确认批准").Key(s.key("plat-rq-ok-" + rq.ID)).Shrink(0).OnClick(func() {

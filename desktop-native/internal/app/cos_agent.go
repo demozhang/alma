@@ -85,9 +85,17 @@ type cosAskPage struct {
 type cosAskState struct {
 	open    bool
 	section string
-	thr     map[string]string
-	pages   map[string]*cosAskPage // 每分区已加载消息页（分页）
-	atts    map[string][]string    // 每分区待发送的文件路径（对等切片：首页附件条的轻量路径版）
+	// mode: ""/"alma" = Alma 机器人线程（教练模式等）；"data" = COS 台账数据助手
+	// （POST /v1/tenants/{tid}/chat，只读真值）。底部常驻输入默认走 data。
+	mode            string
+	dataReqGen      int  // data 请求代号：只被新请求/重置推进；收起/切分区不丢在途回答
+	dataScrollToEnd bool // 下一帧数据抽屉滚到末尾（新消息/打开）
+	focusPending    bool // 数据抽屉输入框首次出现时 AutoFocus
+	thr             map[string]string
+	pages           map[string]*cosAskPage     // 每分区已加载消息页（分页）
+	dataMsgs        map[string][]cosDataAskMsg // data 模式：每分区本地对话（/chat 无服务端线程）
+	dataScroll      map[string]*ui.ScrollState // data 模式：每分区滚动位置（跟随最新）
+	atts            map[string][]string        // 每分区待发送的文件路径（对等切片：首页附件条的轻量路径版）
 	// rebuilt 每分区是否已自动重建过线程（404/409 自愈只试一次，防死循环）；
 	// 开关抽屉/切分区即重置。
 	rebuilt       map[string]bool
@@ -119,10 +127,29 @@ var cosAskSt *cosAskState
 func cosAskGet() *cosAskState {
 	if cosAskSt == nil {
 		cosAskSt = &cosAskState{thr: map[string]string{}, pages: map[string]*cosAskPage{}, atts: map[string][]string{}, rebuilt: map[string]bool{},
-			modelSel: map[string]string{}, modelOrig: map[string]string{}, modelSeq: map[string]int{},
+			dataMsgs: map[string][]cosDataAskMsg{}, modelSel: map[string]string{}, modelOrig: map[string]string{}, modelSeq: map[string]int{},
 			quotes: map[string][]cosAskQuote{}}
 	}
+	if cosAskSt.dataMsgs == nil {
+		cosAskSt.dataMsgs = map[string][]cosDataAskMsg{}
+	}
 	return cosAskSt
+}
+
+// cosAskReset 退出/换账号/换租户时清空 COS 助手对话状态（含 dataMsgs、在途回答代号、滚动）。
+// 2026-12-30 审阅 P0：原先是包级单例且切租户不清理，会把上一账号的对话/历史带给下一个账号。
+func cosAskReset() {
+	nextGen := 1
+	if cosAskSt != nil {
+		nextGen = cosAskSt.gen + 1
+	}
+	cosAskSt = &cosAskState{
+		gen: nextGen, thr: map[string]string{}, pages: map[string]*cosAskPage{},
+		dataMsgs: map[string][]cosDataAskMsg{}, dataScroll: map[string]*ui.ScrollState{},
+		atts: map[string][]string{}, rebuilt: map[string]bool{},
+		modelSel: map[string]string{}, modelOrig: map[string]string{}, modelSeq: map[string]int{},
+		quotes: map[string][]cosAskQuote{},
+	}
 }
 
 // cosAskOpenFor 展开本分区抽屉（入口唯一：底部常驻对话框——创始人 2026-12-28
@@ -131,7 +158,7 @@ func cosAskGet() *cosAskState {
 // 不发消息（点输入框/发送用户自己文本的场景）。
 func (a *App) cosAskOpenFor(s *cosPanel, section, firstMessage string) {
 	st := cosAskGet()
-	if st.open && st.section == section {
+	if st.open && st.section == section && st.mode != "data" {
 		if st.busy {
 			return // 线程创建中：不重复起
 		}
@@ -145,6 +172,7 @@ func (a *App) cosAskOpenFor(s *cosPanel, section, firstMessage string) {
 	st.gen++
 	gen := st.gen
 	st.open, st.section, st.err, st.pending, st.generating, st.model, st.modelMenuOpen = true, section, "", "", false, "", false
+	st.mode, st.busy = "alma", false
 	st.rebuilt = map[string]bool{} // 线程自愈重建配额：每次开抽屉/切分区重置
 	// 引用：每次新开/切分区从空列表开始（关抽屉时已清，这里兜底切分区路径）。
 	st.quotes[section], st.quoteNote = nil, ""
@@ -513,6 +541,17 @@ func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int, knownTid ...s
 	}()
 }
 
+// cosAskDockVisible 底部常驻 COS 助手对话框是否显示。
+// AI 助手分区正在与某个小诺助手对话时，该页已有自己的输入条，再显示底部
+// 全局「COS 助手」对话框会变成两个输入框（2026-12-30 创始人截图报障）。
+// AI 助手目录页（未选助手）和其它分区照常显示。
+func cosAskDockVisible(sec string, ai *cosAIState) bool {
+	if sec == cosSecAI && ai != nil && ai.activeAssistant() != nil {
+		return false
+	}
+	return true
+}
+
 // cosAskBarView 底部常驻对话框单行（入口唯一）：每个分区内容区底部固定一条
 // 「问 COS 助手…」输入行（+发送），始终可见；点输入框/发消息即展开消息流，
 // 收起钮回单行（创始人 2026-12-28：「不要：问agent，直接下面有对话框就行」
@@ -561,25 +600,33 @@ func (a *App) cosAskBarView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	// section 取页面当前分区 s.section，不是抽屉自己的 st.section——后者首开时
 	// 为空串，导致标题「COS 助手 ·」截断+线程串错（创始人 2026-12-27 真机报）。
 	if ta.Valid() && ta.Focused() && !st.open {
-		a.cosAskOpenFor(s, s.section, "")
+		if cosCoachTenantOK(s) {
+			a.cosAskOpenFor(s, s.section, "")
+		} else {
+			a.cosAskOpenData(s, s.section, "")
+		}
 	}
 }
 
-// cosAskBarSend 单行发送：有线程走正常提交；没线程/线程在建则展开当首条发。
+// cosAskBarSend 底部单行发送：普通 COS 助手走 COS 台账数据助手（/chat，只读真值）；
+// 教练模式仍走 Alma 教练机器人线程（保留教练课程上下文）。
 func (a *App) cosAskBarSend(s *cosPanel, text string) {
-	st := cosAskGet()
-	text = a.cosCoachDecorate(s, st.section, text)
-	if st.thr[st.section] != "" && !st.busy && a.cosAskSubmit(s, text) {
+	text = strings.TrimSpace(text)
+	if text == "" {
 		return
 	}
-	a.cosAskOpenFor(s, st.section, text)
+	if cosCoachTenantOK(s) {
+		a.cosAskOpenFor(s, s.section, a.cosCoachDecorate(s, s.section, text))
+		return
+	}
+	a.cosAskOpenData(s, s.section, text)
 }
 
 // cosAskCardBtn 逐卡「问助手」小按钮（预填该卡关键数字，只拼内存数据）；
 // 创始人删的是分区头部的全局按钮，逐卡小按钮明确保留。
 func (a *App) cosAskCardBtn(c *ui.Context, s *cosPanel, key, section, prompt string) ui.Element {
 	return ui.Button(c.Key(key), "问助手").Shrink(0).OnClick(func() {
-		a.cosAskOpenFor(s, section, prompt)
+		a.cosAskOpenData(s, section, prompt)
 	})
 }
 
@@ -707,6 +754,10 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if !st.open {
 		return
 	}
+	if st.mode == "data" {
+		a.cosAskDataDrawerView(c, s, p)
+		return
+	}
 	ui.Column(c.Key("cos-ask-drawer")).FillWidth().Shrink(0).HeightPercent(40).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 		// 头：COS 助手 · <分区> + 收起
@@ -805,10 +856,10 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 				// 正在想…：生成中且还没有新的助手 text 消息才显示（已有回复不叠）；
 				// 生成结束 isGenerating 落下，轮询下一拍自动消失。
-				genHint := st.generating
-				if genHint && len(all) > 0 && all[len(all)-1].Message.Role == "assistant" {
-					genHint = false
-				}
+				// 生成中但助手消息只有 reasoning / tool-* 分片、还没有正文时，
+				// 也必须显示「正在查数据/思考…」；否则用户只看到自己的气泡，
+				// 以为对话没反应（2026-12-30 真机报障）。
+				genHint := st.generating && !cosAskHasAssistantTextAfterLastUser(all)
 				if genHint {
 					ui.Text(c, "COS 助手正在查数据/思考…").FontSize(textXs).LineHeight(lhXs).
 						TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
@@ -989,9 +1040,35 @@ func cosAskTextOf(m api.Message) string {
 	return strings.Join(out, "\n")
 }
 
+// cosAskHasAssistantTextAfterLastUser 最后一条用户消息之后是否已有助手正文。
+// 只带 reasoning / tool-* 分片的助手消息不算「已有回复」，生成提示不能因此被藏掉。
+func cosAskHasAssistantTextAfterLastUser(msgs []api.Message) bool {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		switch msgs[i].Message.Role {
+		case "user":
+			return false
+		case "assistant":
+			if strings.TrimSpace(cosAskTextOf(msgs[i])) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // cosAskSectionLabel 分区显示名（抽屉标题与线程标题用）。
 func cosAskSectionLabel(section string) string {
 	switch section {
+	case cosSecWorkbench, cosSecWork:
+		return "我的工作"
+	case cosSecFollow:
+		return "跟单"
+	case cosSecRules:
+		return "资料与规则"
+	case cosSecOrderMonitor:
+		return "订单监控"
+	case cosSecAI:
+		return "AI 助手"
 	case cosSecApprovals:
 		return "审批"
 	case cosSecTodo:
@@ -1001,7 +1078,67 @@ func cosAskSectionLabel(section string) string {
 	case cosSecKPI:
 		return "运营 KPI"
 	case cosSecOrders:
-		return "订单监控"
+		return "订单"
+	case cosSecCustomers:
+		return "客户"
+	case cosSecInventory:
+		return "库存"
+	case cosSecWorkLedger:
+		return "工作账本"
+	case cosSecReconcile:
+		return "对账"
+	case cosSecSettings:
+		return "设置"
+	case cosSecMembers:
+		return "成员"
+	case cosSecSources:
+		return "数据源"
+	case cosSecConnectors:
+		return "连接器"
+	case cosSecCapabilities:
+		return "能力"
+	case cosSecVehicles:
+		return "车辆"
+	case cosSecPlan:
+		return "计划"
+	case cosSecBilling:
+		return "计费"
+	case cosSecWorkflows:
+		return "工作流"
+	case cosSecApps:
+		return "应用"
+	case cosSecNotices:
+		return "通知"
+	case cosSecConfigCenter:
+		return "配置中心"
+	case cosSecSystem:
+		return "系统与安全"
+	case cosSecPlatformAdmin:
+		return "系统管理"
+	case cosSecOpsAlerts:
+		return "报警"
+	case cosSecNotify:
+		return "通知"
+	case cosSecOpsIntel:
+		return "运维与智能"
+	case cosSecMy2FA:
+		return "我的 2FA"
+	case cosSecSsoGroups:
+		return "SSO 与用户组"
+	case cosSecSysExtra:
+		return "系统扩展"
+	case cosSecVehicleOps:
+		return "车辆运营"
+	case cosSecApprovalCenter:
+		return "审批中心"
+	case cosSecPluginTools:
+		return "插件工具"
+	case cosSecProprietary:
+		return "专有智能账"
+	case cosSecOnboarding:
+		return "开通向导"
+	case cosSecAutomations:
+		return "自动化"
 	case cosSecAlerts:
 		return "全部任务 · 按规则"
 	case cosSecMentions:

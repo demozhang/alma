@@ -779,6 +779,9 @@ func cosHumanErrorText(msg string) string {
 	if c := cosHumanKnownCodeInText(raw); c != "" {
 		return cosHumanWithPrefix(raw, c)
 	}
+	if s := cosHumanPydanticSummary(raw); s != "" {
+		return cosHumanWithPrefix(raw, s)
+	}
 	if cosHumanReadableChinese(raw) {
 		return raw
 	}
@@ -811,12 +814,36 @@ func cosHumanHTTPStatusText(status int, raw string) string {
 		}
 		return "没有权限执行此操作"
 	case status == 404:
+		if d := cosHumanCleanDetail(detail); d != "" {
+			return d
+		}
 		return "未找到请求的内容"
 	case status == 409:
 		if c := cosHumanKnownCodeInText(raw); c != "" {
 			return c
 		}
+		if d := cosHumanCleanDetail(detail); d != "" {
+			return d
+		}
+		if d := cosHumanCleanSuffix(raw); d != "" {
+			return d
+		}
+		if d := cosHumanTailAfterColon(raw); d != "" {
+			return d
+		}
 		return "请求的内容已更新，请重试"
+	case status == 422:
+		// Pydantic 数组/类型校验错误：detail 是英文 msg 数组，逐条转中文，不露英文。
+		if c := cosHumanKnownCode(code); c != "" {
+			return c
+		}
+		if d := cosHumanCleanDetail(detail); d != "" {
+			return d
+		}
+		if s := cosHumanPydanticSummary(raw); s != "" {
+			return s
+		}
+		return "提交内容不符合要求，请检查后重试"
 	case status == 429:
 		return "请求太频繁，请稍后重试"
 	case status >= 500:
@@ -4069,4 +4096,165 @@ func cosHumanTechFoldWithLabel(c *ui.Context, p *theme.Palette, key, label, raw 
 			Margin(4, 0, 0, 0).Padding(8).Radius(radiusXs).
 			Background(p.Muted.Alpha(0.35)).Wrap()
 	}
+}
+
+// ---- 应用管理审核（2026-12-30）：Pydantic/后端英文校验错误 → 中文主文案（映射追加区，只增不改） ----
+
+var cosHumanPydanticMinRe = regexp.MustCompile(`(?i)string should have at least (\d+) characters?`)
+var cosHumanPydanticMaxRe = regexp.MustCompile(`(?i)string should have at most (\d+) characters?`)
+var cosHumanPydanticValueRe = regexp.MustCompile(`(?i)value error,\s*(.*)`)
+
+// cosHumanPydanticSummary 把 Pydantic v2 校验错误与后端常见英文 detail 转成中文主文案；
+// 无匹配返回空（调用方走原有兜底）。真值来源：POST /slack/apps、/app-governance/requests、
+// /app-plugins/{id}/capabilities 等 422 响应（detail 为 msg 数组），以及
+// INVALID_APP_SCOPES / SLACK_APP_NOT_FOUND 等 RFC7807 英文 detail。
+func cosHumanPydanticSummary(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	low := strings.ToLower(raw)
+	if m := cosHumanPydanticValueRe.FindStringSubmatch(raw); len(m) > 1 {
+		if rest := strings.TrimSpace(m[1]); rest != "" && cosHumanHasHan(rest) {
+			return rest
+		}
+	}
+	if strings.Contains(low, "input should be a valid list") {
+		return "某项内容应为列表（可多项），请检查后重试"
+	}
+	if strings.Contains(low, "input should be a valid dictionary") || strings.Contains(low, "input should be a valid object") {
+		return "某项内容应为键值对象，请检查后重试"
+	}
+	if strings.Contains(low, "input should be a valid string") || strings.Contains(low, "input should be a valid text") {
+		return "某项内容应为文本，请检查后重试"
+	}
+	if strings.Contains(low, "input should be a valid integer") || strings.Contains(low, "input should be a valid number") {
+		return "某项内容应为整数，请检查后重试"
+	}
+	if strings.Contains(low, "input should be a valid boolean") {
+		return "某项内容应为是/否开关，请检查后重试"
+	}
+	if m := cosHumanPydanticMinRe.FindStringSubmatch(raw); len(m) > 1 {
+		return "某项内容长度不足（至少 " + m[1] + " 字符），请检查后重试"
+	}
+	if m := cosHumanPydanticMaxRe.FindStringSubmatch(raw); len(m) > 1 {
+		return "某项内容超出长度限制（最多 " + m[1] + " 字符），请检查后重试"
+	}
+	if strings.Contains(low, "field required") || strings.Contains(low, "missing") {
+		return "缺少必填内容，请检查后重试"
+	}
+	if strings.Contains(low, "scopes must be a non-empty subset") {
+		return "授权范围必须是该应用可申请权限的非空子集"
+	}
+	if strings.Contains(low, "bad scopes") {
+		return "授权范围无效，请重新选择"
+	}
+	if strings.Contains(low, "unknown slack app") {
+		return "未找到该应用（可能已被删除）"
+	}
+	if strings.Contains(low, "not allowed") || strings.Contains(low, "read_only_role") {
+		return "只读账号不能执行写操作"
+	}
+	return ""
+}
+
+// ---- 数据同步审计 2026-12-30（追加区：数据源/连接器连接类错误的下一步中文）----
+
+// cosHumanSourceConnDetail 数据源连接类原始错误 → 中文下一步文案。
+// 覆盖 Python urllib / 证书 / 超时 / 拒绝连接 / HTTP 404/401/403 / 凭据过期等实测形态
+// （本地 8011 实测 aichat 探测与同步返回 <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED]…>）。
+// 返回空串表示不识别，调用方回落原逻辑。注意：返回文案必须纯中文（cosHumanReadableChinese
+// 会把带 SSL/timeout/http 等英文残留的主文案打回兜底）。
+func cosHumanSourceConnDetail(raw string) string {
+	low := strings.ToLower(strings.TrimSpace(raw))
+	switch {
+	case strings.Contains(low, "certificate verify failed") || strings.Contains(low, "[ssl") ||
+		strings.Contains(low, "ssl handshake") || strings.Contains(low, "sslerror") ||
+		strings.Contains(low, "certificate") && strings.Contains(low, "failed"):
+		return "数据地址的证书校验失败（证书不受信任或已过期），请检查数据地址配置"
+	case strings.Contains(low, "connection refused") || strings.Contains(low, "errno 61"):
+		return "数据源拒绝连接，请检查地址与网络"
+	case strings.Contains(low, "timed out") || strings.Contains(low, "timeout") || strings.Contains(low, "deadline"):
+		return "连接数据源超时，请稍后重试"
+	case strings.Contains(low, "urlopen error") || strings.Contains(low, "<urlopen"):
+		return "数据地址打不开，请检查地址配置"
+	case strings.Contains(low, "http error 404") || strings.Contains(low, "404 not found"):
+		return "数据地址不存在（404），请检查数据地址"
+	case strings.Contains(low, "http error 401") || strings.Contains(low, "http error 403"):
+		return "数据源认证被拒绝（401/403），请检查凭据"
+	case strings.Contains(low, "invalid token") || strings.Contains(low, "token expired") ||
+		strings.Contains(low, "令牌过期") || strings.Contains(low, "token 失效") || strings.Contains(low, "凭据过期"):
+		return "数据源凭据已失效，请更新凭据后重试"
+	}
+	return ""
+}
+
+// cosHumanTailAfterColon 取「前缀：HTTP <status>：中文详情」这类文案里最后一个冒号后的
+// 中文片段（如 409 的「当前租户开启了应用安装审核…」）；无中文/带 URL 返回空。
+func cosHumanTailAfterColon(raw string) string {
+	idx := -1
+	for _, sep := range []string{"：", ": "} {
+		if i := strings.LastIndex(raw, sep); i > idx {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		return ""
+	}
+	tail := strings.TrimSpace(raw[idx+len("："):])
+	return cosHumanCleanDetail(tail)
+}
+
+// cosHumanSourceActionErr 数据源动作失败（探测/同步）的中文主文案：
+// 连接类错误给下一步中文；其余走统一错误映射（原始英文留在调用方技术详情）。
+func cosHumanSourceActionErr(prefix, raw string) string {
+	if d := cosHumanSourceConnDetail(raw); d != "" {
+		return prefix + "：" + d
+	}
+	return prefix + "：" + cosHumanErrorText(raw)
+}
+
+// cosHumanSourceJobLabel 调度任务名 → 中文（job key 是英文时映射业务名；
+// 未知英文一律「定时任务」，原 key 不放主文案）。
+func cosHumanSourceJobLabel(job, label string) string {
+	switch strings.ToLower(strings.TrimSpace(job)) {
+	case "shengbao_workflow":
+		return "盛包流程任务"
+	case "unmanned_workflow", "unmanned_sync":
+		return "无人车流程任务"
+	case "sync_retry", "retry_sync":
+		return "同步重试"
+	}
+	if l := strings.TrimSpace(label); l != "" {
+		if cosHumanHasHan(l) {
+			return l
+		}
+		if t := cosHumanTerm(l); t != "" {
+			return t
+		}
+	}
+	return "定时任务"
+}
+
+// cosHumanConnectorChannelText 渠道保存/测试相关后端原文 → 中文主文案（原文留技术详情）。
+// 覆盖后端实测：422 未配置（wecom 还没填地址 / 智能机器人还没填 Secret）、
+// 测试被拒（被拒：HTTP 4xx errcode=…）、网络发不出去（发不出去：ConnectTimeout…）。
+func cosHumanConnectorChannelText(raw string) string {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return ""
+	}
+	low := strings.ToLower(t)
+	switch {
+	case strings.Contains(low, "还没填地址"):
+		return "渠道还没填地址：请先在上方填好地址与密钥并保存，再点「发测试」"
+	case strings.Contains(low, "还没填 secret") || strings.Contains(low, "secret not configured"):
+		return "智能机器人还没填密钥：请先在上方密钥框填好并保存，再发测试"
+	case strings.Contains(low, "被拒"):
+		return "消息被渠道拒绝，请检查渠道地址与密钥配置后重试"
+	case strings.Contains(low, "发不出去"):
+		return "消息发不出去：请检查渠道地址与网络连通后重试"
+	case strings.Contains(low, "endpoint must be") || strings.Contains(low, "不是合法的") && strings.Contains(low, "地址"):
+		return "地址格式不对：需以 http(s) 开头的完整网址（智能机器人可填长连接标识）"
+	}
+	return ""
 }

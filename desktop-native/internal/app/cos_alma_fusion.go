@@ -97,16 +97,12 @@ func (a *App) cosOpenAlmaBotThread(s *cosPanel, slug, label string) {
 	}()
 }
 
-// cosOpenCurrentAskInAlma 打开本分区 COS 助手对话：
-// 已有页内线程 → 直接跳该 Alma 线程；没有 → 打开 COS 助手 bot DM（不新造线程）。
+// cosOpenCurrentAskInAlma 打开本分区 COS 助手对话。
+// 2026-12-30：原实现跳 Alma 的 cos 机器人线程（没有 COS 台账访问权，只能给指路）；
+// 现统一打开底部的 COS 数据助手（POST /chat，只读真值），与底部输入框同一入口。
+// 函数名/命令键（ask-alma）保留以兼容既有调用与测试。
 func (a *App) cosOpenCurrentAskInAlma(s *cosPanel) {
-	if st := cosAskSt; st != nil {
-		if tid := st.thr[s.section]; tid != "" {
-			a.navigate(tid)
-			return
-		}
-	}
-	a.cosOpenAlmaBotThread(s, "cos", "COS 助手")
+	a.cosAskOpenData(s, s.section, "")
 }
 
 // cosOpenDutyInAlma 打开 COS 值班 bot 的 Alma DM 线程。
@@ -124,16 +120,24 @@ func cosWorkbenchBadgeTotal(s *cosPanel) int {
 	if s.inbox != nil {
 		todoBadge = cosTodoBadgeCount(s.inbox.Levels, s.inbox.Items)
 	}
-	mt, _ := s.client.tenantInfo()
-	unread := 0
-	if mst := cosmentionsGetState(); mst.data != nil && mst.tenant == mt {
-		ids := make([]string, 0, len(mst.data.Items))
-		for _, it := range mst.data.Items {
-			ids = append(ids, it.ID)
-		}
-		unread = cosUnreadCount(cosReadsGet().readsFor(mt), ids)
+	return cosWbVisibleApprovalCount(s, time.Now()) + todoBadge + cosMentionsUnread(s)
+}
+
+// cosMentionsUnread 当前账号未读提及数（打开通知归档即全部记为已读）。
+func cosMentionsUnread(s *cosPanel) int {
+	if s == nil || s.client == nil {
+		return 0
 	}
-	return cosWbVisibleApprovalCount(s, time.Now()) + todoBadge + unread
+	mt, _ := s.client.tenantInfo()
+	mst := cosmentionsSt
+	if mst == nil || mst.data == nil || mst.tenant != mt {
+		return 0
+	}
+	ids := make([]string, 0, len(mst.data.Items))
+	for _, it := range mst.data.Items {
+		ids = append(ids, it.ID)
+	}
+	return cosUnreadCount(cosReadsGet().readsFor(mt), ids)
 }
 
 // ---- 融合导航图标（与 Alma 侧栏图标同描边粗细）----
@@ -177,6 +181,10 @@ func cosSectionIcon(sec string) *ui.SVG {
 		return cosIDuty
 	case cosSecOrders:
 		return cosINavOrders
+	case cosSecCustomers:
+		return cosINavCustomersIcon
+	case cosSecInventory:
+		return cosINavInventoryIcon
 	case cosSecKPI:
 		return cosINavKPI
 	case cosSecAnalysis:
