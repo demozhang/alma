@@ -515,6 +515,11 @@ func cosWBToolEntries(m cosWorkChatMsg) []cosWBToolEntry {
 func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, msgKey string, entries []cosWBToolEntry) {
 	open := wb != nil && wb.toolOpen[msgKey]
 	label := fmt.Sprintf("已核对 %d 项数据", len(entries))
+	meta := cosWBChatMetaSize(wb)
+	codeSize := float32(cosWBChatFontSize(wb) - 2)
+	if codeSize < 10 {
+		codeSize = 10
+	}
 	// Orca NativeChatBotUpdateFold 的更新行：图标栈 + 中等字重计数 + 最新一行摘要 + 展开箭头；
 	// 整个折叠头是一颗按钮（含 chevron 都可点）；展开后是 Orca 风格代码卡片，带参数与复制。
 	last := strings.TrimSpace(entries[len(entries)-1].Tool)
@@ -525,10 +530,10 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	}
 	row.Children(func() {
 		ui.Icon(c, luWrench).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
-		ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		ui.Text(c, label).FontSize(meta).TextColor(p.MutedForeground).Shrink(0)
 		// 最新一条真实工具转成中文动作摘要（给运营看人话）；原始工具名只在展开后显示。
 		if last != "" {
-			ui.Text(c, cosWBToolLabel(last)).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
+			ui.Text(c, cosWBToolLabel(last)).FontSize(meta).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
 				MaxLines(1).Ellipsis("…")
 		} else {
 			ui.Box(c).Grow(1)
@@ -557,18 +562,18 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				argText = cosWBCompactJSON(e.Args, 600)
 			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
-				ui.Text(c, cosWBToolLabel(e.Tool)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0)
-				ui.Text(c, e.Tool).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				ui.Text(c, cosWBToolLabel(e.Tool)).FontSize(meta).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+				ui.Text(c, e.Tool).FontSize(meta).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 				if e.Chars > 0 {
-					ui.Text(c, fmt.Sprintf("%d 字符", e.Chars)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					ui.Text(c, fmt.Sprintf("%d 字符", e.Chars)).FontSize(meta).TextColor(p.MutedForeground).Shrink(0)
 				}
 				// 只复制参数（不复制记录值）；与 Orca 代码卡片右上角复制按钮同位置。
 				a.ux58Copy(c, p, fmt.Sprintf("wbtool:%s:%d", msgKey, i), argText)
 			})
 			if len(e.Args) > 0 {
-				ui.Text(c, argText).Font(theme.FontMono).FontSize(10.5).TextColor(p.MutedForeground).Wrap()
+				ui.Text(c, argText).Font(theme.FontMono).FontSize(codeSize).TextColor(p.MutedForeground).Wrap()
 			} else {
-				ui.Text(c, argText).FontSize(textXs).TextColor(p.MutedForeground)
+				ui.Text(c, argText).FontSize(meta).TextColor(p.MutedForeground)
 			}
 		}
 	})

@@ -108,11 +108,14 @@ type cosWBState struct {
 	lastRoleSent string
 	// 线程持久化：当前 wb.chat 所属的租户/账号（空=尚未绑定身份）。
 	// 切租户/切账号时先按旧身份存盘再清空，避免把旧线程写给新身份。
-	threadTenant   string
-	threadUser     string
-	rightTab       string // 右栏单例 tab（仅 rules 摘要；其余模块 tab 由 section 派生，见 cosWBRightActiveTab）
-	rightCollapsed bool   // 右栏收起态（中列保留，标题带给「展开右栏」）
-	rightMenuOpen  bool   // 右栏顶部 … 功能模块菜单是否展开
+	threadTenant     string
+	threadUser       string
+	rightTab         string // 右栏单例 tab（仅 rules 摘要；其余模块 tab 由 section 派生，见 cosWBRightActiveTab）
+	rightCollapsed   bool   // 右栏收起态（中列保留，标题带给「展开右栏」）
+	rightMenuOpen    bool   // 右栏顶部 … 功能模块菜单是否展开
+	chatFontSize     int    // 会话字号 px（0=默认 14；12..28）
+	chatWidth        string // 会话宽度：comfortable(736) / wide(960) / full
+	chatSettingsOpen bool   // 会话外观设置菜单是否展开
 	// 右栏宽度（Orca 三栏可拖：左=原生侧栏，右=本栏；默认 342，范围 260..640，随窗口收窄）。
 	rightWidth     float32
 	rightResizing  bool
@@ -593,6 +596,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 			ui.Text(c, fmt.Sprintf("需要你 %d · 等待中 %d · 今日完成 %d", todo, waiting, done)).
 				FontSize(textXs).TextColor(p.MutedForeground).Padding(0, 0, 0, 0).Grow(1).MinWidth(0).
 				MaxLines(1).Ellipsis("…")
+			a.cosWBChatSettingsButton(c, s, p, wb)
 			if cosWBRightCollapsed(s, wb) {
 				if mgBtn(c.Key(s.key("wb-right-expand")), p, btnOpt{V: btnGhost, Sm: true, Label: "展开右栏"}).Shrink(0).Clicked() {
 					wb.rightCollapsed = false
@@ -630,7 +634,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		}
 		ui.Scroll(c).Grow(1).FillWidth().TrackScroll(wb.scroll).Children(func() {
 			ui.Column(c).FillWidth().Padding(4, 18, 8, 18).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(736).AlignSelf(ui.Center).Children(func() {
+				ui.Column(c).FillWidth().MaxWidth(cosWBChatMaxWidth(wb)).AlignSelf(ui.Center).Children(func() {
 					sumEl := ui.Column(c).FillWidth().Children(func() {
 						a.cosWorkbenchSummary(c, s, p, wi, wb, roleLabel, todo, waiting, done, roleTodos, roleWaiting)
 					})
@@ -672,7 +676,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		// 模型/上下文只显示真实来源，不放假按钮。）
 		chatMsgs := wb.chat[roleKeyForChat(role)]
 		ui.Column(c).FillWidth().Shrink(0).Padding(0, 18, 14, 18).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(736).AlignSelf(ui.Center).Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(cosWBChatMaxWidth(wb)).AlignSelf(ui.Center).Children(func() {
 				if len(chatMsgs) == 0 {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 						for _, q := range []string{"今天最急的几单？", "今天还有哪些需要我处理？", "R10 为什么卡住？"} {
@@ -703,7 +707,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 					a.cosWBComposerImages(c, s, p, wb)
 					ta := ui.TextAreaBase(c.Key(s.key("wb-chat-in")), &wb.input)
 					ta.FillWidth().MinWidth(0).Lines(1, 8).MinHeight(48).Padding(4, 6, 2, 6).
-						FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
+						FontSize(float32(cosWBChatFontSize(wb))).LineHeight(lhSm).TextColor(p.Foreground).
 						Background(ui.Transparent).BorderWidth(0).
 						Placeholder("有问题尽管问…").
 						OnTextKey(func(k ui.TextKey) bool {
@@ -731,7 +735,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							a.cosWBPickImages(s)
 						}
 						ui.Box(c).Grow(1)
-						ui.Text(c, modelLabel).FontSize(textXs).TextColor(p.MutedForeground).
+						ui.Text(c, modelLabel).FontSize(cosWBChatMetaSize(wb)).TextColor(p.MutedForeground).
 							Shrink(0).MaxWidth(240).MaxLines(1).Ellipsis("…")
 						sendDisabled := wb.busy || strings.TrimSpace(wb.input) == ""
 						sb := ui.ButtonBase(c.Key(s.key("wb-chat-send"))).Size(32, 32).Radius(16).
@@ -853,7 +857,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 	if m.Role == "user" {
 		// Orca NativeChatUserBubble：右对齐、max-w-80%、rounded-xl、chat-user-surface。
 		ui.Row(c).FillWidth().Justify(ui.End).Margin(2, 0, 12, 0).Children(func() {
-			ui.Text(c, m.Text).FontSize(textSm).LineHeight(lhSm).TextColor(p.ChatUserFg).
+			ui.Text(c, m.Text).FontSize(float32(cosWBChatFontSize(wb))).LineHeight(lhSm).TextColor(p.ChatUserFg).
 				Padding(10, 14).Radius(12).Background(p.ChatUserBg).MaxWidth(560).Wrap()
 		})
 		return
@@ -880,7 +884,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		drawHead := func() {
 			ui.Column(c).Width(24).Height(24).Radius(7).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, avatar).FontSize(13) })
-			ui.Text(c, status).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			ui.Text(c, status).FontSize(cosWBChatMetaSize(wb)).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			if len(entries) > 0 {
 				chev := "›"
 				if wb != nil && wb.toolOpen[msgKey] {
@@ -907,6 +911,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		// 长回答默认只显示换行边界内的精简预览，可一键展开全文（旧线程里的长回答也不会一屏字）。
 		if strings.TrimSpace(m.Text) != "" {
 			a.applyMarkdownTheme(p)
+			md := a.cosWBMarkdownOptions(wb)
 			preview, total, collapsible := cosWBAnswerPreview(m.Text)
 			expanded := wb != nil && wb.answerOpen[msgKey]
 			show := m.Text
@@ -915,9 +920,9 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			}
 			ui.Column(c).FillWidth().Margin(1, 0, 0, 0).Children(func() {
 				if m.StartedAt > 0 && m.WorkedSeconds == 0 {
-					markdown.Stream(c, show, &a.md)
+					markdown.Stream(c, show, &md)
 				} else {
-					markdown.View(c, show, &a.md)
+					markdown.View(c, show, &md)
 				}
 				if collapsible {
 					label := fmt.Sprintf("展开全文（共 %d 字）", total)

@@ -389,7 +389,8 @@ func (a *App) sbApplySettings(tree map[string]any) {
 		s.width = sbClampW(float32(w))
 		s.widthSaved = s.width
 	}
-	cosWBLoadRightWidthFromUI(tree) // 统一工作台右栏宽度随应用设置持久化（Orca 三栏可拖）
+	cosWBLoadRightWidthFromUI(tree)     // 统一工作台右栏宽度随应用设置持久化（Orca 三栏可拖）
+	cosWBLoadChatAppearanceFromUI(tree) // 统一工作台会话字号/宽度（Orca NativeChatSettings）
 	if m, ok := u["projectSidebarSections"].(map[string]any); ok {
 		s.projCollapsed = map[string]bool{}
 		for k, v := range m {
