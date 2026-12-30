@@ -795,7 +795,7 @@ func TestCosWorkbenchInventoryViewUnmannedKeepsOldAndDispatch(t *testing.T) {
 	branch := src[start : start+end]
 	for _, want := range []string{
 		"if cosTenantIsUnmanned(s)",
-		"a.cosInventoryContent(c, s, p)",
+		"a.cosUVDWorkbenchContent(c, s, p)",
 		"a.cosUnifiedWorkbenchContent(c, s, p)",
 	} {
 		if !strings.Contains(branch, want) {

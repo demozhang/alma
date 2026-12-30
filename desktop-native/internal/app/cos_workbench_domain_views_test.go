@@ -626,7 +626,7 @@ func TestCosWorkbenchDocsViewEmptyAndError(t *testing.T) {
 	}
 }
 
-// 无人车租户仍走旧分支：cosMainShell 三处 dispatch 必须先判 cosTenantIsUnmanned 并调旧内容函数。
+// 无人车租户不再走旧独立页面：cosMainShell 三处 dispatch 对无人车统一改走 cosUVDWorkbenchContent。
 func TestCosWorkbenchDomainViewsUnmannedKeepLegacyDispatch(t *testing.T) {
 	b, err := os.ReadFile("cos_sections.go")
 	if err != nil {
@@ -634,9 +634,9 @@ func TestCosWorkbenchDomainViewsUnmannedKeepLegacyDispatch(t *testing.T) {
 	}
 	norm := strings.Join(strings.Fields(string(b)), " ")
 	for _, want := range []string{
-		"case cosSecAnalysis: if cosTenantIsUnmanned(s) { a.cosIAAnalysisContent(c, s, p) } else {",
-		"case cosSecCustomers: if cosTenantIsUnmanned(s) { a.cosCustomersContent(c, s, p) } else {",
-		"case cosSecWorkspaceFiles: if cosTenantIsUnmanned(s) { a.cosWorkspaceFilesContent(c, s, p) } else {",
+		"case cosSecAnalysis: if cosTenantIsUnmanned(s) { a.cosUVDWorkbenchContent(c, s, p) } else {",
+		"case cosSecCustomers: if cosTenantIsUnmanned(s) { a.cosUVDWorkbenchContent(c, s, p) } else {",
+		"case cosSecWorkspaceFiles: if cosTenantIsUnmanned(s) { a.cosUVDWorkbenchContent(c, s, p) } else {",
 		"a.cosUnifiedWorkbenchContent(c, s, p)",
 	} {
 		if !strings.Contains(norm, want) {

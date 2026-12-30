@@ -242,8 +242,11 @@ func TestCosRoleHomeHookWired(t *testing.T) {
 		t.Fatalf("read cos_sections.go: %v", err)
 	}
 	src := string(b)
-	if !strings.Contains(src, "case cosSecWorkbench:\n\t\t\t\t\t\ta.cosWorkbenchHomeContent(c, s, p)") {
+	if !strings.Contains(src, "case cosSecWorkbench:") || !strings.Contains(src, "a.cosWorkbenchHomeContent(c, s, p)") {
 		t.Fatal("cosMainShell 的 cosSecWorkbench 分支未走 cosWorkbenchHomeContent（租户分流入口）")
+	}
+	if !strings.Contains(src, "a.cosUVDWorkbenchContent(c, s, p)") {
+		t.Fatal("cosMainShell 的 cosSecWorkbench 分支未对无人车走统一壳 cosUVDWorkbenchContent")
 	}
 	if strings.Contains(src, "case cosSecWorkbench:\n\t\t\t\t\t\ta.cosWorkbenchContent(c, s, p)") {
 		t.Fatal("cosMainShell 仍直接调 cosWorkbenchContent（岗位分流被绕过）")

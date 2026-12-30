@@ -1,0 +1,170 @@
+package app
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// ① 无人车统一 Orca 模板壳：主区=今日运营，右栏 activity bar 默认「报警」模块内容；
+// 不出现盛包岗位 Agent / 流程看板 / 需要你 0 / 订单中心 / 客户 / 库存 / 自动调度。
+func TestCosUVDWorkbenchShellRendersUnifiedTemplate(t *testing.T) {
+	oldUnmanned, oldOps, oldMain := cosUnmannedSt, cosOpsAlertsSt, cosMainSt
+	t.Cleanup(func() { cosUnmannedSt, cosOpsAlertsSt, cosMainSt = oldUnmanned, oldOps, oldMain })
+	cosUnmannedSt = &cosUnmannedState{
+		tenant: "TEN-UVD",
+		tasks: &cosPlatformTasks{
+			Day: "2026-12-30", Total: 463,
+			Counts: map[string]int{"enroute": 1, "completed": 227, "cancelled": 181, "planned": 6},
+			Items:  []cosPlatformTask{{TaskNo: "T-1", Status: "enroute", Origin: "A", Dest: "B", PlateNo: "鲁B30054T", PlannedDepartAt: "2026-12-30T09:00:00"}},
+			Source: "platform",
+		},
+		veh:    &cosVehicleSummary{Total: 98, Counts: map[string]int{"online": 1, "charging": 20, "offline": 29}, LowBattery: 13, Maintenance: 2},
+		screen: &cosScreenBrief{Title: "值班解释", Lines: []cosScreenBriefLine{{Tone: "warn", Text: "待你拍板的审批 2 条、未结任务 3 条"}}},
+	}
+	cosOpsAlertsSt = &cosOpsAlertsState{tenant: "TEN-UVD", data: &cosOpsAlerts{}, at: time.Now()}
+	c := &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "owner", userID: "USR-UVD"}
+	panel := &cosPanel{client: c, prefix: "uvd-", section: cosSecWorkbench}
+	cosMainSt = panel
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(1400).Height(1200).Children(func() {
+			a.cosUVDWorkbenchContent(ctx, panel, themeLightForTest())
+		})
+	}, 1420, 1220)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	// 主区 = 无人车真实今日运营。
+	for _, want := range []string{
+		"今日运营 · 任务与车辆", "463", "98", "待你拍板的审批 2 条、未结任务 3 条", "排车 / 派车 / 换车 / 装卸确认",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("无人车统一壳主区缺 %q\n%s", want, texts)
+		}
+	}
+	// 右栏默认模块「报警」真实内容（activity bar 胶囊 + 报警页标题）。
+	for _, want := range []string{"报警 · 无人车低电量与任务延误"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("无人车右栏默认报警模块缺 %q\n%s", want, texts)
+		}
+	}
+	// 不出现盛包专属/假零内容。
+	for _, bad := range []string{"岗位 Agent", "需要你 0", "流程看板", "订单中心", "自动调度", "运营经理", "供应经理"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("无人车统一壳不应出现盛包专属 %q\n%s", bad, texts)
+		}
+	}
+}
+
+// ② 无人车右栏模块列表只含真实无人车功能，不含盛包专属分区。
+func TestCosUVDRightTabDefsOnlyRealFunctions(t *testing.T) {
+	shengbao := map[string]bool{
+		cosSecOrders: true, cosSecCustomers: true, cosSecInventory: true,
+		cosSecAnalysis: true, cosSecKPI: true, cosSecAlerts: true, cosSecBoard: true,
+		cosSecRules: true, cosSecOrderMonitor: true, cosSecFollow: true,
+	}
+	seen := map[string]bool{}
+	if len(cosUVDRightTabDefs) == 0 {
+		t.Fatal("无人车右栏模块列表不应为空")
+	}
+	for _, td := range cosUVDRightTabDefs {
+		if shengbao[td.sec] {
+			t.Errorf("无人车右栏模块不应含盛包专属分区 %q", td.sec)
+		}
+		if td.label == "" {
+			t.Errorf("无人车右栏模块 %q 缺显示名", td.sec)
+		}
+		if seen[td.sec] {
+			t.Errorf("无人车右栏模块重复分区 %q", td.sec)
+		}
+		seen[td.sec] = true
+	}
+	for _, sec := range []string{cosSecOpsAlerts, cosSecNotify, cosSecReconcile, cosSecVehicles, cosSecPlan, cosSecBilling, cosSecVehicleOps, cosSecWorkLedger, cosSecWorkspaceFiles} {
+		if !seen[sec] {
+			t.Errorf("无人车右栏缺真实模块 %q", sec)
+		}
+	}
+}
+
+// ③ 无人车右栏模块映射：工作台/今日运营默认报警，其余 section 映射到自身。
+func TestCosUVDRightActiveTabMapping(t *testing.T) {
+	for _, tc := range []struct {
+		sec, want string
+	}{
+		{cosSecWorkbench, cosSecOpsAlerts},
+		{cosSecBrief, cosSecOpsAlerts},
+		{cosSecOpsAlerts, cosSecOpsAlerts},
+		{cosSecNotify, cosSecNotify},
+		{cosSecReconcile, cosSecReconcile},
+		{cosSecVehicles, cosSecVehicles},
+		{cosSecPlan, cosSecPlan},
+		{cosSecBilling, cosSecBilling},
+		{cosSecVehicleOps, cosSecVehicleOps},
+		{cosSecWorkLedger, cosSecWorkLedger},
+		{cosSecWorkspaceFiles, cosSecWorkspaceFiles},
+	} {
+		panel := &cosPanel{section: tc.sec}
+		if got := cosUVDRightActiveTab(panel); got != tc.want {
+			t.Errorf("cosUVDRightActiveTab(%q) = %q, want %q", tc.sec, got, tc.want)
+		}
+	}
+	if got := cosUVDRightActiveTab(nil); got != cosSecOpsAlerts {
+		t.Errorf("cosUVDRightActiveTab(nil) = %q, want %q", got, cosSecOpsAlerts)
+	}
+}
+
+// ⑥ 右栏模块点击/展示能到达真实 UVD 页面数据（mock 报警数据，渲染真实报警页内容）。
+func TestCosUVDRightModuleContentReachesRealData(t *testing.T) {
+	var d cosOpsAlerts
+	raw := `{"day":"2026-12-29","thresholds":{"low_battery_pct":15,"task_delay_minutes":10},
+		"counts":{"low_battery":1,"task_delay":1,"total":2},
+		"low_battery":[{"kind":"low_battery","plate_no":"鲁B30054T","vehicle_code":"V1","battery_percent":12,"status":"在线","executing":true,"pending_task_count":2,"task_nos":["DP-1","DP-2"],"text":"鲁B30054T 电量 12%（执行任务）"}],
+		"task_delay":[{"task_no":"DP-1","plate_no":"鲁B30054T","planned_depart_at":"2026-12-29T11:00:00+08:00","origin":"甲","dest":"乙","late_minutes":30,"text":"DP-1 已过计划发车 30 分钟仍未发车"}]}`
+	if err := json.Unmarshal([]byte(raw), &d); err != nil {
+		t.Fatal(err)
+	}
+	old := cosOpsAlertsSt
+	cosOpsAlertsSt = &cosOpsAlertsState{tenant: "TEN-UV", data: &d, at: time.Now()}
+	t.Cleanup(func() { cosOpsAlertsSt = old })
+	panel := &cosPanel{client: &cosClient{role: "owner", tenant: "TEN-UV", tenantName: "无人车运营台账"}}
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(900).Height(1000).Children(func() {
+			a.cosUVDRightModuleContent(c, panel, themeLightForTest(), cosSecOpsAlerts)
+		})
+	}, 920, 1020)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"报警 · 无人车低电量与任务延误", "低电量车辆", "在线执行低电",
+		"重点：在线且执行任务（1 台）", "任务延误（1 条）",
+		"DP-1 已过计划发车 30 分钟仍未发车",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("右栏报警模块缺真实内容 %q\n%s", want, texts)
+		}
+	}
+}
+
+// ① 无 legacy 导航：无人车侧栏导航走真实功能列表，不再调用 cosLegacyNavList；
+// 工作台壳不再叠旧「问 COS 助手」底部输入条。
+func TestCosUVDNoLegacyNavAndNoOldAskBar(t *testing.T) {
+	uvd := &cosPanel{client: &cosClient{role: "owner", tenant: "TEN-UV", tenantName: "无人车运营台账"}}
+	nav := cosNavList(uvd)
+	// 旧全量导航 22 项（含 流程看板/订单/客户/库存/分析/异常）不再返回。
+	if len(nav) != len(cosUVDNavItems) {
+		t.Fatalf("无人车导航项数 = %d, want %d（真实功能列表）", len(nav), len(cosUVDNavItems))
+	}
+	labels := map[string]string{}
+	for _, e := range nav {
+		labels[e.sec] = e.label
+	}
+	for _, sec := range []string{cosSecBoard, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecAnalysis, cosSecAlerts, cosSecKPI} {
+		if labels[sec] != "" {
+			t.Errorf("无人车导航不应含盛包专属分区 %s（label=%q）", sec, labels[sec])
+		}
+	}
+}

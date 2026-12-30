@@ -376,7 +376,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						}
 					case cosSecBrief:
 						if cosTenantIsUnmanned(s) {
-							a.cosBriefContent(c, s, p)
+							// 无人车：今日运营套进统一工作台壳（主区=今日运营，右栏=真实模块）。
+							a.cosUVDWorkbenchContent(c, s, p)
 						} else {
 							// 2026-12-30 创始人确认「功能模块全移右栏」：主区只留会话；
 							// 看板在右栏显示（cosWBRightTabsPanel 按 section 选 cosWorkbenchBoardView）。
@@ -386,7 +387,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosUnifiedWorkbenchContent(c, s, p)
 					case cosSecAnalysis:
 						if cosTenantIsUnmanned(s) {
-							a.cosIAAnalysisContent(c, s, p)
+							a.cosUVDWorkbenchContent(c, s, p)
 						} else {
 							// 分析 = 右栏模块（主区会话不动）。
 							a.cosUnifiedWorkbenchContent(c, s, p)
@@ -395,21 +396,21 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.coskpiContent(c, s, p)
 					case cosSecCustomers:
 						if cosTenantIsUnmanned(s) {
-							a.cosCustomersContent(c, s, p)
+							a.cosUVDWorkbenchContent(c, s, p)
 						} else {
 							// 客户 = 右栏模块（主区会话不动）。
 							a.cosUnifiedWorkbenchContent(c, s, p)
 						}
 					case cosSecInventory:
 						if cosTenantIsUnmanned(s) {
-							a.cosInventoryContent(c, s, p)
+							a.cosUVDWorkbenchContent(c, s, p)
 						} else {
 							// 库存 = 右栏模块（主区会话不动）。
 							a.cosUnifiedWorkbenchContent(c, s, p)
 						}
 					case cosSecOrders:
 						if cosTenantIsUnmanned(s) {
-							a.cosordersContent(c, s, p)
+							a.cosUVDWorkbenchContent(c, s, p)
 						} else {
 							// 订单 = 右栏模块（主区会话不动）。
 							a.cosUnifiedWorkbenchContent(c, s, p)
@@ -417,9 +418,17 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					case cosSecAlerts:
 						a.cosalertsContent(c, s, p)
 					case cosSecOpsAlerts:
-						a.cosOpsAlertsContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosUVDWorkbenchContent(c, s, p)
+						} else {
+							a.cosOpsAlertsContent(c, s, p)
+						}
 					case cosSecNotify:
-						a.cosNotifyContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosUVDWorkbenchContent(c, s, p)
+						} else {
+							a.cosNotifyContent(c, s, p)
+						}
 					case cosSecRules:
 						a.cosrulesContent(c, s, p)
 					case cosSecApprovalCenter:
@@ -433,7 +442,11 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					case cosSecPluginTools:
 						a.cospluginToolsContent(c, s, p)
 					case cosSecWorkLedger:
-						a.cosWLContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosUVDWorkbenchContent(c, s, p)
+						} else {
+							a.cosWLContent(c, s, p)
+						}
 					case cosSecAutomations:
 						a.cosAutomationsContent(c, s, p)
 					case cosSecWorkflows:
@@ -444,7 +457,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosNoticesContent(c, s, p)
 					case cosSecWorkspaceFiles:
 						if cosTenantIsUnmanned(s) {
-							a.cosWorkspaceFilesContent(c, s, p)
+							a.cosUVDWorkbenchContent(c, s, p)
 						} else {
 							// 资料 = 右栏模块（主区会话不动）。
 							a.cosUnifiedWorkbenchContent(c, s, p)
@@ -468,15 +481,35 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					case cosSecMy2FA:
 						a.cosMy2FAContent(c, s, p)
 					case cosSecVehicles:
-						a.cosvehiclesContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosUVDWorkbenchContent(c, s, p)
+						} else {
+							a.cosvehiclesContent(c, s, p)
+						}
 					case cosSecReconcile:
-						a.cosreconcileContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosUVDWorkbenchContent(c, s, p)
+						} else {
+							a.cosreconcileContent(c, s, p)
+						}
 					case cosSecPlan:
-						a.cosplanContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosUVDWorkbenchContent(c, s, p)
+						} else {
+							a.cosplanContent(c, s, p)
+						}
 					case cosSecBilling:
-						a.cosbillingContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosUVDWorkbenchContent(c, s, p)
+						} else {
+							a.cosbillingContent(c, s, p)
+						}
 					case cosSecVehicleOps:
-						a.cosVehicleOpsContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosUVDWorkbenchContent(c, s, p)
+						} else {
+							a.cosVehicleOpsContent(c, s, p)
+						}
 					case cosSecMembers:
 						a.cosmembersContent(c, s, p)
 					case cosSecLearning:
@@ -485,14 +518,18 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosledgerContent(c, s, p)
 					case cosSecBoard:
 						if cosTenantIsUnmanned(s) {
-							a.cosboardContent(c, s, p)
+							a.cosUVDWorkbenchContent(c, s, p)
 						} else {
 							// 全部任务/流程看板/按规则/Agent 改进/跟单 = 右栏模块（主区会话不动）。
 							a.cosUnifiedWorkbenchContent(c, s, p)
 						}
-					// 无人车「工作台」= 今日运营（真实任务与车辆）；盛包=岗位首页（cosRoleHomeContent）。
+					// 无人车「工作台」= 今日运营（真实任务与车辆）套统一壳；盛包=岗位首页（cosRoleHomeContent）。
 					case cosSecWorkbench:
-						a.cosWorkbenchHomeContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosUVDWorkbenchContent(c, s, p)
+						} else {
+							a.cosWorkbenchHomeContent(c, s, p)
+						}
 					default:
 						// 默认=工作台（运营视角 IA：运营 80% 时间在这）；审批双栏从
 						// 工作台「详情」进入（2'6 闭环照旧可达）。
@@ -506,9 +543,10 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				// 例外：AI 助手分区正在与某个小诺助手对话时，该页自带输入条，
 				// 再画全局「COS 助手」对话框就会出现两个输入框，故隐藏。
 				showAskDock := cosAskDockVisible(s.section, cosAIGet())
-				// 统一工作台壳（非无人车）各视图属于同一会话工作区：不再在底部叠旧
-				// 「问 COS 助手…」输入框（工作台自带单一输入区）；无人车保留其真实底部助手。
-				if showAskDock && cosWorkbenchSidebarActive() && !cosTenantIsUnmanned(s) {
+				// 统一工作台壳（盛包会话工作区 / 无人车今日运营）各视图属于同一工作台：
+				// 不再在底部叠旧「问 COS 助手…」输入框（盛包自带会话输入区；无人车主区是
+				// 今日运营、无会话输入，不再重复挂旧底栏）。
+				if showAskDock && cosWorkbenchSidebarActive() {
 					showAskDock = false
 				}
 				if showAskDock {
@@ -586,16 +624,25 @@ func cosNavItemBadge(s *cosPanel, sec string) int {
 }
 
 // cosNavList 侧栏导航：按租户/岗位分流（2026-12-30 订单任务闭环台原型 v1）。
-//   - 无人车租户（cosTenantIsUnmanned）：保持旧全量导航（含 报警/通知/车辆组），二期再改；
+//   - 无人车租户（cosTenantIsUnmanned）：真实功能列表（cosUVDNavItems），不再走旧全量导航；
 //   - 其它租户：新 IA（cos_ia_pages.go 的 cosIANavList）——非 owner/platform 按岗位
 //     ProfileNav/ProfileMore，owner/platform 不裁剪走全量新结构。
 //
 // ProfileHides/ProfileAllows 只收口导航/⌘K 可见性，不拦截 cosEnterSection 的程序化/详情跳转。
 func cosNavList(s *cosPanel) []cosNavEntry {
-	if !cosTenantIsUnmanned(s) {
-		return cosIANavList(s)
+	if cosTenantIsUnmanned(s) {
+		return cosUVDNavList()
 	}
-	return cosLegacyNavList(s)
+	return cosIANavList(s)
+}
+
+// cosUVDNavList 无人车侧栏真实功能列表（cosUVDNavItems 映射为导航行，无折叠组、无盛包专属分区）。
+func cosUVDNavList() []cosNavEntry {
+	out := make([]cosNavEntry, 0, len(cosUVDNavItems))
+	for _, it := range cosUVDNavItems {
+		out = append(out, cosNavEntry{sec: it.sec, label: it.label})
+	}
+	return out
 }
 
 // cosLegacyNavList 旧全量导航（顶层 8 项 + 运营与分析 7 项 / 车辆运营 5 项 + 无人车
@@ -806,10 +853,9 @@ func (a *App) cosNavGroupHeader(c *ui.Context, s *cosPanel, p *theme.Palette, gr
 	}
 }
 
-// cosNavListRows 侧栏导航行：顶层 8 项 + 两个折叠组（默认收起；激活组自动展开）。
-// 2026-12-29 创始人「不可用的就不要显示了」：不可用项直接不渲染（原灰色禁用行撤销）；
-// 组内全部不可用时连组头一起不渲染。可用性判定（cosNavEntryHidden）与探针/回退逻辑不变。
-// 2026-12-30：非无人车租户走新 IA 分组导航（cosIANavRows）；无人车保持旧全量渲染原样。
+// cosNavListRows 侧栏导航行：非无人车走新 IA 分组导航（cosIANavRows）；无人车渲染
+// 真实功能列表（cosUVDNavItems，无折叠组、无盛包专属分区）。可用性判定（cosNavEntryHidden）
+// 与探针/回退逻辑不变。
 func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	curT, _ := s.client.tenantInfo()
 	// 平台控制台模式（cos_console.go）：只渲染系统级导航，不渲染租户业务分区。
@@ -817,39 +863,16 @@ func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.cosConsoleNavRows(c, s, p)
 		return
 	}
-	if !cosTenantIsUnmanned(s) {
-		a.cosIANavRows(c, s, p)
+	if cosTenantIsUnmanned(s) {
+		for _, it := range cosUVDNavItems {
+			if cosNavEntryHidden(curT, it.sec) {
+				continue
+			}
+			a.cosNavRow(c, s, p, it.sec, it.label, cosNavItemBadge(s, it.sec))
+		}
 		return
 	}
-	entries := cosNavList(s)
-	for _, e := range entries {
-		if e.group != "" {
-			continue
-		}
-		if cosNavEntryHidden(curT, e.sec) {
-			continue
-		}
-		a.cosNavRow(c, s, p, e.sec, e.label, e.badge)
-	}
-	for _, group := range []string{cosNavGroupOps, cosNavGroupVehicle} {
-		if cosNavGroupAllHidden(curT, group) {
-			continue
-		}
-		a.cosNavGroupHeader(c, s, p, group)
-		if !cosNavGroupExpanded(group, s.section) {
-			continue
-		}
-		row := ui.Column(c).FillWidth().Margin(0, 4, 4, 10).
-			BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.65))
-		row.Children(func() {
-			for _, e := range cosNavGroupEntries(group) {
-				if cosNavEntryHidden(curT, e.sec) {
-					continue
-				}
-				a.cosNavRow(c, s, p, e.sec, e.label, e.badge)
-			}
-		})
-	}
+	a.cosIANavRows(c, s, p)
 }
 
 // cosNavBottomRows 侧栏底部：小诺助理折叠组 + 分隔线 + 设置入口（所有角色可见）。

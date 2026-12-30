@@ -84,8 +84,9 @@ func TestCosIANavPerProfileAndOwnerPlatform(t *testing.T) {
 	}
 }
 
-func TestCosIANavUnmannedKeepsLegacyNav(t *testing.T) {
-	// 无人车租户（owner 与 ops 岗位）：导航保持旧全量 22 项，含 报警/通知 与车辆组。
+func TestCosIANavUnmannedUsesRealFunctions(t *testing.T) {
+	// 无人车租户（owner 与 ops 岗位）：导航走真实功能列表（cosUVDNavItems），不再走旧全量 22 项；
+	// 无折叠组、不含盛包专属分区（订单/客户/库存/分析/流程看板/规则等）。
 	for _, tc := range []struct {
 		name        string
 		role, label string
@@ -95,27 +96,35 @@ func TestCosIANavUnmannedKeepsLegacyNav(t *testing.T) {
 	} {
 		uvd := &cosPanel{client: &cosClient{role: tc.role, roleLabel: tc.label, tenant: "TEN-UV", tenantName: "无人车运营台账"}}
 		nav := cosNavList(uvd)
-		if len(nav) != 22 {
-			t.Fatalf("%s unmanned nav count = %d, want 22 (旧全量)", tc.name, len(nav))
+		if len(nav) != len(cosUVDNavItems) {
+			t.Fatalf("%s unmanned nav count = %d, want %d (无人车真实功能)", tc.name, len(nav), len(cosUVDNavItems))
 		}
 		labels := map[string]string{}
-		groups := map[string]int{}
+		groups := 0
 		for _, e := range nav {
 			labels[e.sec] = e.label
-			groups[e.group]++
+			if e.group != "" {
+				groups++
+			}
 		}
-		if labels[cosSecOpsAlerts] != "报警" || labels[cosSecNotify] != "通知" {
-			t.Errorf("%s unmanned labels = 报警:%q 通知:%q, want 报警/通知", tc.name, labels[cosSecOpsAlerts], labels[cosSecNotify])
+		if groups != 0 {
+			t.Errorf("%s unmanned nav should have no fold groups, got %d", tc.name, groups)
 		}
-		if labels[cosSecWorkbench] != "工作台" || labels[cosSecBrief] != "今日运营" || labels[cosSecBoard] != "流程看板" {
-			t.Errorf("%s unmanned old labels changed: workbench=%q brief=%q board=%q", tc.name, labels[cosSecWorkbench], labels[cosSecBrief], labels[cosSecBoard])
+		if labels[cosSecWorkbench] != "工作台" || labels[cosSecBrief] != "今日运营 · 任务与车辆" {
+			t.Errorf("%s unmanned workbench/brief labels = %q/%q", tc.name, labels[cosSecWorkbench], labels[cosSecBrief])
 		}
-		if groups[cosNavGroupOps] != 7 || groups[cosNavGroupVehicle] != 5 {
-			t.Errorf("%s unmanned groups ops=%d veh=%d, want 7/5", tc.name, groups[cosNavGroupOps], groups[cosNavGroupVehicle])
+		if labels[cosSecOpsAlerts] != "报警 / 待卸确认" || labels[cosSecNotify] != "通知" {
+			t.Errorf("%s unmanned labels = 报警:%q 通知:%q, want 报警 / 待卸确认 / 通知", tc.name, labels[cosSecOpsAlerts], labels[cosSecNotify])
 		}
-		for _, sec := range []string{cosSecVehicles, cosSecPlan, cosSecReconcile, cosSecBilling, cosSecVehicleOps, cosSecOpsAlerts, cosSecNotify, cosSecWorkLedger} {
+		for _, sec := range []string{cosSecVehicles, cosSecPlan, cosSecReconcile, cosSecBilling, cosSecVehicleOps, cosSecOpsAlerts, cosSecNotify, cosSecWorkLedger, cosSecWorkspaceFiles} {
 			if labels[sec] == "" {
 				t.Errorf("%s unmanned nav lost %s", tc.name, sec)
+			}
+		}
+		// 盛包专属分区不得出现在无人车导航。
+		for _, sec := range []string{cosSecOrders, cosSecCustomers, cosSecInventory, cosSecAnalysis, cosSecBoard, cosSecKPI, cosSecAlerts, cosSecFollow, cosSecOrderMonitor, cosSecRules} {
+			if labels[sec] != "" {
+				t.Errorf("%s unmanned nav must not contain shengbao-only %s", tc.name, sec)
 			}
 		}
 	}

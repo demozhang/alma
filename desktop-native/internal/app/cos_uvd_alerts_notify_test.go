@@ -12,26 +12,25 @@ import (
 func TestCosUVDAlertsNotifyNavAndPalette(t *testing.T) {
 	uvd := &cosPanel{client: &cosClient{role: "owner", tenant: "TEN-UV", tenantName: "无人车运营台账"}}
 	nav := cosNavList(uvd)
-	if len(nav) != 22 {
-		t.Fatalf("uvd nav count = %d, want 22", len(nav))
+	if len(nav) != len(cosUVDNavItems) {
+		t.Fatalf("uvd nav count = %d, want %d", len(nav), len(cosUVDNavItems))
 	}
-	wantTop := []string{
-		cosSecWorkbench, cosSecWork, cosSecBrief, cosSecOpsAlerts, cosSecNotify,
-		cosSecAlerts, cosSecOrders, cosSecWorkLedger, cosSecAI, cosSecWorkspaceFiles,
-	}
-	var top []string
 	labels := map[string]string{}
 	for _, e := range nav {
-		if e.group == "" {
-			top = append(top, e.sec)
-		}
 		labels[e.sec] = e.label
 	}
-	if strings.Join(top, ",") != strings.Join(wantTop, ",") {
-		t.Fatalf("uvd top order = %v, want %v", top, wantTop)
+	if labels[cosSecOpsAlerts] != "报警 / 待卸确认" || labels[cosSecNotify] != "通知" {
+		t.Fatalf("uvd labels = %q / %q, want 报警 / 待卸确认 / 通知", labels[cosSecOpsAlerts], labels[cosSecNotify])
 	}
-	if labels[cosSecOpsAlerts] != "报警" || labels[cosSecNotify] != "通知" {
-		t.Fatalf("uvd labels = %q / %q, want 报警 / 通知", labels[cosSecOpsAlerts], labels[cosSecNotify])
+	for _, sec := range []string{cosSecWorkbench, cosSecBrief, cosSecOpsAlerts, cosSecNotify, cosSecReconcile, cosSecVehicles, cosSecPlan, cosSecBilling, cosSecVehicleOps, cosSecWorkLedger, cosSecWorkspaceFiles} {
+		if labels[sec] == "" {
+			t.Fatalf("uvd nav lost real section %s", sec)
+		}
+	}
+	for _, sec := range []string{cosSecOrders, cosSecCustomers, cosSecInventory, cosSecAnalysis, cosSecBoard, cosSecKPI, cosSecAlerts, cosSecFollow, cosSecOrderMonitor} {
+		if labels[sec] != "" {
+			t.Fatalf("uvd nav must not contain shengbao-only section %s", sec)
+		}
 	}
 
 	sb := &cosPanel{client: &cosClient{role: "owner", tenant: "TEN-SB", tenantName: "盛包"}}
