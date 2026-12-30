@@ -118,8 +118,9 @@ func TestCosDataAskSendReceivesAnswer(t *testing.T) {
 	if cosAskGet().busy || cosAskGet().err != "" {
 		t.Fatalf("busy=%v err=%q，答案落库后应回到空闲无错", cosAskGet().busy, cosAskGet().err)
 	}
-	if gotBody["question"] != "查一下订单 2223726526325834-02" {
-		t.Errorf("question = %v", gotBody["question"])
+	gotQ, _ := gotBody["question"].(string)
+	if !strings.HasPrefix(gotQ, "查一下订单 2223726526325834-02") || !strings.Contains(gotQ, "关联的规则告警") {
+		t.Errorf("含单号问题应自动补上关联告警查询指令，实际 question = %q", gotQ)
 	}
 	if gotBody["mode"] != "ledger" {
 		t.Errorf("mode = %v，want ledger（只读台账）", gotBody["mode"])
@@ -127,5 +128,24 @@ func TestCosDataAskSendReceivesAnswer(t *testing.T) {
 	ctx, _ := gotBody["context"].(map[string]any)
 	if ctx["screen"] != cosSecWorkbench || ctx["screen_name"] != "我的工作" {
 		t.Errorf("context = %+v，want screen=workbench/我的工作", ctx)
+	}
+}
+
+func TestCosDataAskAugmentAndDisplay(t *testing.T) {
+	// 纯单号 → 自动补「查快照/关联告警」；不含单号的问题不动；已带补充的不重复加。
+	bare := "2223726526325834-02"
+	aug := cosDataAskAugment(bare)
+	if !strings.HasPrefix(aug, bare+"\n") || !strings.Contains(aug, "关联的规则告警") {
+		t.Fatalf("纯单号未补查询指令：%q", aug)
+	}
+	if again := cosDataAskAugment(aug); again != aug {
+		t.Fatalf("已带补充指令又被重复追加：%q", again)
+	}
+	if plain := cosDataAskAugment("今天有哪些待处理任务"); plain != "今天有哪些待处理任务" {
+		t.Fatalf("非单号问题不应改写：%q", plain)
+	}
+	// 回答里的 markdown 加粗/反引号按纯文本显示时去掉。
+	if got := cosDataAskDisplayText("**结论：** 单号 `2223726526325834-02` 命中 **R1**。"); got != "结论： 单号 2223726526325834-02 命中 R1。" {
+		t.Fatalf("display text = %q", got)
 	}
 }

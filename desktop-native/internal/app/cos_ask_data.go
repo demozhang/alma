@@ -1,6 +1,7 @@
 package app
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -19,6 +20,34 @@ type cosDataAskMsg struct {
 	Text    string
 	Model   string
 	TraceID string
+}
+
+var cosDataAskOrderNoRe = regexp.MustCompile(`\d{8,}`)
+
+const cosDataAskOrderHint = "（系统补充：如问题涉及具体单号，请同时查该单号在订单快照/历史中的状态，以及关联的规则告警、待办、跟单，并说明下一步负责人；查不到就如实说明。）"
+
+// cosDataAskAugment 纯单号/含单号的问题自动补上「同时查快照与关联告警」指令。
+// 实测（prod）：只发 2223726526325834-02 时数据助手只搜活跃订单 → 查不到；
+// 加上这句后它会查快照/告警/跟单，返回源端已无待清理 + R1 告警 + 数据运维下一步。
+func cosDataAskAugment(text string) string {
+	q := strings.TrimSpace(text)
+	if q == "" || !cosDataAskOrderNoRe.MatchString(q) {
+		return q
+	}
+	if strings.Contains(q, "系统补充：如问题涉及具体单号") {
+		return q
+	}
+	return q + "\n" + cosDataAskOrderHint
+}
+
+var cosDataAskBoldRe = regexp.MustCompile(`\*\*(.+?)\*\*`)
+
+// cosDataAskDisplayText 回答按纯文本渲染：去掉 Markdown 加粗星号与行内反引号，
+// 避免界面出现一堆 ** 或 `。只影响展示，不改回答内容。
+func cosDataAskDisplayText(text string) string {
+	s := cosDataAskBoldRe.ReplaceAllString(text, "$1")
+	s = strings.ReplaceAll(s, "`", "")
+	return strings.TrimSpace(s)
 }
 
 // cosDataAskHistory 把最近 6 条非空对话转成 /chat 的 history（user/assistant）。
@@ -87,12 +116,13 @@ func (a *App) cosDataAskSend(s *cosPanel, section, text string, gen int) {
 	st.dataMsgs[section] = append(st.dataMsgs[section], cosDataAskMsg{Role: "user", Text: text})
 	st.busy, st.err = true, ""
 	client := s.client
+	question := cosDataAskAugment(text)
 	ctxMap := map[string]any{
 		"screen":      section,
 		"screen_name": cosAskSectionLabel(section),
 	}
 	go func() {
-		resp, err := client.aiChatContext("", "", text, history, ctxMap)
+		resp, err := client.aiChatContext("", "", question, history, ctxMap)
 		a.cosMutateState(s, func() {
 			st := cosAskGet()
 			if st.gen != gen {
@@ -108,7 +138,7 @@ func (a *App) cosDataAskSend(s *cosPanel, section, text string, gen int) {
 				return
 			}
 			st.dataMsgs[section] = append(st.dataMsgs[section], cosDataAskMsg{
-				Role: "assistant", Text: strings.TrimSpace(resp.Answer),
+				Role: "assistant", Text: cosDataAskDisplayText(resp.Answer),
 				Model: resp.Model, TraceID: resp.TraceID,
 			})
 		})
