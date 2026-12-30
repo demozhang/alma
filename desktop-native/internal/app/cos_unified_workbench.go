@@ -1370,7 +1370,7 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 	doneItems := cosWBDoneItems(d, role)
 	planned := cosWBPlannedEvents(d, role)
 	execSt := cosWBExecSt
-	autoCount := 1 + len(cosWBEnabledRules(execSt))
+	autoCount := 2 + len(cosWBEnabledRules(execSt))
 	ui.Column(c).Width(a.cosWBRightEffectiveWidth(c, s, wb)).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
 		a.cosWBRightHeader(c, s, p, wb)
@@ -1473,7 +1473,7 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 				// 自动化：自动调度状态 + 启用中的自动化规则。
 				a.cosWBGroupHead(c, s, p, "automation", "自动化", autoCount, false, false, "wb-auto", nil,
 					"管理", func() { a.cosEnterSection(s, cosSecAutomations) })
-				a.cosWBAutomationRows(c, p, execSt)
+				a.cosWBAutomationRows(c, s, p, execSt)
 			})
 		})
 		a.cosWBRightResizeHandle(c, s, p, wb)

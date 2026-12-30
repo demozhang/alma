@@ -142,6 +142,16 @@ func newCosWBChatFixture(t *testing.T, base func() *cosWorkInboxResp) *cosWBChat
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"last_run_at":"2026-12-30T03:20:00Z","open_auto_delegations":2,"throttle_seconds":600}`)
 			return
+		case r.Method == http.MethodGet && strings.HasSuffix(path, "/order-patrol"):
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, cosPatrolTestLatestJSON())
+			return
+		case r.Method == http.MethodPost && strings.HasSuffix(path, "/order-patrol/run"):
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"ok":true,"report":`+cosPatrolTestReportJSON()+`}`)
+			return
 		case r.Method == http.MethodGet && strings.HasPrefix(path, "/v1/tenants/TEN-WI/delegations/"):
 			f.mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")

@@ -94,7 +94,49 @@ func (a *App) cosWBPlanRow(c *ui.Context, s *cosPanel, p *theme.Palette, ev cosW
 	})
 }
 
-func (a *App) cosWBAutomationRows(c *ui.Context, p *theme.Palette, st *cosWBExecState) {
+func (a *App) cosWBAutomationRows(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosWBExecState) {
+	// 订单巡检 Bot（每 30 分钟只读巡检全部订单状态与处理结果）。
+	patrolSub := "每 30 分钟 · 只读巡检全部订单与处理结果"
+	running := st != nil && st.patrolRunning
+	if st != nil {
+		switch {
+		case st.patrol != nil && st.patrol.Report != nil:
+			rep := st.patrol.Report
+			patrolSub = fmt.Sprintf("最近 %s · 全部订单 %d · 命中 %d · 异常 %d",
+				cosalertsTime(rep.RanAt), rep.Orders.Total, rep.Rules.HitOrders, len(rep.Anomalies))
+		case st.patrolErr != "" && st.patrolDone:
+			patrolSub = "巡检报告暂不可用"
+		case st.patrolDone:
+			patrolSub = "尚未巡检，可点「立即巡检」"
+		case !st.patrolDone:
+			patrolSub = "正在读取巡检报告…"
+		}
+	}
+	ui.Column(c).FillWidth().Padding(4, 8, 3, 4).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, "订单巡检 Bot").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
+				Grow(1).MinWidth(0).MaxLines(1)
+			if running {
+				ui.Text(c, "巡检中…").FontSize(cosTextMeta).TextColor(cosWBOrangeInk(p)).Shrink(0)
+			}
+		})
+		ui.Text(c, patrolSub).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(2).Wrap()
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Margin(3, 0, 0, 0).Children(func() {
+			if mgBtn(c.Key(s.key("wb-patrol-open")), p, btnOpt{V: btnGhost, Sm: true, Label: "查看报告"}).Shrink(0).Clicked() {
+				a.cosPatrolOpen(s)
+			}
+			if s != nil && s.client != nil && s.client.cosCanOperate() {
+				lbl := "立即巡检"
+				if running {
+					lbl = "巡检中…"
+				}
+				if mgBtn(c.Key(s.key("wb-patrol-run")), p, btnOpt{V: btnGhost, Sm: true, Label: lbl, Disabled: running}).
+					Shrink(0).Clicked() && !running {
+					a.cosWBExecRunPatrol(s)
+				}
+			}
+		})
+	})
 	sub := "系统 · 自动派单 / 催办 / 回读"
 	if st != nil {
 		switch {

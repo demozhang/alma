@@ -46,17 +46,30 @@ func (c *cosClient) cosAutopilotStatus() (*cosAutopilotStatus, error) {
 }
 
 type cosWBExecState struct {
-	tenant    string
-	loading   bool
-	rulesDone bool
-	apDone    bool
-	rules     []cosAutomationRule
-	rulesErr  string
-	ap        *cosAutopilotStatus
-	apErr     string
+	tenant        string
+	loading       bool
+	rulesDone     bool
+	apDone        bool
+	patrolDone    bool
+	rules         []cosAutomationRule
+	rulesErr      string
+	ap            *cosAutopilotStatus
+	apErr         string
+	patrol        *cosOrderPatrolLatest
+	patrolErr     string
+	patrolOpen    bool
+	patrolRunning bool
+	patrolRunErr  string
 }
 
 var cosWBExecSt *cosWBExecState
+
+func cosWBExecGet() *cosWBExecState {
+	if cosWBExecSt == nil {
+		cosWBExecSt = &cosWBExecState{}
+	}
+	return cosWBExecSt
+}
 
 func cosWBExecInvalidate() {
 	cosWBExecSt = nil
@@ -76,10 +89,10 @@ func (a *App) cosWBExecEnsure(s *cosPanel) {
 		st = &cosWBExecState{tenant: cur}
 		cosWBExecSt = st
 	}
-	if st.loading || (st.rulesDone && st.apDone) {
+	if st.loading || (st.rulesDone && st.apDone && st.patrolDone) {
 		return
 	}
-	needRules, needAP := !st.rulesDone, !st.apDone
+	needRules, needAP, needPatrol := !st.rulesDone, !st.apDone, !st.patrolDone
 	st.loading = true
 	client := s.client
 	go func() {
@@ -87,6 +100,15 @@ func (a *App) cosWBExecEnsure(s *cosPanel) {
 		var rulesErr string
 		var ap *cosAutopilotStatus
 		var apErr string
+		var patrol *cosOrderPatrolLatest
+		var patrolErr string
+		if needPatrol {
+			if r, err := client.cosOrderPatrolLatest(); err != nil {
+				patrolErr = err.Error()
+			} else {
+				patrol = r
+			}
+		}
 		if needRules {
 			if r, err := client.cosAutomationRulesFor(cur); err != nil {
 				rulesErr = err.Error()
@@ -117,6 +139,70 @@ func (a *App) cosWBExecEnsure(s *cosPanel) {
 				st.apDone = true
 				st.ap, st.apErr = ap, apErr
 			}
+			if needPatrol {
+				st.patrolDone = true
+				st.patrol, st.patrolErr = patrol, patrolErr
+			}
+		})
+	}()
+}
+
+// cosWBExecRunPatrol 点「立即巡检」：POST 只生成 EventLog 报告；结果回填右栏并自动打开报告。
+func (a *App) cosWBExecRunPatrol(s *cosPanel) {
+	if s == nil || s.client == nil || s.client.hc == nil {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if cur == "" {
+		return
+	}
+	st := cosWBExecGet()
+	if st.tenant != cur {
+		st = &cosWBExecState{tenant: cur}
+		cosWBExecSt = st
+	}
+	if st.patrolRunning {
+		return
+	}
+	st.patrolRunning = true
+	st.patrolRunErr = ""
+	st.patrolOpen = true
+	client := s.client
+	go func() {
+		report, err := client.cosOrderPatrolRun()
+		a.cosMutateState(s, func() {
+			if cur2, _ := client.tenantInfo(); cur2 != cur {
+				return
+			}
+			if cosWBExecSt != st || cosWBExecSt == nil {
+				return
+			}
+			st.patrolRunning = false
+			if err != nil {
+				st.patrolRunErr = err.Error()
+				return
+			}
+			if report == nil {
+				st.patrolRunErr = "巡检接口未返回报告"
+				return
+			}
+			latest := st.patrol
+			if latest == nil {
+				latest = &cosOrderPatrolLatest{}
+			}
+			latest.Available = true
+			latest.Bot = report.Bot
+			latest.IntervalMinutes = report.Bot.IntervalMinutes
+			if latest.IntervalMinutes <= 0 {
+				latest.IntervalMinutes = 30
+			}
+			latest.Report = report
+			latest.NextDueAt = cosPatrolNextDue(report, latest.IntervalMinutes)
+			latest.Reason = ""
+			st.patrol = latest
+			st.patrolDone = true
+			st.patrolErr = ""
+			st.patrolRunErr = ""
 		})
 	}()
 }

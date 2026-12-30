@@ -333,8 +333,9 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				cosTopGhostButton(c, s.key("logout"), "退出", false, nil, p, func() { a.cosLogout(s) })
 			})
 		})
-		a.cosPaletteOverlay(c, s, p) // ⌘K 面板浮层（open 才画）
-		a.cosTreatOverlay(c, s, p)   // 统一处理窗口（open 才画；详情/动作/下一件都在这里）
+		a.cosPaletteOverlay(c, s, p)     // ⌘K 面板浮层（open 才画）
+		a.cosTreatOverlay(c, s, p)       // 统一处理窗口（open 才画；详情/动作/下一件都在这里）
+		a.cosOrderPatrolOverlay(c, s, p) // 订单巡检 Bot 报告（open 才画）
 		// 主体：导航 | 内容（MinWidth(0)：Grow Row 缺它会保 min-content 宽顶出窗口右缘，创始人 2026-12-27 真机报）
 		ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Children(func() {
 			// 分区菜单统一在左工作区（cosSidebarNav，三个侧栏模式一致）。
