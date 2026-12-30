@@ -63,14 +63,16 @@ var (
 // cosWBStoredMsg 持久化消息结构：只存可渲染/可恢复字段，带显式 JSON 字段名。
 // 不包含 cosWorkChatMsg.View（SSE 瞬时协议载荷，可能较大）及任何临时状态。
 type cosWBStoredMsg struct {
-	RoleKey string                  `json:"role_key,omitempty"`
-	Role    string                  `json:"role"`
-	Text    string                  `json:"text,omitempty"`
-	Model   string                  `json:"model,omitempty"`
-	TraceID string                  `json:"trace_id,omitempty"`
-	Tools   []cosAIToolTrace        `json:"tools,omitempty"`
-	Items   []cosWorkStructuredItem `json:"items,omitempty"`
-	Cards   []cosWorkStructuredCard `json:"cards,omitempty"`
+	RoleKey       string                  `json:"role_key,omitempty"`
+	Role          string                  `json:"role"`
+	Text          string                  `json:"text,omitempty"`
+	Model         string                  `json:"model,omitempty"`
+	TraceID       string                  `json:"trace_id,omitempty"`
+	Tools         []cosAIToolTrace        `json:"tools,omitempty"`
+	Items         []cosWorkStructuredItem `json:"items,omitempty"`
+	Cards         []cosWorkStructuredCard `json:"cards,omitempty"`
+	StartedAt     int64                   `json:"started_at,omitempty"`
+	WorkedSeconds int                     `json:"worked_seconds,omitempty"`
 }
 
 // cosWBStoredThread 单个岗位线程（键已包含租户+账号+岗位+线程 key）。
@@ -267,11 +269,13 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 		return cosWBStoredMsg{}, false
 	}
 	out := cosWBStoredMsg{
-		RoleKey: m.RoleKey,
-		Role:    role,
-		Text:    text,
-		Model:   m.Model,
-		TraceID: m.TraceID,
+		RoleKey:       m.RoleKey,
+		Role:          role,
+		Text:          text,
+		Model:         m.Model,
+		TraceID:       m.TraceID,
+		StartedAt:     m.StartedAt,
+		WorkedSeconds: m.WorkedSeconds,
 	}
 	// 深拷贝切片，避免持久化数据与运行时状态共享底层数组。
 	if len(m.Tools) > 0 {
@@ -310,11 +314,13 @@ func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
 			continue
 		}
 		cm := cosWorkChatMsg{
-			RoleKey: m.RoleKey,
-			Role:    role,
-			Text:    m.Text,
-			Model:   m.Model,
-			TraceID: m.TraceID,
+			RoleKey:       m.RoleKey,
+			Role:          role,
+			Text:          m.Text,
+			Model:         m.Model,
+			TraceID:       m.TraceID,
+			StartedAt:     m.StartedAt,
+			WorkedSeconds: m.WorkedSeconds,
 		}
 		if len(m.Tools) > 0 {
 			cm.Tools = append([]cosAIToolTrace(nil), m.Tools...)

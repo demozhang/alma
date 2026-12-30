@@ -102,10 +102,68 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 	})
 }
 
+// cosWBRightWidth 右栏宽度（Orca right-sidebar：默认 342，可拖 260..640；窗口窄时给中间留 320）。
+func cosWBRightWidth(c *ui.Context, wb *cosWBState) float32 {
+	w := float32(342)
+	if wb != nil && wb.rightWidth > 0 {
+		w = wb.rightWidth
+	}
+	if w < 220 {
+		w = 220
+	}
+	maxW := float32(640)
+	if c != nil {
+		if winW, _ := c.Size(); winW > 0 {
+			// 窗口宽 - 非右栏最小保留（Orca 常量 320）- 左 rail+岗位侧栏占位。
+			m := winW - 320 - 360
+			if m < 220 {
+				m = 220
+			}
+			if m < maxW {
+				maxW = m
+			}
+		}
+	}
+	if w > maxW {
+		w = maxW
+	}
+	return w
+}
+
+// cosWBRightResizeHandle 右栏左缘拖动调宽（同 Orca RightSidebarResizeHandle：min 220、左拖变宽、双击复位）。
+func cosWBRightResizeHandle(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState) {
+	if wb == nil {
+		return
+	}
+	h := ui.Box(c.Key(s.key("wb-right-resize"))).Absolute().Left(0).Top(0).Bottom(0).Width(4).Cursor(ui.CursorResizeColumn)
+	if wb.rightResizing {
+		h.Background(p.Primary.Alpha(0.5))
+	}
+	if dx, _, ok := h.Dragged(); ok {
+		if !wb.rightResizing {
+			wb.rightResizing = true
+			wb.rightDragFrom = cosWBRightWidth(c, wb)
+			wb.rightDragMoved = 0
+		}
+		wb.rightDragMoved -= dx // 左拖（dx<0）变宽，同 Orca：Left widens。
+		wb.rightWidth = wb.rightDragFrom + wb.rightDragMoved
+		if wb.rightWidth < 220 {
+			wb.rightWidth = 220
+		}
+		wb.rightWidth = cosWBRightWidth(c, wb)
+	} else if wb.rightResizing {
+		wb.rightResizing = false
+	}
+	if h.DoubleClicked() {
+		wb.rightWidth = 342
+	}
+}
+
 // cosWBRightTabsPanel 非待办 tab 的右栏外框（与待办右栏同宽同分隔线）。
 func (a *App) cosWBRightTabsPanel(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, tab string) {
-	ui.Column(c).Width(342).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
+	ui.Column(c).Width(cosWBRightWidth(c, wb)).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
+		cosWBRightResizeHandle(c, s, p, wb)
 		a.cosWBRightHeader(c, s, p, wb)
 		switch tab {
 		case cosWBRightTabBoard:
@@ -184,7 +242,7 @@ func (a *App) cosWBRightBoardTab(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					if cosSevRank(g.Severity) == 0 {
 						tone = "红"
 					}
-					fg, _ := cosValueRingTone(tone)
+					fg, _ := cosOrcaTone(p, tone)
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Margin(4, 0, 0, 0).Children(func() {
 						ui.Text(c, orDash(g.Rule)).FontSize(textXs).FontWeight(600).TextColor(fg).Shrink(0)
 						ui.Text(c, fmt.Sprintf("%s · %s", orDash(order), orDash(g.Title))).FontSize(textXs).
@@ -222,7 +280,7 @@ func (a *App) cosWBRightBoardTab(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
 						ui.Text(c, r.Ring+" "+r.Name).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
 							Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-						fg, bg := cosValueRingTone(r.Status)
+						fg, bg := cosOrcaTone(p, cosValueRingStatusTone(r.Status))
 						ui.Text(c, r.Status).FontSize(textXs).FontWeight(600).TextColor(fg).
 							Padding(1, 5).Radius(4).Background(bg).Shrink(0)
 					})

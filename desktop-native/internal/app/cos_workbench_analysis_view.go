@@ -190,7 +190,7 @@ func cosWBASuggestions(s *cosPanel, st *cosIAState, cur string) []cosWBCSug {
 	return out
 }
 
-// cosWorkbenchAnalysisView 分析新模板（metrics）。
+// cosWorkbenchAnalysisView 分析（Orca RailPage 格式：标题带 + 分段 tabs + 既有真实内容，不做自造横幅/卡片）。
 func (a *App) cosWorkbenchAnalysisView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil {
 		return
@@ -198,27 +198,21 @@ func (a *App) cosWorkbenchAnalysisView(c *ui.Context, s *cosPanel, p *theme.Pale
 	st := cosIAGetState()
 	cosIASyncTenant(st, s)
 	cur, _ := s.client.tenantInfo()
-	ui.Column(c.Key("cos-wb-analysis")).Grow(1).MinHeight(0).FillWidth().
-		Background(cosWBCWarmBG(p)).Children(func() {
-		cosWBCHeadBand(c, p, "分析", cosWBAMeta(s, st, cur), cosWBAOneLiner(s, st, cur),
-			cosWBASuggestions(s, st, cur))
-		// 真实 tab bar（沿用既有胶囊样式；状态读写 cosIAGetState().analysisTab）。
-		cosIATabBar(c, s, p, "wba", st.analysisTab, cosWBAAnalysisTabs(), func(id string) {
-			st.analysisTab = id
-		})
-		if st.analysisTab == "kpi" {
-			ui.Row(c).FillWidth().Shrink(0).Padding(0, 14, 2, 14).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Box(c).Grow(1)
-				// 保留既有真实下钻入口（规则命中排行 → 全部任务 · 按规则）。
-				if mgBtn(c.Key(s.key("wba-goto-rules")), p, btnOpt{V: btnGhost, Sm: true, Label: "看全部任务 · 按规则"}).Shrink(0).Clicked() {
-					a.cosEnterSection(s, cosSecBoard)
-					st.tasksTab = "rules"
+	ui.Column(c.Key("cos-wb-analysis")).Grow(1).MinHeight(0).FillWidth().Background(p.Background).Children(func() {
+		cosOrcaHeader(c, s, p, "wba", "分析", cosWBAMeta(s, st, cur), "", nil, cosWBAAnalysisTabs(), st.analysisTab,
+			func(id string) { st.analysisTab = id }, func() {
+				if st.analysisTab == "kpi" {
+					if mgBtn(c.Key(s.key("wba-goto-rules")), p, btnOpt{V: btnGhost, Sm: true, Label: "看全部任务 · 按规则"}).Shrink(0).Clicked() {
+						a.cosEnterSection(s, cosSecBoard)
+						st.tasksTab = "rules"
+					}
+				}
+				if mgBtn(c.Key(s.key("wba-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosRefreshMain(s)
 				}
 			})
-		}
-		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Padding(0, 14, 10, 14).Children(func() {
-			ui.Column(c.Key(s.key("wba-content"))).Grow(1).MinWidth(0).FillHeight().MinHeight(0).
-				Background(p.Card).Border(1, cosWBCWarmLine(p)).Radius(8).Clip().Children(func() {
+		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c.Key(s.key("wba-content"))).Grow(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
 				// 既有真实内容子组件（含各自刷新/权限/只读口径，不改它们）。
 				switch st.analysisTab {
 				case "role-goals":

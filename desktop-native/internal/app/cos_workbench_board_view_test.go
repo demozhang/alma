@@ -13,11 +13,7 @@ func TestCosWorkbenchBoardViewTemplate(t *testing.T) {
 	oldSt := cosWorkbenchSt
 	oldSel := cosWBBoardSel
 	t.Cleanup(func() { cosWorkbenchSt = oldSt; cosWBBoardSel = oldSel })
-	cosWBBoardSel = struct {
-		tenant    string
-		ring      string
-		allIssues bool
-	}{}
+	cosWBBoardSel = cosWBBoardSelState{}
 	inProg, overdue := 84, 0
 	rings := []cosValueStreamRing{
 		{Ring: "F-01", Name: "客户咨询/需求", Connected: false, Status: "未接入",
@@ -71,38 +67,48 @@ func TestCosWorkbenchBoardViewTemplate(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"看板", "数据截至 14:30", "红 1 · 黄 1 · 绿 0 · 未接入 9",
+		"看板", "数据截至 14:30 · 红 1 · 黄 1 · 绿 0 · 未接入 9",
 		cosValueStreamHeadline(vs),
-		"建议先看", "最多 3 条 · 当前 3 条",
-		"R10", "SO-10720", "石器时代", "部分发货未发齐",
-		"看单", "去流程看板", "R4", "SO-20001", "发货后长期未签收",
-		"价值流 · 11 环", "F-06", "拣配/发货/改期", "SLA T+15min 提醒",
-		"F-01", "未接入", "SO-10817", "去处理",
-		// 原型新布局：右侧当前环详情 + 样本单 + 看全部问题单
-		"环详情", "F-06 拣配/发货/改期", "在单 84 · 超时 0", "规则 R10",
-		"样本单", "2 条样本", "看全部问题单",
+		"全部 11", "红 1", "未接入 9",
+		"环", "名称", "状态", "在单 / 信号", "SLA", "样本单",
+		"F-06", "拣配/发货/改期", "SLA T+15min 提醒", "SO-10720",
+		"F-07", "出库复核", "F-01", "未接入",
 	} {
 		if !strings.Contains(texts, want) {
-			t.Errorf("新看板模板缺 %q\n%s", want, texts)
+			t.Errorf("看板列表缺 %q\n%s", want, texts)
 		}
 	}
-	// 旧「总览」长文/旧页头不得再出现在看板视图。
-	for _, bad := range []string{"经营总览", "订单监控", "今日工作", "价值流 11 环 × 6 格", "旧总览"} {
+	// 旧「总览」长文/旧页头/自造建议横幅不得再出现。
+	for _, bad := range []string{"经营总览", "订单监控", "今日工作", "价值流 11 环 × 6 格", "旧总览", "建议先看"} {
 		if strings.Contains(texts, bad) {
-			t.Errorf("看板新模板不应再出现旧总览内容 %q\n%s", bad, texts)
+			t.Errorf("看板不应再出现旧内容/自造横幅 %q\n%s", bad, texts)
 		}
 	}
-	// 点黄环 F-07 行切换选中；右侧当前环详情应切到 F-07，F-06 的 SLA 不再显示。
+	// 点行进入详情页（带返回），展示环指标/规则/样本/动作；列表消失。
 	if err := tt.Click("出库复核"); err != nil {
 		t.Fatalf("click 出库复核: %v", err)
 	}
 	tt.Frame()
 	texts2 := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts2, "F-07 出库复核") || !strings.Contains(texts2, "环详情") || !strings.Contains(texts2, "SO-20001") {
-		t.Errorf("点击后应切换到 F-07 的右侧环详情与样本\n%s", texts2)
+	for _, want := range []string{
+		"F-07 出库复核", "← 看板", "规则 R4", "SO-20001", "样本单",
+		"看全部问题单", "去流程看板", "看单", "去处理",
+	} {
+		if !strings.Contains(texts2, want) {
+			t.Errorf("环详情页缺 %q\n%s", want, texts2)
+		}
 	}
 	if strings.Contains(texts2, "SLA T+15min 提醒") {
-		t.Errorf("切换后右栏不应再显示 F-06 的 SLA\n%s", texts2)
+		t.Errorf("环详情页不应再显示 F-06 的 SLA\n%s", texts2)
+	}
+	// 返回列表
+	if err := tt.Click("← 看板"); err != nil {
+		t.Fatalf("click back: %v", err)
+	}
+	tt.Frame()
+	texts3 := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts3, "全部 11") || !strings.Contains(texts3, "F-06") {
+		t.Errorf("返回后应回到环列表\n%s", texts3)
 	}
 }
 

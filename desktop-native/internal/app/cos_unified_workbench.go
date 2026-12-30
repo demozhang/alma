@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -37,6 +38,10 @@ type cosWorkChatMsg struct {
 	View  map[string]any
 	Items []cosWorkStructuredItem
 	Cards []cosWorkStructuredCard
+	// 真实耗时：发送时记 StartedAt（UTC 毫秒），完成/报错时记 WorkedSeconds（秒）。
+	// 仅用于会话里「工作了 X 分 Y 秒」状态行；旧线程没有这两个字段时显示「已回答」。
+	StartedAt     int64
+	WorkedSeconds int
 }
 
 // cosWBToolCall 是 SSE tool 事件的最小落盘形态（args 来自协议，不补造）。
@@ -99,6 +104,11 @@ type cosWBState struct {
 	threadUser     string
 	rightTab       string // 右栏当前 tab：todo（默认）/ board / orders / rules
 	rightCollapsed bool   // 右栏收起态（中列保留，标题带给「展开右栏」）
+	// 右栏宽度（Orca 三栏可拖：左=原生侧栏，右=本栏；默认 342，范围 260..640，随窗口收窄）。
+	rightWidth     float32
+	rightResizing  bool
+	rightDragFrom  float32
+	rightDragMoved float32
 	// 会话内卡片：本会话真实成功过的批准/驳回（用于立即变灰，不靠猜）；
 	// 驳回备注只随 reject 走既有接口；工具折叠按消息 key 记展开状态。
 	cardDecisions map[string]string
@@ -621,26 +631,39 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				})
 			})
 		})
-		// 唯一输入区
-		ui.Column(c).FillWidth().Shrink(0).Padding(0, 18, 12, 18).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				for _, q := range []string{"今天最急的几单？", "今天还有哪些需要我处理？", "R10 为什么卡住？"} {
-					qq := q
-					if mgBtn(c.Key(s.key("wb-sug-"+qq)), p, btnOpt{V: btnGhost, Sm: true, Label: qq}).Shrink(0).Clicked() {
-						a.cosWBSend(s, qq)
+		// 唯一输入区（Orca NativeChatComposer：圆角大框 + 底部工具栏；模型/上下文只显示真实来源，不放假按钮）
+		chatMsgs := wb.chat[roleKeyForChat(role)]
+		ui.Column(c).FillWidth().Shrink(0).Padding(0, 18, 14, 18).Children(func() {
+			if len(chatMsgs) == 0 {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					for _, q := range []string{"今天最急的几单？", "今天还有哪些需要我处理？", "R10 为什么卡住？"} {
+						qq := q
+						if mgBtn(c.Key(s.key("wb-sug-"+qq)), p, btnOpt{V: btnGhost, Sm: true, Label: qq}).Shrink(0).Clicked() {
+							a.cosWBSend(s, qq)
+						}
 					}
+				})
+			}
+			modelLabel := roleLabel + " Agent"
+			for i := len(chatMsgs) - 1; i >= 0; i-- {
+				if chatMsgs[i].Role == "assistant" && strings.TrimSpace(chatMsgs[i].Model) != "" {
+					modelLabel = chatMsgs[i].Model
+					break
 				}
-			})
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).
-				Padding(6, 8, 6, 10).Radius(12).Border(1, p.Border).Background(p.Card).Children(func() {
+			}
+			ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Padding(6, 6, 6, 6).Radius(12).
+				Border(1, p.Border).Background(p.Card).Children(func() {
 				ti := ui.TextInput(c.Key(s.key("wb-chat-in")), &wb.input)
-				ti.Grow(1).MinWidth(0).Placeholder("直接说你要办什么，比如「今天最急的几单」「这单为什么卡住」…")
-				if mgBtn(c.Key(s.key("wb-chat-send")), p, btnOpt{V: btnPrimary, Sm: true, Label: "发送"}).Shrink(0).Clicked() {
-					a.cosWBSend(s, wb.input)
-				}
+				ti.FillWidth().MinWidth(0).Height(44).Padding(0, 4).
+					Placeholder("有问题尽管问，直接说你要办什么…")
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+					ui.Text(c, modelLabel).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
+						MaxLines(1).Ellipsis("…")
+					if mgBtn(c.Key(s.key("wb-chat-send")), p, btnOpt{V: btnPrimary, Sm: true, Label: "发送", Icon: luSend}).Shrink(0).Clicked() {
+						a.cosWBSend(s, wb.input)
+					}
+				})
 			})
-			ui.Text(c, "Enter 发送 · Shift+Enter 换行").
-				FontSize(textXs).TextColor(p.MutedForeground).Margin(5, 2, 0, 2).Wrap()
 		})
 	})
 }
@@ -733,55 +756,78 @@ func (a *App) cosWorkbenchNeedRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 
 func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, wi *cosWorkInboxState, d *cosWorkInboxResp, m cosWorkChatMsg, chatRole string, idx int, activeCardKey string) {
 	if m.Role == "user" {
-		ui.Row(c).FillWidth().Justify(ui.End).Margin(2, 0, 8, 0).Children(func() {
-			ui.Text(c, m.Text).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
-				Padding(7, 10).Radius(10).Background(p.Muted.Alpha(0.55)).MaxWidth(560).Wrap()
+		// Orca NativeChatUserBubble：右对齐、max-w-80%、rounded-xl、chat-user-surface。
+		ui.Row(c).FillWidth().Justify(ui.End).Margin(2, 0, 12, 0).Children(func() {
+			ui.Text(c, m.Text).FontSize(textSm).LineHeight(lhSm).TextColor(p.ChatUserFg).
+				Padding(10, 14).Radius(12).Background(p.ChatUserBg).MaxWidth(560).Wrap()
 		})
 		return
 	}
-	ui.Column(c).FillWidth().Margin(0, 0, 10, 0).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Margin(0, 0, 3, 0).Children(func() {
-			ui.Column(c).Width(22).Height(22).Radius(7).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, "🤖").FontSize(12) })
-			ui.Text(c, "Agent").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
-			ui.Text(c, "台账问答").FontSize(textXs).TextColor(p.MutedForeground)
-		})
-		ui.Column(c).FillWidth().Padding(0, 30, 0, 0).Children(func() {
-			ui.Text(c, m.Text).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
-			meta := cosDataAskMeta(cosDataAskMsg{Role: "assistant", Text: m.Text, Model: m.Model, TraceID: m.TraceID, Tools: m.Tools})
-			if strings.TrimSpace(meta) != "" {
-				ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
-			}
-			// D1：工具轨迹折叠（有真实 tool 数据才显示）。
-			if entries := cosWBToolEntries(m); len(entries) > 0 {
-				a.cosWBToolTraceBlock(c, s, p, wb, fmt.Sprintf("%s#%d", chatRole, idx), entries)
-			}
-			viewLabel := cosWBViewLabel(m.View)
-			if viewLabel != "" || len(m.Cards) > 0 || len(m.Items) > 0 {
-				ui.Column(c).FillWidth().Margin(5, 0, 0, 0).Children(func() {
-					// D2：view SSE 事件（真实字段才有）作为结构化行的上下文标签。
-					if viewLabel != "" {
-						ui.Row(c).FillWidth().Shrink(0).Margin(0, 0, 4, 0).Children(func() {
-							ui.Text(c, "视图 · "+viewLabel).FontSize(textXs).TextColor(p.MutedForeground).
-								Padding(1, 6).Radius(5).Background(p.Muted.Alpha(0.35))
-						})
-					}
-					for _, cd := range m.Cards {
-						card := cd
-						key := cosWBCardKey(card)
-						a.cosWBCardDecision(c, s, p, wb, wi, d, card, key != "" && key == activeCardKey)
-					}
-					for _, it := range m.Items {
-						item := it
-						if item.Type == "card" && len(m.Cards) > 0 {
-							continue
-						}
-						a.cosWBItemRow(c, s, p, wb, d, item)
-					}
-				})
+	// Orca NativeChatAssistantMessageRow：无气泡、无「Agent/台账问答」标题；
+	// 小头像（当前岗位） + 「工作了 X 分 Y 秒」状态行（真实本地耗时），正文从消息左缘开始。
+	role := cosWBRoleKey(wi)
+	avatar := cosWBRoleAvatar(role)
+	if strings.TrimSpace(avatar) == "" {
+		avatar = "🤖"
+	}
+	msgKey := fmt.Sprintf("%s#%d", chatRole, idx)
+	entries := cosWBToolEntries(m)
+	status := "已回答"
+	if m.WorkedSeconds > 0 {
+		status = "工作了 " + cosWBDurationText(m.WorkedSeconds)
+	} else if m.StartedAt > 0 {
+		status = "正在工作…"
+	}
+	ui.Column(c).FillWidth().Margin(0, 0, 16, 0).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
+			ui.Column(c).Width(24).Height(24).Radius(7).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, avatar).FontSize(13) })
+			ui.Text(c, status).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			if len(entries) > 0 {
+				ui.Text(c, "›").FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
 			}
 		})
+		ui.Text(c, m.Text).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Margin(1, 0, 0, 0).Wrap()
+		// D1：工具轨迹折叠（真实 tool 数据才显示；Orca 的更新行在正文之后）。
+		if len(entries) > 0 {
+			a.cosWBToolTraceBlock(c, s, p, wb, msgKey, entries)
+		}
+		viewLabel := cosWBViewLabel(m.View)
+		if viewLabel != "" || len(m.Cards) > 0 || len(m.Items) > 0 {
+			ui.Column(c).FillWidth().Margin(5, 0, 0, 0).Children(func() {
+				// D2：view SSE 事件（真实字段才有）作为结构化行的上下文标签。
+				if viewLabel != "" {
+					ui.Row(c).FillWidth().Shrink(0).Margin(0, 0, 4, 0).Children(func() {
+						ui.Text(c, "视图 · "+viewLabel).FontSize(textXs).TextColor(p.MutedForeground).
+							Padding(1, 6).Radius(5).Background(p.Muted.Alpha(0.35))
+					})
+				}
+				for _, cd := range m.Cards {
+					card := cd
+					key := cosWBCardKey(card)
+					a.cosWBCardDecision(c, s, p, wb, wi, d, card, key != "" && key == activeCardKey)
+				}
+				for _, it := range m.Items {
+					item := it
+					if item.Type == "card" && len(m.Cards) > 0 {
+						continue
+					}
+					a.cosWBItemRow(c, s, p, wb, d, item)
+				}
+			})
+		}
 	})
+}
+
+// cosWBDurationText「工作了」的耗时文案（真实本地计时；不是模型编的）。
+func cosWBDurationText(sec int) string {
+	if sec < 1 {
+		sec = 1
+	}
+	if sec < 60 {
+		return fmt.Sprintf("%d 秒", sec)
+	}
+	return fmt.Sprintf("%d 分 %d 秒", sec/60, sec%60)
 }
 
 // cosWBSend 走 /chat/stream（SSE，带当前岗位与页面上下文）；status/tool/delta 实时显示，done 落正文。
@@ -828,9 +874,10 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	wb.input, wb.chatErr = "", ""
 	wb.gen++
 	gen := wb.gen
+	startedAt := time.Now()
 	wb.chat[roleKey] = append(old,
 		cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text},
-		cosWorkChatMsg{RoleKey: roleKey, Role: "assistant"},
+		cosWorkChatMsg{RoleKey: roleKey, Role: "assistant", StartedAt: startedAt.UnixMilli()},
 	)
 	wb.busy, wb.status, wb.scrollToEnd = true, "正在连接 Agent…", true
 	// 用户消息立即落盘（空助手占位在存储层剥离）；回答在完成/报错终态统一保存。
@@ -935,6 +982,10 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 			var last *cosWorkChatMsg
 			if len(msgs) > 0 && msgs[len(msgs)-1].Role == "assistant" {
 				last = &msgs[len(msgs)-1]
+				last.WorkedSeconds = int(time.Since(startedAt).Seconds())
+				if last.WorkedSeconds < 1 {
+					last.WorkedSeconds = 1
+				}
 			}
 			if err != nil {
 				// 上游报错：没有正文就移除占位；已有半截正文则保留并显示失败（不假装完成）。
@@ -1001,8 +1052,9 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 			others = append(others, it)
 		}
 	}
-	ui.Column(c).Width(342).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
+	ui.Column(c).Width(cosWBRightWidth(c, wb)).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
+		cosWBRightResizeHandle(c, s, p, wb)
 		a.cosWBRightHeader(c, s, p, wb)
 		ui.Row(c).FillWidth().Padding(4, 6, 2, 6).AlignItems(ui.Baseline).Gap(6).Children(func() {
 			ui.Text(c, fmt.Sprintf("%d", todo)).FontSize(22).FontWeight(600).TextColor(p.Foreground)

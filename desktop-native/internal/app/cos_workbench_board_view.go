@@ -19,11 +19,15 @@ import (
 )
 
 // cosWBBoardSel 看板视图的界面状态：按租户隔离；点环选中；可展开该环完整问题单。
-var cosWBBoardSel struct {
+type cosWBBoardSelState struct {
 	tenant    string
 	ring      string
 	allIssues bool
+	detail    bool
+	filter    string // "" 全部 / 红 / 黄 / 绿 / 未接入
 }
+
+var cosWBBoardSel cosWBBoardSelState
 
 func cosValueRingTone(status string) (fg ui.Color, bg ui.Color) {
 	switch status {
@@ -123,16 +127,25 @@ func cosWBRingMaxMetric(rings []cosValueStreamRing) float64 {
 	return maxV
 }
 
-// cosWorkbenchBoardView 看板新模板：轻量标题带 + 一句话 + 建议 ≤3 + 11 环条列表 + 右侧当前环详情。
+// cosWorkbenchBoardView 看板（Orca RailPage 格式：标题带 + 下划线视图筛选 + 通栏列表；点环进入详情页）。
 func (a *App) cosWorkbenchBoardView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil {
 		return
 	}
 	a.cosWorkbenchEnsureStream(s)
 	st := cosWorkbenchGet()
+	cur, _ := s.client.tenantInfo()
+	if cosWBBoardSel.tenant != cur {
+		cosWBBoardSel = cosWBBoardSelState{tenant: cur}
+	}
 	if st.err != "" && st.data == nil {
-		ui.Column(c).Padding(12).Children(func() {
-			cosErrLine(c, p, "看板读取失败："+st.err)
+		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(p.Background).Children(func() {
+			cosOrcaHeader(c, s, p, "wbb", "看板", "", "", nil, nil, "", nil, func() {
+				if mgBtn(c.Key(s.key("wbb-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosRefreshMain(s)
+				}
+			})
+			ui.Column(c).Padding(12, 24, 12, 24).Children(func() { cosErrLine(c, p, "看板读取失败："+st.err) })
 		})
 		return
 	}
@@ -141,116 +154,209 @@ func (a *App) cosWorkbenchBoardView(c *ui.Context, s *cosPanel, p *theme.Palette
 		return
 	}
 	vs := st.data.ValueStream
-	cur, _ := s.client.tenantInfo()
-	if cosWBBoardSel.tenant != cur {
-		cosWBBoardSel.tenant, cosWBBoardSel.ring, cosWBBoardSel.allIssues = cur, "", false
+	if vs == nil {
+		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(p.Background).Children(func() {
+			cosOrcaHeader(c, s, p, "wbb", "看板", "数据截至 "+orDash(cosWBAsOfLabel(st)), "", nil, nil, "", nil, nil)
+			ui.Text(c, "价值流看板加载中…").FontSize(textXs).TextColor(p.MutedForeground).Padding(6, 24, 6, 24)
+		})
+		return
 	}
-	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Padding(10, 14, 8, 14).Children(func() {
-		// 标题带：一条，轻量；不叠旧「总览」大段说明。
-		ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "看板").FontSize(textBody).FontWeight(700).TextColor(p.Foreground).Shrink(0)
-			ui.Text(c, "数据截至 "+orDash(cosWBAsOfLabel(st))).FontSize(textXs).TextColor(p.MutedForeground)
-			if vs != nil && vs.Available {
-				ui.Row(c).Grow(1).MinWidth(0)
-				ui.Text(c, fmt.Sprintf("红 %d · 黄 %d · 绿 %d · 未接入 %d",
-					vs.Summary.Red, vs.Summary.Yellow, vs.Summary.Green, vs.Summary.Unavailable)).
-					FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-			}
-		})
-		if vs == nil {
-			ui.Text(c, "价值流看板加载中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(10, 0, 0, 0)
-			return
-		}
-		if !vs.Available {
-			ui.Text(c, "当前租户没有盛包 waylink 插件：11 环全部未接入（不造假数）。").
-				FontSize(textSm).TextColor(p.MutedForeground).Margin(10, 0, 0, 0).Wrap()
-			return
-		}
-		// 一句话：真实 headline（缺源/口径在后端已标注）；轻底气泡，不抢列表。
-		ui.Column(c).FillWidth().Shrink(0).Margin(7, 0, 0, 0).Padding(7, 9).Radius(8).
-			Background(p.Muted.Alpha(0.32)).Children(func() {
-			ui.Text(c, "一句话："+cosValueStreamHeadline(vs)).FontSize(textSm).LineHeight(lhSm).
-				TextColor(p.Foreground).Wrap()
-		})
-		// 建议 ≤3：只用后端真实建议（红/黄环样本，同单最严）。
-		sugs := cosValueStreamSuggestions(vs)
-		ui.Column(c).FillWidth().Shrink(0).Margin(6, 0, 0, 0).Padding(6, 9).Radius(8).
-			Border(1, p.Border.Alpha(0.75)).Background(p.Card).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "建议先看").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1)
-				ui.Text(c, fmt.Sprintf("最多 3 条 · 当前 %d 条", len(sugs))).FontSize(textXs).TextColor(p.MutedForeground)
+	if !vs.Available {
+		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(p.Background).Children(func() {
+			cosOrcaHeader(c, s, p, "wbb", "看板", "数据截至 "+orDash(cosWBAsOfLabel(st)), "", nil, nil, "", nil, func() {
+				if mgBtn(c.Key(s.key("wbb-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosRefreshMain(s)
+				}
 			})
-			if len(sugs) == 0 {
-				ui.Text(c, "当前没有红/黄环可给建议（不编）。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
-				return
-			}
-			for i := range sugs {
-				g := sugs[i]
-				order := strings.TrimSpace(g.OrderNo)
-				if order == "" {
-					order = strings.TrimSpace(g.ExternalID)
-				}
-				sevTone := "黄"
-				if cosSevRank(g.Severity) == 0 {
-					sevTone = "红"
-				}
-				fg, _ := cosValueRingTone(sevTone)
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-					ui.Text(c, "●").FontSize(8).TextColor(fg).Shrink(0)
-					ui.Text(c, g.Rule).FontSize(textXs).TextColor(fg).FontWeight(600).Shrink(0)
-					ui.Text(c, fmt.Sprintf("%s · %s", orDash(order), orDash(g.Customer))).FontSize(textXs).
-						TextColor(p.MutedForeground).Shrink(0)
-					ui.Text(c, orDash(g.Title)).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).
-						MaxLines(1).Ellipsis("…")
-					if g.ExternalID != "" {
-						if mgBtn(c.Key(s.key("wbb-sug-order-"+itoa(i))), p, btnOpt{V: btnGhost, Sm: true, Label: "看单"}).Shrink(0).Clicked() {
-							a.cosOpenOrderByNo(s, g.ExternalID)
-						}
-					}
-					if g.Rule != "" {
-						if mgBtn(c.Key(s.key("wbb-sug-go-"+itoa(i))), p, btnOpt{V: btnGhost, Sm: true, Label: "去流程看板"}).Shrink(0).Clicked() {
-							a.cosboardOpenRule(s, g.Rule)
-						}
-					}
-				})
-			}
+			cosOrcaNotice(c, p, "当前租户没有盛包 waylink 插件：11 环全部未接入（不造假数）。")
 		})
-		// 11 环 + 右侧当前环详情：同一行，左列表可滚动。
-		ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Margin(9, 0, 4, 0).Children(func() {
-			ui.Text(c, "价值流 · 11 环").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1)
-			ui.Text(c, "按价值流顺序 · 点环看样本单").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-		})
-		selRing := cosWBBoardSel.ring
-		if selRing == "" || !cosWBRingExists(vs.Rings, selRing) {
-			// 默认选中最值得看的环：优先第一条真实建议所在的环（红环优先），否则第一个红/黄环。
-			selRing = ""
-			if len(sugs) > 0 && cosWBRingExists(vs.Rings, sugs[0].Ring) {
-				selRing = sugs[0].Ring
-			}
-			if selRing == "" {
-				selRing = cosWBBoardDefaultRing(vs.Rings)
-			}
-		}
-		var sel *cosValueStreamRing
+		return
+	}
+	// 详情页：点环进入（同区域带返回）；不再列表+右侧详情并排。
+	if cosWBBoardSel.detail {
 		for i := range vs.Rings {
-			if vs.Rings[i].Ring == selRing {
-				sel = &vs.Rings[i]
-				break
+			if vs.Rings[i].Ring != cosWBBoardSel.ring {
+				continue
 			}
+			a.cosWorkbenchBoardDetailPage(c, s, p, vs, vs.Rings[i], st)
+			return
 		}
-		maxMetric := cosWBRingMaxMetric(vs.Rings)
-		ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
-			ui.Scroll(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
-				ui.Column(c).FillWidth().Padding(0, 0, 6, 0).Children(func() {
-					for i := range vs.Rings {
-						a.cosWorkbenchBoardRingRow(c, s, p, vs.Rings[i], selRing, maxMetric)
-					}
-				})
-			})
-			if sel != nil {
-				a.cosWorkbenchBoardContext(c, s, p, vs, *sel, st)
+		cosWBBoardSel.detail = false
+	}
+	// 列表页
+	counts := map[string]int{"红": 0, "黄": 0, "绿": 0, "未接入": 0}
+	for i := range vs.Rings {
+		status := vs.Rings[i].Status
+		if !vs.Rings[i].Connected {
+			status = "未接入"
+		}
+		if _, ok := counts[status]; ok {
+			counts[status]++
+		}
+	}
+	meta := fmt.Sprintf("数据截至 %s · 红 %d · 黄 %d · 绿 %d · 未接入 %d",
+		orDash(cosWBAsOfLabel(st)), counts["红"], counts["黄"], counts["绿"], counts["未接入"])
+	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(p.Background).Children(func() {
+		cosOrcaHeader(c, s, p, "wbb", "看板", meta, "", nil, nil, "", nil, func() {
+			if mgBtn(c.Key(s.key("wbb-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+				a.cosRefreshMain(s)
 			}
 		})
+		cosOrcaToolbar(c, p, func() {
+			filters := []struct{ code, label string }{{"", "全部"}, {"红", "红"}, {"黄", "黄"}, {"绿", "绿"}, {"未接入", "未接入"}}
+			for _, f := range filters {
+				f := f
+				label := fmt.Sprintf("%s %d", f.label, 0)
+				if f.code == "" {
+					label = fmt.Sprintf("全部 %d", len(vs.Rings))
+				} else {
+					label = fmt.Sprintf("%s %d", f.label, counts[f.code])
+				}
+				cosOrcaViewTab(c, s, p, "wbb-filter-"+f.code, label, cosWBBoardSel.filter == f.code, func() {
+					cosWBBoardSel.filter = f.code
+				})
+			}
+		}, nil)
+		cosOrcaNotice(c, p, cosValueStreamHeadline(vs))
+		cosOrcaListHead(c, p, func() {
+			ui.Text(c, "环").Width(56).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, "名称").Width(160).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, "状态").Width(64).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, "在单 / 信号").Grow(1).MinWidth(0).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, "SLA").Width(150).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, "样本单").Width(170).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+		})
+		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Children(func() {
+				shown := 0
+				for i := range vs.Rings {
+					r := vs.Rings[i]
+					status := r.Status
+					if !r.Connected {
+						status = "未接入"
+					}
+					if cosWBBoardSel.filter != "" && status != cosWBBoardSel.filter {
+						continue
+					}
+					shown++
+					a.cosWorkbenchBoardRingRow(c, s, p, r)
+				}
+				if shown == 0 {
+					ui.Column(c).Padding(16, 24, 16, 24).Children(func() {
+						cosEmptyLine(c, p, "当前筛选下没有环")
+					})
+				}
+			})
+		})
+	})
+}
+
+// cosWorkbenchBoardDetailPage 环详情页（Orca 详情页：标题带返回 + 通栏正文）。
+func (a *App) cosWorkbenchBoardDetailPage(c *ui.Context, s *cosPanel, p *theme.Palette, vs *cosValueStream, sel cosValueStreamRing, st *cosWorkbenchState) {
+	meta := sel.Status + " · " + cosValueRingConnectedText(sel)
+	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(p.Background).Children(func() {
+		cosOrcaHeader(c, s, p, "wbb", sel.Ring+" "+sel.Name, meta, "← 看板", func() {
+			cosWBBoardSel.detail = false
+		}, nil, "", nil, func() {
+			if mgBtn(c.Key(s.key("wbb-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+				a.cosRefreshMain(s)
+			}
+		})
+		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Padding(12, 24, 24, 24).Children(func() {
+				a.cosWorkbenchBoardDetailBody(c, s, p, sel, st)
+			})
+		})
+	})
+}
+
+// cosWorkbenchBoardDetailBody 环详情内容（真实指标/规则/SLA/样本单/完整问题单；不含右侧栏宽度）。
+func (a *App) cosWorkbenchBoardDetailBody(c *ui.Context, s *cosPanel, p *theme.Palette, sel cosValueStreamRing, st *cosWorkbenchState) {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+		cosOrcaPill(c, p, sel.Status, cosValueRingStatusTone(sel.Status))
+		ui.Text(c, cosValueRingConnectedText(sel)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+	})
+	meta := make([]string, 0, 2)
+	if sl := cosValueRingSLAText(sel); sl != "" {
+		meta = append(meta, sl)
+	}
+	if len(sel.Rules) > 0 {
+		meta = append(meta, "规则 "+strings.Join(sel.Rules, " · "))
+	}
+	if len(meta) > 0 {
+		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
+	}
+	if sel.Connected && sel.Missing != "" {
+		ui.Text(c, sel.Missing).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+	}
+	if len(sel.Rules) > 0 {
+		rule := sel.Rules[0]
+		if mgBtn(c.Key(s.key("wbb-ring-board-"+sel.Ring)), p, btnOpt{V: btnGhost, Sm: true, Label: "去流程看板"}).Shrink(0).Clicked() {
+			a.cosboardOpenRule(s, rule)
+		}
+	}
+	ui.Box(c).Height(1).FillWidth().Background(p.Border.Alpha(0.6)).Margin(10, 0, 8, 0)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+		ui.Text(c, "样本单").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+		if sel.Connected {
+			label := "看全部问题单"
+			if cosWBBoardSel.allIssues {
+				label = "收起 · 只看样本"
+			}
+			if mgBtn(c.Key(s.key("wbb-issues-toggle-"+sel.Ring)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() {
+				cosWBBoardSel.allIssues = !cosWBBoardSel.allIssues
+				if cosWBBoardSel.allIssues && st.issues[sel.Ring] == nil && !st.issuesLoading[sel.Ring] && st.issuesErr[sel.Ring] == "" {
+					a.cosValueStreamLoadIssues(s, sel.Ring)
+				}
+			}
+		}
+		ui.Row(c).Grow(1)
+		if sel.Connected && !cosWBBoardSel.allIssues && len(sel.Samples) > 0 {
+			ui.Text(c, fmt.Sprintf("%d 条样本", len(sel.Samples))).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		}
+	})
+	ui.Column(c).FillWidth().Margin(6, 0, 0, 0).Children(func() {
+		if sel.Connected && cosWBBoardSel.allIssues {
+			is := st.issues[sel.Ring]
+			if st.issuesErr[sel.Ring] != "" {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					ui.Text(c, "问题单读取失败："+st.issuesErr[sel.Ring]).FontSize(textXs).
+						TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(2).Ellipsis("…")
+					if mgBtn(c.Key(s.key("wbb-issues-retry-"+sel.Ring)), p, btnOpt{V: btnGhost, Sm: true, Label: "重试"}).Shrink(0).Clicked() {
+						a.cosValueStreamLoadIssues(s, sel.Ring)
+					}
+				})
+			} else if is == nil {
+				ui.Text(c, "正在读取该环完整问题单…").FontSize(textXs).TextColor(p.MutedForeground).Padding(4, 0, 6, 0)
+			} else {
+				ui.Text(c, fmt.Sprintf("共 %d 单 · 已显示 %d 单", is.Total, len(is.Items))).FontSize(textXs).
+					TextColor(p.MutedForeground).Margin(0, 0, 5, 0)
+				for ii := range is.Items {
+					a.cosWBBoardSampleRow(c, s, p, is.Items[ii], "iss", ii)
+				}
+				if remain := is.Total - len(is.Items); remain > 0 {
+					step := remain
+					if step > 50 {
+						step = 50
+					}
+					label := fmt.Sprintf("再看 %d 单", step)
+					if st.issuesLoading[sel.Ring] {
+						label = "加载中…"
+					}
+					if mgBtn(c.Key(s.key("wbb-issues-more-"+sel.Ring)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() {
+						a.cosValueStreamLoadIssues(s, sel.Ring)
+					}
+				}
+			}
+		} else if len(sel.Samples) == 0 {
+			ui.Text(c, "这个环当前没有样本单（不编数据）").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+		} else {
+			for si := range sel.Samples {
+				a.cosWBBoardSampleRow(c, s, p, sel.Samples[si], "smp", si)
+			}
+		}
+		ui.Text(c, "只读汇总 · 处置回工作台卡片或订单详情。").FontSize(textXs).TextColor(p.MutedForeground).
+			Margin(6, 0, 6, 0).Wrap()
 	})
 }
 
@@ -286,172 +392,56 @@ func cosWBBoardDefaultRing(rings []cosValueStreamRing) string {
 	return ""
 }
 
-// cosWorkbenchBoardRingRow 一条环行：环号+名 / 状态灯 / 在单·超时或信号 / 细条 / 样本单。
-func (a *App) cosWorkbenchBoardRingRow(c *ui.Context, s *cosPanel, p *theme.Palette, r cosValueStreamRing, selected string, maxMetric float64) {
-	isSel := r.Ring == selected
-	b := ui.ButtonBase(c.Key(s.key("wbb-ring-"+r.Ring))).FillWidth().Shrink(0).Height(46).Radius(8).
-		Padding(5, 9).AlignItems(ui.Center).Label(r.Ring+" "+r.Name).Margin(0, 0, 2, 0)
-	if isSel {
-		b.Background(p.Muted.Alpha(0.55)).Border(1, p.Border.Alpha(0.8))
-	} else {
-		b.Border(1, p.Border.Alpha(0))
-		if b.Hovered() {
-			b.Background(rowHover(p))
-		}
+// cosWorkbenchBoardRingRow 一条环行（Orca 通栏列表行）：整行可点进入环详情页。
+func (a *App) cosWorkbenchBoardRingRow(c *ui.Context, s *cosPanel, p *theme.Palette, r cosValueStreamRing) {
+	status := r.Status
+	if !r.Connected {
+		status = "未接入"
 	}
-	fg, bg := cosValueRingTone(r.Status)
-	b.Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, r.Ring).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-				ui.Text(c, r.Name).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).
-					MaxLines(1).Ellipsis("…")
-				ui.Text(c, r.Status).FontSize(textXs).FontWeight(600).TextColor(fg).Padding(1, 5).Radius(4).
-					Background(bg).Shrink(0)
-			})
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(2, 0, 0, 0).Children(func() {
-				metric, val, has := cosWBRingMetric(r)
-				text := metric
-				if sm := cosValueRingSampleText(r); has && sm != "" {
-					text = metric + " · " + sm
-				}
-				ui.Text(c, text).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
-					MaxLines(1).Ellipsis("…")
-				if has {
-					barW := 96.0
-					fillW := 0.0
-					if maxMetric > 0 && val > 0 {
-						fillW = barW * val / maxMetric
-						if fillW < 3 {
-							fillW = 3
-						}
-					}
-					ui.Row(c).Width(float32(barW)).Height(4).Radius(2).Shrink(0).
-						Background(p.Muted.Alpha(0.45)).Children(func() {
-						if fillW > 0 {
-							ui.Box(c).Width(float32(fillW)).Height(4).Radius(2).Background(fg.Alpha(0.75))
-						}
-					})
-				}
-			})
-		})
-		ui.Text(c, "›").FontSize(textBody).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0).Margin(0, 0, 0, 4)
-	})
-	if b.Clicked() {
+	label := r.Ring + " " + r.Name
+	b := cosOrcaRow(c, s.key("wbb-ring-"+r.Ring), p, false, label, func() {
 		cur, _ := s.client.tenantInfo()
 		cosWBBoardSel.tenant = cur
-		if cosWBBoardSel.ring != r.Ring {
-			cosWBBoardSel.allIssues = false
-		}
 		cosWBBoardSel.ring = r.Ring
-	}
-}
-
-// cosWorkbenchBoardContext 右侧当前环上下文：环摘要 + 规则 + 样本/完整问题单 + 动作。
-func (a *App) cosWorkbenchBoardContext(c *ui.Context, s *cosPanel, p *theme.Palette, vs *cosValueStream, sel cosValueStreamRing, st *cosWorkbenchState) {
-	fg, bg := cosValueRingTone(sel.Status)
-	ui.Column(c).Width(300).Shrink(0).FillHeight().Padding(0, 0, 0, 10).Margin(0, 0, 0, 0).
-		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
-		ui.Column(c).FillWidth().Shrink(0).Padding(0, 0, 0, 12).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, sel.Ring+" "+sel.Name).FontSize(textSm).FontWeight(700).TextColor(p.Foreground).
-					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				ui.Text(c, "环详情").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		cosWBBoardSel.detail = true
+		cosWBBoardSel.allIssues = false
+	})
+	b.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, r.Ring).Width(56).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, r.Name).Width(160).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				MaxLines(1).Ellipsis("…")
+			ui.Column(c).Width(64).AlignItems(ui.Start).Children(func() {
+				cosOrcaPill(c, p, status, cosValueRingStatusTone(status))
 			})
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
-				ui.Text(c, sel.Status).FontSize(textXs).FontWeight(600).TextColor(fg).Padding(1, 6).Radius(4).
-					Background(bg).Shrink(0)
-				ui.Text(c, cosValueRingConnectedText(sel)).FontSize(textXs).TextColor(p.Foreground).
-					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			})
-			meta := make([]string, 0, 2)
-			if sl := cosValueRingSLAText(sel); sl != "" {
-				meta = append(meta, sl)
+			ui.Text(c, cosValueRingConnectedText(r)).Grow(1).MinWidth(0).FontSize(textXs).TextColor(p.Foreground).
+				MaxLines(1).Ellipsis("…")
+			sla := cosValueRingSLAText(r)
+			if sla == "" {
+				sla = "—"
 			}
-			if len(sel.Rules) > 0 {
-				meta = append(meta, "规则 "+strings.Join(sel.Rules, " · "))
+			ui.Text(c, sla).Width(150).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			sample := cosValueRingSampleText(r)
+			if sample == "" {
+				sample = "—"
 			}
-			if len(meta) > 0 {
-				ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).
-					Margin(5, 0, 0, 0).Wrap()
-			}
-			if sel.Connected && sel.Missing != "" {
-				ui.Text(c, sel.Missing).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-			}
-			if sel.Rules != nil && len(sel.Rules) > 0 {
-				rule := sel.Rules[0]
-				if mgBtn(c.Key(s.key("wbb-ring-board-"+sel.Ring)), p, btnOpt{V: btnGhost, Sm: true, Label: "去流程看板"}).Shrink(0).Clicked() {
-					a.cosboardOpenRule(s, rule)
-				}
-			}
-			ui.Box(c).Height(1).FillWidth().Background(p.Border.Alpha(0.65)).Margin(9, 0, 0, 0)
-		})
-		// 样本单 / 完整问题单
-		ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(6).Padding(0, 0, 6, 0).Children(func() {
-			ui.Text(c, "样本单").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0)
-			if sel.Connected {
-				label := "看全部问题单"
-				if cosWBBoardSel.allIssues {
-					label = "收起 · 只看样本"
-				}
-				if mgBtn(c.Key(s.key("wbb-issues-toggle-"+sel.Ring)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() {
-					cosWBBoardSel.allIssues = !cosWBBoardSel.allIssues
-					if cosWBBoardSel.allIssues && st.issues[sel.Ring] == nil && !st.issuesLoading[sel.Ring] && st.issuesErr[sel.Ring] == "" {
-						a.cosValueStreamLoadIssues(s, sel.Ring)
-					}
-				}
-			}
-			ui.Row(c).Grow(1)
-			if sel.Connected && !cosWBBoardSel.allIssues && len(sel.Samples) > 0 {
-				ui.Text(c, fmt.Sprintf("%d 条样本", len(sel.Samples))).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-			}
-		})
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Children(func() {
-				if sel.Connected && cosWBBoardSel.allIssues {
-					is := st.issues[sel.Ring]
-					if st.issuesErr[sel.Ring] != "" {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-							ui.Text(c, "问题单读取失败："+st.issuesErr[sel.Ring]).FontSize(textXs).
-								TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(2).Ellipsis("…")
-							if mgBtn(c.Key(s.key("wbb-issues-retry-"+sel.Ring)), p, btnOpt{V: btnGhost, Sm: true, Label: "重试"}).Shrink(0).Clicked() {
-								a.cosValueStreamLoadIssues(s, sel.Ring)
-							}
-						})
-					} else if is == nil {
-						ui.Text(c, "正在读取该环完整问题单…").FontSize(textXs).TextColor(p.MutedForeground).Padding(4, 0, 6, 0)
-					} else {
-						ui.Text(c, fmt.Sprintf("共 %d 单 · 已显示 %d 单", is.Total, len(is.Items))).FontSize(textXs).
-							TextColor(p.MutedForeground).Margin(0, 0, 5, 0)
-						for ii := range is.Items {
-							a.cosWBBoardSampleRow(c, s, p, is.Items[ii], "iss", ii)
-						}
-						if remain := is.Total - len(is.Items); remain > 0 {
-							step := remain
-							if step > 50 {
-								step = 50
-							}
-							label := fmt.Sprintf("再看 %d 单", step)
-							if st.issuesLoading[sel.Ring] {
-								label = "加载中…"
-							}
-							if mgBtn(c.Key(s.key("wbb-issues-more-"+sel.Ring)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() {
-								a.cosValueStreamLoadIssues(s, sel.Ring)
-							}
-						}
-					}
-				} else if len(sel.Samples) == 0 {
-					ui.Text(c, "这个环当前没有样本单（不编数据）").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
-				} else {
-					for si := range sel.Samples {
-						a.cosWBBoardSampleRow(c, s, p, sel.Samples[si], "smp", si)
-					}
-				}
-				ui.Text(c, "只读汇总 · 处置回工作台卡片或订单详情。").FontSize(textXs).TextColor(p.MutedForeground).
-					Margin(6, 0, 6, 0).Wrap()
-			})
+			ui.Text(c, sample).Width(170).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			ui.Text(c, "›").FontSize(textBody).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
 		})
 	})
+}
+
+// cosValueRingStatusTone 环状态 → 主题状态色（深色可读）。
+func cosValueRingStatusTone(status string) string {
+	switch status {
+	case "红":
+		return "red"
+	case "黄":
+		return "amber"
+	case "绿":
+		return "green"
+	}
+	return ""
 }
 
 // cosWBBoardSampleRow 右侧样本单行：单号/客户 + 最严规则/标题 + 看单/去处理。

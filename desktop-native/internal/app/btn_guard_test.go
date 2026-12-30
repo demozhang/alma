@@ -53,6 +53,8 @@ var btnGuardAllow = map[string]bool{
 	"ux34_side_tabs.go:ux34TabButton":         true,
 	"ux4_conn.go:ux4ConnBanner":               true,
 
+	"cos_wb_orca_frame.go:cosOrcaHeader":  true,
+	"cos_wb_orca_frame.go:cosOrcaViewTab": true,
 	// Orca 统一工作台（2026-12-30）：行/决策卡/右栏 tab 头是自绘行与 tab（非文本按钮），
 	// 沿用既有 COS 卡片/行样式，登记为非文本 ButtonBase。
 	"cos_workbench_board_view.go:cosWorkbenchBoardRingRow": true,

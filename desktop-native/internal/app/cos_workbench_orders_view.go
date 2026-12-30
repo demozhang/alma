@@ -277,16 +277,23 @@ func cosWBOSuggestions(rows []cosOrderRow) []cosWBOSuggestion {
 	return out
 }
 
-// ---- 视图 ----
+// ---- 视图（Orca 统一格式：标题带 + 工具栏 + 通栏列表；点行进入详情页，返回回列表） ----
 
-// cosWorkbenchOrdersView 非无人车租户的订单新 View 模板（table + 右侧当前对象详情）。
+func cosWBOTabs() []cosIATab {
+	return []cosIATab{{cosOCTabCenter, "订单中心"}, {cosOCTabStage, "阶段总览"}}
+}
+
+func (a *App) cosWBORefresh(s *cosPanel, st *cosOrderCenterState) {
+	a.cosOrderCenterRefresh(s, st)
+}
+
 func (a *App) cosWorkbenchOrdersView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil {
 		return
 	}
 	st := cosOCGetState()
 	cosOCSyncTenant(st, s)
-	// 阶段总览（旧订单监控）数据继续按原口径 ensure；失败不拦订单表。
+	cosWBOrcaSyncTenant(s)
 	a.cosordersEnsure(s)
 	lst := st.list
 	if lst == nil {
@@ -294,154 +301,171 @@ func (a *App) cosWorkbenchOrdersView(c *ui.Context, s *cosPanel, p *theme.Palett
 		st.list = lst
 	}
 	tab := st.tab
-	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(cosWBOBg(p)).Children(func() {
-		// 标题带：轻量一条，不叠旧大标题/旧 cosIAPageHead。
-		ui.Row(c).FillWidth().Shrink(0).Padding(10, 14, 6, 14).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "订单").FontSize(textBody).FontWeight(700).TextColor(cosWBOInk(p)).Shrink(0)
-			for _, tb := range []cosIATab{{cosOCTabCenter, "订单中心"}, {cosOCTabStage, "阶段总览"}} {
-				tb := tb
-				v := btnGhost
-				if tab == tb.id {
-					v = btnPrimary
+	if tab != cosOCTabStage {
+		tab = cosOCTabCenter
+	}
+	// 阶段总览：保留既有真实内容，只换成统一标题带。
+	if tab == cosOCTabStage {
+		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(p.Background).Children(func() {
+			cosOrcaHeader(c, s, p, "wbo", "订单", "数据截至 "+orDash(cosWBOAsOf(st)), "", nil, cosWBOTabs(), cosOCTabStage, func(id string) {
+				st.tab = id
+			}, func() {
+				if mgBtn(c.Key(s.key("wbo-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosWBORefresh(s, st)
 				}
-				if mgBtn(c.Key(s.key("wbo-tab-"+tb.id)), p, btnOpt{V: v, Sm: true, Label: tb.label}).Shrink(0).Clicked() {
-					st.tab = tb.id
-				}
+			})
+			a.cosordersStageContent(c, s, p)
+		})
+		return
+	}
+	if !st.listStarted {
+		st.listStarted = true
+		a.cosOrderListReload(s, lst)
+	}
+	rows := append([]cosOrderRow(nil), lst.rows...)
+	busy, loading := lst.busy, lst.loading
+	errText := lst.err
+
+	// 详情页：本视图列表里点行后进入；返回清 selectedID 回列表（不由别处残留 selectedID 自动进入）。
+	if cosWBOrcaSt.ordersDetail && strings.TrimSpace(st.selectedID) != "" {
+		title := "订单详情"
+		meta := ""
+		for _, o := range rows {
+			if o.ExternalID != st.selectedID {
+				continue
 			}
-			ui.Text(c, "数据截至 "+orDash(cosWBOAsOf(st))).FontSize(textXs).TextColor(cosWBOMuted(p)).Shrink(0).MaxLines(1)
-			ui.Text(c, cosWBOFilterSummary(lst)).FontSize(textXs).TextColor(cosWBOMuted(p)).
-				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if v := strings.TrimSpace(o.OrderNo); v != "" {
+				title = v
+			} else {
+				title = orDash(o.ExternalID)
+			}
+			if v := strings.TrimSpace(o.Customer); v != "" {
+				meta += v
+			}
+			if stt := strings.TrimSpace(cosFSLabel(o.FulfillmentStatus)); stt != "" {
+				if meta != "" {
+					meta += " · "
+				}
+				meta += stt
+			}
+			break
+		}
+		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(p.Background).Children(func() {
+			cosOrcaHeader(c, s, p, "wbo", title, meta, "← 订单", func() {
+				cosWBOrcaSt.ordersDetail = false
+				st.selectedID = ""
+			}, nil, "", nil, func() {
+				if mgBtn(c.Key(s.key("wbo-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosWBORefresh(s, st)
+				}
+			})
+			ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().Padding(14, 24, 24, 24).Selectable().Children(func() {
+					a.cosOrderCenterDetailBody(c, s, p, st, lst)
+				})
+			})
+		})
+		return
+	}
+
+	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(p.Background).Children(func() {
+		cosOrcaHeader(c, s, p, "wbo", "订单", "数据截至 "+orDash(cosWBOAsOf(st)), "", nil, cosWBOTabs(), cosOCTabCenter, func(id string) {
+			st.tab = id
+		}, func() {
 			if mgBtn(c.Key(s.key("wbo-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-				a.cosOrderCenterRefresh(s, st)
+				a.cosWBORefresh(s, st)
+			}
+			a.cosQuickOrderBtn(c, s, p)
+			if s.client != nil && s.client.cosCanOperate() {
+				a.cosUnloadEntryBtn(c, s, p, "wbo-unload-entry")
 			}
 		})
-		if tab == cosOCTabStage {
-			// 旧「阶段总览」tab 原样保留（阶段分布/今日任务/数据边界/旧订单列表）。
-			a.cosordersStageContent(c, s, p)
-			return
-		}
-		if !st.listStarted {
-			st.listStarted = true
-			a.cosOrderListReload(s, lst)
-		}
-		a.cosOrderCenterAutoSelect(s, st)
-		rows := append([]cosOrderRow(nil), lst.rows...)
-		busy, loading := lst.busy, lst.loading
-		errText := lst.err
-		// 一句话摘要（真实 row/total）。
-		ui.Text(c, cosWBOSummary(lst)).FontSize(textSm).FontWeight(600).TextColor(cosWBOInk(p)).
-			Margin(2, 14, 0, 14).Wrap()
-		// 建议 ≤3：轻量纯文本行，不做大色块/大卡片。
-		sugs := cosWBOSuggestions(rows)
-		ui.Column(c).FillWidth().Shrink(0).Padding(0, 14, 0, 14).Margin(4, 0, 0, 0).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "建议先看").FontSize(textXs).FontWeight(600).TextColor(cosWBOMuted(p)).Shrink(0)
-				ui.Text(c, fmt.Sprintf("最多 3 条 · 当前 %d 条", len(sugs))).FontSize(textXs).
-					TextColor(cosWBOFaint(p)).Shrink(0)
-			})
-			if errText != "" && len(rows) == 0 {
-				ui.Text(c, "数据读取失败，暂无建议（不编）。").FontSize(textXs).TextColor(cosWBOFaint(p)).Margin(2, 0, 0, 0)
-				return
-			}
-			if len(sugs) == 0 {
-				ui.Text(c, "当前没有命中规则的订单可给建议（不编）。").FontSize(textXs).
-					TextColor(cosWBOFaint(p)).Margin(2, 0, 0, 0)
-				return
-			}
-			for i := range sugs {
-				sug := sugs[i]
-				orderNo := strings.TrimSpace(sug.row.OrderNo)
-				if orderNo == "" {
-					orderNo = strings.TrimSpace(sug.row.ExternalID)
-				}
-				fg, _ := cosWBOTone(cosWBOHitTone(sug.severity))
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-					ui.Text(c, "●").FontSize(9).TextColor(fg).Shrink(0)
-					ui.Text(c, strings.TrimSpace(sug.rule+" "+sug.title)).FontSize(textXs).FontWeight(600).
-						TextColor(fg).Shrink(0).MaxLines(1).Ellipsis("…")
-					ui.Text(c, orDash(orderNo)+" · "+orDash(sug.row.Customer)).FontSize(textXs).
-						TextColor(cosWBOMuted(p)).Shrink(0).MaxLines(1).Ellipsis("…")
-					ruleCount := sug.row.RuleCount
-					if ruleCount < len(sug.row.RuleHits) {
-						ruleCount = len(sug.row.RuleHits)
-					}
-					ui.Text(c, fmt.Sprintf("需处理 %d 项规则", ruleCount)).FontSize(textXs).
-						TextColor(cosWBOFaint(p)).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-					if strings.TrimSpace(sug.row.ExternalID) != "" {
-						if mgBtn(c.Key(s.key("wbo-sug-"+itoa(i))), p, btnOpt{V: btnGhost, Sm: true, Label: "看这单"}).
-							Shrink(0).Clicked() {
-							a.cosOrderCenterSelect(s, st, sug.row.ExternalID)
-						}
+		// 工具栏（Orca RailPageToolbar：左=下划线视图，右=搜索）。
+		cosOrcaToolbar(c, p, func() {
+			for idx, o := range cosFSStatusOptions {
+				o := o
+				active := lst.status == o[0]
+				cosOrcaViewTab(c, s, p, "wbo-status-"+itoa(idx), o[1], active, func() {
+					if lst.status != o[0] {
+						lst.status = o[0]
+						a.cosOrderListKickNow(s, lst)
 					}
 				})
 			}
-		})
-		// 工具栏：真实 q 搜索（沿用 500ms 防抖）+ 真实状态筛选 chips + 既有权限内入口。
-		ui.Column(c).FillWidth().Shrink(0).Padding(4, 14, 0, 14).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				qPrev, qSeen := cosListTextPrev[&lst.q]
-				qIn := ui.TextInput(c.Key(s.key("wbo-q")), &lst.q).Grow(1).MinWidth(180).
-					Placeholder("搜索源单号 / 内部行号 / 客户 / 商品")
-				if qSeen && qPrev != lst.q {
-					cosListTextPrev[&lst.q] = lst.q
-					a.cosOrderListKickDebounced(s, lst)
-				} else if !qSeen {
-					cosListTextPrev[&lst.q] = lst.q
+		}, func() {
+			qPrev, qSeen := cosListTextPrev[&lst.q]
+			qIn := ui.TextInput(c.Key(s.key("wbo-q")), &lst.q).Width(200).Height(28).Radius(6).
+				Border(1, p.Input).Background(p.Background).Padding(0, 8).
+				Placeholder("搜索单号 / 行号 / 客户 / 商品")
+			if qSeen && qPrev != lst.q {
+				cosListTextPrev[&lst.q] = lst.q
+				a.cosOrderListKickDebounced(s, lst)
+			} else if !qSeen {
+				cosListTextPrev[&lst.q] = lst.q
+			}
+			if qIn.Submitted() {
+				a.cosOrderListKickNow(s, lst)
+			}
+			if mgBtn(c.Key(s.key("wbo-search")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "搜索"}).Shrink(0).Clicked() {
+				a.cosOrderListKickNow(s, lst)
+			}
+			if strings.TrimSpace(lst.q) != "" || strings.TrimSpace(lst.status) != "" ||
+				strings.TrimSpace(lst.dateFrom) != "" || strings.TrimSpace(lst.dateTo) != "" {
+				if mgBtn(c.Key(s.key("wbo-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清除"}).Shrink(0).Clicked() {
+					lst.q, lst.status, lst.dateFrom, lst.dateTo = "", "", "", ""
+					cosListSyncPrev(&lst.q)
+					a.cosOrderListReload(s, lst)
 				}
-				if qIn.Submitted() {
-					a.cosOrderListKickNow(s, lst)
-				}
-				if mgBtn(c.Key(s.key("wbo-search")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "搜索"}).
-					Shrink(0).Clicked() {
-					a.cosOrderListKickNow(s, lst)
-				}
-				if strings.TrimSpace(lst.q) != "" || strings.TrimSpace(lst.status) != "" ||
-					strings.TrimSpace(lst.dateFrom) != "" || strings.TrimSpace(lst.dateTo) != "" {
-					if mgBtn(c.Key(s.key("wbo-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清除"}).
-						Shrink(0).Clicked() {
-						lst.q, lst.status, lst.dateFrom, lst.dateTo = "", "", "", ""
-						cosListSyncPrev(&lst.q)
-						a.cosOrderListReload(s, lst)
-					}
-				}
-				// 既有权限内入口：＋下单（自带 cosCanOperate 闸）/ 卸货确认（同样闸）。
-				a.cosQuickOrderBtn(c, s, p)
-				if s.client != nil && s.client.cosCanOperate() {
-					a.cosUnloadEntryBtn(c, s, p, "wbo-unload-entry")
-				}
-			})
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(4).Margin(4, 0, 0, 0).Children(func() {
-				for idx, o := range cosFSStatusOptions {
-					o := o
-					v := btnOutlineSm
-					if lst.status == o[0] {
-						v = btnPrimary
-					}
-					if mgBtn(c.Key(s.key("wbo-status-"+itoa(idx))), p, btnOpt{V: v, Sm: true, Label: o[1]}).
-						Shrink(0).Clicked() {
-						if lst.status != o[0] {
-							lst.status = o[0]
-							a.cosOrderListKickNow(s, lst)
-						}
-					}
-				}
-			})
+			}
 			if h := cosOrderQMultiHint(lst.q); h != "" {
-				ui.Text(c, h).FontSize(textXs).TextColor(cosWBOFaint(p)).Margin(3, 0, 0, 0).Wrap()
+				_ = h
 			}
 		})
-		// 既有下单/卸货确认面板（open 才画，复用同一份状态）。
+		// 提示带：真实计数/加载/错误（不是总结横幅）。
+		snap := *lst
+		snap.rows, snap.err, snap.busy, snap.loading = rows, errText, busy, loading
+		notice := cosOCListCountText(&snap)
+		if errText != "" {
+			notice = "订单读取失败：" + errText
+		}
+		cosOrcaNotice(c, p, notice)
 		a.cosQuickOrderPanel(c, s, p)
 		a.cosUnloadPanel(c, s, p)
-		// 内容：单张白底高密度表 + 右侧当前对象详情（320）。
-		ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().AlignItems(ui.Stretch).
-			Padding(8, 14, 10, 14).Children(func() {
-			ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().AlignItems(ui.Stretch).Radius(10).
-				Border(1, cosWBOLine(p)).Background(cosWBOCard(p)).Clip().Children(func() {
-				a.cosWBOTablePane(c, s, p, st, lst, rows, errText, busy, loading)
-				a.cosWBODetailPane(c, s, p, st, lst, st.selectedID)
+		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Children(func() {
+				switch {
+				case errText != "" && len(rows) == 0:
+					ui.Column(c).Padding(12, 24, 12, 24).Children(func() {
+						cosErrLine(c, p, errText)
+						if mgBtn(c.Key(s.key("wbo-list-retry")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "重试"}).
+							Shrink(0).AlignSelf(ui.Start).Clicked() {
+							a.cosOrderListReload(s, lst)
+						}
+					})
+				case (loading || busy) && len(rows) == 0:
+					cosLoadingLine(c, p)
+				case len(rows) == 0:
+					ui.Column(c).Padding(16, 24, 16, 24).Children(func() {
+						ui.Text(c, "没有找到订单").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+						ui.Text(c, "换个单号 / 客户 / 商品 / 状态试试").FontSize(textXs).
+							TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+					})
+				default:
+					cosOrcaListHead(c, p, func() {
+						ui.Text(c, "单号").Width(150).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+						ui.Text(c, "客户").Width(110).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+						ui.Text(c, "状态").Width(72).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+						ui.Text(c, "命中规则 / 异常").Grow(1).MinWidth(0).FontSize(11).FontWeight(600).
+							TextColor(p.MutedForeground).MaxLines(1)
+						ui.Text(c, "业务日 · 账龄").Width(132).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+					})
+					for i := range rows {
+						a.cosWBOTableRow(c, s, p, st, rows[i])
+					}
+				}
 			})
 		})
+		a.cosOrderCenterPager(c, s, p, st, lst)
 	})
 }
 
@@ -508,31 +532,28 @@ func (a *App) cosWBOTablePane(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 	})
 }
 
-// cosWBOTableRow 一行订单：整行可点选中 -> 右侧详情。
+// cosWBOTableRow 一行订单（Orca 通栏列表行）：整行可点进入详情页。
 func (a *App) cosWBOTableRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOrderCenterState, o cosOrderRow) {
 	orderNo := strings.TrimSpace(o.OrderNo)
 	if orderNo == "" {
 		orderNo = orDash(o.ExternalID)
 	}
-	b := ui.ButtonBase(c.Key(s.key("wbo-row-"+o.ExternalID))).FillWidth().Shrink(0).
-		Padding(5, 10).AlignItems(ui.Center).Label(orderNo)
-	if st != nil && st.selectedID == o.ExternalID {
-		b.Background(cosWBORowSel(p))
-	} else if b.Hovered() {
-		b.Background(cosWBORowHover(p))
-	}
-	b.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, orderNo).Width(140).FontSize(textXs).FontWeight(600).TextColor(cosWBOInk(p)).
+	b := cosOrcaRow(c, s.key("wbo-row-"+o.ExternalID), p, cosWBOrcaSt.ordersDetail && st != nil && st.selectedID == o.ExternalID, orderNo, func() {
+		cosWBOrcaSt.ordersDetail = true
+		a.cosOrderCenterSelect(s, st, o.ExternalID)
+	})
+	b.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, orderNo).Width(150).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…")
-			ui.Text(c, orDash(o.Customer)).Width(110).FontSize(textXs).TextColor(cosWBOMuted(p)).
+			ui.Text(c, orDash(o.Customer)).Width(110).FontSize(textXs).TextColor(p.MutedForeground).
 				MaxLines(1).Ellipsis("…")
-			ui.Column(c).Width(74).AlignItems(ui.Start).Children(func() {
-				cosWBOPill(c, cosFSLabel(o.FulfillmentStatus), cosWBOStatusTone(o.FulfillmentStatus))
+			ui.Column(c).Width(72).AlignItems(ui.Start).Children(func() {
+				cosOrcaPill(c, p, cosFSLabel(o.FulfillmentStatus), cosWBOStatusTone(o.FulfillmentStatus))
 			})
 			ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(4).Children(func() {
 				if len(o.RuleHits) == 0 {
-					ui.Text(c, "—").FontSize(textXs).TextColor(cosWBOFaint(p)).MaxLines(1)
+					ui.Text(c, "—").FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
 					return
 				}
 				h := o.RuleHits[0]
@@ -540,10 +561,10 @@ func (a *App) cosWBOTableRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *c
 				if label == "" {
 					label = "—"
 				}
-				cosWBOPill(c, label, cosWBOHitTone(h.Severity))
+				cosOrcaPill(c, p, label, cosWBOHitTone(h.Severity))
 				if len(o.RuleHits) > 1 {
 					ui.Text(c, fmt.Sprintf("+%d", len(o.RuleHits)-1)).FontSize(10.5).
-						TextColor(cosWBOFaint(p)).Shrink(0).MaxLines(1)
+						TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 				}
 			})
 			meta := "—"
@@ -555,12 +576,9 @@ func (a *App) cosWBOTableRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *c
 			} else if o.AgeDays > 0 {
 				meta = fmt.Sprintf("账龄 %d 天", o.AgeDays)
 			}
-			ui.Text(c, meta).Width(140).FontSize(textXs).TextColor(cosWBOMuted(p)).MaxLines(1).Ellipsis("…")
+			ui.Text(c, meta).Width(132).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 		})
 	})
-	if b.Clicked() {
-		a.cosOrderCenterSelect(s, st, o.ExternalID)
-	}
 }
 
 // cosWBODetailPane 右侧当前对象详情（宽 320）：复用订单中心详情体（生命周期/任务/复制/既有入口）。

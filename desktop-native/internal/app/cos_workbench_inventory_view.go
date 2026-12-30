@@ -123,8 +123,8 @@ func cosWBITone(tone string) (fg, bg ui.Color) {
 	}
 }
 
-func cosWBIPill(c *ui.Context, text, tone string) ui.Element {
-	fg, bg := cosWBITone(tone)
+func cosWBIPill(c *ui.Context, p *theme.Palette, text, tone string) ui.Element {
+	fg, bg := cosOrcaTone(p, tone)
 	return ui.Text(c, text).FontSize(10.5).FontWeight(600).TextColor(fg).Padding(1, 5).Radius(4).
 		Background(bg).Shrink(0).MaxLines(1)
 }
@@ -398,16 +398,64 @@ func cosWBIChip(c *ui.Context, s *cosPanel, p *theme.Palette, key, label string,
 	}
 }
 
-// ---- 视图 ----
+// ---- 视图（Orca 统一格式：标题带 + 工具栏 + 通栏列表；点行进入详情页） ----
 
-// cosWorkbenchInventoryView 非无人车租户的库存新 View 模板（table + 右侧当前对象详情）。
+func cosWBIDetailBody(c *ui.Context, p *theme.Palette, s *cosPanel, a *App, view string, data *cosInvResp,
+	recData *cosInvRecResp, rows []cosInvRow, recRows []cosInvRecRow, selectedID string) {
+	switch view {
+	case "balance":
+		r := cosWBIByID(rows, selectedID)
+		if r == nil {
+			ui.Text(c, "所选行不在当前筛选结果中（可能已被筛选或分页移出）。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			return
+		}
+		a.cosWBIBalanceDetail(c, p, *r, data)
+	case "movement":
+		r := cosWBIByID(rows, selectedID)
+		if r == nil {
+			ui.Text(c, "所选行不在当前筛选结果中（可能已被筛选或分页移出）。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			return
+		}
+		a.cosWBIMovementDetail(c, p, *r)
+	case "reconcile":
+		r := cosWBIRecByID(recRows, selectedID)
+		if r == nil {
+			ui.Text(c, "所选行不在当前筛选结果中（可能已被筛选或分页移出）。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			return
+		}
+		a.cosWBIRecDetail(c, p, *r, recData)
+	default:
+		ui.Text(c, "暂无可用详情。").FontSize(textXs).TextColor(p.MutedForeground)
+	}
+}
+
+func cosWBIDetailTitle(view string, data *cosInvResp, recData *cosInvRecResp, rows []cosInvRow, recRows []cosInvRecRow, id string) string {
+	switch view {
+	case "balance", "movement":
+		if r := cosWBIByID(rows, id); r != nil {
+			if v := strings.TrimSpace(cosStrField(r.Fields, "goods_name")); v != "" {
+				return v
+			}
+			if v := strings.TrimSpace(cosStrField(r.Fields, "sku_code")); v != "" {
+				return v
+			}
+		}
+	case "reconcile":
+		if r := cosWBIRecByID(recRows, id); r != nil {
+			if v := strings.TrimSpace(r.GoodsName); v != "" {
+				return v
+			}
+		}
+	}
+	return "库存详情"
+}
+
 func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil {
 		return
 	}
 	a.cosInventoryEnsure(s)
 	st := cosInventoryGet()
-	// 本帧快照：chip/tab 点击可能在构建中途清散 st.data/st.rows，后续渲染只认快照。
 	view := st.view
 	risk := st.risk
 	mtype := st.mtype
@@ -425,65 +473,43 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 	if cosWBISel.tenant != cur || cosWBISel.view != view {
 		cosWBISel.tenant, cosWBISel.view, cosWBISel.id = cur, view, ""
 	}
-	ui.Column(c.Key("cos-wbi")).Grow(1).MinHeight(0).FillWidth().Background(cosWBIBg(p)).Children(func() {
-		// 标题带：轻量一条，不叠旧 cosIAPageHead/旧大标题。
-		ui.Row(c).FillWidth().Shrink(0).Padding(10, 14, 6, 14).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "库存").FontSize(textBody).FontWeight(700).TextColor(cosWBIInk(p)).Shrink(0)
-			for _, tb := range []cosIATab{{"balance", "库存余额"}, {"movement", "库存流水"}, {"reconcile", "负库存核账"}} {
-				tb := tb
-				v := btnGhost
-				if view == tb.id {
-					v = btnPrimary
-				}
-				if mgBtn(c.Key(s.key("wbi-view-"+tb.id)), p, btnOpt{V: v, Sm: true, Label: tb.label}).Shrink(0).Clicked() {
-					if view != tb.id {
-						cosWBISel.id = ""
-						a.cosInventorySetView(s, tb.id)
-					}
-				}
-			}
-			ui.Text(c, "数据截至 "+orDash(cosWBIAsOf(view, data, recData))).FontSize(textXs).
-				TextColor(cosWBIMuted(p)).Shrink(0).MaxLines(1)
-			ui.Text(c, cosWBIFilterSummary(view, risk, mtype, recCategory, recQ, recData)).FontSize(textXs).
-				TextColor(cosWBIMuted(p)).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			if mgBtn(c.Key(s.key("wbi-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+	tabs := []cosIATab{{"balance", "库存余额"}, {"movement", "库存流水"}, {"reconcile", "负库存核账"}}
+	selID := cosWBISel.id
+
+	// 详情页（同页切换，标题带出现返回；不再列表+右栏并排）。
+	if selID != "" {
+		title := cosWBIDetailTitle(view, data, recData, rows, recRows, selID)
+		curTab := map[string]string{"balance": "库存余额", "movement": "库存流水", "reconcile": "负库存核账"}[view]
+		ui.Column(c.Key("cos-wbi")).Grow(1).MinHeight(0).FillWidth().Background(p.Background).Children(func() {
+			cosOrcaHeader(c, s, p, "wbi", title, curTab, "← 库存", func() {
 				cosWBISel.id = ""
+			}, nil, "", nil, func() {
+				if mgBtn(c.Key(s.key("wbi-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosInventoryRefresh(s)
+				}
+			})
+			ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().Padding(12, 24, 24, 24).Selectable().Children(func() {
+					cosWBIDetailBody(c, p, s, a, view, data, recData, rows, recRows, selID)
+				})
+			})
+		})
+		return
+	}
+
+	ui.Column(c.Key("cos-wbi")).Grow(1).MinHeight(0).FillWidth().Background(p.Background).Children(func() {
+		cosOrcaHeader(c, s, p, "wbi", "库存", "数据截至 "+orDash(cosWBIAsOf(view, data, recData)), "", nil, tabs, view, func(id string) {
+			if view != id {
+				cosWBISel.id = ""
+				a.cosInventorySetView(s, id)
+			}
+		}, func() {
+			if mgBtn(c.Key(s.key("wbi-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
 				a.cosInventoryRefresh(s)
 			}
 		})
-		// 一句话摘要。
-		ui.Text(c, cosWBIHeadline(view, data, recData, loading, errText)).FontSize(textSm).FontWeight(600).
-			TextColor(cosWBIInk(p)).Margin(2, 14, 0, 14).Wrap()
-		// 建议 ≤3：轻量纯文本行。
-		sugs := a.cosWBISuggestions(s, view, data, recData)
-		ui.Column(c).FillWidth().Shrink(0).Padding(0, 14, 0, 14).Margin(4, 0, 0, 0).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "建议先看").FontSize(textXs).FontWeight(600).TextColor(cosWBIMuted(p)).Shrink(0)
-				ui.Text(c, fmt.Sprintf("最多 3 条 · 当前 %d 条", len(sugs))).FontSize(textXs).
-					TextColor(cosWBIFaint(p)).Shrink(0)
-			})
-			if len(sugs) == 0 {
-				ui.Text(c, cosWBISuggestionEmptyText(view, data, recData, loading, errText)).FontSize(textXs).
-					TextColor(cosWBIFaint(p)).Margin(2, 0, 0, 0)
-				return
-			}
-			for i := range sugs {
-				sug := sugs[i]
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-					ui.Text(c, "●").FontSize(9).TextColor(cosWBIToneColor("amber")).Shrink(0)
-					ui.Text(c, sug.text).FontSize(textXs).TextColor(cosWBIInk(p)).Grow(1).MinWidth(0).
-						MaxLines(1).Ellipsis("…")
-					if sug.label != "" && sug.onPick != nil {
-						if mgBtn(c.Key(s.key("wbi-sug-"+itoa(i))), p, btnOpt{V: btnGhost, Sm: true, Label: sug.label}).
-							Shrink(0).Clicked() {
-							sug.onPick()
-						}
-					}
-				})
-			}
-		})
-		// 工具栏：真实筛选 chips（余额=risk、流水=movement_type、核账=分类+真实 q 搜索）。
-		ui.Column(c).FillWidth().Shrink(0).Padding(4, 14, 0, 14).Children(func() {
+		// 工具栏：Orca 下划线视图 + 右侧真实搜索。
+		cosOrcaToolbar(c, p, func() {
 			switch view {
 			case "balance":
 				bal := cosInvBalanceSummary{}
@@ -492,78 +518,60 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 					bal = data.Summary.Balance
 					has = cosWBIBalanceSummaryPresent(bal)
 				}
-				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(4).Children(func() {
-					chips := []struct {
-						code, label string
-						count       int
-					}{
-						{"", "全部", bal.Total},
-						{"negative", "负库存", bal.Negative},
-						{"threshold_breach", "阈值触发", bal.ThresholdBreach},
-						{"low", "低库存（非负）", bal.LowNonnegative},
-						{"zero", "零库存", bal.RiskCounts["zero"]},
-						{"no_threshold", "有货未设阈值", bal.RiskCounts["no_threshold"]},
-						{"normal", "正常", bal.RiskCounts["normal"]},
-					}
-					for _, ch := range chips {
-						ch := ch
-						label := ch.label
-						if ch.code == "zero" || ch.code == "no_threshold" || ch.code == "normal" {
-							if v, ok := bal.RiskCounts[ch.code]; ok && has {
-								label += " " + itoa(v)
-							}
-						} else if has {
-							label += " " + itoa(ch.count)
+				chips := []struct {
+					code, label string
+					count       int
+				}{
+					{"", "全部", bal.Total},
+					{"negative", "负库存", bal.Negative},
+					{"threshold_breach", "阈值触发", bal.ThresholdBreach},
+					{"low", "低库存（非负）", bal.LowNonnegative},
+					{"zero", "零库存", bal.RiskCounts["zero"]},
+					{"no_threshold", "有货未设阈值", bal.RiskCounts["no_threshold"]},
+					{"normal", "正常", bal.RiskCounts["normal"]},
+				}
+				for _, ch := range chips {
+					ch := ch
+					label := ch.label
+					if ch.code == "zero" || ch.code == "no_threshold" || ch.code == "normal" {
+						if v, ok := bal.RiskCounts[ch.code]; ok && has {
+							label += " " + itoa(v)
 						}
-						key := "risk-" + ch.code
-						if ch.code == "" {
-							key = "risk-all"
-						}
-						cosWBIChip(c, s, p, key, label, risk == ch.code, func() {
-							if risk != ch.code {
-								cosWBISel.id = ""
-								a.cosInventorySetRisk(s, ch.code)
-							}
-						})
+					} else if has {
+						label += " " + itoa(ch.count)
 					}
-				})
+					cosOrcaViewTab(c, s, p, "wbi-risk-"+ch.code, label, risk == ch.code, func() {
+						if risk != ch.code {
+							cosWBISel.id = ""
+							a.cosInventorySetRisk(s, ch.code)
+						}
+					})
+				}
 			case "movement":
 				var mv *cosInvMovementSummary
 				if data != nil {
 					mv = data.Summary.Movement
 				}
-				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(4).Children(func() {
-					chips := []struct {
-						code, label string
-					}{
-						{"", "全部"},
-						{"INBOUND", "入库"},
-						{"OUTBOUND", "其他出库"},
-						{"PICKING_OUT", "拣货出库"},
-						{"ADJUSTMENT", "库存调整"},
-					}
-					for _, ch := range chips {
-						ch := ch
-						label := ch.label
-						if mv != nil {
-							cnt := mv.Total
-							if ch.code != "" {
-								cnt = cosInvTypeCount(mv.ByType, ch.code)
-							}
-							label += " " + itoa(cnt)
+				chips := []struct{ code, label string }{
+					{"", "全部"}, {"INBOUND", "入库"}, {"OUTBOUND", "其他出库"}, {"PICKING_OUT", "拣货出库"}, {"ADJUSTMENT", "库存调整"},
+				}
+				for _, ch := range chips {
+					ch := ch
+					label := ch.label
+					if mv != nil {
+						cnt := mv.Total
+						if ch.code != "" {
+							cnt = cosInvTypeCount(mv.ByType, ch.code)
 						}
-						key := "type-" + ch.code
-						if ch.code == "" {
-							key = "type-all"
-						}
-						cosWBIChip(c, s, p, key, label, mtype == ch.code, func() {
-							if mtype != ch.code {
-								cosWBISel.id = ""
-								a.cosInventorySetType(s, ch.code)
-							}
-						})
+						label += " " + itoa(cnt)
 					}
-				})
+					cosOrcaViewTab(c, s, p, "wbi-type-"+ch.code, label, mtype == ch.code, func() {
+						if mtype != ch.code {
+							cosWBISel.id = ""
+							a.cosInventorySetType(s, ch.code)
+						}
+					})
+				}
 			case "reconcile":
 				sum := cosInvRecSummary{}
 				cats := []cosInvRecCategory{}
@@ -576,76 +584,67 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 					}
 					has = cosWBIRecSummaryPresent(*recData)
 				}
-				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(4).Children(func() {
-					allLabel := "全部"
-					if has {
-						allLabel += " " + itoa(sum.Negative)
-					}
-					cosWBIChip(c, s, p, "rec-all", allLabel, recCategory == "", func() {
-						if recCategory != "" {
-							cosWBISel.id = ""
-							a.cosInventorySetRecCategory(s, "")
-						}
-					})
-					for idx, cat := range cats {
-						cat := cat
-						label := cat.Label + " " + itoa(cat.Count)
-						cosWBIChip(c, s, p, "rec-cat-"+itoa(idx), label, recCategory == cat.Code, func() {
-							if recCategory != cat.Code {
-								cosWBISel.id = ""
-								a.cosInventorySetRecCategory(s, cat.Code)
-							}
-						})
+				allLabel := "全部"
+				if has {
+					allLabel += " " + itoa(sum.Negative)
+				}
+				cosOrcaViewTab(c, s, p, "wbi-rec-all", allLabel, recCategory == "", func() {
+					if recCategory != "" {
+						cosWBISel.id = ""
+						a.cosInventorySetRecCategory(s, "")
 					}
 				})
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-					in := ui.TextInput(c.Key(s.key("wbi-rec-q")), &st.recQInput).Grow(1).MinWidth(0).
-						Placeholder("搜商品名 / SKU / 余额 ID，如：6983、烤五行")
-					in.OnTextKey(func(k ui.TextKey) bool {
-						if k.Composing() {
-							return false
-						}
-						if kbSFormat(k.Mods, k.Key) != "Enter" {
-							return false
-						}
-						if text := strings.TrimSpace(k.Text()); text != "" {
-							st.recQInput = text
-						}
-						cosWBISel.id = ""
-						a.cosInventorySetRecSearch(s)
-						return true
-					})
-					if mgBtn(c.Key(s.key("wbi-rec-search")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "搜索"}).
-						Shrink(0).Clicked() {
-						cosWBISel.id = ""
-						a.cosInventorySetRecSearch(s)
-					}
-					if strings.TrimSpace(st.recQ) != "" {
-						if mgBtn(c.Key(s.key("wbi-rec-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清除搜索"}).
-							Shrink(0).Clicked() {
+				for idx, cat := range cats {
+					cat := cat
+					label := cat.Label + " " + itoa(cat.Count)
+					cosOrcaViewTab(c, s, p, "wbi-rec-cat-"+itoa(idx), label, recCategory == cat.Code, func() {
+						if recCategory != cat.Code {
 							cosWBISel.id = ""
-							st.recQInput = ""
-							a.cosInventorySetRecSearch(s)
+							a.cosInventorySetRecCategory(s, cat.Code)
 						}
-					}
-				})
+					})
+				}
+			}
+		}, func() {
+			if view != "reconcile" {
+				return
+			}
+			in := ui.TextInput(c.Key(s.key("wbi-rec-q")), &st.recQInput).Width(200).Height(28).Radius(6).
+				Border(1, p.Input).Background(p.Background).Padding(0, 8).
+				Placeholder("搜商品 / SKU / 余额 ID")
+			in.OnTextKey(func(k ui.TextKey) bool {
+				if k.Composing() {
+					return false
+				}
+				if kbSFormat(k.Mods, k.Key) != "Enter" {
+					return false
+				}
+				if text := strings.TrimSpace(k.Text()); text != "" {
+					st.recQInput = text
+				}
+				cosWBISel.id = ""
+				a.cosInventorySetRecSearch(s)
+				return true
+			})
+			if mgBtn(c.Key(s.key("wbi-rec-search")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "搜索"}).Shrink(0).Clicked() {
+				cosWBISel.id = ""
+				a.cosInventorySetRecSearch(s)
+			}
+			if strings.TrimSpace(st.recQ) != "" {
+				if mgBtn(c.Key(s.key("wbi-rec-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清除"}).Shrink(0).Clicked() {
+					cosWBISel.id = ""
+					st.recQInput = ""
+					a.cosInventorySetRecSearch(s)
+				}
 			}
 		})
-		// 内容：单张白底高密度表 + 右侧当前对象详情（320）。
-		ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().AlignItems(ui.Stretch).
-			Padding(8, 14, 10, 14).Children(func() {
-			ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().AlignItems(ui.Stretch).Radius(10).
-				Border(1, cosWBILine(p)).Background(cosWBICard(p)).Clip().Children(func() {
-				a.cosWBITablePane(c, s, p, view, data, recData, rows, recRows,
-					loading, errText, moreLoading, moreErr, recQ)
-				a.cosWBIDetailPane(c, s, p, view, data, recData, rows, recRows, cosWBISel.id)
-			})
-		})
+		cosOrcaNotice(c, p, cosWBILoadedText(view, data, recData, len(rows), len(recRows), recQ))
+		a.cosWBITablePane(c, s, p, view, data, recData, rows, recRows, loading, errText, moreLoading, moreErr, recQ)
 	})
 }
 
-func cosWBIToneColor(tone string) ui.Color {
-	fg, _ := cosWBITone(tone)
+func cosWBIToneColor(p *theme.Palette, tone string) ui.Color {
+	fg, _ := cosOrcaTone(p, tone)
 	return fg
 }
 
@@ -695,13 +694,6 @@ func (a *App) cosWBITablePane(c *ui.Context, s *cosPanel, p *theme.Palette, view
 	data *cosInvResp, recData *cosInvRecResp, rows []cosInvRow, recRows []cosInvRecRow,
 	loading bool, errText string, moreLoading bool, moreErr string, recQ string) {
 	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(7, 10, 5, 10).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, cosWBILoadedText(view, data, recData, len(rows), len(recRows), recQ)).
-				FontSize(textXs).TextColor(cosWBIMuted(p)).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			if loading || moreLoading {
-				ui.Spinner(c).FontSize(textXs)
-			}
-		})
 		targetNil := data == nil
 		if view == "reconcile" {
 			targetNil = recData == nil
@@ -730,7 +722,7 @@ func (a *App) cosWBITablePane(c *ui.Context, s *cosPanel, p *theme.Palette, view
 					if len(rows) == 0 {
 						cosEmptyLine(c, p, "当前筛选下没有数据")
 					} else {
-						ui.Row(c).FillWidth().Shrink(0).Padding(4, 10, 4, 10).AlignItems(ui.Center).Gap(6).
+						ui.Row(c).FillWidth().Shrink(0).Padding(0, 24).Height(30).AlignItems(ui.Center).Gap(6).
 							BorderWidth(0, 0, 1, 0).BorderColor(cosWBILineSoft(p)).Children(func() {
 							ui.Text(c, "商品 / SKU").Grow(1).MinWidth(120).FontSize(10.5).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
@@ -753,7 +745,7 @@ func (a *App) cosWBITablePane(c *ui.Context, s *cosPanel, p *theme.Palette, view
 					if len(rows) == 0 {
 						cosEmptyLine(c, p, "当前筛选下没有数据")
 					} else {
-						ui.Row(c).FillWidth().Shrink(0).Padding(4, 10, 4, 10).AlignItems(ui.Center).Gap(6).
+						ui.Row(c).FillWidth().Shrink(0).Padding(0, 24).Height(30).AlignItems(ui.Center).Gap(6).
 							BorderWidth(0, 0, 1, 0).BorderColor(cosWBILineSoft(p)).Children(func() {
 							ui.Text(c, "时间").Width(126).FontSize(10.5).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
@@ -778,7 +770,7 @@ func (a *App) cosWBITablePane(c *ui.Context, s *cosPanel, p *theme.Palette, view
 					if len(recRows) == 0 {
 						cosEmptyLine(c, p, "当前筛选下没有负库存")
 					} else {
-						ui.Row(c).FillWidth().Shrink(0).Padding(4, 10, 4, 10).AlignItems(ui.Center).Gap(6).
+						ui.Row(c).FillWidth().Shrink(0).Padding(0, 24).Height(30).AlignItems(ui.Center).Gap(6).
 							BorderWidth(0, 0, 1, 0).BorderColor(cosWBILineSoft(p)).Children(func() {
 							ui.Text(c, "商品 / SKU").Grow(1).MinWidth(120).FontSize(10.5).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
@@ -866,7 +858,8 @@ func (a *App) cosWBIBalanceRow(c *ui.Context, s *cosPanel, p *theme.Palette, r c
 		label = orDash(r.ExternalID)
 	}
 	b := ui.ButtonBase(c.Key(s.key("wbi-b-"+r.ExternalID))).FillWidth().Shrink(0).
-		Padding(5, 10).AlignItems(ui.Center).Label(label)
+		Padding(6, 24).AlignItems(ui.Center).Label(label).BorderWidth(0, 0, 1, 0).
+		BorderColor(p.Border.Alpha(0.4))
 	if cosWBISel.id == r.ExternalID {
 		b.Background(cosWBIRowSel(p))
 	} else if b.Hovered() {
@@ -902,7 +895,7 @@ func (a *App) cosWBIBalanceRow(c *ui.Context, s *cosPanel, p *theme.Palette, r c
 			}
 			if qtyTone == "red" {
 				ui.Text(c, qtyText).Width(86).FontSize(textXs).FontWeight(600).
-					TextColor(cosWBIToneColor("red")).MaxLines(1).Ellipsis("…")
+					TextColor(cosWBIToneColor(p, "red")).MaxLines(1).Ellipsis("…")
 			} else {
 				ui.Text(c, qtyText).Width(86).FontSize(textXs).FontWeight(600).
 					TextColor(cosWBIInk(p)).MaxLines(1).Ellipsis("…")
@@ -929,7 +922,7 @@ func (a *App) cosWBIBalanceRow(c *ui.Context, s *cosPanel, p *theme.Palette, r c
 				case "normal":
 					tone = "green"
 				}
-				cosWBIPill(c, state, tone)
+				cosWBIPill(c, p, state, tone)
 			})
 			ui.Text(c, orDash(cosStrField(f, "update_time"))).Width(132).FontSize(textXs).
 				TextColor(cosWBIMuted(p)).MaxLines(1).Ellipsis("…")
@@ -959,7 +952,8 @@ func (a *App) cosWBIMovementRow(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 		label = orDash(r.ExternalID)
 	}
 	b := ui.ButtonBase(c.Key(s.key("wbi-m-"+r.ExternalID))).FillWidth().Shrink(0).
-		Padding(5, 10).AlignItems(ui.Center).Label(label)
+		Padding(6, 24).AlignItems(ui.Center).Label(label).BorderWidth(0, 0, 1, 0).
+		BorderColor(p.Border.Alpha(0.4))
 	if cosWBISel.id == r.ExternalID {
 		b.Background(cosWBIRowSel(p))
 	} else if b.Hovered() {
@@ -986,7 +980,7 @@ func (a *App) cosWBIMovementRow(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 					chgText += " " + unit
 				}
 				if chg < 0 {
-					chgInk = cosWBIToneColor("red")
+					chgInk = cosWBIToneColor(p, "red")
 				}
 			}
 			ui.Text(c, chgText).Width(88).FontSize(textXs).FontWeight(600).TextColor(chgInk).
@@ -1014,7 +1008,7 @@ func (a *App) cosWBIMovementRow(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 			srcInk := cosWBIMuted(p)
 			if src == "" {
 				srcText = "缺来源单号"
-				srcInk = cosWBIToneColor("red")
+				srcInk = cosWBIToneColor(p, "red")
 			}
 			ui.Text(c, srcText).Width(120).FontSize(textXs).TextColor(srcInk).
 				MaxLines(1).Ellipsis("…")
@@ -1050,7 +1044,8 @@ func (a *App) cosWBIRecRow(c *ui.Context, s *cosPanel, p *theme.Palette, r cosIn
 		label = orDash(key)
 	}
 	b := ui.ButtonBase(c.Key(s.key("wbi-rec-"+orDash(key)))).FillWidth().Shrink(0).
-		Padding(5, 10).AlignItems(ui.Center).Label(label)
+		Padding(6, 24).AlignItems(ui.Center).Label(label).BorderWidth(0, 0, 1, 0).
+		BorderColor(p.Border.Alpha(0.4))
 	if cosWBISel.id == key {
 		b.Background(cosWBIRowSel(p))
 	} else if b.Hovered() {
@@ -1066,14 +1061,14 @@ func (a *App) cosWBIRecRow(c *ui.Context, s *cosPanel, p *theme.Palette, r cosIn
 			ui.Text(c, gsku).Grow(1).MinWidth(120).FontSize(textXs).FontWeight(600).
 				TextColor(cosWBIInk(p)).MaxLines(1).Ellipsis("…")
 			ui.Column(c).Width(124).AlignItems(ui.Start).Children(func() {
-				cosWBIPill(c, orDash(r.CategoryLabel), "amber")
+				cosWBIPill(c, p, orDash(r.CategoryLabel), "amber")
 			})
 			qtyText := cosDataQty(r.Quantity)
 			if unit != "" {
 				qtyText += " " + unit
 			}
 			ui.Text(c, qtyText).Width(84).FontSize(textXs).FontWeight(600).
-				TextColor(cosWBIToneColor("red")).MaxLines(1).Ellipsis("…")
+				TextColor(cosWBIToneColor(p, "red")).MaxLines(1).Ellipsis("…")
 			thText := "未设阈值"
 			if r.WarningThreshold > 0 {
 				thText = cosDataQty(r.WarningThreshold)
@@ -1186,7 +1181,7 @@ func (a *App) cosWBIBalanceDetail(c *ui.Context, p *theme.Palette, r cosInvRow, 
 		case "normal":
 			tone = "green"
 		}
-		cosWBIPill(c, cosInvBalanceStateLabel(r), tone)
+		cosWBIPill(c, p, cosInvBalanceStateLabel(r), tone)
 	})
 	spec := strings.TrimSpace(cosStrField(f, "spec_summary"))
 	sku := strings.TrimSpace(cosStrField(f, "sku_code"))
@@ -1309,7 +1304,7 @@ func (a *App) cosWBIMovementDetail(c *ui.Context, p *theme.Palette, r cosInvRow)
 		ui.Text(c, "来源").FontSize(textXs).FontWeight(600).TextColor(cosWBIMuted(p))
 		if src == "" {
 			ui.Text(c, "缺来源单号（不能自动追溯上游单据；备注仅供参考）").
-				FontSize(textXs).TextColor(cosWBIToneColor("red")).Wrap()
+				FontSize(textXs).TextColor(cosWBIToneColor(p, "red")).Wrap()
 		} else {
 			ui.Text(c, "来源单号 "+src).FontSize(textXs).TextColor(cosWBIInk(p)).Wrap()
 		}
@@ -1324,7 +1319,7 @@ func (a *App) cosWBIRecDetail(c *ui.Context, p *theme.Palette, r cosInvRecRow, r
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Text(c, goods).FontSize(textSm).FontWeight(700).TextColor(cosWBIInk(p)).
 			Grow(1).MinWidth(0).Wrap()
-		cosWBIPill(c, orDash(r.CategoryLabel), "amber")
+		cosWBIPill(c, p, orDash(r.CategoryLabel), "amber")
 	})
 	meta := orDash(r.SpecSummary)
 	if sku := strings.TrimSpace(r.SkuCode); sku != "" {
@@ -1362,14 +1357,14 @@ func (a *App) cosWBIRecDetail(c *ui.Context, p *theme.Palette, r cosInvRecRow, r
 		Margin(6, 0, 0, 0).Wrap()
 	if r.MissingSourceCount > 0 {
 		ui.Text(c, fmt.Sprintf("其中缺来源单号 %d 笔（入库/其他出库无法追上游单据）", r.MissingSourceCount)).
-			FontSize(textXs).TextColor(cosWBIToneColor("red")).Margin(2, 0, 0, 0).Wrap()
+			FontSize(textXs).TextColor(cosWBIToneColor(p, "red")).Margin(2, 0, 0, 0).Wrap()
 	}
 	ui.Column(c).FillWidth().Margin(6, 0, 0, 0).Padding(6, 8).Radius(6).
 		Background(cosWBIEvidenceBg(p)).Gap(2).Children(func() {
 		ui.Text(c, "流水证据（A 库存流水）").FontSize(textXs).FontWeight(600).TextColor(cosWBIMuted(p))
 		if r.FirstMovement == nil && r.LastMovement == nil {
 			ui.Text(c, "无库存流水记录：没有可核对的入库/出库证据，需仓管核查是否漏同步或补录。").
-				FontSize(textXs).TextColor(cosWBIToneColor("red")).Wrap()
+				FontSize(textXs).TextColor(cosWBIToneColor(p, "red")).Wrap()
 			return
 		}
 		if cosInvRecSameMovement(r.FirstMovement, r.LastMovement) {

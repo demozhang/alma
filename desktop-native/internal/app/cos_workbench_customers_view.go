@@ -272,7 +272,7 @@ func cosWBCSuggestions(st *cosCustomersState) []cosWBCSug {
 	return out
 }
 
-// cosWorkbenchCustomersView 客户新模板（master-detail）。
+// cosWorkbenchCustomersView 客户（Orca 统一格式：通栏列表；点行 → 客户 360 详情页，返回回列表）。
 func (a *App) cosWorkbenchCustomersView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil {
 		return
@@ -280,48 +280,64 @@ func (a *App) cosWorkbenchCustomersView(c *ui.Context, s *cosPanel, p *theme.Pal
 	a.cosCustomersEnsure(s)
 	st := cosCustomersGet()
 	cur, _ := s.client.tenantInfo()
-	// 换租户重拉期间不展示旧租户的列表/详情（按加载态渲染，避免串租户）。
 	display := st
 	if st.listErr == "" && st.tenant != cur {
-		display = &cosCustomersState{
-			tenant: cur, input: st.input, query: st.query,
-			listLoading: true, detailLoading: false,
+		display = &cosCustomersState{tenant: cur, input: st.input, query: st.query, listLoading: true}
+	}
+	// 详情页：选中客户后替换列表页（同区域，带返回）；不再三栏并排。
+	if display.selected != "" {
+		name := cosWBCCustomerName(display)
+		if strings.TrimSpace(name) == "" {
+			name = display.selected
 		}
-	}
-	v := cosWBCGetState()
-	if v.tenant != cur {
-		v.tenant, v.lastQuery, v.autoPicked = cur, st.query, false
-	}
-	// 搜索词变了：新结果回来后重新默认选第一个（旧列表加载中不抢选）。
-	if v.lastQuery != st.query {
-		v.lastQuery, v.autoPicked = st.query, false
-	}
-	st = cosCustomersGet()
-	if st.selected != "" {
-		v.autoPicked = true
-	}
-	// 默认选第一个真实客户（仅列表已加载完成、无错、未做默认选时做一次）。
-	if st.selected == "" && !v.autoPicked && !st.listLoading && st.listErr == "" &&
-		st.tenant == cur && st.list != nil && len(st.list.Objects) > 0 {
-		v.autoPicked = true
-		a.cosCustomersSelect(s, st.list.Objects[0].ExternalID)
-		st = cosCustomersGet()
-		if st.listErr == "" && st.tenant != cur {
-			display = &cosCustomersState{
-				tenant: cur, input: st.input, query: st.query,
-				listLoading: true, detailLoading: false,
+		code := ""
+		if display.cur != nil {
+			code = cosStrField(display.cur.Fields, "customer_code")
+		}
+		meta := code
+		if note := cosCustNodeLabel(cosStrField(display.cur.Fields, "node_type")); display.cur != nil && note != "" {
+			if meta != "" {
+				meta += " · "
 			}
-		} else {
-			display = st
+			meta += note
+		}
+		if meta == "" {
+			meta = "客户 360"
+		}
+		ui.Column(c.Key("cos-wb-customers")).Grow(1).MinHeight(0).FillWidth().
+			Background(p.Background).Children(func() {
+			cosOrcaHeader(c, s, p, "wbc", name, meta, "← 客户", func() { a.cosCustomersBack(s) }, nil, "", nil, func() {
+				if mgBtn(c.Key(s.key("wbc-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosCustomersRefresh(s)
+				}
+			})
+			ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().Padding(8, 24, 24, 24).Children(func() {
+					a.cosCustomerDetail(c, s, p)
+				})
+			})
+		})
+		return
+	}
+	// 列表页
+	meta := ""
+	if display.list != nil {
+		meta = fmt.Sprintf("共 %d 个客户/门店", display.list.Total)
+		if n := len(display.list.Objects); n > 0 && display.list.Total > n {
+			meta += fmt.Sprintf(" · 显示前 %d 个", n)
 		}
 	}
 	ui.Column(c.Key("cos-wb-customers")).Grow(1).MinHeight(0).FillWidth().
-		Background(cosWBCWarmBG(p)).Children(func() {
-		cosWBCHeadBand(c, p, "客户", cosWBCTitleMeta(display), cosWBCOneLiner(display), cosWBCSuggestions(display))
-		// 工具栏：真实搜索（沿用 cosCustomersSt.input/query 与既有 Enter 行为）。
-		ui.Row(c).FillWidth().Shrink(0).Padding(8, 14, 6, 14).AlignItems(ui.Center).Gap(6).Children(func() {
-			in := ui.TextInput(c.Key(s.key("wbc-q")), &st.input).Grow(1).MinWidth(0).
-				Placeholder("搜客户名称 / 编号，如：二胖家、W0036")
+		Background(p.Background).Children(func() {
+		cosOrcaHeader(c, s, p, "wbc", "客户", meta, "", nil, nil, "", nil, func() {
+			if mgBtn(c.Key(s.key("wbc-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+				a.cosCustomersRefresh(s)
+			}
+		})
+		cosOrcaToolbar(c, p, nil, func() {
+			in := ui.TextInput(c.Key(s.key("wbc-q")), &st.input).Width(220).Height(28).Radius(6).
+				Border(1, p.Input).Background(p.Background).Padding(0, 8).
+				Placeholder("搜客户名称 / 编号")
 			in.OnTextKey(func(k ui.TextKey) bool {
 				if k.Composing() {
 					return false
@@ -329,25 +345,74 @@ func (a *App) cosWorkbenchCustomersView(c *ui.Context, s *cosPanel, p *theme.Pal
 				if kbSFormat(k.Mods, k.Key) != "Enter" {
 					return false
 				}
-				// 用 k.Text() 取当前输入框全文（IME/连续输入下 st.input 可能还差最后一字）。
 				if text := strings.TrimSpace(k.Text()); text != "" {
 					st.input = text
 				}
 				a.cosCustomersSearch(s)
 				return true
 			})
-			if mgBtn(c.Key(s.key("wbc-search")), p, btnOpt{V: btnOutline, Sm: true, Label: "搜索"}).Shrink(0).Clicked() {
+			if mgBtn(c.Key(s.key("wbc-search")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "搜索"}).Shrink(0).Clicked() {
 				a.cosCustomersSearch(s)
 			}
-		})
-		winW, _ := c.Size()
-		showContext := winW >= 1280 // 窄窗口先保客户列表+360 可读；宽屏才并排第三列「关系/对接人」
-		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Padding(0, 14, 10, 14).Gap(10).Children(func() {
-			a.cosWBCListPane(c, s, p, display)
-			a.cosWBCDetailPane(c, s, p, display)
-			if showContext {
-				a.cosWBCContextPane(c, s, p, display)
+			if strings.TrimSpace(display.query) != "" {
+				if mgBtn(c.Key(s.key("wbc-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清除"}).Shrink(0).Clicked() {
+					st.input = ""
+					a.cosCustomersSearch(s)
+				}
 			}
+		})
+		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Children(func() {
+				switch {
+				case display.listErr != "":
+					ui.Column(c).Padding(12, 24, 12, 24).Children(func() {
+						cosErrLine(c, p, display.listErr)
+						if mgBtn(c.Key(s.key("wbc-list-retry")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "重试"}).
+							Shrink(0).AlignSelf(ui.Start).Clicked() {
+							a.cosCustomersLoadList(s)
+						}
+					})
+				case display.list == nil:
+					cosLoadingLine(c, p)
+				case len(display.list.Objects) == 0:
+					ui.Column(c).Padding(16, 24, 16, 24).Children(func() {
+						msg := "当前没有客户/门店数据"
+						if strings.TrimSpace(display.query) != "" {
+							msg = "没有匹配的客户（换个名称/编号再搜）"
+						}
+						cosEmptyLine(c, p, msg)
+					})
+				default:
+					for i := range display.list.Objects {
+						r := display.list.Objects[i]
+						f := r.Fields
+						name := orDash(cosStrField(f, "customer_name"))
+						code := orDash(cosStrField(f, "customer_code"))
+						rowMeta := cosCustNodeLabel(cosStrField(f, "node_type")) + " · " + cosCustTypeLabel(cosStrField(f, "customer_type"))
+						if sr := cosStrField(f, "sales_rep"); sr != "" {
+							rowMeta += " · 销售 " + sr
+						}
+						if rg := cosStrField(f, "region"); rg != "" {
+							rowMeta += " · " + rg
+						}
+						row := cosOrcaRow(c, s.key("wbc-row-"+r.ExternalID), p, false, name, func() {
+							a.cosCustomersSelect(s, r.ExternalID)
+						})
+						row.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
+							ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+									ui.Text(c, name).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+										Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+									ui.Text(c, code).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+								})
+								ui.Text(c, rowMeta).FontSize(textXs).TextColor(p.MutedForeground).
+									Margin(1, 0, 0, 0).MaxLines(1).Ellipsis("…")
+							})
+							ui.Text(c, "›").FontSize(textBody).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+						})
+					}
+				}
+			})
 		})
 	})
 }

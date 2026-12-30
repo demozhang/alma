@@ -111,7 +111,7 @@ func cosWBDSuggestions(s *cosPanel, st *cosIAState, cur string) []cosWBCSug {
 	return out
 }
 
-// cosWorkbenchDocsView 资料新模板（docs）。
+// cosWorkbenchDocsView 资料（Orca RailPage 格式：标题带 + 两段 tabs + 真实内容；不做右侧元信息栏/暖白卡片）。
 func (a *App) cosWorkbenchDocsView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil {
 		return
@@ -119,26 +119,22 @@ func (a *App) cosWorkbenchDocsView(c *ui.Context, s *cosPanel, p *theme.Palette)
 	st := cosIAGetState()
 	cosIASyncTenant(st, s)
 	cur, _ := s.client.tenantInfo()
-	ui.Column(c.Key("cos-wb-docs")).Grow(1).MinHeight(0).FillWidth().
-		Background(cosWBCWarmBG(p)).Children(func() {
-		cosWBCHeadBand(c, p, "资料", cosWBDTitleMeta(s, st, cur), cosWBDOneLiner(s, st, cur),
-			cosWBDSuggestions(s, st, cur))
-		// 真实两 tab（工作区文件 / 规则口径），状态沿用 cosIAGetState().docsTab。
-		cosIATabBar(c, s, p, "wbd", st.docsTab, []cosIATab{
-			{"files", "工作区文件"}, {"rules", "规则口径"},
-		}, func(id string) { st.docsTab = id })
-		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Padding(0, 14, 10, 14).Gap(10).Children(func() {
-			// 主区：直接复用既有真实内容（含其按钮/写口/只读/错误与加载态）。
-			ui.Column(c.Key(s.key("wbd-main-pane"))).Grow(1).MinWidth(0).FillHeight().MinHeight(0).
-				Background(p.Card).Border(1, cosWBCWarmLine(p)).Radius(8).Clip().Children(func() {
+	ui.Column(c.Key("cos-wb-docs")).Grow(1).MinHeight(0).FillWidth().Background(p.Background).Children(func() {
+		cosOrcaHeader(c, s, p, "wbd", "资料", cosWBDTitleMeta(s, st, cur), "", nil,
+			[]cosIATab{{"files", "工作区文件"}, {"rules", "规则口径"}}, st.docsTab,
+			func(id string) { st.docsTab = id }, func() {
+				if mgBtn(c.Key(s.key("wbd-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosRefreshMain(s)
+				}
+			})
+		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c.Key(s.key("wbd-main-pane"))).Grow(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
 				if st.docsTab == "rules" {
 					a.cosIARulesReadOnly(c, s, p)
 					return
 				}
 				a.cosWorkspaceFilesContent(c, s, p)
 			})
-			// 右侧元信息：只展示真实字段（选中文件的元信息 / 展开规则的字段），不编版本/负责人。
-			a.cosWBDContextPane(c, s, p, st, cur)
 		})
 	})
 }

@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -210,6 +211,7 @@ type cosWBOTestEnv struct {
 func cosWBOSetup(t *testing.T, role string, rows []cosOrderRow) *cosWBOTestEnv {
 	t.Helper()
 	oldOC := cosOCSt
+	oldOrca := cosWBOrcaSt
 	oldList := cosOrdersListSt
 	oldOrders := cosordersSt
 	oldUI := cosapprUISt
@@ -219,6 +221,7 @@ func cosWBOSetup(t *testing.T, role string, rows []cosOrderRow) *cosWBOTestEnv {
 	oldUnload := cosUnloadSt
 	oldRuleStates := cosAlertsRuleOrders
 	cosOCSt = nil
+	cosWBOrcaSt = cosWBOrcaState{tenant: cosWBOTestTenant}
 	cosOrdersListSt = nil
 	cosAlertsRuleOrders = map[string]*cosOrderListState{}
 	cosListTextPrev = map[*string]string{}
@@ -232,6 +235,7 @@ func cosWBOSetup(t *testing.T, role string, rows []cosOrderRow) *cosWBOTestEnv {
 	}}
 	t.Cleanup(func() {
 		cosOCSt = oldOC
+		cosWBOrcaSt = oldOrca
 		cosOrdersListSt = oldList
 		cosordersSt = oldOrders
 		cosapprUISt = oldUI
@@ -296,21 +300,21 @@ func TestCosWorkbenchOrdersViewTemplate(t *testing.T) {
 	for _, want := range []string{
 		"订单", "订单中心", "阶段总览",
 		"数据截至 " + cosalertsTime("2026-12-30T02:04:00Z"),
-		"筛选：全部",
-		"本页 2 单", "命中规则 1 单",
-		"建议先看", "最多 3 条 · 当前 1 条", "R5 缺客户名", "看这单",
 		"搜索", "全部状态", "待处理", "已签收",
 		"单号", "客户", "状态", "命中规则 / 异常", "业务日 · 账龄",
 		"2187949303009118-01", "石器时代", "已签收", "R5 缺客户名", "2026-10-19 · 账龄 2 天",
 		"2207431441499136-03", "小焦烧烤", "已拣货",
-		"订单详情", "已选", "当前节点 已签收", "生命周期", "下单", "回读闭单",
-		"这单的任务",
 	} {
 		if !strings.Contains(texts, want) {
-			t.Errorf("订单新模板缺 %q\n%s", want, texts)
+			t.Errorf("订单列表缺 %q\n%s", want, texts)
 		}
 	}
-	// 旧订单页头/旧工程说明不得再出现；标题带「订单」只出现一次（不叠旧大标题）。
+	// Orca RailPage 对齐：列表页不再放「一句话/建议」横幅与右侧详情栏。
+	for _, bad := range []string{"建议先看", "本页 2 单", "订单详情", "已选"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("订单列表不应再出现自造横幅/右详情 %q\n%s", bad, texts)
+		}
+	}
 	for _, bad := range []string{"查单、办单主视图", "原来散在订单监控", "阶段分布 + 今日任务"} {
 		if strings.Contains(texts, bad) {
 			t.Errorf("订单新模板不应出现旧页头内容 %q\n%s", bad, texts)
@@ -320,7 +324,7 @@ func TestCosWorkbenchOrdersViewTemplate(t *testing.T) {
 		t.Errorf("标题带「订单」应只出现一次，got %d\n%s", n, texts)
 	}
 
-	// 点行选中第二单：右侧详情切到该单（真实 lifecycle 来自假 Transport）。
+	// 点行 → 详情页（同区域替换列表，标题带出现返回）。
 	if err := tt.Click("2207431441499136-03"); err != nil {
 		t.Fatalf("click second order row: %v", err)
 	}
@@ -334,44 +338,51 @@ func TestCosWorkbenchOrdersViewTemplate(t *testing.T) {
 	tt.Frame()
 	texts2 := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"订单详情", "已选", "当前节点 已拣货", "【小焦烧烤】餐盒专属链接【WLZT】",
-		"暂无关联的流程任务或规则命中", "查看过程与规则明细（节点 2 个）",
+		"← 订单", "2207431441499136-03", "当前节点 已拣货",
+		"【小焦烧烤】餐盒专属链接【WLZT】", "生命周期", "查看过程与规则明细（节点 2 个）",
 	} {
 		if !strings.Contains(texts2, want) {
-			t.Errorf("选中第二单后详情缺 %q\n%s", want, texts2)
+			t.Errorf("订单详情页缺 %q\n%s", want, texts2)
 		}
 	}
-	if strings.Contains(texts2, "当前节点 已签收") {
-		t.Errorf("选中第二单后不该还显示第一单详情\n%s", texts2)
+	if strings.Contains(texts2, "业务日 · 账龄") {
+		t.Errorf("详情页不应仍显示列表表头\n%s", texts2)
 	}
-
-	// 点建议「看这单」定位回第一单。
-	if err := tt.Click("看这单"); err != nil {
-		t.Fatalf("click 看这单: %v", err)
+	// 返回列表，再点第一单。
+	if err := tt.Click("← 订单"); err != nil {
+		t.Fatalf("click back: %v", err)
 	}
 	tt.Frame()
-	cosWaitFor(t, "建议定位回第一单", func() bool {
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "单号") {
+		t.Fatalf("返回后应回到订单列表")
+	}
+	if err := tt.Click("2187949303009118-01"); err != nil {
+		t.Fatalf("click first order row: %v", err)
+	}
+	tt.Frame()
+	cosWaitFor(t, "第一单详情加载完成", func() bool {
 		st := cosOCSt
 		return st != nil && st.selectedID == "2187949303009118-01" &&
-			!st.lcLoading && !st.tasksLoading && !st.objLoading &&
-			st.lc != nil && st.lc.CurrentNode == "已签收"
+			!st.lcLoading && st.lc != nil && st.lc.CurrentNode == "已签收"
 	})
 	tt.Frame()
 	texts3 := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts3, "当前节点 已签收") || !strings.Contains(texts3, "已选") {
-		t.Errorf("建议定位后应显示第一单详情\n%s", texts3)
+	if !strings.Contains(texts3, "当前节点 已签收") || !strings.Contains(texts3, "← 订单") {
+		t.Errorf("第一单详情应显示已签收\n%s", texts3)
 	}
 }
 
 func TestCosWorkbenchOrdersViewSearchFilterAndEmpty(t *testing.T) {
 	env := cosWBOSetup(t, "owner", cosWBOOrdersFixture())
 	tt := cosWBORender(t, env)
-	// 状态筛选 chips：走真实 fulfillment_status 参数（点「已签收」）。
+	// 状态筛选视图（工具栏下划线 tab）：点最上面的「已签收」（列表行里也有同名状态 pill）。
 	rects := tt.FindAll("已签收")
 	if len(rects) == 0 {
-		t.Fatalf("找不到「已签收」chip")
+		t.Fatalf("找不到「已签收」筛选")
 	}
-	tt.ClickAt(rects[0].X+rects[0].W/2, rects[0].Y+rects[0].H/2)
+	sort.Slice(rects, func(i, j int) bool { return rects[i].Y < rects[j].Y })
+	r := rects[0]
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	cosWaitFor(t, "状态筛选生效（只留已签收）", func() bool {
 		st := cosOCSt
@@ -381,10 +392,7 @@ func TestCosWorkbenchOrdersViewSearchFilterAndEmpty(t *testing.T) {
 	})
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{
-		"筛选：状态 已签收", "找到 1 个订单（共 2）", "本页 1 单",
-		"2187949303009118-01", "石器时代",
-	} {
+	for _, want := range []string{"2187949303009118-01", "石器时代", "已签收"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("状态筛选后缺 %q\n%s", want, texts)
 		}
@@ -415,43 +423,40 @@ func TestCosWorkbenchOrdersViewSearchFilterAndEmpty(t *testing.T) {
 	})
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"共 2 个订单", "2207431441499136-03"} {
+	for _, want := range []string{"2187949303009118-01", "2207431441499136-03"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("清除后缺 %q\n%s", want, texts)
 		}
 	}
 
-	// 搜索输入：真实 q 参数，「小焦」只留第二单。
-	r, ok := tt.Find("搜索")
-	if !ok {
+	// 搜索：真实 q 参数，「小焦」只留第二单；列表页不自动弹详情。
+	st := cosOCSt
+	st.list.q = "小焦"
+	cosListSyncPrev(&st.list.q)
+	tt.Frame()
+	if rs := tt.FindAll("搜索"); len(rs) > 0 {
+		sort.Slice(rs, func(i, j int) bool { return rs[i].Y < rs[j].Y })
+		rr := rs[0]
+		tt.ClickAt(rr.X+rr.W/2, rr.Y+rr.H/2)
+	} else {
 		t.Fatalf("找不到搜索按钮")
 	}
-	tt.ClickAt(r.X-220, r.Y+r.H/2)
 	tt.Frame()
-	tt.Type("小焦")
 	cosWaitFor(t, "搜索返回小焦烧烤", func() bool {
-		st := cosOCSt
-		if st == nil || st.list == nil || st.list.busy {
-			return false
-		}
-		return strings.TrimSpace(st.list.q) == "小焦" && len(st.list.rows) == 1 &&
-			st.list.rows[0].ExternalID == "2207431441499136-03"
-	})
-	tt.Frame()
-	cosWaitFor(t, "搜索后自动选中第二单", func() bool {
-		st := cosOCSt
-		return st != nil && st.selectedID == "2207431441499136-03" &&
-			!st.lcLoading && st.lc != nil && st.lc.CurrentNode == "已拣货"
+		s2 := cosOCSt
+		return s2 != nil && s2.list != nil && !s2.list.busy &&
+			strings.TrimSpace(s2.list.q) == "小焦" && len(s2.list.rows) == 1 &&
+			s2.list.rows[0].ExternalID == "2207431441499136-03"
 	})
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"找到 1 个订单（共 2）", "筛选：搜索 小焦", "2207431441499136-03"} {
+	for _, want := range []string{"2207431441499136-03", "小焦烧烤", "单号"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("搜索后缺 %q\n%s", want, texts)
 		}
 	}
-	if strings.Contains(texts, "2187949303009118-01") {
-		t.Errorf("搜索后不该显示未命中的订单\n%s", texts)
+	if strings.Contains(texts, "2187949303009118-01") || strings.Contains(texts, "← 订单") {
+		t.Errorf("搜索后不该显示未命中订单/自动进详情\n%s", texts)
 	}
 	qs, _, _ := env.rt.snapshot()
 	qFound := false
@@ -464,12 +469,17 @@ func TestCosWorkbenchOrdersViewSearchFilterAndEmpty(t *testing.T) {
 		t.Errorf("搜索应走真实 q 参数，实际：%v", qs)
 	}
 
-	// 空态：搜索不存在 → 不造假行 + 右侧未选提示。
-	st := cosOCSt
+	// 空态：搜索不存在 → 不造假行、不显示旧数据。
+	st = cosOCSt
 	st.list.q = "不存在"
 	cosListSyncPrev(&st.list.q)
-	if err := tt.Click("搜索"); err != nil {
-		t.Fatalf("click 搜索（空结果）: %v", err)
+	tt.Frame()
+	if rs := tt.FindAll("搜索"); len(rs) > 0 {
+		sort.Slice(rs, func(i, j int) bool { return rs[i].Y < rs[j].Y })
+		rr := rs[0]
+		tt.ClickAt(rr.X+rr.W/2, rr.Y+rr.H/2)
+	} else {
+		t.Fatalf("找不到搜索按钮（空结果）")
 	}
 	tt.Frame()
 	cosWaitFor(t, "搜索空结果", func() bool {
@@ -479,10 +489,7 @@ func TestCosWorkbenchOrdersViewSearchFilterAndEmpty(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{
-		"找到 0 个订单（共 2）", "没有找到订单", "换个单号 / 客户 / 商品 / 状态试试",
-		"当前筛选下没有订单。", "从左侧选择一笔订单，查看这单的任务与生命周期。",
-	} {
+	for _, want := range []string{"没有找到订单", "换个单号 / 客户 / 商品 / 状态试试"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("搜索空态缺 %q\n%s", want, texts)
 		}
@@ -504,10 +511,7 @@ func TestCosWorkbenchOrdersViewErrorNoFake(t *testing.T) {
 	st.list.err = "订单进度拉取失败（HTTP 500）"
 	tt := cosWBORender(t, env)
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{
-		"订单读取失败，暂无摘要。", "数据读取失败，暂无建议（不编）。",
-		"订单加载失败", "服务暂时不可用", "重试",
-	} {
+	for _, want := range []string{"订单读取失败：订单进度拉取失败（HTTP 500）", "重试"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("订单错误态缺 %q\n%s", want, texts)
 		}
@@ -545,24 +549,26 @@ func TestCosWorkbenchOrdersViewStageTabStillReachable(t *testing.T) {
 			t.Errorf("阶段总览 tab 缺 %q\n%s", want, texts)
 		}
 	}
-	// 切回订单中心：新模板表格仍在。
+	// 切回订单中心：列表仍在。
 	if err := tt.Click("订单中心"); err != nil {
 		t.Fatalf("click 订单中心: %v", err)
 	}
 	tt.Frame()
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"本页 2 单", "2187949303009118-01", "订单详情"} {
+	for _, want := range []string{"单号", "2187949303009118-01", "2207431441499136-03"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("切回订单中心缺 %q\n%s", want, texts)
 		}
+	}
+	if strings.Contains(texts, "订单详情") {
+		t.Errorf("订单列表不应再带右侧详情栏\n%s", texts)
 	}
 }
 
 func TestCosWorkbenchOrdersViewViewerReadOnly(t *testing.T) {
 	env := cosWBOSetup(t, "viewer", cosWBOOrdersFixture())
 	st := cosOCSt
-	// 即使对象字段齐全，viewer 也不应出现「照这单再下一单」等写入口。
 	st.obj = map[string]any{
 		"customer_name": "石器时代", "goods_name": "热敏打印纸80X80无芯",
 		"quantity": float64(1), "planned_ship_date": "2026-10-20",
@@ -570,14 +576,27 @@ func TestCosWorkbenchOrdersViewViewerReadOnly(t *testing.T) {
 	}
 	tt := cosWBORender(t, env)
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"看这单", "复制", "生命周期", "这单的任务"} {
-		if !strings.Contains(texts, want) {
-			t.Errorf("只读角色仍应能看订单与详情，缺 %q\n%s", want, texts)
+	for _, bad := range []string{"＋ 下单", "＋下单", "卸货确认"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("只读角色列表不该出现写入口 %q\n%s", bad, texts)
 		}
 	}
-	for _, bad := range []string{"＋ 下单", "卸货确认", "照这单再下一单", "确认发送"} {
-		if strings.Contains(texts, bad) {
-			t.Errorf("只读角色不该出现写入口 %q\n%s", bad, texts)
+	if !strings.Contains(texts, "2187949303009118-01") {
+		t.Fatalf("只读角色仍应能看订单列表\n%s", texts)
+	}
+	// 点行进入详情：仍只读，详情真实展示。
+	if err := tt.Click("2187949303009118-01"); err != nil {
+		t.Fatalf("click row: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	texts2 := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts2, "复制") || !strings.Contains(texts2, "生命周期") || !strings.Contains(texts2, "这单的任务") {
+		t.Errorf("只读角色仍应能看订单详情\n%s", texts2)
+	}
+	for _, bad := range []string{"＋ 下单", "＋下单", "卸货确认", "照这单再下一单", "确认发送"} {
+		if strings.Contains(texts2, bad) {
+			t.Errorf("只读角色详情不该出现写入口 %q\n%s", bad, texts2)
 		}
 	}
 }

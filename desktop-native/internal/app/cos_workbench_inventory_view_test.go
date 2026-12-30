@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -397,11 +398,7 @@ func TestCosWorkbenchInventoryViewTemplate(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"库存", "库存余额", "库存流水", "负库存核账",
-		"数据截至 2026-12-30 10:37:43", "筛选：全部", "刷新",
-		"库存余额 5477 行", "负库存 239 行", "阈值触发 103 行", "非负低库存 95",
-		"建议先看", "最多 3 条 · 当前 3 条",
-		"负库存 239 行，先核账（不自动补货）", "看负库存",
-		"阈值触发 103 行", "看阈值触发", "非负低库存 95 行", "看低库存",
+		"数据截至 2026-12-30 10:37:43", "刷新", "已加载 3 / 共 5477 条（快照 2026-12-30 10:37:43）",
 		"全部 5477", "负库存 239", "阈值触发 103", "低库存（非负） 95",
 		"零库存 4927", "有货未设阈值 17", "正常 199",
 		"商品 / SKU", "仓库 · 仓位", "现存量", "预警阈值", "水位", "更新时间",
@@ -409,48 +406,50 @@ func TestCosWorkbenchInventoryViewTemplate(t *testing.T) {
 		"平谷-亚冷仓 · 默认仓位", "-256 件", "4 件", "88 件",
 		"未设阈值", "负库存", "达到预警阈值", "正常",
 		"2026-12-30 10:00:00",
-		"库存详情", "未选", "从左侧选择一行，查看该对象详情、证据与来源。",
 	} {
 		if !strings.Contains(texts, want) {
-			t.Errorf("库存新模板缺 %q\n%s", want, texts)
+			t.Errorf("库存列表缺 %q\n%s", want, texts)
 		}
 	}
-	// 旧库存页头（cosIAPageHead 标题 + 旧工程口吻副标题）不得再出现。
-	for _, bad := range []string{
-		"平谷-亚冷仓 · 库存余额与流水（只读",
-		"只读；不改库存、不改阈值、不自动补货；不同单位不合计数量",
-		"平谷-亚冷仓 · 负库存核账（只读",
-	} {
+	// Orca 对齐：列表页不再有「一句话/建议」横幅、右详情栏、旧页头。
+	for _, bad := range []string{"建议先看", "库存详情", "未选", "从左侧选择一行", "平谷-亚冷仓 · 库存余额与流水（只读"} {
 		if strings.Contains(texts, bad) {
-			t.Errorf("库存新模板不应出现旧页头 %q\n%s", bad, texts)
+			t.Errorf("库存列表不应出现 %q\n%s", bad, texts)
 		}
 	}
 	if n := cosWBICountExact(tt.Texts(), "库存"); n != 1 {
 		t.Errorf("标题带「库存」应只出现一次，got %d\n%s", n, texts)
 	}
 
-	// 点行 A：右侧显示真实余额详情（来源/缺字段如实说明，不补 0）。
+	// 点行 A → 详情页（同区域带返回）：真实余额详情，缺字段如实说明，不补 0。
 	if err := tt.Click("货品 A"); err != nil {
 		t.Fatalf("click row A: %v", err)
 	}
 	tt.Frame()
 	textsA := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"库存详情", "已选", "余额 #A-1", "现存量", "预警阈值", "仓库/仓位",
+		"← 库存", "余额 #A-1", "现存量", "预警阈值", "仓库/仓位",
 		"来源与口径", "来源：盛包 waylink 库存余额",
 		"已预占 / 可用 / 在途：当前接口未提供（不补 0）。",
 	} {
 		if !strings.Contains(textsA, want) {
-			t.Errorf("选中余额 A 后详情缺 %q\n%s", want, textsA)
+			t.Errorf("余额 A 详情缺 %q\n%s", want, textsA)
 		}
 	}
-	// 点行 B：详情切换，旧详情不残留。
+	if strings.Contains(textsA, "商品 / SKU") {
+		t.Errorf("详情页不应仍显示列表表头\n%s", textsA)
+	}
+	// 返回列表，再点 B：旧详情不残留。
+	if err := tt.Click("← 库存"); err != nil {
+		t.Fatalf("click back: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("货品 B"); err != nil {
 		t.Fatalf("click row B: %v", err)
 	}
 	tt.Frame()
 	textsB := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(textsB, "余额 #B-1") || !strings.Contains(textsB, "已选") {
+	if !strings.Contains(textsB, "余额 #B-1") || !strings.Contains(textsB, "← 库存") {
 		t.Errorf("选择行 B 后应显示其详情\n%s", textsB)
 	}
 	if strings.Contains(textsB, "余额 #A-1") {
@@ -463,9 +462,9 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 	cosWBISeedBalance()
 	tt := cosWBIRender(t, env)
 
-	// risk chip：真实 loader 参数，点击帧中途清空 st.data 不崩（快照防护）。
+	// 风险视图（工具栏下划线 tab）：真实 loader 参数，点击帧中途清空 st.data 不崩（快照防护）。
 	if err := tt.Click("负库存 239"); err != nil {
-		t.Fatalf("click 负库存 chip: %v", err)
+		t.Fatalf("click 负库存 tab: %v", err)
 	}
 	for i := 0; i < 3; i++ {
 		tt.Frame()
@@ -477,7 +476,7 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 	})
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"筛选：负库存", "货品 A · SKU-A", "负库存", "已加载 1 / 共 1 条"} {
+	for _, want := range []string{"货品 A · SKU-A", "负库存", "已加载 1 / 共 1 条"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("负库存筛选后缺 %q\n%s", want, texts)
 		}
@@ -491,9 +490,9 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 		t.Errorf("负库存筛选应恰好请求一次 balance/negative：%#v", calls)
 	}
 
-	// 建议「看阈值触发」→ 真实 risk=threshold_breach。
-	if err := tt.Click("看阈值触发"); err != nil {
-		t.Fatalf("click 看阈值触发: %v", err)
+	// 阈值触发视图 → 真实 risk=threshold_breach。
+	if err := tt.Click("阈值触发 103"); err != nil {
+		t.Fatalf("click 阈值触发 tab: %v", err)
 	}
 	tt.Frame()
 	cosWaitFor(t, "阈值触发筛选收敛", func() bool {
@@ -503,7 +502,7 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 	})
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"筛选：阈值触发", "货品 A · SKU-A", "货品 B · SKU-B"} {
+	for _, want := range []string{"货品 A · SKU-A", "货品 B · SKU-B"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("阈值触发筛选后缺 %q\n%s", want, texts)
 		}
@@ -515,7 +514,7 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 		t.Errorf("阈值触发筛选应请求一次：%#v", calls)
 	}
 
-	// 切到库存流水 tab：真实 movement loader + 类型筛选 + 流水详情。
+	// 切到库存流水 tab：真实 movement loader + 类型视图 + 流水详情。
 	if err := tt.Click("库存流水"); err != nil {
 		t.Fatalf("click 库存流水 tab: %v", err)
 	}
@@ -527,8 +526,7 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"库存流水 2965 条", "入库 64", "其他出库 17", "拣货出库 2493", "库存调整 291",
-		"缺来源单号 81 条", "筛选：全部",
+		"入库 64", "其他出库 17", "拣货出库 2493", "库存调整 291",
 		"时间", "类型", "商品 / SKU", "数量变动", "变动前 → 后", "来源单号", "操作人 / 仓",
 		"货品 A · SKU-A", "入库", "+64 件", "0 → 64 件", "缺来源单号",
 		"货品 B · SKU-B", "拣货出库", "-2 件", "64 → 62 件", "来源单号 PICK-001",
@@ -545,16 +543,20 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"流水 #M-IN", "入库 +64 件", "来源",
+		"← 库存", "流水 #M-IN", "入库 +64 件", "来源",
 		"缺来源单号（不能自动追溯上游单据；备注仅供参考）", "备注", "期初导入",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("流水详情缺 %q\n%s", want, texts)
 		}
 	}
-	// 类型筛选 chip「入库 64」：真实 movement_type=INBOUND。
+	// 返回列表，类型视图「入库 64」→ 真实 movement_type=INBOUND。
+	if err := tt.Click("← 库存"); err != nil {
+		t.Fatalf("click back from movement detail: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("入库 64"); err != nil {
-		t.Fatalf("click 入库 chip: %v", err)
+		t.Fatalf("click 入库 tab: %v", err)
 	}
 	tt.Frame()
 	cosWaitFor(t, "入库筛选收敛", func() bool {
@@ -564,8 +566,7 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 	})
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "筛选：入库") ||
-		!strings.Contains(texts, "货品 A · SKU-A") || strings.Contains(texts, "货品 B · SKU-B") {
+	if !strings.Contains(texts, "货品 A · SKU-A") || strings.Contains(texts, "货品 B · SKU-B") {
 		t.Errorf("入库筛选结果不对\n%s", texts)
 	}
 	if calls := env.rt.snapshot(); calls["movement||INBOUND"] != 1 {
@@ -585,8 +586,6 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"负库存 239 行", "缺期初/缺入库 228", "期初有记录仍为负 6",
-		"建议先看", "看 缺期初/缺入库",
 		"全部 239", "缺期初/缺入库 228", "期初有记录仍为负 6",
 		"分类", "数量", "预警阈值", "仓库 · 仓位", "更新时间",
 		"货品 A · SKU-A", "货品 B · SKU-B", "缺期初/缺入库", "期初有记录仍为负",
@@ -596,14 +595,14 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 			t.Errorf("负库存核账视图缺 %q\n%s", want, texts)
 		}
 	}
-	// 点核账行 B：证据/来源真实展示。
+	// 点核账行 B → 详情页：证据/来源真实展示。
 	if err := tt.Click("货品 B"); err != nil {
 		t.Fatalf("click rec row B: %v", err)
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"核账建议", "流水 2 笔：入库 1 · 其他出库 0 · 调整 0 · 拣货 1",
+		"← 库存", "核账建议", "流水 2 笔：入库 1 · 其他出库 0 · 调整 0 · 拣货 1",
 		"其中缺来源单号 1 笔", "流水证据（A 库存流水）",
 		"首条流水：", "最后流水：", "来源与同步水位", "A 库存流水", "快照 2026-12-30 10:37:43",
 	} {
@@ -611,7 +610,11 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 			t.Errorf("核账详情缺 %q\n%s", want, texts)
 		}
 	}
-	// 点核账行 A（无流水）：如实说明无证据。
+	// 返回列表，点核账行 A（无流水）：如实说明无证据。
+	if err := tt.Click("← 库存"); err != nil {
+		t.Fatalf("click back from rec detail: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("货品 A"); err != nil {
 		t.Fatalf("click rec row A: %v", err)
 	}
@@ -620,12 +623,20 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 	if !strings.Contains(texts, "无库存流水记录：没有可核对的入库/出库证据，需仓管核查是否漏同步或补录。") {
 		t.Errorf("无流水核账行应如实显示无证据\n%s", texts)
 	}
-
-	// 核账真实搜索 q：设置输入后点「搜索」→ 服务端 q 过滤。
+	// 返回列表，核账真实搜索 q：设置输入后点「搜索」→ 服务端 q 过滤。
+	if err := tt.Click("← 库存"); err != nil {
+		t.Fatalf("click back from rec A detail: %v", err)
+	}
+	tt.Frame()
 	st := cosInventoryGet()
 	st.recQInput = "货品 B"
-	if err := tt.Click("搜索"); err != nil {
-		t.Fatalf("click 核账搜索: %v", err)
+	tt.Frame()
+	if rs := tt.FindAll("搜索"); len(rs) > 0 {
+		sort.Slice(rs, func(i, j int) bool { return rs[i].Y < rs[j].Y })
+		rr := rs[0]
+		tt.ClickAt(rr.X+rr.W/2, rr.Y+rr.H/2)
+	} else {
+		t.Fatalf("找不到搜索按钮")
 	}
 	tt.Frame()
 	cosWaitFor(t, "核账搜索收敛", func() bool {
@@ -635,7 +646,7 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 	})
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"筛选：全部 · 搜索 货品 B", "搜索：货品 B", "货品 B · SKU-B"} {
+	for _, want := range []string{"搜索：货品 B", "货品 B · SKU-B"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("核账搜索后缺 %q\n%s", want, texts)
 		}
@@ -646,9 +657,9 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 	if calls := env.rt.snapshot(); calls["reconcile||货品 B"] != 1 {
 		t.Errorf("核账搜索应请求一次 reconcile/q：%#v", calls)
 	}
-	// 清除搜索 → 恢复全部 2 行；分类 chip 走真实 category 过滤。
-	if err := tt.Click("清除搜索"); err != nil {
-		t.Fatalf("click 清除搜索: %v", err)
+	// 清除搜索 → 恢复全部 2 行；分类视图走真实 category 过滤。
+	if err := tt.Click("清除"); err != nil {
+		t.Fatalf("click 清除: %v", err)
 	}
 	tt.Frame()
 	cosWaitFor(t, "清除核账搜索收敛", func() bool {
@@ -657,7 +668,7 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 	})
 	tt.Frame()
 	if err := tt.Click("缺期初/缺入库 228"); err != nil {
-		t.Fatalf("click rec category chip: %v", err)
+		t.Fatalf("click rec category tab: %v", err)
 	}
 	tt.Frame()
 	cosWaitFor(t, "核账分类筛选收敛", func() bool {
@@ -667,8 +678,7 @@ func TestCosWorkbenchInventoryViewFiltersAndViews(t *testing.T) {
 	})
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "筛选：缺期初/缺入库") ||
-		!strings.Contains(texts, "货品 A · SKU-A") || strings.Contains(texts, "货品 B · SKU-B") {
+	if !strings.Contains(texts, "货品 A · SKU-A") || strings.Contains(texts, "货品 B · SKU-B") {
 		t.Errorf("核账分类筛选结果不对\n%s", texts)
 	}
 	if calls := env.rt.snapshot(); calls["reconcile|missing_opening|"] != 1 {
@@ -686,8 +696,7 @@ func TestCosWorkbenchInventoryViewErrorAndEmptyNoFake(t *testing.T) {
 	tt := cosWBIRender(t, env)
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"库存读取失败，暂无摘要。", "数据读取失败，暂无建议（不编）。",
-		"重试", "服务暂时不可用",
+		"服务暂时不可用", "重试",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("库存错误态缺 %q\n%s", want, texts)
@@ -701,27 +710,21 @@ func TestCosWorkbenchInventoryViewErrorAndEmptyNoFake(t *testing.T) {
 		}
 	}
 
-	// 2) 缺汇总 + 空行：如实「暂无…」，不补 0 / 不画假计数。
+	// 2) 缺汇总 + 空行：如实空态，不补 0 / 不画假计数。
 	cosInventorySt = &cosInventoryState{
 		tenant: cosWBITestTenant, view: "balance",
 		data: &cosInvResp{View: "balance", Rows: nil, Total: 0},
 	}
-	tt2 := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(1500).Height(1100).Children(func() {
-			env.app.cosWorkbenchInventoryView(c, env.s, themeLightForTest())
-		})
-	}, 1520, 1120)
-	tt2.Frame()
+	tt2 := cosWBIRender(t, env)
 	texts = strings.Join(tt2.Texts(), "\n")
 	for _, want := range []string{
-		"暂无库存余额汇总。", "当前没有负库存或阈值触发可给建议（不编）。",
-		"当前筛选下没有数据", "建议先看", "最多 3 条 · 当前 0 条",
+		"当前筛选下没有数据", "已加载 0 / 共 0 条",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("缺汇总空态缺 %q\n%s", want, texts)
 		}
 	}
-	for _, bad := range []string{"全部 0", "负库存 0", "0 行", "当前没有命中规则"} {
+	for _, bad := range []string{"全部 0", "负库存 0", "0 行", "货品 A", "当前没有命中规则"} {
 		if strings.Contains(texts, bad) {
 			t.Errorf("缺汇总空态不应出现 %q\n%s", bad, texts)
 		}
