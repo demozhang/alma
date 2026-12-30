@@ -768,7 +768,7 @@ func TestCosRoleHomeDetailRender(t *testing.T) {
 	st.teamTab = "session"
 	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
 	for _, want := range []string{
-		"任务详情", "单号 SO-101",
+		"任务详情", "← 返回三栏", "单号 SO-101",
 		"下一步：你确认并推进（确认剩余发出时间）",
 		"确认并推进", "去流程看板",
 		"原因、规则口径与催办记录",
@@ -777,6 +777,12 @@ func TestCosRoleHomeDetailRender(t *testing.T) {
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("详情渲染缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+	// 2026-12-30 创始人：看详情直接进详情，不再同时显示被挤窄的三栏。
+	for _, bad := range []string{"待你处理·拍板（", "Agent 跟进中（", "已回读闭单（"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("详情渲染不应再显示三栏 %q\n--- texts ---\n%s", bad, texts)
 		}
 	}
 }

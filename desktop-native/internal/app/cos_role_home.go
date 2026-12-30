@@ -1007,10 +1007,9 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			if st.selected != "" {
-				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(10).Padding(12).Children(func() {
-					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(10).Children(board)
-					})
+				// 2026-12-30 创始人：任意一栏点「看详情」直接进任务详情，
+				// 不再同时渲染被挤窄的三栏（看完点「返回三栏」再回列表）。
+				ui.Row(c).FillWidth().Justify(ui.Center).Padding(12).Children(func() {
 					a.cosRoleHomeDetail(c, s, p, st, mine, view, alertRows, r5, now)
 				})
 				return
@@ -1538,11 +1537,11 @@ func (a *App) cosRoleHomeTaskClosedRow(c *ui.Context, s *cosPanel, p *theme.Pale
 // cosRoleHomeDetail 右侧详情面板：flow:<id> / ap:<id> / r5。
 func (a *App) cosRoleHomeDetail(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosRoleHomeState,
 	mine []cosApproval, view cosRoleHomeFlowView, alertRows []cosAlertRule, r5 *cosAlertRule, now time.Time) {
-	ui.Column(c.Key("cos-role-home-detail")).Width(380).Shrink(0).Background(p.Card).Radius(radiusMd).
-		Border(1, p.Border.Alpha(0.85)).Padding(12).Children(func() {
+	ui.Column(c.Key("cos-role-home-detail")).Grow(1).MaxWidth(920).MinWidth(0).Background(p.Card).Radius(radiusMd).
+		Border(1, p.Border.Alpha(0.85)).Padding(16).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "任务详情").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-			ui.Button(c.Key(s.key("rh-detail-close")), "关闭").Shrink(0).OnClick(func() { st.selected = "" })
+			ui.Button(c.Key(s.key("rh-detail-close")), "← 返回三栏").Shrink(0).OnClick(func() { st.selected = "" })
+			ui.Text(c, "任务详情").FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 		})
 		switch {
 		case strings.HasPrefix(st.selected, "ap:"):
