@@ -205,7 +205,7 @@ func TestCosInventoryReconcileRender(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"负库存核账", "只认 A 库存流水", "不改库存、不补期初/入库、不派单",
+		"负库存核账", "只认 A 库存流水", "不改库存、不补期初/入库；Agent 自动建单研判、不改源端",
 		"库存余额", "库存流水",
 		"239 行", "阈值负库存 8 行", "3 个单位", "件 -2989 · 包 -2 · 箱 -1",
 		"有入库仍为负", "期初导入即为负", "期初有记录仍为负", "缺期初/缺入库",

@@ -647,7 +647,7 @@ func (a *App) cosInventoryContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	ui.Column(c.Key("cos-inventory")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		sub := "平谷-亚冷仓 · 库存余额与流水（只读；不改库存、不改阈值、不自动补货；不同单位不合计数量）"
 		if st.view == "reconcile" {
-			sub = "平谷-亚冷仓 · 负库存核账（只读；只认 A 库存流水；不改库存、不补期初/入库、不派单）"
+			sub = "平谷-亚冷仓 · 负库存核账（只读；只认 A 库存流水；不改库存、不补期初/入库；Agent 自动建单研判、不改源端）"
 		}
 		cosIAPageHead(c, p, "库存", sub)
 		cosIATabBar(c, s, p, "inv-view", st.view, []cosIATab{
@@ -869,6 +869,129 @@ func cosInvRecSameMovement(a, b *cosInvRecMovementEvidence) bool {
 	return strings.TrimSpace(a.ExternalID) != "" && a.ExternalID == b.ExternalID
 }
 
+func cosInvAgentKindTotal(sm cosAgentImproveTaskSummary, code string) int {
+	for _, k := range sm.ByKind {
+		if k.Code == code {
+			return k.Count
+		}
+	}
+	return 0
+}
+
+// cosInventoryAgentStrip 把 Agent 自动处理接进负库存核账页：展示真实巡检/AI 进度，
+// 并让 owner/运营从问题页直接触发「巡检 + AI 研判」或跳去看逐条研判；只读账号只看进度与结果。
+// 红线不变：Agent 只自动建单/研判/调本地优先级/回读闭单，不改库存/期初/来源单号。
+func (a *App) cosInventoryAgentStrip(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	a.cosAgentImproveEnsure(s)
+	ag := cosAgentImproveGet()
+	canOperate := s != nil && s.client != nil && s.client.cosCanOperate()
+	ui.Column(c).FillWidth().Shrink(0).Margin(4, 12, 2, 12).Padding(8, 10).Radius(radiusSm).
+		Border(1, p.Border).Background(p.Muted.Alpha(0.25)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, "Agent 自动处理").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+			ui.Text(c, "库存核账 + 源单补录").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		})
+		switch {
+		case ag.data != nil:
+			sm := ag.data.Summary
+			invN := cosInvAgentKindTotal(sm.Tasks, "inventory_reconcile")
+			srcN := cosInvAgentKindTotal(sm.Tasks, "source_doc_missing")
+			ui.Text(c, fmt.Sprintf("工作项 %d（待处理 %d · 已关闭 %d）· 库存核账 %d · 源单补录 %d",
+				sm.Tasks.Total, sm.Tasks.Open, sm.Tasks.Closed, invN, srcN)).
+				FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(2, 0, 0, 0)
+			ai := sm.AI
+			line := ""
+			if ai.Available {
+				line = fmt.Sprintf("AI 已研判 %d / %d", ai.Analyzed, ai.Open)
+				if ai.Pending > 0 {
+					line += fmt.Sprintf(" · 待研判 %d", ai.Pending)
+				} else if ai.Open > 0 {
+					line += " · 已全覆盖"
+				}
+				if ai.CandidateFound > 0 {
+					line += fmt.Sprintf(" · 候选来源单号 %d 条待人工确认", ai.CandidateFound)
+				}
+				if h := ai.ByConfidence["high"]; h > 0 {
+					line += fmt.Sprintf(" · 高置信 %d", h)
+				}
+			} else {
+				line = "AI 暂不可用，巡检建单与回读闭单照常"
+				if msg := strings.TrimSpace(ai.Message); msg != "" {
+					line += "（" + msg + "）"
+				}
+			}
+			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(1, 0, 0, 0)
+			if lr := sm.LastRun; lr != nil {
+				ui.Text(c, fmt.Sprintf("上次巡检 %s：新增 %d · 更新 %d · 自动闭单 %d",
+					lr.AtLabel, lr.Opened, lr.Updated, lr.Closed)).
+					FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(1, 0, 0, 0)
+			}
+		case strings.TrimSpace(ag.err) != "":
+			ui.Text(c, "Agent 处理进度暂不可用，可先查看已有研判结果。").
+				FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(2, 0, 0, 0)
+		default:
+			ui.Text(c, "正在读取 Agent 处理进度…").FontSize(textXs).
+				TextColor(p.MutedForeground).Wrap().Margin(2, 0, 0, 0)
+		}
+		ui.Text(c, "自动查证据、建工作项、调优先级、回读闭单；改库存、补期初/入库、回写来源单号仍需人工确认并在 WayLink 源端处理。").
+			FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(2, 0, 0, 0)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Margin(6, 0, 0, 0).Children(func() {
+			if canOperate {
+				if ag.data != nil {
+					if ag.data.Summary.AI.Available && ag.data.Summary.AI.Pending > 0 {
+						lbl := fmt.Sprintf("补齐 AI 研判（待 %d）", ag.data.Summary.AI.Pending)
+						if ag.analyzing {
+							lbl = fmt.Sprintf("AI 研判中 %d/%d", ag.aiCovered, ag.aiOpen)
+						}
+						if mgBtn(c.Key(s.key("inv-agent-ai")), p, btnOpt{
+							V: btnOutlineSm, Sm: true, Label: lbl, Disabled: ag.analyzing || ag.running,
+						}).Shrink(0).Clicked() {
+							a.cosAgentImproveAnalyzeAll(s)
+						}
+					}
+				}
+				lbl := "让 Agent 处理"
+				if ag.running {
+					lbl = "Agent 处理中…"
+				}
+				if mgBtn(c.Key(s.key("inv-agent-run")), p, btnOpt{
+					V: btnPrimary, Sm: true, Label: lbl, Disabled: ag.running || ag.analyzing,
+				}).Shrink(0).Tooltip("立即重读库存快照与流水：建/更新工作项，并对首批待处理项做 AI 证据研判").Clicked() {
+					a.cosAgentImproveRunNow(s)
+				}
+			}
+			if mgBtn(c.Key(s.key("inv-agent-open")), p, btnOpt{
+				V: btnGhost, Sm: true, Label: "查看库存核账研判",
+			}).Shrink(0).Tooltip("打开「全部任务 → Agent 改进」，只看库存核账工作项").Clicked() {
+				a.cosInventoryOpenAgent(s)
+			}
+		})
+		if canOperate {
+			if msg := strings.TrimSpace(ag.runErr); msg != "" {
+				ui.Text(c, "Agent 处理失败："+msg).FontSize(textXs).TextColor(p.Destructive).Wrap().Margin(3, 0, 0, 0)
+			}
+			if msg := strings.TrimSpace(ag.analyzeErr); msg != "" {
+				ui.Text(c, "AI 研判失败："+msg).FontSize(textXs).TextColor(p.Destructive).Wrap().Margin(3, 0, 0, 0)
+			}
+		}
+	})
+}
+
+// cosInventoryOpenAgent 从库存页直达「全部任务 → Agent 改进」的库存核账待处理视图。
+func (a *App) cosInventoryOpenAgent(s *cosPanel) {
+	a.cosEnterSection(s, cosSecBoard)
+	ia := cosIAGetState()
+	cosIASyncTenant(ia, s)
+	ia.tasksTab = "agent"
+	st := cosAgentImproveGet()
+	if st.kind != "inventory_reconcile" || st.status != "open" {
+		st.kind, st.status = "inventory_reconcile", "open"
+		st.openID = ""
+		st.tenant, st.data, st.rows, st.err, st.moreErr = "", nil, nil, "", ""
+		a.cosAgentImproveLoad(s, true)
+	}
+}
+
 func (a *App) cosInventoryReconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosInventoryGet()
 	if st.err != "" && st.recData == nil {
@@ -882,6 +1005,7 @@ func (a *App) cosInventoryReconcileContent(c *ui.Context, s *cosPanel, p *theme.
 		cosLoadingLine(c, p)
 		return
 	}
+	a.cosInventoryAgentStrip(c, s, p)
 	rec := st.recData
 	sum := rec.Summary
 	cats := sum.Categories
