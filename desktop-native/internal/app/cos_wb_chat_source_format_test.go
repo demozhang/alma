@@ -176,3 +176,51 @@ func TestCosWBToolTargetSummary(t *testing.T) {
 		}
 	}
 }
+
+// 右栏待办行：把后端长模板压成「单号/对象」+「规则名 · 客户」，与 Orca ActivityInboxRow 同层级。
+func TestCosWIRowDisplay(t *testing.T) {
+	cases := []struct {
+		name          string
+		it            cosWorkInboxItem
+		wantPrimary   string
+		wantSecondary string
+	}{
+		{
+			"委托长模板",
+			cosWorkInboxItem{
+				Kind: "delegation", RuleID: "R3", Customer: "三十六味", ObjectID: "8116",
+				Title: "核查 2222778807334045-01 的 R3「自仓在途积压（未拣配超期）」，给出处理建议",
+			},
+			"2222778807334045-01",
+			"R3 自仓在途积压（未拣配超期） · 三十六味",
+		},
+		{
+			"流程步骤",
+			cosWorkInboxItem{
+				Kind: "flow", RuleID: "R10", Customer: "石器时代", ObjectID: "10720",
+				Title: "第2件待确认：SO-10001",
+			},
+			"SO-10001",
+			"第2件待确认 · R10 · 石器时代",
+		},
+		{
+			"确认卡保留标题",
+			cosWorkInboxItem{
+				Kind: "card", RuleID: "R10", Customer: "石器时代", ObjectID: "10720",
+				Title: "10720 申请改期到 12-31",
+			},
+			"10720 申请改期到 12-31",
+			"R10 · 石器时代",
+		},
+		{"空数据兜底", cosWorkInboxItem{ID: "delegation:X"}, "delegation:X", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotPrimary, gotSecondary := cosWIRowDisplay(tc.it)
+			if gotPrimary != tc.wantPrimary || gotSecondary != tc.wantSecondary {
+				t.Fatalf("display = %q / %q，want %q / %q",
+					gotPrimary, gotSecondary, tc.wantPrimary, tc.wantSecondary)
+			}
+		})
+	}
+}

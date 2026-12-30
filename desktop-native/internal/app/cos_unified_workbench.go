@@ -1341,23 +1341,21 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
 		a.cosWBRightHeader(c, s, p, wb)
 		ui.Row(c).FillWidth().Padding(4, 6, 2, 6).AlignItems(ui.Baseline).Gap(6).Children(func() {
-			ui.Text(c, fmt.Sprintf("%d", todo)).FontSize(22).FontWeight(600).TextColor(p.Foreground)
-			ui.Text(c, "件需要你处理").FontSize(textXs).TextColor(p.MutedForeground)
+			ui.Text(c, fmt.Sprintf("%d", todo)).FontSize(18).FontWeight(600).TextColor(p.Foreground)
+			ui.Text(c, "件需要你处理").FontSize(cosTextMeta).TextColor(p.MutedForeground)
 		})
 		ui.Text(c, fmt.Sprintf("等待中 %d · 今日完成 %d · 数据截至 %s", waiting, done, orDash(d.AsOfLabel))).
-			FontSize(textXs).TextColor(p.MutedForeground).Padding(0, 6, 5, 6)
+			FontSize(cosTextMeta).TextColor(p.MutedForeground).Padding(0, 6, 6, 6)
 		// 当前事项独立上下文放在列表上方，避免展开长列表后被埋到底部。
 		if hasSel {
-			ui.Box(c).Height(1).FillWidth().Background(p.Border.Alpha(0.6)).Margin(8, 0, 3, 0)
 			a.cosWorkbenchDetail(c, s, p, wi, wb, d, sel)
-			ui.Box(c).Height(1).FillWidth().Background(p.Border.Alpha(0.6)).Margin(7, 0, 4, 0)
 		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(0, 2, 8, 2).Children(func() {
 				ui.Row(c).FillWidth().Padding(4, 6, 3, 6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "需要你处理").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
+					ui.Text(c, "需要你处理").FontSize(cosTextMeta).FontWeight(600).TextColor(p.Foreground)
 					shownN := len(cards) + min(len(others), cosWBListLimit)
-					ui.Text(c, fmt.Sprintf("%d / %d 已显示", shownN, todo)).FontSize(textXs).
+					ui.Text(c, fmt.Sprintf("%d / %d 已显示", shownN, todo)).FontSize(cosTextMeta).
 						TextColor(p.MutedForeground).Margin(0, 0, 0, 0).Grow(1).TextAlign(ui.End)
 				})
 				if len(todos) == 0 {
@@ -1384,12 +1382,12 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 				}
 				if todo > len(todos) {
 					ui.Text(c, fmt.Sprintf("已加载 %d / 共 %d；其余未加载（避免一次铺满）", len(todos), todo)).
-						FontSize(textXs).TextColor(p.MutedForeground).Padding(0, 6, 0, 4).Wrap()
+						FontSize(cosTextMeta).TextColor(p.MutedForeground).Padding(0, 6, 0, 4).Wrap()
 				}
 				// 等待中：默认折叠
 				ui.Row(c).FillWidth().Padding(7, 6, 2, 6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "等待中").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
-					ui.Text(c, fmt.Sprintf("%d", len(waits))).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					ui.Text(c, "等待中").FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1)
+					ui.Text(c, fmt.Sprintf("%d", len(waits))).FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 					if len(waits) > 0 {
 						if mgBtn(c.Key(s.key("wb-wait-fold")), p, btnOpt{V: btnGhost, Sm: true, Label: map[bool]string{true: "收起", false: "展开"}[wb.showWaiting]}).Shrink(0).Clicked() {
 							wb.showWaiting = !wb.showWaiting
@@ -1402,8 +1400,8 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 					}
 				}
 				ui.Row(c).FillWidth().Padding(7, 6, 2, 6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "今日完成").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
-					ui.Text(c, fmt.Sprintf("%d", done)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					ui.Text(c, "今日完成").FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1)
+					ui.Text(c, fmt.Sprintf("%d", done)).FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 				})
 			})
 		})
@@ -1411,32 +1409,113 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 	})
 }
 
+// cosWIRowDisplay 右栏待办行的两行文案（Orca ActivityInboxRow：who/what + 小上下文）。
+// 后端委托标题是「核查 <单号> 的 R10「部分发货未发齐」，给出处理建议」这类长模板，
+// 142 条铺在 342px 栏里全是同一句话；行里只留「单号/对象」+「规则名 · 客户」，
+// 完整标题留在上方「当前事项」和点击后的明细里，不删数据、不改动作。
+func cosWIRowDisplay(it cosWorkInboxItem) (primary, secondary string) {
+	title := strings.TrimSpace(it.Title)
+	ruleLabel := ""
+	if i := strings.Index(title, "「"); i >= 0 {
+		rest := title[i+len("「"):]
+		if j := strings.Index(rest, "」"); j >= 0 {
+			ruleLabel = strings.TrimSpace(rest[:j])
+		}
+	}
+	if ruleLabel == "" {
+		ruleLabel = strings.TrimSpace(it.RuleID)
+	} else if rid := strings.TrimSpace(it.RuleID); rid != "" && !strings.Contains(ruleLabel, rid) {
+		ruleLabel = rid + " " + ruleLabel
+	}
+	first := func(vals ...string) string {
+		for _, v := range vals {
+			if s := strings.TrimSpace(v); s != "" {
+				return s
+			}
+		}
+		return ""
+	}
+	customer, obj := strings.TrimSpace(it.Customer), strings.TrimSpace(it.ObjectID)
+	action := ""
+	switch it.Kind {
+	case "flow":
+		// 流程步标题「步骤：单号」→ 主行单号，次行步骤名 + 规则。
+		if a := strings.SplitN(title, "：", 2); len(a) == 2 {
+			action, primary = strings.TrimSpace(a[0]), strings.TrimSpace(a[1])
+		} else if a := strings.SplitN(title, ":", 2); len(a) == 2 {
+			action, primary = strings.TrimSpace(a[0]), strings.TrimSpace(a[1])
+		}
+		if primary == "" {
+			primary = first(it.OrderNo, it.Subject, obj, customer, title)
+		}
+	case "delegation":
+		// 委托标题「核查 <单号> 的 Rxx「规则名」，给出处理建议」→ 主行单号。
+		if i := strings.Index(title, " 的 "); i > 0 {
+			left := strings.TrimSpace(title[:i])
+			for _, v := range []string{"请核查", "核查", "请核对", "核对", "请处理", "处理", "请跟进", "跟进"} {
+				if strings.HasPrefix(left, v) {
+					left = strings.TrimSpace(strings.TrimPrefix(left, v))
+					break
+				}
+			}
+			primary = left
+		}
+		if primary == "" {
+			primary = first(it.OrderNo, it.Subject, customer, obj, title)
+		}
+	default:
+		primary = title
+		if primary == "" {
+			primary = first(it.OrderNo, it.Subject, customer, obj, it.ID)
+		}
+	}
+	if primary == "" {
+		primary = first(title, it.ID)
+	}
+	parts := make([]string, 0, 3)
+	if action != "" && !strings.Contains(primary, action) {
+		parts = append(parts, action)
+	}
+	if ruleLabel != "" && !strings.Contains(primary, ruleLabel) {
+		parts = append(parts, ruleLabel)
+	}
+	if customer != "" && !strings.Contains(primary, customer) {
+		parts = append(parts, customer)
+	}
+	// 规则码存在时不再把对象号塞进第二行；没有规则码时用对象号补足上下文。
+	if obj != "" && obj != customer && !strings.Contains(primary, obj) && strings.TrimSpace(it.RuleID) == "" {
+		parts = append(parts, "对象 "+obj)
+	}
+	secondary = strings.Join(parts, " · ")
+	if secondary == "" {
+		if s := strings.TrimSpace(it.Summary); s != "" {
+			secondary = cosChatStreamClip(s, 48)
+		}
+	}
+	return primary, secondary
+}
+
 func (a *App) cosWorkbenchRightRow(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, it cosWorkInboxItem, selected bool) {
-	b := ui.ButtonBase(c.Key(s.key("wb-right-"+it.ID))).FillWidth().Shrink(0).Radius(7).Padding(5, 6).
-		AlignItems(ui.Center).Gap(7).Margin(0, 0, 3, 0)
+	primary, secondary := cosWIRowDisplay(it)
+	b := ui.ButtonBase(c.Key(s.key("wb-right-"+it.ID))).FillWidth().Shrink(0).Radius(8).Padding(6, 8).
+		AlignItems(ui.Start).Gap(8).Margin(0, 0, 2, 0).Label(primary)
 	b.Children(func() {
+		// 16px 级别的类型块，替代裸字符列表；Orca inbox 行左侧是头像/图标。
+		ui.Column(c).Width(18).Height(18).Radius(5).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+			Margin(1, 0, 0, 0).Background(p.Muted.Alpha(0.7)).Children(func() {
+			ui.Text(c, cosWIKindGlyph(it.Kind)).FontSize(11).TextColor(p.MutedForeground)
+		})
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
-				ui.Text(c, cosWIKindGlyph(it.Kind)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-				ui.Text(c, it.Title).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, primary).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).
 					MaxLines(1).Ellipsis("…")
 				if w := cosWIWaitedText(it.WaitedMinutes); w != "" {
-					ui.Text(c, strings.TrimPrefix(w, "已等 ")).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					ui.Text(c, strings.TrimPrefix(w, "已等 ")).FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 				}
 			})
-			meta := make([]string, 0, 3)
-			if it.RuleID != "" {
-				meta = append(meta, it.RuleID)
-			}
-			if it.ObjectID != "" {
-				meta = append(meta, it.ObjectID)
-			}
-			if it.Customer != "" {
-				meta = append(meta, it.Customer)
-			}
-			if len(meta) > 0 {
-				ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).
-					MaxLines(1).Ellipsis("…")
+			if secondary != "" {
+				ui.Text(c, secondary).FontSize(cosTextMeta).TextColor(p.MutedForeground).
+					MaxLines(1).Ellipsis("…").Margin(2, 0, 0, 0)
 			}
 		})
 	})
@@ -1444,8 +1523,8 @@ func (a *App) cosWorkbenchRightRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 		wb.selectedID = it.ID
 	}
 	if selected {
-		b.Background(p.SidebarAccent)
-		b.Border(1, p.Border)
+		// Orca inbox selected：无边框、仅填充；右栏是白色画布，SidebarAccent=白会看不见，故用 Muted。
+		b.Background(p.Muted.Alpha(0.9))
 	} else if b.Hovered() {
 		b.Background(rowHover(p))
 	}
@@ -1465,20 +1544,21 @@ func cosWIKindGlyph(kind string) string {
 }
 
 func (a *App) cosWorkbenchDetail(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState, wb *cosWBState, d *cosWorkInboxResp, it cosWorkInboxItem) {
-	ui.Column(c).FillWidth().Padding(4, 6, 4, 6).Children(func() {
+	ui.Column(c).FillWidth().Margin(4, 0, 6, 0).Padding(8, 10).Radius(8).
+		Background(p.Muted.Alpha(0.45)).Border(1, p.Border.Alpha(0.55)).Children(func() {
 		ui.Text(c, "当前事项"+func() string {
 			if it.RuleID != "" {
 				return " · " + it.RuleID
 			}
 			return ""
-		}()).FontSize(textXs).FontWeight(600).TextColor(cosWBOrangeInk(p))
-		ui.Text(c, it.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+		}()).FontSize(cosTextMeta).FontWeight(600).TextColor(cosWBOrangeInk(p))
+		ui.Text(c, it.Title).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
 		meta := cosWIItemMeta(it)
 		if meta != "" {
-			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 2, 0).Wrap()
+			ui.Text(c, meta).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 2, 0).Wrap()
 		}
 		if strings.TrimSpace(it.Summary) != "" {
-			ui.Text(c, it.Summary).FontSize(textXs).TextColor(p.MutedForeground).LineHeight(lhXs).Margin(2, 0, 4, 0).Wrap()
+			ui.Text(c, it.Summary).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).Wrap()
 		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Wrap().Children(func() {
 			if s.client != nil && s.client.cosCanOperate() {
@@ -1488,7 +1568,7 @@ func (a *App) cosWorkbenchDetail(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						continue
 					}
 					if wi.busy[it.ID] {
-						ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+						ui.Text(c, "处理中…").FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 						continue
 					}
 					if mgBtn(c.Key(s.key("wb-act-"+it.ID+"-"+act)), p, btnOpt{V: btnPrimary, Sm: true, Label: label}).Shrink(0).Clicked() {
@@ -1496,7 +1576,7 @@ func (a *App) cosWorkbenchDetail(c *ui.Context, s *cosPanel, p *theme.Palette, w
 					}
 				}
 			} else if len(it.Actions) > 0 {
-				ui.Text(c, "只读账号：等待审批人/负责人处理").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+				ui.Text(c, "只读账号：等待审批人/负责人处理").FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 			}
 			if it.Kind == "flow" {
 				if mgBtn(c.Key(s.key("wb-board-"+it.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "去流程看板"}).Shrink(0).Clicked() {
@@ -1510,9 +1590,9 @@ func (a *App) cosWorkbenchDetail(c *ui.Context, s *cosPanel, p *theme.Palette, w
 			}
 		})
 		if e := wi.actErr[it.ID]; e != "" {
-			ui.Text(c, "失败："+e).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "失败："+e).FontSize(cosTextMeta).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
 		}
 		ui.Text(c, "处理结果以源端回读为准。").
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 	})
 }
