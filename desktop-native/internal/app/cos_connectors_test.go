@@ -104,3 +104,39 @@ func TestCosConnectorFormatters(t *testing.T) {
 		t.Errorf("secret placeholder empty = %q", got)
 	}
 }
+
+// ---- 数据同步审计 2026-12-30：渠道保存/测试失败的中文下一步文案 ----
+
+func TestCosConnectorChannelErrTexts(t *testing.T) {
+	cases := map[string]string{
+		"wecom 还没填地址，先在「配置」里填":                          "渠道还没填地址：请先在上方填好地址与密钥并保存",
+		"企业微信智能机器人还没填 Secret":                           "智能机器人还没填密钥",
+		"被拒：HTTP 400 errcode=93000 invalid webhook url": "消息被渠道拒绝",
+		"发不出去：ConnectTimeout timed out":                 "消息发不出去",
+		"Endpoint must be an http(s) URL":               "地址格式不对",
+	}
+	for in, want := range cases {
+		if got := cosHumanConnectorChannelText(in); !strings.Contains(got, want) {
+			t.Errorf("cosHumanConnectorChannelText(%q) = %q, want contains %q", in, got, want)
+		}
+	}
+	// 保存 422 且原文不是 http(s) 开头（后端回显用户输入）= 地址格式错误。
+	if got := cosConnectorSaveErrText(cosErrf(422, "notaurl")); !strings.Contains(got, "地址格式不对") {
+		t.Errorf("save 422 = %q", got)
+	}
+	if got := cosConnectorSaveErrText(cosErrf(422, "https://qyapi.example/hook")); !strings.Contains(got, "保存渠道失败") || strings.Contains(got, "地址格式不对") {
+		t.Errorf("save 422 http = %q", got)
+	}
+	if got := cosConnectorSaveErrText(cosErrf(500, "boom")); !strings.Contains(got, "保存渠道失败") {
+		t.Errorf("save 500 = %q", got)
+	}
+	if got := cosConnectorTestErrText(""); got != "测试失败" {
+		t.Errorf("test empty = %q", got)
+	}
+	if got := cosConnectorTestErrText("被拒：HTTP 400 errcode=93000"); !strings.Contains(got, "测试失败：消息被渠道拒绝") {
+		t.Errorf("test rejected = %q", got)
+	}
+	if got := cosConnectorTestErrText("wecom 还没填地址"); !strings.Contains(got, "还没填地址") {
+		t.Errorf("test unconfigured = %q", got)
+	}
+}

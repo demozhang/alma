@@ -1,6 +1,7 @@
 package app
 
-// 数据源与同步状态（只读原生页，2026-12-29 统一 Web 页面切片 #2）。
+// 数据源与同步状态（原生页，2026-12-29 统一 Web 页面切片 #2；页内写操作
+// 走 cos_sources_write.go / cos_sources_config.go / cos_sources_wl.go）。
 //
 // 数据源页接口（列表/状态只读；写操作走 cos_sources_write.go / cos_sources_config.go / cos_sources_wl.go）：
 //   GET /v1/tenants/{t}/app-plugins                         → 插件清单
@@ -289,7 +290,9 @@ func cosSourceAuthText(a cosDataSourceAuth) string {
 	}
 	out := "认证：失败"
 	if d := strings.TrimSpace(a.Detail); d != "" {
-		if s, _ := cosHumanSourceSummary(d); s != "" && s != "详情见技术详情" {
+		if s := cosHumanSourceConnDetail(d); s != "" {
+			out += "（" + s + "）"
+		} else if s, _ := cosHumanSourceSummary(d); s != "" && s != "详情见技术详情" {
 			out += "（" + s + "）"
 		}
 	}
@@ -333,6 +336,36 @@ func cosSourceBatchStatusLabel(status string) string {
 	return "其他状态"
 }
 
+// cosSourceFreshBadge 数据新鲜徽标三态（纯函数，测试靶）：从未同步=中性「暂无同步数据」
+// （插件从未成功同步时给「数据不新鲜」会误导运营以为数据过期）；之后新鲜=绿、过期=琥珀。
+func cosSourceFreshBadge(st *cosDataPluginStatus) (label string, green, amber bool) {
+	if st == nil {
+		return "", false, false
+	}
+	if !st.DataFresh {
+		if strings.TrimSpace(st.LastSyncAt) == "" && strings.TrimSpace(st.LastCompleteScanAt) == "" {
+			return "暂无同步数据", false, false
+		}
+		return "数据不新鲜", false, true
+	}
+	return "数据新鲜", true, false
+}
+
+// cosSourceReconBadge 对账徽标（纯函数，测试靶）：已对账=灰；有同步记录但未对账=中性提示；
+// 从未同步不显示（不是对账问题）。
+func cosSourceReconBadge(st *cosDataPluginStatus) (string, bool) {
+	if st == nil {
+		return "", false
+	}
+	if st.Reconciled {
+		return "已对账", true
+	}
+	if strings.TrimSpace(st.LastSyncAt) != "" {
+		return "未对账", true
+	}
+	return "", false
+}
+
 func cosSourceBatchSummary(b cosDataBatch) string {
 	label := cosSourceBatchStatusLabel(b.Status)
 	if b.Report != nil && b.Report.TotalRows > 0 {
@@ -370,20 +403,21 @@ func cosSourceJobStatusLabel(j cosDataJob) string {
 // ---- 状态与拉取 ----
 
 type cossourcesState struct {
-	tenant      string
-	fetching    bool
-	loading     bool
-	err         string
-	data        *cosSourceData
-	busyPlugin  string
-	confirmSync string
-	pluginErr   map[string]string
-	pluginNote  map[string]string
-	wlMode      map[string]string
-	wlReason    map[string]*string
-	wlErr       map[string]string
-	wlNote      map[string]string
-	confirmMode map[string]bool
+	tenant       string
+	fetching     bool
+	loading      bool
+	err          string
+	data         *cosSourceData
+	busyPlugin   string
+	confirmSync  string
+	confirmProbe string
+	pluginErr    map[string]string
+	pluginNote   map[string]string
+	wlMode       map[string]string
+	wlReason     map[string]*string
+	wlErr        map[string]string
+	wlNote       map[string]string
+	confirmMode  map[string]bool
 }
 
 var cossourceSt *cossourcesState
@@ -433,7 +467,7 @@ func (a *App) cossourcesFetch(s *cosPanel) {
 			changedTenant := st.tenant != cur
 			st.tenant, st.data, st.err = cur, data, ""
 			if changedTenant {
-				st.busyPlugin, st.confirmSync = "", ""
+				st.busyPlugin, st.confirmSync, st.confirmProbe = "", "", ""
 				st.pluginErr, st.pluginNote = map[string]string{}, map[string]string{}
 				st.wlMode, st.wlReason, st.wlErr, st.wlNote = map[string]string{}, map[string]*string{}, map[string]string{}, map[string]string{}
 				st.confirmMode = map[string]bool{}
@@ -523,13 +557,17 @@ func (a *App) cosSourcePluginCard(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				g2Badge(c, mode, p.MutedForeground, ui.Color{}, p.Border)
 			}
 			if ps != nil && ps.Status != nil {
-				if ps.Status.DataFresh {
-					g2Badge(c, "数据新鲜", cosIndGreen(p), ui.Color{}, p.Border)
-				} else {
-					g2Badge(c, "数据不新鲜", cvIndAmber(p), ui.Color{}, p.Border)
+				if fl, fg, fa := cosSourceFreshBadge(ps.Status); fl != "" {
+					ink := p.MutedForeground
+					if fg {
+						ink = cosIndGreen(p)
+					} else if fa {
+						ink = cvIndAmber(p)
+					}
+					g2Badge(c, fl, ink, ui.Color{}, p.Border)
 				}
-				if ps.Status.Reconciled {
-					g2Badge(c, "已对账", p.MutedForeground, ui.Color{}, p.Border)
+				if rl, _ := cosSourceReconBadge(ps.Status); rl != "" {
+					g2Badge(c, rl, p.MutedForeground, ui.Color{}, p.Border)
 				}
 				if ps.Status.CompleteWatermarkFrozen {
 					g2Badge(c, "完整水位冻结", p.Destructive, ui.Color{}, p.Border)
@@ -672,10 +710,7 @@ func (a *App) cosSourceHealthSection(c *ui.Context, p *theme.Palette, d *cosSour
 		ui.Column(c.Key("cos-source-job-"+j.Job)).FillWidth().Padding(8).Margin(0, 0, 6, 0).
 			Radius(radiusSm).Border(1, p.Border).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				label := strings.TrimSpace(j.Label)
-				if label == "" {
-					label = "定时任务"
-				}
+				label := cosHumanSourceJobLabel(j.Job, j.Label)
 				ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 				if j.Failed24h > 0 || (j.LastStatus != "" && !strings.EqualFold(j.LastStatus, "ok")) {
 					g2Badge(c, cosSourceJobStatusLabel(j), p.Destructive, ui.Color{}, p.Border)

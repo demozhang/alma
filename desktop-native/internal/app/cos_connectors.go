@@ -10,6 +10,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -103,6 +104,36 @@ func (c *cosClient) cosConnectorCallFor(tenant, method, path string, body any, o
 		return json.Unmarshal(data, out)
 	}
 	return nil
+}
+
+// cosConnectorSaveErrText 保存渠道失败的中文主文案（纯函数，测试靶）：
+// 422 且原文不是 http(s) 开头=后端「地址必须是 http(s) 网址」校验（detail 回显用户输入）；
+// 其余连接/配置类走统一映射，原始英文留给技术详情。
+func cosConnectorSaveErrText(err error) string {
+	var he *cosHTTPError
+	if errors.As(err, &he) && he.Status == 422 {
+		msg := strings.TrimSpace(he.Msg)
+		low := strings.ToLower(msg)
+		if !strings.HasPrefix(low, "http") {
+			return "保存渠道失败：地址格式不对：需以 http(s) 开头的完整网址（智能机器人可填长连接标识）"
+		}
+	}
+	if t := cosHumanConnectorChannelText(err.Error()); t != "" {
+		return "保存渠道失败：" + t
+	}
+	return "保存渠道失败：" + cosHumanErrorText(err.Error())
+}
+
+// cosConnectorTestErrText 发测试失败的中文主文案（纯函数，测试靶）：
+// 未配置/被拒/发不出去给下一步中文；其余走统一映射。
+func cosConnectorTestErrText(detail string) string {
+	if t := cosHumanConnectorChannelText(detail); t != "" {
+		return "测试失败：" + t
+	}
+	if d := strings.TrimSpace(detail); d != "" {
+		return "测试失败：" + cosHumanErrorText(d)
+	}
+	return "测试失败"
 }
 
 func (c *cosClient) cosConnectorsFor(tenant string) (*cosConnectorsData, error) {
@@ -316,7 +347,7 @@ func (a *App) cosConnectorSave(s *cosPanel, ch cosConnectorChannel) {
 				return
 			}
 			if err != nil {
-				st.errs[ch.Channel] = "保存渠道失败：" + err.Error()
+				st.errs[ch.Channel] = cosConnectorSaveErrText(err)
 				return
 			}
 			if st.secrets[ch.Channel] != nil {
@@ -366,7 +397,7 @@ func (a *App) cosConnectorTest(s *cosPanel, ch cosConnectorChannel) {
 				return
 			}
 			if err != nil {
-				st.errs[ch.Channel] = "发测试失败：" + err.Error()
+				st.errs[ch.Channel] = "发测试失败：" + cosHumanErrorText(err.Error())
 				return
 			}
 			if resp != nil && st.data != nil && st.data.Channels != nil {
@@ -385,7 +416,7 @@ func (a *App) cosConnectorTest(s *cosPanel, ch cosConnectorChannel) {
 			if resp != nil && resp.OK {
 				if d := strings.TrimSpace(resp.Detail); d != "" {
 					s, _ := cosHumanDetailSummary(d)
-					if s != "" && s != "详情见技术详情" {
+					if s != "" && s != "详情见技术详情" && !strings.HasPrefix(s, "发送成功") {
 						st.note[ch.Channel] = "测试成功：" + s
 					} else {
 						st.note[ch.Channel] = "测试成功"
@@ -394,12 +425,7 @@ func (a *App) cosConnectorTest(s *cosPanel, ch cosConnectorChannel) {
 					st.note[ch.Channel] = "测试成功"
 				}
 			} else if resp != nil {
-				detail := strings.TrimSpace(resp.Detail)
-				if detail == "" {
-					st.errs[ch.Channel] = "测试失败"
-				} else {
-					st.errs[ch.Channel] = "测试失败：" + detail
-				}
+				st.errs[ch.Channel] = cosConnectorTestErrText(resp.Detail)
 			}
 		})
 	}()
@@ -434,7 +460,7 @@ func (a *App) cosconnectorsContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 				len(cards.Connectors), cards.Connected, cards.Available, len(chans.Channels))
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
-		ui.Text(c, "只读连接器指引与渠道配置：地址和密钥保存后点「发测试」做真实检查；由服务端环境变量配置的连接器（如包装源）只展示状态与配置指引。").
+		ui.Text(c, "连接器卡片为只读指引；渠道的地址与密钥在此配置，保存后点「发测试」做真实检查。由服务端环境变量配置的连接器（如包装源）只展示状态与指引。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 6).Wrap()
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
@@ -568,10 +594,14 @@ func (a *App) cosConnectorChannelCard(c *ui.Context, s *cosPanel, p *theme.Palet
 			ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 		if d := strings.TrimSpace(ch.LastDetail); d != "" {
-			s, fold := cosHumanDetailSummary(d)
-			ui.Text(c, "测试详情："+s).FontSize(textXs).TextColor(ink).Margin(2, 0, 0, 0).Wrap()
-			if fold {
-				cosHumanTechFoldWithLabel(c, p, "conn-test-detail-"+ch.Channel, "查看技术详情", d)
+			if mapped := cosHumanConnectorChannelText(d); mapped != "" {
+				ui.Text(c, "测试详情："+mapped).FontSize(textXs).TextColor(ink).Margin(2, 0, 0, 0).Wrap()
+			} else {
+				s, fold := cosHumanDetailSummary(d)
+				ui.Text(c, "测试详情："+s).FontSize(textXs).TextColor(ink).Margin(2, 0, 0, 0).Wrap()
+				if fold {
+					cosHumanTechFoldWithLabel(c, p, "conn-test-detail-"+ch.Channel, "查看技术详情", d)
+				}
 			}
 		}
 		cosHumanTechFoldWithLabel(c, p, "conn-channel-raw-"+ch.Channel, "查看技术详情", cosHumanJSON(ch))

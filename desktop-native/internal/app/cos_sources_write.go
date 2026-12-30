@@ -238,7 +238,7 @@ func (a *App) cosSourceProbe(s *cosPanel, pluginID string) {
 	if st.pluginNote == nil {
 		st.pluginNote = map[string]string{}
 	}
-	st.busyPlugin, st.pluginErr[pluginID], st.pluginNote[pluginID] = pluginID, "", ""
+	st.busyPlugin, st.confirmProbe, st.pluginErr[pluginID], st.pluginNote[pluginID] = pluginID, "", "", ""
 	go func() {
 		resp, err := s.client.cosPluginAuthProbeFor(cur, pluginID)
 		if err != nil && a.cosAuthGone(s, err) {
@@ -262,8 +262,8 @@ func (a *App) cosSourceProbe(s *cosPanel, pluginID string) {
 				ps.Status.Auth.ProbedAt = resp.ProbedAt
 			}
 			if resp != nil && !resp.OK && strings.TrimSpace(resp.Detail) != "" {
-				// 失败详情走统一错误块（主文案中文 + 技术详情保留原文）。
-				st.pluginErr[pluginID] = "认证探测失败：" + strings.TrimSpace(resp.Detail)
+				// 失败详情走统一错误块：连接类错误给下一步中文，原始英文留在认证技术详情。
+				st.pluginErr[pluginID] = cosHumanSourceActionErr("认证探测失败", resp.Detail)
 			} else {
 				st.pluginNote[pluginID] = cosSourceProbeSummary(resp)
 			}
@@ -283,7 +283,7 @@ func (a *App) cosSourceSync(s *cosPanel, pluginID string) {
 	if st.pluginNote == nil {
 		st.pluginNote = map[string]string{}
 	}
-	st.busyPlugin, st.confirmSync, st.pluginErr[pluginID], st.pluginNote[pluginID] = pluginID, "", "", ""
+	st.busyPlugin, st.confirmSync, st.confirmProbe, st.pluginErr[pluginID], st.pluginNote[pluginID] = pluginID, "", "", "", ""
 	go func() {
 		resp, err := s.client.cosPluginSyncFor(cur, pluginID)
 		if err != nil && a.cosAuthGone(s, err) {
@@ -296,7 +296,7 @@ func (a *App) cosSourceSync(s *cosPanel, pluginID string) {
 				return
 			}
 			if err != nil {
-				st.pluginErr[pluginID] = "手动同步失败：" + err.Error()
+				st.pluginErr[pluginID] = cosHumanSourceActionErr("手动同步失败", err.Error())
 				return
 			}
 			st.pluginNote[pluginID] = cosSourceSyncSummary(resp)
@@ -330,11 +330,20 @@ func (a *App) cosSourceActions(c *ui.Context, s *cosPanel, p *theme.Palette, pl 
 				ui.Button(c, "确认同步").Key(s.key("source-sync-confirm-" + pl.ID)).Shrink(0).OnClick(func() {
 					a.cosSourceSync(s, pl.ID)
 				})
+			} else if st.confirmProbe == pl.ID {
+				ui.Text(c, "确认认证探测？只验证凭据能不能连通数据源，不写业务数据。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).
+					TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+				ui.Button(c, "取消").Key(s.key("source-probe-cancel-" + pl.ID)).Shrink(0).OnClick(func() {
+					st.confirmProbe = ""
+				})
+				ui.Button(c, "确认探测").Key(s.key("source-probe-confirm-" + pl.ID)).Shrink(0).OnClick(func() {
+					a.cosSourceProbe(s, pl.ID)
+				})
 			} else {
 				ui.Text(c, "原生操作：认证探测只验凭据；手动同步只更新本地快照/批次（不写源端）。").FontSize(textXs).
 					TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 				ui.Button(c, "认证探测").Key(s.key("source-probe-" + pl.ID)).Shrink(0).OnClick(func() {
-					a.cosSourceProbe(s, pl.ID)
+					st.confirmProbe = pl.ID
 				})
 				ui.Button(c, "手动同步").Key(s.key("source-sync-" + pl.ID)).Shrink(0).OnClick(func() {
 					st.confirmSync = pl.ID
