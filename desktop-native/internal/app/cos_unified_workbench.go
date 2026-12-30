@@ -84,14 +84,19 @@ type cosWorkStructuredCard struct {
 }
 
 type cosWBState struct {
-	tenant       string
-	roleTenant   string
-	rolePinned   bool
-	selectedID   string
-	showMore     bool
-	showWaiting  bool
-	chat         map[string][]cosWorkChatMsg
-	input        string
+	tenant      string
+	roleTenant  string
+	rolePinned  bool
+	selectedID  string
+	showMore    bool
+	showWaiting bool
+	chat        map[string][]cosWorkChatMsg
+	input       string
+	// composer 待发图片（Orca 对齐：+ 选图，发送走 ChatIn.images；≤3 张、≤5MB）。
+	images       []string
+	imageNames   []string
+	imageThumbs  []ui.ImageSource
+	attachErr    string
 	busy         bool
 	status       string
 	chatErr      string
@@ -199,6 +204,8 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.chat = map[string][]cosWorkChatMsg{}
 		wb.threadTenant, wb.threadUser = "", ""
 		wb.input = ""
+		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+		wb.attachErr = ""
 		wb.busy = false
 		wb.status = ""
 		wb.chatErr = ""
@@ -619,51 +626,102 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						}
 						a.cosWorkbenchMsg(c, s, p, wb, wi, d, msgs[i], chatRole, i, activeCardKey)
 					}
-					if wb.busy {
-						status := wb.status
-						if strings.TrimSpace(status) == "" {
-							status = "正在查 COS 台账…"
-						}
-						ui.Text(c, status+"（可继续看右侧待办，回答会保留在对应岗位）").
-							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 0)
-					}
 					if wb.chatErr != "" {
 						cosErrLine(c, p, "查询失败："+wb.chatErr)
 					}
 				})
 			})
 		})
-		// 唯一输入区（Orca NativeChatComposer：圆角大框 + 底部工具栏；模型/上下文只显示真实来源，不放假按钮）
+		// 唯一输入区（Orca NativeChatComposer：外框 rounded-xl + p-1.5，编辑器在框内，
+		// 底部操作条左 +、右 模型 / 圆形发送；宽度与正文一致 max-w 46rem=736。
+		// 模型/上下文只显示真实来源，不放假按钮。）
 		chatMsgs := wb.chat[roleKeyForChat(role)]
 		ui.Column(c).FillWidth().Shrink(0).Padding(0, 18, 14, 18).Children(func() {
-			if len(chatMsgs) == 0 {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					for _, q := range []string{"今天最急的几单？", "今天还有哪些需要我处理？", "R10 为什么卡住？"} {
-						qq := q
-						if mgBtn(c.Key(s.key("wb-sug-"+qq)), p, btnOpt{V: btnGhost, Sm: true, Label: qq}).Shrink(0).Clicked() {
-							a.cosWBSend(s, qq)
+			ui.Column(c).FillWidth().MaxWidth(736).AlignSelf(ui.Center).Children(func() {
+				if len(chatMsgs) == 0 {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+						for _, q := range []string{"今天最急的几单？", "今天还有哪些需要我处理？", "R10 为什么卡住？"} {
+							qq := q
+							if mgBtn(c.Key(s.key("wb-sug-"+qq)), p, btnOpt{V: btnGhost, Sm: true, Label: qq}).Shrink(0).Clicked() {
+								a.cosWBSend(s, qq)
+							}
 						}
-					}
-				})
-			}
-			modelLabel := roleLabel + " Agent"
-			for i := len(chatMsgs) - 1; i >= 0; i-- {
-				if chatMsgs[i].Role == "assistant" && strings.TrimSpace(chatMsgs[i].Model) != "" {
-					modelLabel = chatMsgs[i].Model
-					break
+					})
 				}
-			}
-			ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Padding(6, 6, 6, 6).Radius(12).
-				Border(1, p.Border).Background(p.Card).Children(func() {
-				ti := ui.TextInput(c.Key(s.key("wb-chat-in")), &wb.input)
-				ti.FillWidth().MinWidth(0).Height(44).Padding(0, 4).
-					Placeholder("有问题尽管问，直接说你要办什么…")
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
-					ui.Text(c, modelLabel).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
-						MaxLines(1).Ellipsis("…")
-					if mgBtn(c.Key(s.key("wb-chat-send")), p, btnOpt{V: btnPrimary, Sm: true, Label: "发送", Icon: luSend}).Shrink(0).Clicked() {
-						a.cosWBSend(s, wb.input)
+				if strings.TrimSpace(wb.attachErr) != "" {
+					ui.Text(c, wb.attachErr).FontSize(textXs).TextColor(p.Destructive).
+						Margin(2, 4, 0, 4).Wrap()
+				}
+				modelLabel := roleLabel + " Agent"
+				for i := len(chatMsgs) - 1; i >= 0; i-- {
+					if chatMsgs[i].Role == "assistant" && strings.TrimSpace(chatMsgs[i].Model) != "" {
+						modelLabel = chatMsgs[i].Model
+						break
 					}
+				}
+				submitKey := "Enter"
+				if sk, _ := a.settingAt("keybindings.sendMessage").(string); sk != "" {
+					submitKey = sk
+				}
+				ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Padding(6).Radius(12).
+					Border(1, p.Border).Background(p.ComposerBg).Children(func() {
+					a.cosWBComposerImages(c, s, p, wb)
+					ta := ui.TextAreaBase(c.Key(s.key("wb-chat-in")), &wb.input)
+					ta.FillWidth().MinWidth(0).Lines(1, 8).MinHeight(48).Padding(4, 6, 2, 6).
+						FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
+						Background(ui.Transparent).BorderWidth(0).
+						Placeholder("有问题尽管问…").
+						OnTextKey(func(k ui.TextKey) bool {
+							if k.Composing() {
+								return false
+							}
+							if kbSFormat(k.Mods, k.Key) == submitKey {
+								if wb.busy {
+									return true // 正在回答：不重复发送，也不插入换行
+								}
+								if strings.TrimSpace(k.Text()) != "" {
+									a.cosWBSend(s, k.Text())
+									k.SetText("")
+									wb.input = ""
+								}
+								return true
+							}
+							return false // 其余键（含 Shift+Enter 换行）交给输入框默认行为
+						})
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(2, 0, 0, 0).Children(func() {
+						attachDisabled := wb.busy || len(wb.images) >= cosWBMaxImages
+						if (ghostIcon{w: 28, radius: 14, icon: 15, fg: p.MutedForeground,
+							disabled: attachDisabled, hoverBg: p.Muted.Alpha(0.5)}).
+							build(c, p, cosICPlus, "添加图片").Clicked() && !attachDisabled {
+							a.cosWBPickImages(s)
+						}
+						ui.Box(c).Grow(1)
+						ui.Text(c, modelLabel).FontSize(textXs).TextColor(p.MutedForeground).
+							Shrink(0).MaxWidth(240).MaxLines(1).Ellipsis("…")
+						sendDisabled := wb.busy || strings.TrimSpace(wb.input) == ""
+						sb := ui.ButtonBase(c.Key(s.key("wb-chat-send"))).Size(32, 32).Radius(16).
+							Justify(ui.Center).AlignItems(ui.Center).Label("发送").Tooltip("发送").Disabled(sendDisabled)
+						sb.M3DisabledUndimmed()
+						bg, fg := p.Primary, p.PrimaryForeground
+						switch {
+						case wb.busy:
+							bg, fg = p.Muted, p.MutedForeground
+						case sendDisabled:
+							bg, fg = p.Muted, p.MutedForeground.Alpha(0.6)
+						case sb.Hovered():
+							bg = p.Primary.Alpha(0.9)
+						}
+						sb.Background(bg).Children(func() {
+							if wb.busy {
+								mcIconSwap(c, "wb-chat-busy", luLoaderCircle, 15, fg, 0, 0, 900*time.Millisecond)
+							} else {
+								ui.Icon(c, cosICArrowUp).Size(16, 16).TextColor(fg)
+							}
+						})
+						if sb.Clicked() && !sendDisabled {
+							a.cosWBSend(s, wb.input)
+						}
+					})
 				})
 			})
 		})
@@ -779,6 +837,9 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		status = "工作了 " + cosWBDurationText(m.WorkedSeconds)
 	} else if m.StartedAt > 0 {
 		status = "正在工作…"
+		if wb.busy && strings.TrimSpace(wb.status) != "" {
+			status = wb.status // Orca NativeChatWorkingStatus：pendingLabel 用真实活动（如「正在读取页面上下文…」）
+		}
 	}
 	ui.Column(c).FillWidth().Margin(0, 0, 16, 0).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
@@ -871,6 +932,11 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	roleKey := roleKeyForChat(role)
 	roleLabel := cosWBRoleLabel(s, wi)
 	old := wb.chat[roleKey]
+	// 待发图片快照（真实 data URL；后端 ChatIn.images 上限 3 张）。清空在发请求前，避免重复带图。
+	images := append([]string(nil), wb.images...)
+	if len(images) > cosWBMaxImages {
+		images = images[:cosWBMaxImages]
+	}
 	history := make([]map[string]string, 0, 6)
 	for i := len(old) - 1; i >= 0 && len(history) < 6; i-- {
 		m := old[i]
@@ -883,7 +949,8 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 		}
 		history = append([]map[string]string{{"role": r, "content": m.Text}}, history...)
 	}
-	wb.input, wb.chatErr = "", ""
+	wb.input, wb.chatErr, wb.attachErr = "", "", ""
+	wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
 	wb.gen++
 	gen := wb.gen
 	startedAt := time.Now()
@@ -976,7 +1043,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 		})
 	}
 	go func() {
-		resp, err := client.aiChatStreamContext("", "", question, history, ctxMap, onEvent)
+		resp, err := client.aiChatStreamContextImages("", "", question, history, ctxMap, images, "other", onEvent)
 		a.cosMutateState(s, func() {
 			if c2, _ := client.tenantInfo(); c2 != cur {
 				return

@@ -220,7 +220,7 @@ func TestCosWBChatDecisionCardApproveKeyboardAndResolved(t *testing.T) {
 		"↗",
 		"1 批准", "2 驳回",
 		"驳回备注",
-		"已查台账 · 1 个工具 · 展开",
+		"已查台账 · 1 个工具",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("会话决策卡缺 %q\n%s", want, texts)
@@ -232,13 +232,13 @@ func TestCosWBChatDecisionCardApproveKeyboardAndResolved(t *testing.T) {
 	if strings.Contains(texts, `"role_label": "运营经理"`) {
 		t.Errorf("工具参数默认折叠不应直接显示\n%s", texts)
 	}
-	// 展开工具轨迹：显示工具名、格式化 args、字符数。
-	if err := tt.Click("已查台账 · 1 个工具 · 展开"); err != nil {
+	// 展开工具轨迹：显示工具名、格式化 args、字符数（计数行本身不再写「展开/收起」，由 chevron 表示）。
+	if err := tt.Click("已查台账 · 1 个工具"); err != nil {
 		t.Fatalf("点击工具折叠失败: %v", err)
 	}
 	tt.Frame()
 	expanded := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"query_work_inbox · 128 字符", `"role_label":"运营经理"`, `"limit":5`, "已查台账 · 1 个工具 · 收起"} {
+	for _, want := range []string{"query_work_inbox · 128 字符", `"role_label":"运营经理"`, `"limit":5`, "已查台账 · 1 个工具", "query_work_inbox"} {
 		if !strings.Contains(expanded, want) {
 			t.Errorf("展开工具轨迹缺 %q\n%s", want, expanded)
 		}

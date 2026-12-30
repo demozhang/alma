@@ -514,15 +514,21 @@ func cosWBToolEntries(m cosWorkChatMsg) []cosWBToolEntry {
 
 func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, msgKey string, entries []cosWBToolEntry) {
 	open := wb != nil && wb.toolOpen[msgKey]
-	state := "展开"
-	if open {
-		state = "收起"
-	}
-	label := fmt.Sprintf("已查台账 · %d 个工具 · %s", len(entries), state)
-	// Orca 更新行：左对齐紧凑一行（不再居中当按钮）；展开后每个工具一行摘要，不铺大段原始 JSON。
-	ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(4).Margin(3, 0, 0, 0).Children(func() {
+	label := fmt.Sprintf("已查台账 · %d 个工具", len(entries))
+	// Orca NativeChatBotUpdateFold 的更新行：图标栈 + 中等字重计数 + 最新一行摘要 + 展开箭头；
+	// 整行紧凑一行，默认折叠；展开后每个工具一行摘要，不铺大段原始 JSON。
+	ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(5).Margin(3, 0, 0, 0).Children(func() {
+		ui.Icon(c, luWrench).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
 		if mgBtn(c.Key(s.key("wb-tools-"+msgKey)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() {
 			cosWBSetToolOpen(wb, msgKey, !open)
+		}
+		// 最新一条真实工具名当摘要（同 Orca 的最新一行）；参数仍只在展开后显示。
+		last := strings.TrimSpace(entries[len(entries)-1].Tool)
+		if last != "" {
+			ui.Text(c, last).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
+				MaxLines(1).Ellipsis("…")
+		} else {
+			ui.Box(c).Grow(1)
 		}
 		chev := "›"
 		if open {

@@ -134,3 +134,80 @@ func TestCosWBRightWidthPersistsInUIState(t *testing.T) {
 		t.Fatalf("undersize clamp = %v, want 220", got)
 	}
 }
+
+// Orca composer 对齐：多行输入 + 底部操作条（左 + 附件、右 真实模型名 + 圆形发送）。
+// + 只做真实能力：选图 → ChatIn.images（上限 3 张、image_purpose=other）；headless 无窗口时如实提示，
+// 不做假附件按钮；模型名只展示响应真实值。
+func TestCosWBComposerOrcaLayoutAndImages(t *testing.T) {
+	got := make(chan map[string]any, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		select {
+		case got <- body:
+		default:
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"type\":\"done\",\"response\":{\"answer\":\"看到图片了\",\"model\":\"deepseek-flash\"}}\n\n")
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wbc-"}
+	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(2))
+	a := &App{}
+	tt := cosWBRenderTester(t, a, panel)
+	// 底部操作条：左 +（添加图片）与右圆形发送都在；模型只显示真实值（这里还没回答 → 岗位 Agent）。
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, label := range []string{"添加图片", "发送", "运营经理 Agent"} {
+		if !strings.Contains(texts, label) {
+			t.Fatalf("composer 缺 %q：\n%s", label, texts)
+		}
+	}
+	// + 是真实附件入口：headless 没有窗口，点它应如实提示不可用，而不是静默或假动作。
+	if err := tt.Click("添加图片"); err != nil {
+		t.Fatalf("找不到 + 添加图片按钮: %v", err)
+	}
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "文件选择不可用：窗口未就绪") {
+		t.Fatalf("+ 按钮没有接到真实选图入口（应提示窗口未就绪）\n%s", strings.Join(tt.Texts(), "\n"))
+	}
+	wb.attachErr = ""
+	// 4 张图只应发前 3 张（ChatIn 上限 3），用途走既有字段 image_purpose=other。
+	wb.input = "看这几张图"
+	for i := 0; i < 4; i++ {
+		wb.images = append(wb.images, fmt.Sprintf("data:image/png;base64,AAAA%d", i))
+	}
+	tt.Frame()
+	if err := tt.Click("发送"); err != nil {
+		t.Fatalf("找不到圆形发送按钮: %v", err)
+	}
+	cosWBChatWait(t, "带图 SSE 完成", func() bool {
+		return !wb.busy && len(wb.chat[roleKeyForChat(wi.role)]) >= 2
+	})
+	var body map[string]any
+	select {
+	case body = <-got:
+	case <-time.After(2 * time.Second):
+		t.Fatal("没有收到 /chat/stream 请求")
+	}
+	imgs, _ := body["images"].([]any)
+	if len(imgs) != 3 {
+		t.Fatalf("images 应截到 3 张，got %v", body["images"])
+	}
+	if body["image_purpose"] != "other" {
+		t.Fatalf("image_purpose = %v，want other", body["image_purpose"])
+	}
+	if body["question"] != "看这几张图" {
+		t.Fatalf("question = %v", body["question"])
+	}
+	if len(wb.images) != 0 {
+		t.Fatalf("发送后待发图片应清空，got %d", len(wb.images))
+	}
+	tt.Frame()
+	after := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"看到图片了", "deepseek-flash"} {
+		if !strings.Contains(after, want) {
+			t.Errorf("发送后缺 %q\n%s", want, after)
+		}
+	}
+}
