@@ -11,6 +11,7 @@ package app
 // 没有新写口、不代批 L2、不改源端；R5 不进收件箱。
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -29,6 +30,41 @@ type cosWorkChatMsg struct {
 	Model   string
 	TraceID string
 	Tools   []cosAIToolTrace
+	// 通用工作台协议（SSE view/item/card）：真实收件箱派生，结构化呈现，不再让模型编。
+	View  map[string]any
+	Items []cosWorkStructuredItem
+	Cards []cosWorkStructuredCard
+}
+
+type cosWorkStructuredObject struct {
+	Type     string `json:"type"`
+	ID       string `json:"id"`
+	OrderNo  string `json:"order_no"`
+	Customer string `json:"customer"`
+}
+
+type cosWorkStructuredItem struct {
+	ID            string                  `json:"id"`
+	Type          string                  `json:"type"`
+	State         string                  `json:"state"`
+	RoleKey       string                  `json:"role_key"`
+	Title         string                  `json:"title"`
+	RuleID        string                  `json:"rule_id"`
+	Actions       []string                `json:"actions"`
+	Object        cosWorkStructuredObject `json:"object"`
+	WaitedMinutes int                     `json:"waited_minutes"`
+}
+
+type cosWorkStructuredCard struct {
+	ID            string                  `json:"id"`
+	WorkItemID    string                  `json:"work_item_id"`
+	Title         string                  `json:"title"`
+	State         string                  `json:"state"`
+	RoleKey       string                  `json:"role_key"`
+	RuleID        string                  `json:"rule_id"`
+	Actions       []string                `json:"actions"`
+	Object        cosWorkStructuredObject `json:"object"`
+	WaitedMinutes int                     `json:"waited_minutes"`
 }
 
 type cosWBState struct {
@@ -594,6 +630,43 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			if strings.TrimSpace(meta) != "" {
 				ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 			}
+			if len(m.Cards) > 0 || len(m.Items) > 0 {
+				ui.Column(c).FillWidth().Margin(5, 0, 0, 0).Children(func() {
+					for _, cd := range m.Cards {
+						card := cd
+						ui.Row(c).FillWidth().Shrink(0).Padding(4, 6).Radius(7).Border(1, p.Border).
+							Background(cosWBOrangeBg(p).Alpha(0.55)).AlignItems(ui.Center).Gap(7).Children(func() {
+							ui.Text(c, "待拍板").FontSize(textXs).FontWeight(600).TextColor(cosWBOrangeInk(p)).Shrink(0)
+							ui.Text(c, card.Title).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).
+								MaxLines(1).Ellipsis("…")
+							if mgBtn(c.Key(s.key("wb-msgcard-"+card.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "去处理"}).Shrink(0).Clicked() {
+								if card.WorkItemID != "" {
+									wb.selectedID = card.WorkItemID
+								} else if card.ID != "" {
+									wb.selectedID = "card:" + card.ID
+								}
+							}
+						})
+					}
+					for _, it := range m.Items {
+						item := it
+						if item.Type == "card" && len(m.Cards) > 0 {
+							continue
+						}
+						ui.Row(c).FillWidth().Shrink(0).Padding(4, 6).AlignItems(ui.Center).Gap(7).Children(func() {
+							ui.Box(c).Width(6).Height(6).Radius(3).Background(cosWBOrangeInk(p)).Shrink(0)
+							if item.RuleID != "" {
+								ui.Text(c, item.RuleID).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+							}
+							ui.Text(c, item.Title).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).
+								MaxLines(1).Ellipsis("…")
+							if mgBtn(c.Key(s.key("wb-msgitem-"+item.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "在右侧查看"}).Shrink(0).Clicked() {
+								wb.selectedID = item.ID
+							}
+						})
+					}
+				})
+			}
 		})
 	})
 }
@@ -679,6 +752,30 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 					wb.chat[roleKey] = msgs
 					wb.scrollToEnd = true
 					wb.status = "正在生成回答…"
+				}
+			case "view":
+				if len(ev.View) > 0 {
+					msgs[idx].View = ev.View
+					wb.chat[roleKey] = msgs
+				}
+			case "item":
+				// 通用协议条目：真实收件箱派生的结构化待办，跟回答一起呈现（不是模型编造）。
+				if len(ev.Item) > 0 {
+					b, _ := json.Marshal(ev.Item)
+					var it cosWorkStructuredItem
+					if json.Unmarshal(b, &it) == nil && it.ID != "" {
+						msgs[idx].Items = append(msgs[idx].Items, it)
+						wb.chat[roleKey] = msgs
+					}
+				}
+			case "card":
+				if len(ev.Card) > 0 {
+					b, _ := json.Marshal(ev.Card)
+					var cd cosWorkStructuredCard
+					if json.Unmarshal(b, &cd) == nil && (cd.ID != "" || cd.WorkItemID != "") {
+						msgs[idx].Cards = append(msgs[idx].Cards, cd)
+						wb.chat[roleKey] = msgs
+					}
 				}
 			case "done":
 				if ev.Response != nil {

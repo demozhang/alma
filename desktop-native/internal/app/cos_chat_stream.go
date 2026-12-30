@@ -35,6 +35,10 @@ type cosChatStreamEvent struct {
 	Code     string
 	Title    string
 	Detail   string
+	// 通用工作台协议的结构化事件（真实收件箱派生）：view/item/card。
+	View map[string]any
+	Item map[string]any
+	Card map[string]any
 }
 
 const (
@@ -80,6 +84,9 @@ type cosChatStreamEnvelope struct {
 	Code     string          `json:"code"`
 	Title    string          `json:"title"`
 	Detail   string          `json:"detail"`
+	View     json.RawMessage `json:"view"`
+	Item     json.RawMessage `json:"item"`
+	Card     json.RawMessage `json:"card"`
 }
 
 // aiChatStreamContext 走 COS 流式对话端点，逐个事件回调，返回 done.response。
@@ -150,6 +157,12 @@ func (c *cosClient) aiChatStreamContext(agentID, domain, question string, histor
 		case "delta":
 			acc.WriteString(env.Text)
 			emit(cosChatStreamEvent{Type: "delta", Text: env.Text})
+		case "view":
+			emit(cosChatStreamEvent{Type: "view", View: cosChatStreamObject(env.View)})
+		case "item":
+			emit(cosChatStreamEvent{Type: "item", Item: cosChatStreamObject(env.Item)})
+		case "card":
+			emit(cosChatStreamEvent{Type: "card", Card: cosChatStreamObject(env.Card)})
 		case "done":
 			out, err := cosChatStreamDone(env.Response)
 			if err != nil {
@@ -161,7 +174,7 @@ func (c *cosClient) aiChatStreamContext(agentID, domain, question string, histor
 			emit(cosChatStreamEvent{Type: "error", Code: env.Code, Title: env.Title, Detail: env.Detail})
 			return nil, errors.New(cosChatStreamErrText(env.Code, env.Title, env.Detail))
 		default:
-			// 未知事件忽略，给未来 card/item/view 留向前兼容空间。
+			// 未知事件忽略（向前兼容）。
 		}
 	}
 
@@ -218,6 +231,22 @@ func cosChatStreamArgs(raw json.RawMessage) map[string]any {
 		}
 	}
 	return map[string]any{"value": v}
+}
+
+// cosChatStreamObject 解析 view/item/card 的 payload；坏对象返回 nil，不影响整条流。
+func cosChatStreamObject(raw json.RawMessage) map[string]any {
+	if len(raw) == 0 {
+		return nil
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil
+	}
+	return m
 }
 
 // cosChatStreamInt 解析 chars（正常是整数，偶发字符串/小数时尽量取值）。
