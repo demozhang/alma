@@ -1145,10 +1145,10 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	}()
 }
 
-// cosWBAnswerPreview 长回答的精简预览：按换行边界截到约 240 字，避免截坏代码块/表格。
+// cosWBAnswerPreview 长回答的精简预览：按换行边界截到约 180 字，避免截坏代码块/表格。
 // 返回预览、全文字数与是否可折叠。短回答、单行长段落、含代码块或表格的回答不折叠。
 func cosWBAnswerPreview(text string) (string, int, bool) {
-	const limit = 240
+	const limit = 180
 	clean := strings.TrimRight(text, " \t\r\n")
 	total := len([]rune(clean))
 	if total <= limit || strings.Contains(clean, "```") ||

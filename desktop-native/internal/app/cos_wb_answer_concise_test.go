@@ -23,7 +23,7 @@ func TestCosWBAnswerPreview(t *testing.T) {
 	if total != len([]rune(long)) {
 		t.Fatalf("全文字数 = %d，want %d", total, len([]rune(long)))
 	}
-	if preview == "" || len([]rune(preview)) > 241 || !strings.HasPrefix(long, preview) {
+	if preview == "" || len([]rune(preview)) > 181 || !strings.HasPrefix(long, preview) {
 		t.Fatalf("预览不合规：%q", preview)
 	}
 	if strings.Contains(preview, "依据12") {
