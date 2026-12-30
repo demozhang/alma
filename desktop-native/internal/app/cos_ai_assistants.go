@@ -216,7 +216,7 @@ func (c *cosClient) aiChatContext(agentID, domain, question string, history []ma
 		"context":  context,
 	}
 	raw, _ := json.Marshal(body)
-	resp, err := c.doLong(http.MethodPost, fmt.Sprintf("/v1/tenants/%s/chat", tenant), raw, 120*time.Second)
+	resp, err := c.doLong(http.MethodPost, fmt.Sprintf("/v1/tenants/%s/chat", tenant), raw, 180*time.Second)
 	if err != nil {
 		return nil, err
 	}

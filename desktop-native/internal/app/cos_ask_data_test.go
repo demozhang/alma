@@ -1,8 +1,13 @@
 package app
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -73,5 +78,54 @@ func TestCosAskDataDrawerRender(t *testing.T) {
 		if strings.Contains(texts, bad) {
 			t.Errorf("数据抽屉不应显示 Alma 线程专属控件 %q：\n%s", bad, texts)
 		}
+	}
+}
+
+// 完整链路（前端 → /v1/tenants/{tid}/chat → 抽屉追加助手正文）：
+// 用 httptest 模拟 COS 数据助手，验证请求体、上下文、答案落 state（不依赖真模型速度）。
+func TestCosDataAskSendReceivesAnswer(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/tenants/TEN-X/chat" {
+			t.Errorf("请求路径 = %q，want /v1/tenants/TEN-X/chat", r.URL.Path)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"answer":"这单在台账里状态是已发货，客户是测试客户。","model":"deepseek-flash","trace_id":"TRACE-1","tool_trace":[]}`)
+	}))
+	defer srv.Close()
+	old := cosAskSt
+	t.Cleanup(func() { cosAskSt = old })
+	cosAskSt = &cosAskState{open: true, section: cosSecWorkbench, mode: "data", dataMsgs: map[string][]cosDataAskMsg{}}
+	panel := &cosPanel{client: &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-X"}}
+	a := &App{}
+	a.cosDataAskSend(panel, cosSecWorkbench, "查一下订单 2223726526325834-02", 0)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if !cosAskGet().busy && len(cosAskGet().dataMsgs[cosSecWorkbench]) >= 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	msgs := cosAskGet().dataMsgs[cosSecWorkbench]
+	if len(msgs) != 2 || msgs[0].Role != "user" || msgs[1].Role != "assistant" {
+		t.Fatalf("messages = %+v，want user + assistant", msgs)
+	}
+	if msgs[1].Text != "这单在台账里状态是已发货，客户是测试客户。" || msgs[1].Model != "deepseek-flash" || msgs[1].TraceID != "TRACE-1" {
+		t.Fatalf("assistant msg = %+v", msgs[1])
+	}
+	if cosAskGet().busy || cosAskGet().err != "" {
+		t.Fatalf("busy=%v err=%q，答案落库后应回到空闲无错", cosAskGet().busy, cosAskGet().err)
+	}
+	if gotBody["question"] != "查一下订单 2223726526325834-02" {
+		t.Errorf("question = %v", gotBody["question"])
+	}
+	if gotBody["mode"] != "ledger" {
+		t.Errorf("mode = %v，want ledger（只读台账）", gotBody["mode"])
+	}
+	ctx, _ := gotBody["context"].(map[string]any)
+	if ctx["screen"] != cosSecWorkbench || ctx["screen_name"] != "我的工作" {
+		t.Errorf("context = %+v，want screen=workbench/我的工作", ctx)
 	}
 }
