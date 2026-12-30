@@ -241,13 +241,14 @@ func (a *App) cosVehicleOpsContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 		filtered = append(filtered, rt)
 	}
 	ui.Column(c.Key("cos-vehicle-ops")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-			head := fmt.Sprintf("线路车效 · %d 条线路", len(routes))
-			if d.DateFrom != "" || d.DateTo != "" {
-				head += " · " + d.DateFrom + " ~ " + d.DateTo
+		head := fmt.Sprintf("%d 条线路", len(routes))
+		if d.DateFrom != "" || d.DateTo != "" {
+			head += " · " + d.DateFrom + " ~ " + d.DateTo
+		}
+		cosOrcaHeader(c, s, p, "vops", "线路车效", head, "", nil, nil, "", nil, func() {
+			if mgBtn(c.Key(s.key("vops-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+				a.cosVehicleOpsFetch(s)
 			}
-			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			ui.Button(c, "刷新").Key(s.key("vops-refresh")).Shrink(0).OnClick(func() { a.cosVehicleOpsFetch(s) })
 			ui.PopoverMenuButton(c, fmt.Sprintf("近 %d 天", st.days), func(m *ui.Menu) {
 				for _, dd := range []int{7, 30, 60, 90} {
 					it := m.Item(fmt.Sprintf("近 %d 天", dd)).Checked(st.days == dd)

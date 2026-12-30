@@ -326,13 +326,11 @@ func (a *App) cosvehiclesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	list, sum := st.data.List, st.data.Summary
 	ui.Column(c.Key("cos-vehicles")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
-			head := fmt.Sprintf("车辆管理 · %d 台", list.Total)
-			if src := strings.TrimSpace(list.Source); src != "" {
-				head += " · " + src
-			}
-			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		})
+		head := fmt.Sprintf("%d 台", list.Total)
+		if src := strings.TrimSpace(list.Source); src != "" {
+			head += " · " + src
+		}
+		cosOrcaHeader(c, s, p, "vehicles", "车辆管理", head, "", nil, nil, "", nil, nil)
 		ui.Text(c, "原生车辆写操作：改车牌/用途/激活/自动调度/V3 直发/归档/绑定客户（owner/ops 在车辆卡「写操作」内办理，服务端现签令牌并写审计）；派车/改期/换车见排布页，计费见计费页。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		// 汇总一行。

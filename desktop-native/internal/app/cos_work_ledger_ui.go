@@ -40,18 +40,15 @@ func (a *App) cosWLContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 func (a *App) cosWLListView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosWLState, canWrite bool) {
-	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 8).AlignItems(ui.Center).Children(func() {
-		if !cosWBEmbeddedModule {
-			ui.Text(c, "工作账本").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MaxLines(1)
-			ui.Button(c, "刷新").Key(s.key("wl-refresh")).Shrink(0).OnClick(func() { a.cosWLFetch(s) })
-		} else {
-			ui.Box(c).Grow(1)
+	cosOrcaHeader(c, s, p, "wl", "工作账本", "", "", nil, nil, "", nil, func() {
+		if mgBtn(c.Key(s.key("wl-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+			a.cosWLFetch(s)
 		}
 		if canWrite {
-			ui.Button(c, "新建工作项").Key(s.key("wl-create-open")).Shrink(0).OnClick(func() {
+			if mgBtn(c.Key(s.key("wl-create-open")), p, btnOpt{V: btnGhost, Sm: true, Label: "新建工作项"}).Shrink(0).Clicked() {
 				st.form = "create"
 				st.actErr, st.note, st.confirm = "", "", ""
-			})
+			}
 		}
 	})
 	// 汇总
@@ -302,12 +299,12 @@ func (a *App) cosWLCreateForm(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 }
 
 func (a *App) cosWLDetailView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosWLState, canWrite, owner bool) {
-	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 8).AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.Button(c, "← 返回列表").Key(s.key("wl-back")).Shrink(0).OnClick(func() {
-			st.detailID, st.detail, st.detailErr, st.form, st.confirm, st.busy, st.actErr, st.note = "", nil, "", "", "", "", "", ""
-		})
-		ui.Text(c, "工作项 "+st.detailID).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		ui.Button(c, "刷新").Key(s.key("wl-detail-refresh")).Shrink(0).OnClick(func() { a.cosWLFetchDetail(s) })
+	cosOrcaHeader(c, s, p, "wl-detail", "工作项 "+st.detailID, "", "← 返回列表", func() {
+		st.detailID, st.detail, st.detailErr, st.form, st.confirm, st.busy, st.actErr, st.note = "", nil, "", "", "", "", "", ""
+	}, nil, "", nil, func() {
+		if mgBtn(c.Key(s.key("wl-detail-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+			a.cosWLFetchDetail(s)
+		}
 	})
 	if st.detailLoading && st.detail == nil {
 		cosLoadingLine(c, p)

@@ -248,7 +248,9 @@ func TestCosProfileOpsPaletteFiltered(t *testing.T) {
 		}
 	}
 
-	// 无人车租户：导航/⌘K 保持旧全量，不被岗位收口（二期再改）。
+	// 无人车租户：⌘K 按租户裁剪——只留真实功能（今日运营/报警/通知/对账/车辆/排布/计费/线路车效/
+	// 工作账本/工作区文件）+ 共享设置类 + 本地动作；盛包专属分区（订单/分析/全部任务/流程看板/
+	// 客户/库存/规则/异常/跟单/订单监控/学习/决策账/专有智能账/岗位收件箱/待办/审批双栏/今日工作）隐藏。
 	uvdOps := &cosPanel{client: &cosClient{role: "ops", roleLabel: "运营经理", tenant: "TEN-UV", tenantName: "无人车运营台账"}}
 	ukeys := map[string]bool{}
 	ulabels := map[string]string{}
@@ -259,9 +261,17 @@ func TestCosProfileOpsPaletteFiltered(t *testing.T) {
 	if ulabels["wb"] != "工作台" {
 		t.Errorf("unmanned ops palette wb = %q, want 工作台", ulabels["wb"])
 	}
-	for _, keep := range []string{"wb", "mywork", "follow", "alerts", "work-ledger", "kpi", "uvd-alerts", "notifications", "alma", "digest", "board", "legion", "ask-alma", "duty"} {
+	for _, keep := range []string{"wb", "brief", "work-ledger", "uvd-alerts", "notifications", "reconcile",
+		"vehicles", "plan", "billing", "vehicle-ops", "workspace-files", "settings", "mentions", "ai",
+		"refresh", "digest", "ask-alma", "duty", "alma", "board", "legion", "ask", "logout"} {
 		if !ukeys[keep] {
-			t.Errorf("unmanned ops palette should keep old entry %q", keep)
+			t.Errorf("unmanned ops palette should keep %q", keep)
+		}
+	}
+	for _, gone := range []string{"mywork", "follow", "alerts", "kpi", "learning", "ledger", "proprietary",
+		"order-monitor", "orders", "all-tasks", "analysis", "rules", "approvals", "todo", "work-inbox", "focus"} {
+		if ukeys[gone] {
+			t.Errorf("unmanned ops palette must hide shengbao-only %q", gone)
 		}
 	}
 

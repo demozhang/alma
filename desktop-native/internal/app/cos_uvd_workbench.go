@@ -17,6 +17,8 @@ package app
 
 import (
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -101,7 +103,7 @@ func (a *App) cosUVDWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palett
 	}
 	rs := cosUVDRightGet()
 	ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		// 主区：无人车真实今日运营（真实任务/车辆/报警/值班解释/排车·派车·换车·装卸确认）。
+		// 主区：无人车真实今日运营 + 底部统一 COS 助手输入区（对齐盛包 composer；点发送才发，不自动发）。
 		ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Children(func() {
 			if rs.collapsed {
 				ui.Row(c).FillWidth().Shrink(0).Padding(4, 8, 8, 0).AlignItems(ui.Center).Children(func() {
@@ -112,11 +114,85 @@ func (a *App) cosUVDWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palett
 				})
 			}
 			a.cosUnmannedBriefContent(c, s, p)
+			if cosAskGet().open {
+				a.cosAskDrawerView(c, s, p)
+			} else {
+				a.cosUVDComposer(c, s, p)
+			}
 		})
 		// 右栏：activity bar + 模块内容。
 		if !rs.collapsed {
 			a.cosUVDRightPanel(c, s, p, rs)
 		}
+	})
+}
+
+// cosUVDComposer 无人车工作台底部统一 COS 助手输入区（对齐盛包 composer：rounded-xl 卡片 + 多行
+// 输入 + 模型标签 + 圆形发送）。只在你点发送/回车后发送（不自动发）；走既有 COS 助手数据线程
+// （cosAskBarSend → cosAskOpenData → /chat），发送后抽屉展开显示回复；不恢复旧「问 COS 助手」单行底栏。
+func (a *App) cosUVDComposer(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	st := cosAskGet()
+	submitKey := "Enter"
+	if sk, _ := a.settingAt("keybindings.sendMessage").(string); sk != "" {
+		submitKey = sk
+	}
+	ui.Column(c).FillWidth().Shrink(0).Padding(8, 16, 16, 16).Children(func() {
+		ui.Column(c).FillWidth().MaxWidth(736).AlignSelf(ui.Center).Children(func() {
+			ui.Column(c).FillWidth().Padding(6).Radius(12).
+				Border(1, p.Border).Background(p.ComposerBg).Children(func() {
+				ta := ui.TextAreaBase(c.Key(s.key("uvd-ask-in")), &st.input)
+				ta.FillWidth().MinWidth(0).Lines(1, 8).MinHeight(48).Padding(4, 6, 2, 6).
+					FontSize(14).LineHeight(1.5).TextColor(p.Foreground).
+					Background(ui.Transparent).BorderWidth(0).
+					Placeholder("问 COS 助手…（查无人车台账，只读）").
+					OnTextKey(func(k ui.TextKey) bool {
+						if k.Composing() {
+							return false
+						}
+						if kbSFormat(k.Mods, k.Key) == submitKey {
+							if st.busy {
+								return true // 查询中：不重复发送，也不插入换行
+							}
+							if strings.TrimSpace(k.Text()) != "" {
+								a.cosAskBarSend(s, k.Text())
+								k.SetText("")
+								st.input = ""
+							}
+							return true
+						}
+						return false
+					})
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(2, 0, 0, 0).Children(func() {
+					ui.Box(c).Grow(1)
+					ui.Text(c, "COS 助手").FontSize(textXs).TextColor(p.MutedForeground).
+						Shrink(0).MaxWidth(240).MaxLines(1).Ellipsis("…")
+					sendDisabled := st.busy || strings.TrimSpace(st.input) == ""
+					sb := ui.ButtonBase(c.Key(s.key("uvd-ask-send"))).Size(32, 32).Radius(16).
+						Justify(ui.Center).AlignItems(ui.Center).Label("发送").Tooltip("发送").Disabled(sendDisabled)
+					sb.M3DisabledUndimmed()
+					bg, fg := p.Primary, p.PrimaryForeground
+					switch {
+					case st.busy:
+						bg, fg = p.Muted, p.MutedForeground
+					case sendDisabled:
+						bg, fg = p.Muted, p.MutedForeground.Alpha(0.6)
+					case sb.Hovered():
+						bg = p.Primary.Alpha(0.9)
+					}
+					sb.Background(bg).Children(func() {
+						if st.busy {
+							mcIconSwap(c, "uvd-ask-busy", luLoaderCircle, 15, fg, 0, 0, 900*time.Millisecond)
+						} else {
+							ui.Icon(c, cosICArrowUp).Size(16, 16).TextColor(fg)
+						}
+					})
+					if sb.Clicked() && !sendDisabled {
+						a.cosAskBarSend(s, st.input)
+						st.input = ""
+					}
+				})
+			})
+		})
 	})
 }
 
@@ -285,7 +361,11 @@ func (a *App) cosUVDEnterModule(s *cosPanel, sec string) {
 }
 
 // cosUVDRightModuleContent 右栏当前模块的真实内容（复用既有页面实现；只读/权限闸不变）。
+// 置 cosWBEmbeddedModule 让模块内的 cosOrcaHeader 用 44px 嵌入态（不重复标题，顶部 activity bar
+// 胶囊已显示模块名；与盛包 cosWBRightTabsPanel 同口径）。
 func (a *App) cosUVDRightModuleContent(c *ui.Context, s *cosPanel, p *theme.Palette, sec string) {
+	cosWBEmbeddedModule = true
+	defer func() { cosWBEmbeddedModule = false }()
 	switch sec {
 	case cosSecOpsAlerts:
 		a.cosOpsAlertsContent(c, s, p)

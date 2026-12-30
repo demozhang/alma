@@ -645,60 +645,11 @@ func cosUVDNavList() []cosNavEntry {
 	return out
 }
 
-// cosLegacyNavList 旧全量导航（顶层 8 项 + 运营与分析 7 项 / 车辆运营 5 项 + 无人车
-// 专属的报警/通知 + 平台管理员的系统管理）。2026-12-30 起只用于无人车租户（二期再改），
-// 保持其页面/入口原样；盛包等租户改走 cosIANavList。
-func cosLegacyNavList(s *cosPanel) []cosNavEntry {
-	ab := 0
-	if st := cosalertsSt; st != nil && st.data != nil {
-		for _, n := range st.data.Wf.Notifications {
-			if n.Status != "ok" {
-				ab++
-			}
-		}
-	}
-	top := []cosNavEntry{
-		{sec: cosSecWorkbench, label: "工作台", badge: cosWorkbenchBadgeTotal(s)},
-		{sec: cosSecWork, label: "今日工作"},
-		{sec: cosSecBrief, label: "今日运营"},
-	}
-	if cosTenantIsUnmanned(s) {
-		// 无人车保留旧控制台的独立「报警」「通知」两页（精简侧栏时被并入今日运营/工作台，
-		// 用户 2026-12-29 反馈页面没有了，恢复独立入口；盛包的合并页仍是「异常」）。
-		top = append(top,
-			cosNavEntry{sec: cosSecOpsAlerts, label: "报警", badge: cosOpsAlertsBadgeCount(s)},
-			cosNavEntry{sec: cosSecNotify, label: "通知", badge: cosNotifyBadgeCount(s)},
-		)
-	}
-	top = append(top,
-		cosNavEntry{sec: cosSecAlerts, label: "异常", badge: ab},
-		cosNavEntry{sec: cosSecOrders, label: "订单"},
-		cosNavEntry{sec: cosSecWorkLedger, label: "工作账本"},
-		cosNavEntry{sec: cosSecAI, label: "AI 助手"},
-		cosNavEntry{sec: cosSecWorkspaceFiles, label: "工作区文件"},
-	)
-	ops := []cosNavEntry{
-		{sec: cosSecFollow, label: "跟单", group: cosNavGroupOps},
-		{sec: cosSecOrderMonitor, label: "订单监控", group: cosNavGroupOps},
-		{sec: cosSecBoard, label: "流程看板", group: cosNavGroupOps},
-		{sec: cosSecKPI, label: "运营 KPI", group: cosNavGroupOps},
-		{sec: cosSecLearning, label: "学习闭环", group: cosNavGroupOps},
-		{sec: cosSecLedger, label: "决策账", group: cosNavGroupOps},
-		{sec: cosSecProprietary, label: "专有智能账", group: cosNavGroupOps},
-	}
-	veh := []cosNavEntry{
-		{sec: cosSecVehicles, label: "车辆", group: cosNavGroupVehicle},
-		{sec: cosSecPlan, label: "排布", group: cosNavGroupVehicle},
-		{sec: cosSecReconcile, label: "对账", group: cosNavGroupVehicle},
-		{sec: cosSecBilling, label: "计费", group: cosNavGroupVehicle},
-		{sec: cosSecVehicleOps, label: "线路车效", group: cosNavGroupVehicle},
-	}
-	// 系统管理（平台管理员专属）入口仅平台管理员可见（租户账号看不到、也进不去）。
-	if s != nil && s.client != nil && s.client.platform {
-		top = append(top, cosNavEntry{sec: cosSecPlatformAdmin, label: "系统管理"})
-	}
-	return append(append(top, ops...), veh...)
-}
+// —— 下面是旧折叠组导航（运营与分析 / 车辆运营）子系统。2026-12-30 起无人车改走
+// cosUVDNavItems（真实功能列表）、盛包改走 cosIANavRows，旧全量导航 cosLegacyNavList
+// 已删除；这些折叠组函数不再渲染任何侧栏，仅保留给既有守卫测试（cos_nav_settings_test.go
+// 直接测 cosNavGroupExpanded/cosNavGroupAllHidden；btn_guard_test.go 登记 cosNavGroupHeader
+// 为非文本按钮）。如后续清理，需同步删这些守卫断言。
 
 // cosNavGroupEntries 返回某折叠组的成员（不含小组头）。
 func cosNavGroupEntries(group string) []cosNavEntry {

@@ -388,16 +388,14 @@ func (a *App) cosplanContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	d := st.data
 	ui.Column(c.Key("cos-plan")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
-			head := fmt.Sprintf("排布表 · %d 个任务", d.Counts.Total)
-			if day := strings.TrimSpace(d.Day); day != "" {
-				head += " · " + day
-			}
-			if len(d.ByVehicle) > 0 {
-				head += fmt.Sprintf(" · %d 台车", len(d.ByVehicle))
-			}
-			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		})
+		head := fmt.Sprintf("%d 个任务", d.Counts.Total)
+		if day := strings.TrimSpace(d.Day); day != "" {
+			head += " · " + day
+		}
+		if len(d.ByVehicle) > 0 {
+			head += fmt.Sprintf(" · %d 台车", len(d.ByVehicle))
+		}
+		cosOrcaHeader(c, s, p, "plan", "排布表", head, "", nil, nil, "", nil, nil)
 		ui.Text(c, "排布表只读展示（平台 plan-tune/tasks 代理）；整组换车在页底原生办理（预览 → 提交待审批，批准后调平台 by-car 写口并回读）。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		// 筛选条：日期（后端 day 参数）+ 关键词（前端本地过滤）+ 清空

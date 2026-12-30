@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -46,7 +47,7 @@ func TestCosUVDWorkbenchShellRendersUnifiedTemplate(t *testing.T) {
 		}
 	}
 	// 右栏默认模块「报警」真实内容（activity bar 胶囊 + 报警页标题）。
-	for _, want := range []string{"报警 · 无人车低电量与任务延误"} {
+	for _, want := range []string{"无人车低电量与任务延误"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("无人车右栏默认报警模块缺 %q\n%s", want, texts)
 		}
@@ -139,7 +140,7 @@ func TestCosUVDRightModuleContentReachesRealData(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"报警 · 无人车低电量与任务延误", "低电量车辆", "在线执行低电",
+		"无人车低电量与任务延误", "低电量车辆", "在线执行低电",
 		"重点：在线且执行任务（1 台）", "任务延误（1 条）",
 		"DP-1 已过计划发车 30 分钟仍未发车",
 	} {
@@ -166,5 +167,110 @@ func TestCosUVDNoLegacyNavAndNoOldAskBar(t *testing.T) {
 		if labels[sec] != "" {
 			t.Errorf("无人车导航不应含盛包专属分区 %s（label=%q）", sec, labels[sec])
 		}
+	}
+}
+
+// ②（二期）无人车右栏模块内页对齐盛包 Orca 标题带：9 个模块内容函数都改用 cosOrcaHeader
+// （不再各写自己的 Padding(12,..)+18px 标题行）。
+func TestCosUVDModuleTitlesUseOrcaHeader(t *testing.T) {
+	files := map[string]string{
+		"cos_uvd_alerts_notify.go": "cos_uvd_alerts_notify.go",
+		"cos_reconcile.go":         "cos_reconcile.go",
+		"cos_vehicles.go":          "cos_vehicles.go",
+		"cos_plan.go":              "cos_plan.go",
+		"cos_billing.go":           "cos_billing.go",
+		"cos_vehicle_ops.go":       "cos_vehicle_ops.go",
+		"cos_work_ledger_ui.go":    "cos_work_ledger_ui.go",
+		"cos_workspace_files.go":   "cos_workspace_files.go",
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatalf("read %s: %v", f, err)
+		}
+		if !strings.Contains(string(b), "cosOrcaHeader(c, s, p,") {
+			t.Errorf("%s 的模块标题带未改用 cosOrcaHeader（仍用旧标题行）", f)
+		}
+	}
+}
+
+// ②（二期）无人车工作台底部统一 COS 助手输入区（对齐盛包 composer）：渲染统一壳时主区底部
+// 出现「COS 助手」输入标签（不再叠旧「问 COS 助手」单行底栏）。
+func TestCosUVDComposerRendersUnifiedInput(t *testing.T) {
+	oldUnmanned, oldOps, oldMain := cosUnmannedSt, cosOpsAlertsSt, cosMainSt
+	t.Cleanup(func() { cosUnmannedSt, cosOpsAlertsSt, cosMainSt = oldUnmanned, oldOps, oldMain })
+	cosUnmannedSt = &cosUnmannedState{
+		tenant: "TEN-UVD",
+		tasks: &cosPlatformTasks{
+			Day: "2026-12-30", Total: 463,
+			Counts: map[string]int{"enroute": 1, "completed": 227, "cancelled": 181, "planned": 6},
+			Items:  []cosPlatformTask{{TaskNo: "T-1", Status: "enroute", Origin: "A", Dest: "B", PlateNo: "鲁B30054T", PlannedDepartAt: "2026-12-30T09:00:00"}},
+			Source: "platform",
+		},
+		veh:    &cosVehicleSummary{Total: 98, Counts: map[string]int{"online": 1, "charging": 20, "offline": 29}, LowBattery: 13, Maintenance: 2},
+		screen: &cosScreenBrief{Title: "值班解释", Lines: []cosScreenBriefLine{{Tone: "warn", Text: "待你拍板的审批 2 条、未结任务 3 条"}}},
+	}
+	cosOpsAlertsSt = &cosOpsAlertsState{tenant: "TEN-UVD", data: &cosOpsAlerts{}, at: time.Now()}
+	c := &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "owner", userID: "USR-UVD"}
+	panel := &cosPanel{client: c, prefix: "uvd-", section: cosSecWorkbench}
+	cosMainSt = panel
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(1400).Height(1200).Children(func() {
+			a.cosUVDWorkbenchContent(ctx, panel, themeLightForTest())
+		})
+	}, 1420, 1220)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	// 统一输入区：COS 助手标签 + 发送按钮。
+	for _, want := range []string{"COS 助手"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("无人车工作台底部应出现统一 COS 助手输入区 %q\n%s", want, texts)
+		}
+	}
+}
+
+// ③（二期）⌘K 分区裁剪：无人车只留真实功能 + 共享设置类，盛包专属分区不显示。
+func TestCosPalSectionAllowedForUVD(t *testing.T) {
+	for _, sec := range []string{
+		cosSecWorkbench, cosSecBrief, cosSecOpsAlerts, cosSecNotify, cosSecReconcile,
+		cosSecVehicles, cosSecPlan, cosSecBilling, cosSecVehicleOps, cosSecWorkLedger,
+		cosSecWorkspaceFiles, cosSecSettings, cosSecMembers, cosSecSources, cosSecAI,
+		cosSecApprovalCenter, cosSecMentions,
+	} {
+		if !cosPalSectionAllowedForUVD(sec) {
+			t.Errorf("无人车 ⌘K 应保留 %s", sec)
+		}
+	}
+	for _, sec := range []string{
+		cosSecOrders, cosSecCustomers, cosSecInventory, cosSecAnalysis, cosSecKPI,
+		cosSecBoard, cosSecRules, cosSecAlerts, cosSecFollow, cosSecOrderMonitor,
+		cosSecLearning, cosSecLedger, cosSecProprietary, cosSecWork, cosSecInbox,
+		cosSecTodo, cosSecApprovals,
+	} {
+		if cosPalSectionAllowedForUVD(sec) {
+			t.Errorf("无人车 ⌘K 不应保留盛包专属/旧分区 %s", sec)
+		}
+	}
+}
+
+// ⑤（二期）viewer 只读：无人车工作账本列表对 viewer（canWrite=false）不显示「新建工作项」写入口。
+func TestCosUVDViewerReadOnlyWorkLedger(t *testing.T) {
+	st := &cosWLState{tenant: "TEN-UVD", view: "all", list: &cosWLListResp{Total: 1, Count: 1, Items: []cosWLItem{{
+		ID: "WL-1", Title: "补发", Status: "active", ObjectType: "order", ObjectID: "O1",
+	}}}}
+	st.fetchedSig = cosWLFilterSig(st)
+	c := &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "viewer", userID: "USR-V"}
+	panel := &cosPanel{client: c, prefix: "uvd-"}
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(900).Height(900).Children(func() {
+			a.cosWLListView(ctx, panel, themeLightForTest(), st, false)
+		})
+	}, 920, 920)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "新建工作项") {
+		t.Errorf("viewer 工作账本不应显示「新建工作项」写入口\n%s", texts)
 	}
 }

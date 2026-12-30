@@ -302,19 +302,19 @@ func (a *App) cosWorkspaceFilesContent(c *ui.Context, s *cosPanel, p *theme.Pale
 		return
 	}
 	ui.Column(c.Key("cos-workspace-files")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, fmt.Sprintf("工作区文件与画布 · %d 个（服务端 AgentTask 存储）", len(st.docs))).
-				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		cosOrcaHeader(c, s, p, "wsfile", "工作区文件与画布", fmt.Sprintf("%d 个（服务端 AgentTask 存储）", len(st.docs)), "", nil, nil, "", nil, func() {
 			if !cosWBEmbeddedModule { // 右栏模块已由顶栏刷新统一入口，避免同屏两个刷新
-				ui.Button(c, "刷新").Key(s.key("wsfile-refresh")).Shrink(0).OnClick(func() { a.cosWorkspaceFilesFetch(s) })
+				if mgBtn(c.Key(s.key("wsfile-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosWorkspaceFilesFetch(s)
+				}
 			}
 			if canWrite {
-				ui.Button(c, "＋新建文件").Key(s.key("wsfile-new-file")).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("wsfile-new-file")), p, btnOpt{V: btnGhost, Sm: true, Label: "＋新建文件"}).Shrink(0).Clicked() {
 					st.formOpen, st.formKind, st.name, st.content, st.actErr, st.note = true, "file", "新建文件.md", "", "", ""
-				})
-				ui.Button(c, "＋新建画布").Key(s.key("wsfile-new-canvas")).Shrink(0).OnClick(func() {
+				}
+				if mgBtn(c.Key(s.key("wsfile-new-canvas")), p, btnOpt{V: btnGhost, Sm: true, Label: "＋新建画布"}).Shrink(0).Clicked() {
 					st.formOpen, st.formKind, st.name, st.content, st.actErr, st.note = true, "canvas", "频道画布", "", "", ""
-				})
+				}
 			}
 		})
 		ui.Text(c, "文件/画布以 AgentTask（slack.file / slack.canvas）服务端持久化，工作区成员可见；写操作 owner/ops，viewer 只读。").

@@ -101,7 +101,7 @@ func TestCosPlanFilterBarRender(t *testing.T) {
 	cosBatch2Want(t, "plan filters", texts, []string{
 		"搜索", "日期", "今天", "昨天", "自定义",
 		"全部 2", "有变更 1", "车辆校验 1", "未匹配 2", "未派车 1", "计费告警 1", "无坐标 2",
-		"排布表 · 2 个任务",
+		"排布表", "2 个任务",
 	})
 	cosBatch2NoLeak(t, "plan filters", texts, []string{
 		"vehicle_warn", "cosMatchText", "YYYY-MM-DD", "{", "}", "plan-filter-",

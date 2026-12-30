@@ -274,13 +274,11 @@ func (a *App) cosbillingContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	fare, bs := st.data.Fare, st.data.Sources
 	ui.Column(c.Key("cos-billing")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
-			head := fmt.Sprintf("计费 · 无价责任 %d 组", len(fare.Groups))
-			if bs.Total > 0 {
-				head += fmt.Sprintf(" · 规则源 %d 条", bs.Total)
-			}
-			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		})
+		head := fmt.Sprintf("无价责任 %d 组", len(fare.Groups))
+		if bs.Total > 0 {
+			head += fmt.Sprintf(" · 规则源 %d 条", bs.Total)
+		}
+		cosOrcaHeader(c, s, p, "billing", "计费", head, "", nil, nil, "", nil, nil)
 		ui.Text(c, "原生：车辆计费规则/客户计费规则可编辑与启停（owner/ops，服务端现签令牌 + 写审计）；EDIP 规则按其来源只读展示；无价责任只读。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {

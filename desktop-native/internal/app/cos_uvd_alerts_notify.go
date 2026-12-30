@@ -149,10 +149,10 @@ func (a *App) cosNotifyContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	items := cosNotifyItems(s.notify)
 	ui.Column(c.Key("cos-notify")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, fmt.Sprintf("通知 · 待回复 / 接力闸 / 待复核 %d 条（来自巡检和团队；可在这里两步确认办完）", len(items))).
-				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			ui.Button(c, "刷新").Key(s.key("notify-refresh")).Shrink(0).OnClick(func() { a.cosNotifyFetch(s) })
+		cosOrcaHeader(c, s, p, "notify", "通知", fmt.Sprintf("待回复 / 接力闸 / 待复核 %d 条（来自巡检和团队；可在这里两步确认办完）", len(items)), "", nil, nil, "", nil, func() {
+			if mgBtn(c.Key(s.key("notify-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+				a.cosNotifyFetch(s)
+			}
 		})
 		if len(items) == 0 {
 			ui.Text(c, "当前没有待你回、等你接力或待你复核的通知 ✓").
@@ -209,19 +209,11 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		}
 	}
 	ui.Column(c.Key("cos-uvd-alerts")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		// 顶部标题带（标题 + 口径摘要 + 只读/刷新）
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, "报警 · 无人车低电量与任务延误").
-					FontSize(18).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-				ui.Text(c, fmt.Sprintf("数据日期 %s · 低电量 <%.0f%% · 任务延误 = 计划发车已过 >%d 分钟仍未发车 · 只读平台数据",
-					d.Day, d.Thresholds.LowBatteryPct, d.Thresholds.TaskDelayMinutes)).
-					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
-			})
-			g2Badge(c, "只读", p.MutedForeground, ui.Color{}, p.Border)
-			ui.Button(c, "刷新").Key(s.key("uvd-alerts-refresh")).Shrink(0).OnClick(func() {
+		cosOrcaHeader(c, s, p, "uvd-alerts", "报警", fmt.Sprintf("无人车低电量与任务延误 · 数据日期 %s · 低电量 <%.0f%% · 任务延误 = 计划发车已过 >%d 分钟仍未发车 · 只读平台数据",
+			d.Day, d.Thresholds.LowBatteryPct, d.Thresholds.TaskDelayMinutes), "", nil, nil, "", nil, func() {
+			if mgBtn(c.Key(s.key("uvd-alerts-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
 				a.cosOpsAlertsEnsure(s, true)
-			})
+			}
 		})
 		// 一排四个指标卡（复用全站 cosMetricStrip：低电量/在线执行/任务延误/数据日期）。
 		a.cosMetricStrip(c, p, []cosMetric{

@@ -105,6 +105,29 @@ var cosPalRestrictedLocalKeys = map[string]bool{
 	"ask": true, "refresh": true, "focus": true, "logout": true,
 }
 
+// cosPalSectionAllowedForUVD 无人车 ⌘K 允许的「跳分区」目标：真实功能（与 cosUVDNavItems 一致）+
+// 跨租户共享设置/管理类。盛包专属业务分区（订单/客户/库存/分析/全部任务/流程看板/规则/异常/跟单/
+// 订单监控/学习/决策账/专有智能账/岗位收件箱/待办/审批双栏/今日工作）一律不显示。
+func cosPalSectionAllowedForUVD(sec string) bool {
+	for _, it := range cosUVDNavItems {
+		if it.sec == sec {
+			return true
+		}
+	}
+	switch sec {
+	case cosSecSettings, cosSecMembers, cosSecSources, cosSecConnectors, cosSecCapabilities,
+		cosSecPluginTools, cosSecAutomations, cosSecWorkflows, cosSecApps, cosSecNotices,
+		cosSecOnboarding, cosSecConfigCenter, cosSecSystem, cosSecSysExtra, cosSecSsoGroups,
+		cosSecOpsIntel, cosSecMy2FA, cosSecApprovalCenter, cosSecMentions, cosSecAI:
+		return true
+	}
+	return false
+}
+
+// cosPalUVDForbiddenLocalKeys 无人车 ⌘K 里需要隐藏的本地动作（不在 cosPalSectionByKey 里）。
+// focus（逐条处理）是盛包岗位收件箱的一次一张，无人车没有 work-inbox，不显示。
+var cosPalUVDForbiddenLocalKeys = map[string]bool{"focus": true}
+
 // cosPaletteItems 命令集（本地动作；搜索词大小写不敏感子串）。
 func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 	profile := cosRoleProfileOf(s)
@@ -182,6 +205,20 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 			cosPalItem{"uvd-alerts", "报警（无人车低电量与任务延误）", func() { a.cosEnterSection(s, cosSecOpsAlerts) }},
 			cosPalItem{"notifications", "通知（待回复 / 接力闸 / 待复核）", func() { a.cosEnterSection(s, cosSecNotify) }},
 		)
+		// 无人车 ⌘K 按租户裁剪：只留真实功能 + 共享设置/管理类，盛包专属分区不显示；
+		// 只影响 ⌘K 可见性，不拦截 cosEnterSection 的详情/去处理跳转。
+		filtered := make([]cosPalItem, 0, len(items))
+		for _, it := range items {
+			if sec, ok := cosPalSectionByKey[it.key]; ok {
+				if !cosPalSectionAllowedForUVD(sec) {
+					continue
+				}
+			} else if cosPalUVDForbiddenLocalKeys[it.key] {
+				continue
+			}
+			filtered = append(filtered, it)
+		}
+		items = filtered
 	}
 	// 平台管理入口仅平台管理员可见（条件追加，不改变既有键/顺序）。
 	if s != nil && s.client != nil && s.client.platform {

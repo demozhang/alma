@@ -298,10 +298,7 @@ func (a *App) cosreconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	}
 	pc, oc := st.data.Platform.Compare, st.data.Ops
 	ui.Column(c.Key("cos-reconcile")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
-			head := fmt.Sprintf("对账 · 平台账对比系统账 · 运营对账 %d 天", len(oc.Days))
-			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-		})
+		cosOrcaHeader(c, s, p, "reconcile", "财务对账", fmt.Sprintf("平台账对比系统账 · 运营对账 %d 天", len(oc.Days)), "", nil, nil, "", nil, nil)
 		// 业务日筛选（后端 day 真参数；平台账/运营账都按该日口径）
 		ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Center).Padding(0, 12, 4, 4).Children(func() {
 			cosDateRangeBar(c, p, s.key("reconcile"), &st.day, cosDayPresets(), nil)
