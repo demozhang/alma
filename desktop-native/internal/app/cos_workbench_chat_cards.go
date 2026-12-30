@@ -516,12 +516,10 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	open := wb != nil && wb.toolOpen[msgKey]
 	label := fmt.Sprintf("已核对 %d 项数据", len(entries))
 	meta := cosWBChatMetaSize(wb)
-	codeSize := float32(cosWBChatFontSize(wb) - 2)
-	if codeSize < 10 {
-		codeSize = 10
-	}
+	bodySize := float32(cosWBChatFontSize(wb))
 	// Orca NativeChatBotUpdateFold 的更新行：图标栈 + 中等字重计数 + 最新一行摘要 + 展开箭头；
-	// 整个折叠头是一颗按钮（含 chevron 都可点）；展开后是 Orca 风格代码卡片，带参数与复制。
+	// 整个折叠头是一颗按钮（含 chevron 都可点）。展开后按 Orca NativeChatToolRunMembers：
+	// 左侧竖线 + 紧凑单行工具行（人话动作 + 目标/字符数）；单行再展开才看原始工具名与格式化参数。
 	last := strings.TrimSpace(entries[len(entries)-1].Tool)
 	row := ui.ButtonBase(c.Key(s.key("wb-tools-"+msgKey))).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(5).
 		Margin(3, 0, 0, 0).Padding(2, 0).Radius(6).Label(label).Tooltip("查看数据核对详情")
@@ -532,7 +530,7 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		ui.Icon(c, luWrench).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
 		ui.Text(c, label).FontSize(meta).TextColor(p.MutedForeground).Shrink(0)
 		// 最新一条真实工具转成中文动作摘要（给运营看人话）；原始工具名只在展开后显示。
-		if last != "" {
+		if !open && last != "" {
 			ui.Text(c, cosWBToolLabel(last)).FontSize(meta).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
 				MaxLines(1).Ellipsis("…")
 		} else {
@@ -550,33 +548,133 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	if !open {
 		return
 	}
-	ui.Column(c).FillWidth().Shrink(0).Margin(3, 10, 4, 0).Padding(6, 8).Radius(8).
-		Background(p.CodeBlockBg).Border(1, p.CodeBlockEdge).Children(func() {
+	ui.Column(c).FillWidth().Shrink(0).Gap(1).Margin(2, 7, 0, 0).Padding(0, 0, 0, 13).
+		BorderWidth(0, 0, 0, 1).BorderColor(p.CodeBlockEdge).Children(func() {
 		for i, e := range entries {
 			i, e := i, e
-			if i > 0 {
-				ui.Box(c).FillWidth().Height(1).Background(p.Border.Alpha(0.45)).Margin(3, 0, 3, 0)
+			itemKey := fmt.Sprintf("%s:%d", msgKey, i)
+			itemOpen := wb != nil && wb.toolItemOpen[itemKey]
+			verb := cosWBToolLabel(e.Tool)
+			target := cosWBToolTarget(e.Args)
+			aria := verb
+			if target != "" {
+				aria += " " + target
 			}
-			argText := "(无参数)"
-			if len(e.Args) > 0 {
-				argText = cosWBCompactJSON(e.Args, 600)
+			item := ui.ButtonBase(c.Key(s.key("wb-tool-"+itemKey))).FillWidth().Shrink(0).Height(26).
+				Padding(2, 0).Radius(6).AlignItems(ui.Center).Gap(6).Label(aria).Tooltip("查看参数")
+			if item.Hovered() {
+				item.Background(rowHover(p))
 			}
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
-				ui.Text(c, cosWBToolLabel(e.Tool)).FontSize(meta).FontWeight(600).TextColor(p.Foreground).Shrink(0)
-				ui.Text(c, e.Tool).FontSize(meta).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			item.Children(func() {
+				ui.Icon(c, luWrench).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
+				ui.Text(c, verb).FontSize(bodySize).TextColor(p.MutedForeground).Shrink(0)
+				if target != "" {
+					ui.Text(c, target).FontSize(bodySize).TextColor(p.Foreground).Grow(1).MinWidth(0).
+						MaxLines(1).Ellipsis("…")
+				} else {
+					ui.Box(c).Grow(1)
+				}
 				if e.Chars > 0 {
 					ui.Text(c, fmt.Sprintf("%d 字符", e.Chars)).FontSize(meta).TextColor(p.MutedForeground).Shrink(0)
 				}
-				// 只复制参数（不复制记录值）；与 Orca 代码卡片右上角复制按钮同位置。
-				a.ux58Copy(c, p, fmt.Sprintf("wbtool:%s:%d", msgKey, i), argText)
+				if len(e.Args) > 0 {
+					chev := "›"
+					if itemOpen {
+						chev = "⌄"
+					}
+					ui.Text(c, chev).FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
+				}
 			})
-			if len(e.Args) > 0 {
-				ui.Text(c, argText).Font(theme.FontMono).FontSize(codeSize).TextColor(p.MutedForeground).Wrap()
-			} else {
-				ui.Text(c, argText).FontSize(meta).TextColor(p.MutedForeground)
+			if item.Clicked() && len(e.Args) > 0 && wb != nil {
+				if wb.toolItemOpen == nil {
+					wb.toolItemOpen = map[string]bool{}
+				}
+				if itemOpen {
+					delete(wb.toolItemOpen, itemKey)
+				} else {
+					wb.toolItemOpen[itemKey] = true
+				}
 			}
+			if !itemOpen || len(e.Args) == 0 {
+				continue
+			}
+			// 第二层详情：Orca ToolLineDetail（ml-5、max-h-64、圆角代码块、复制按钮）。
+			argText := cosWBJSONPretty(e.Args, 2000)
+			ui.Column(c).FillWidth().Margin(2, 22, 6, 0).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+					ui.Text(c, e.Tool).Font(theme.FontMono).FontSize(meta).TextColor(p.MutedForeground).
+						Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+					a.ux58Copy(c, p, "wbtoolarg:"+itemKey, argText)
+				})
+				card := ui.Column(c).FillWidth().Radius(8).Border(1, p.CodeBlockEdge).Background(p.CodeBlockBg).Clip()
+				card.Children(func() {
+					ui.Scroll(c.Key(s.key("wb-tool-args-" + itemKey))).FillWidth().MaxHeight(256).Children(func() {
+						ui.Column(c).FillWidth().Padding(6, 8).Children(func() {
+							ui.Text(c, argText).Font(theme.FontMono).FontSize(12).LineHeight(1.625).
+								TextColor(p.Foreground).Wrap()
+						})
+					})
+				})
+			})
 		}
 	})
+}
+
+// cosWBToolTarget 把真实查询参数翻成运营能看懂的一小段目标（不编造）：
+// role_label → 岗位；view → 超期/今日/全部；q/query → 关键词；days → 最近 N 天；等。
+func cosWBToolTarget(args map[string]any) string {
+	if len(args) == 0 {
+		return ""
+	}
+	arg := func(keys ...string) (string, bool) {
+		for _, k := range keys {
+			v, ok := args[k]
+			if !ok || v == nil {
+				continue
+			}
+			switch x := v.(type) {
+			case string:
+				if s := strings.TrimSpace(x); s != "" {
+					return s, true
+				}
+			case float64:
+				return fmt.Sprintf("%g", x), true
+			case int:
+				return fmt.Sprintf("%d", x), true
+			}
+		}
+		return "", false
+	}
+	if v, ok := arg("role_label"); ok {
+		return v
+	}
+	if v, ok := arg("view"); ok {
+		switch strings.ToLower(v) {
+		case "overdue":
+			return "超期"
+		case "today":
+			return "今日"
+		case "all":
+			return "全部"
+		}
+		return v
+	}
+	if v, ok := arg("q", "query", "keyword", "search"); ok {
+		return "“" + cosChatStreamClip(v, 24) + "”"
+	}
+	if v, ok := arg("order_no", "order_id", "external_id"); ok {
+		return "单号 " + v
+	}
+	if v, ok := arg("rule", "rule_id"); ok {
+		return "规则 " + v
+	}
+	if v, ok := arg("days"); ok {
+		return "最近 " + v + " 天"
+	}
+	if v, ok := arg("status"); ok {
+		return v
+	}
+	return ""
 }
 
 // cosWBToolLabel 把只读工具名翻成运营听得懂的动作；未知工具不把内部名甩到主界面。

@@ -234,15 +234,31 @@ func TestCosWBChatDecisionCardApproveKeyboardAndResolved(t *testing.T) {
 	if strings.Contains(texts, `"role_label": "运营经理"`) {
 		t.Errorf("工具参数默认折叠不应直接显示\n%s", texts)
 	}
-	// 展开工具轨迹：显示工具名、格式化 args、字符数（计数行本身不再写「展开/收起」，由 chevron 表示）。
+	// 展开工具轨迹：Orca 两层展开——第一层是紧凑人话单行（动作+字符数），原始工具名/JSON 不进主行。
 	if err := tt.Click("已核对 1 项数据"); err != nil {
 		t.Fatalf("点击工具折叠失败: %v", err)
 	}
 	tt.Frame()
 	expanded := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"128 字符", `"role_label":"运营经理"`, `"limit":5`, "已核对 1 项数据", "query_work_inbox"} {
+	for _, want := range []string{"128 字符", "已核对 1 项数据", "查岗位待办"} {
 		if !strings.Contains(expanded, want) {
 			t.Errorf("展开工具轨迹缺 %q\n%s", want, expanded)
+		}
+	}
+	for _, bad := range []string{"query_work_inbox", `"role_label"`, `"limit"`} {
+		if strings.Contains(expanded, bad) {
+			t.Errorf("工具第一层不应直接暴露 %q\n%s", bad, expanded)
+		}
+	}
+	// 第二层：点单条工具行才看原始工具名 + 格式化参数。
+	if err := tt.Click("查岗位待办"); err != nil {
+		t.Fatalf("点击工具行失败: %v", err)
+	}
+	tt.Frame()
+	detail := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"query_work_inbox", `"role_label": "运营经理"`, `"limit": 5`} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("展开单条工具详情缺 %q\n%s", want, detail)
 		}
 	}
 	// 点击会话 item/card 行 → 对应工作项成为右栏当前事项。

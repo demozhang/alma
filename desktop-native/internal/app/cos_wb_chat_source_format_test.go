@@ -155,3 +155,24 @@ func TestCosWBStatusLineLeftAligned(t *testing.T) {
 		t.Fatalf("状态行被居中：status.X=%.1f body.X=%.1f", status.X, body.X)
 	}
 }
+
+// 工具行目标摘要：只从真实参数取人话，不把原始 JSON 甩到第一层。
+func TestCosWBToolTargetSummary(t *testing.T) {
+	cases := []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"limit": float64(10), "role_label": "数据运维"}, "数据运维"},
+		{map[string]any{"limit": float64(10), "view": "overdue"}, "超期"},
+		{map[string]any{"days": float64(7)}, "最近 7 天"},
+		{map[string]any{"q": "10720"}, "“10720”"},
+		{map[string]any{"order_id": "SO-1"}, "单号 SO-1"},
+		{map[string]any{"limit": float64(5)}, ""},
+		{nil, ""},
+	}
+	for _, tc := range cases {
+		if got := cosWBToolTarget(tc.args); got != tc.want {
+			t.Errorf("cosWBToolTarget(%v) = %q，want %q", tc.args, got, tc.want)
+		}
+	}
+}

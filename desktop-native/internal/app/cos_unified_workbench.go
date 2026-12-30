@@ -126,6 +126,7 @@ type cosWBState struct {
 	cardDecisions map[string]string
 	cardNotes     map[string]*string
 	toolOpen      map[string]bool
+	toolItemOpen  map[string]bool // 工具运行展开后，单条工具的参数详情是否展开（Orca 两层展开）
 	// 长回答默认收起为精简预览；按消息 key 记展开状态。
 	answerOpen map[string]bool
 	// 会话流是否跟随末尾：用户上滚后停止跟随，回到底部再恢复。
@@ -150,6 +151,9 @@ func cosWBGet() *cosWBState {
 	}
 	if cosWBSt.toolOpen == nil {
 		cosWBSt.toolOpen = map[string]bool{}
+	}
+	if cosWBSt.toolItemOpen == nil {
+		cosWBSt.toolItemOpen = map[string]bool{}
 	}
 	if cosWBSt.answerOpen == nil {
 		cosWBSt.answerOpen = map[string]bool{}
@@ -231,6 +235,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.cardDecisions = map[string]string{}
 		wb.cardNotes = map[string]*string{}
 		wb.toolOpen = map[string]bool{}
+		wb.toolItemOpen = map[string]bool{}
 		wb.answerOpen = map[string]bool{}
 		wb.summaryH = 0
 	}
