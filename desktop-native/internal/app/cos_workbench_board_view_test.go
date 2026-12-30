@@ -14,8 +14,9 @@ func TestCosWorkbenchBoardViewTemplate(t *testing.T) {
 	oldSel := cosWBBoardSel
 	t.Cleanup(func() { cosWorkbenchSt = oldSt; cosWBBoardSel = oldSel })
 	cosWBBoardSel = struct {
-		tenant string
-		ring   string
+		tenant    string
+		ring      string
+		allIssues bool
 	}{}
 	inProg, overdue := 84, 0
 	rings := []cosValueStreamRing{
@@ -76,14 +77,14 @@ func TestCosWorkbenchBoardViewTemplate(t *testing.T) {
 		"R10", "SO-10720", "石器时代", "部分发货未发齐",
 		"看单", "去流程看板", "R4", "SO-20001", "发货后长期未签收",
 		"价值流 · 11 环", "F-06", "拣配/发货/改期", "SLA T+15min 提醒",
-		"F-01", "未接入", "看问题单", "SO-10817", "去处理",
+		"F-01", "未接入", "SO-10817", "去处理",
+		// 原型新布局：右侧当前环详情 + 样本单 + 看全部问题单
+		"环详情", "F-06 拣配/发货/改期", "在单 84 · 超时 0", "规则 R10",
+		"样本单", "2 条样本", "看全部问题单",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("新看板模板缺 %q\n%s", want, texts)
 		}
-	}
-	if !strings.Contains(texts, "已选 · 看问题单") || !strings.Contains(texts, "F-06 拣配/发货/改期") {
-		t.Errorf("默认应选中第一个红/黄环并标注已选\n%s", texts)
 	}
 	// 旧「总览」长文/旧页头不得再出现在看板视图。
 	for _, bad := range []string{"经营总览", "订单监控", "今日工作", "价值流 11 环 × 6 格", "旧总览"} {
@@ -91,17 +92,17 @@ func TestCosWorkbenchBoardViewTemplate(t *testing.T) {
 			t.Errorf("看板新模板不应再出现旧总览内容 %q\n%s", bad, texts)
 		}
 	}
-	// 默认选中的红环 F-06 样本在下方；点黄环 F-07 的「看问题单」切换选中，样本区随之切换。
-	if err := tt.Click("看问题单"); err != nil {
-		t.Fatalf("click 看问题单: %v", err)
+	// 点黄环 F-07 行切换选中；右侧当前环详情应切到 F-07，F-06 的 SLA 不再显示。
+	if err := tt.Click("出库复核"); err != nil {
+		t.Fatalf("click 出库复核: %v", err)
 	}
 	tt.Frame()
 	texts2 := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts2, "F-07 出库复核") || !strings.Contains(texts2, "SO-20001") {
-		t.Errorf("点击后应切换到 F-07 并显示其样本\n%s", texts2)
+	if !strings.Contains(texts2, "F-07 出库复核") || !strings.Contains(texts2, "环详情") || !strings.Contains(texts2, "SO-20001") {
+		t.Errorf("点击后应切换到 F-07 的右侧环详情与样本\n%s", texts2)
 	}
-	if !strings.Contains(texts2, "已选 · 看问题单") || strings.Contains(texts2, "F-06 拣配/发货/改期") {
-		t.Errorf("切换后应只选中 F-07，不再显示 F-06 详情\n%s", texts2)
+	if strings.Contains(texts2, "SLA T+15min 提醒") {
+		t.Errorf("切换后右栏不应再显示 F-06 的 SLA\n%s", texts2)
 	}
 }
 
