@@ -58,7 +58,7 @@ func TestCosRoleProfileOfPanel(t *testing.T) {
 
 func TestCosProfileNavTables(t *testing.T) {
 	// 2026-12-30 订单任务闭环台原型 v1：五个租户岗位统一新导航（原型 7 入口 + 资料组 AI 助手）。
-	newTop := []string{cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI}
+	newTop := []string{cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI}
 	wantTop := map[cosRoleProfile][]string{
 		cosProfileOps:       newTop,
 		cosProfileFinance:   newTop,
@@ -152,7 +152,7 @@ func TestCosProfileRoleGuards(t *testing.T) {
 			t.Errorf("ops should hide %s", sec)
 		}
 	}
-	for _, sec := range []string{cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI} {
+	for _, sec := range []string{cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI} {
 		if !ProfileAllows(cosProfileOps, sec) {
 			t.Errorf("ops should allow %s (新导航入口)", sec)
 		}
@@ -163,7 +163,7 @@ func TestCosProfileRoleGuards(t *testing.T) {
 
 	// 财务：按原型需要 我的工作/全部任务/订单/总览/分析/资料/通知归档（+AI）。
 	finTop := ProfileNav(cosProfileFinance)
-	if finTop[0].Label != "我的工作" || finTop[1].Label != "全部任务" || finTop[2].Label != "订单" || finTop[3].Label != "总览" || finTop[4].Label != "分析" || finTop[5].Label != "资料与规则" || finTop[6].Label != "通知归档" {
+	if finTop[0].Label != "我的工作" || finTop[1].Label != "全部任务" || finTop[2].Label != "订单" || finTop[3].Label != "客户" || finTop[4].Label != "库存" || finTop[5].Label != "总览" || finTop[6].Label != "分析" || finTop[7].Label != "资料与规则" || finTop[8].Label != "通知归档" {
 		t.Errorf("finance top labels = %+v", finTop)
 	}
 	if !ProfileAllows(cosProfileFinance, cosSecAnalysis) || !ProfileAllows(cosProfileFinance, cosSecWorkspaceFiles) || !ProfileAllows(cosProfileFinance, cosSecMentions) {

@@ -369,6 +369,10 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosIAAnalysisContent(c, s, p)
 					case cosSecKPI:
 						a.coskpiContent(c, s, p)
+					case cosSecCustomers:
+						a.cosCustomersContent(c, s, p)
+					case cosSecInventory:
+						a.cosInventoryContent(c, s, p)
 					case cosSecOrders:
 						a.cosordersContent(c, s, p)
 					case cosSecAlerts:
@@ -1032,6 +1036,10 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 	case cosSecKPI:
 		// 租户变了 coskpiEnsure 里会作废重拉；这里只管进入。
 		a.coskpiEnsure(s)
+	case cosSecCustomers:
+		a.cosCustomersEnsure(s)
+	case cosSecInventory:
+		a.cosInventoryEnsure(s)
 	case cosSecOrders:
 		a.cosordersEnsure(s)
 	case cosSecAlerts:
@@ -1164,6 +1172,10 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 			st.err = ""
 			a.cosAIEnsure(s)
 		}
+	case cosSecCustomers:
+		a.cosCustomersRefresh(s)
+	case cosSecInventory:
+		a.cosInventoryRefresh(s)
 	case cosSecKPI:
 		st := coskpiGet()
 		st.data, st.dataErr = nil, "" // 作废当前值让 Ensure 重拉；历史趋势保留，失败时 coskpiLoad 如实报错

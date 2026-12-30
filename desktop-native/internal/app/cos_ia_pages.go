@@ -122,7 +122,7 @@ func cosIAOnSectionEnter(sec string) {
 // cosIANavGroupFor 新导航项 → 分组标题（工作 / 分析 / 资料）。未知/平台管理返回空（无分组头）。
 func cosIANavGroupFor(sec string) string {
 	switch sec {
-	case cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecBrief:
+	case cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecBrief:
 		return cosIANavGroupWork
 	case cosSecAnalysis:
 		return cosIANavGroupAnalysis
@@ -266,7 +266,7 @@ func (a *App) cosIATasksContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosIAGetState()
 	cosIASyncTenant(st, s)
 	cosIAPageHead(c, p, "全部任务",
-		"一条任务 = 一个订单 × 一个问题。按规则、状态、负责人筛选到具体单；规则口径只查阅，步骤与日志折叠在任务详情。")
+		"一条任务 = 一个对象 × 一个问题：订单问题、Agent 自动改进项都在这里；规则口径只查阅，步骤与日志折叠在任务详情。")
 	canOperate := s != nil && s.client != nil && s.client.cosCanOperate()
 	if st.tasksTab == "follow" && !canOperate {
 		st.tasksTab = "tasks"
@@ -285,6 +285,8 @@ func (a *App) cosIATasksContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.cosboardContent(c, s, p)
 	case "rules":
 		a.cosalertsContent(c, s, p)
+	case "agent":
+		a.cosAgentImproveContent(c, s, p)
 	case "follow":
 		a.cosFollowContent(c, s, p)
 	default:
@@ -295,7 +297,7 @@ func (a *App) cosIATasksContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 // cosIATaskTabs 全部任务的页签：任务(任务中心新建) + 流程看板(旧看板保留) + 按规则；
 // 跟单页当前仍带写入口（新建/编辑/保存），只对有操作权限的角色出现；只读角色不展示不可用的写页签。
 func cosIATaskTabs(canOperate bool) []cosIATab {
-	tabs := []cosIATab{{"tasks", "任务"}, {"board", "流程看板"}, {"rules", "按规则"}}
+	tabs := []cosIATab{{"tasks", "任务"}, {"board", "流程看板"}, {"rules", "按规则"}, {"agent", "Agent 改进"}}
 	if canOperate {
 		tabs = append(tabs, cosIATab{"follow", "跟单"})
 	}
