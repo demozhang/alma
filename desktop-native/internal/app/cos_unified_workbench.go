@@ -114,6 +114,9 @@ type cosWBState struct {
 	showClosed  bool
 	chat        map[string][]cosWorkChatMsg
 	input       string
+	// focusComposer 「常见咨询」里含占位符的问法填入输入框后，下一帧把焦点交给输入框
+	// （一次性；渲染时消费后清掉，不写进持久化线程）。
+	focusComposer bool
 	// composer 待发图片（Orca 对齐：+ 选图，发送走 ChatIn.images；≤3 张、≤5MB）。
 	images       []string
 	imageNames   []string
@@ -863,6 +866,10 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							}
 							return false // 其余键（含 Shift+Enter 换行）交给输入框默认行为
 						})
+					if wb.focusComposer {
+						ta.Focus()
+						wb.focusComposer = false
+					}
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(2, 0, 0, 0).Children(func() {
 						attachDisabled := wb.busy || len(wb.images) >= cosWBMaxImages
 						if (ghostIcon{w: 28, radius: 14, icon: 15, fg: p.MutedForeground,
@@ -870,6 +877,11 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							build(c, p, cosICPlus, "添加图片").Clicked() && !attachDisabled {
 							a.cosWBPickImages(s)
 						}
+						consult := mgBtn(c.Key(s.key("wb-consult-menu")), p, btnOpt{
+							V: btnGhost, Sm: true, Icon: luMessageSquare, Label: "常见咨询",
+						})
+						consult.Tooltip("客户常见咨询问法（来自运营梳理：客户咨询场景）")
+						consult.PopoverMenuButton(a.cosWBConsultMenu(s, wb))
 						ui.Box(c).Grow(1)
 						mt := ui.Text(c, modelLabel).FontSize(cosWBChatMetaSize(wb)).TextColor(p.MutedForeground).
 							Shrink(0).MaxWidth(240).MaxLines(1).Ellipsis("…")
