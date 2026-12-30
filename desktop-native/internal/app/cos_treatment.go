@@ -320,6 +320,8 @@ func cosTreatKindLabel(kind string) string {
 		return "流程步骤"
 	case "delegation":
 		return "委托跟进"
+	case "agent_improvement":
+		return "Agent 改进"
 	}
 	return "待办"
 }
@@ -347,6 +349,12 @@ func (a *App) cosTreatDo(s *cosPanel, it cosWorkInboxItem, act string) {
 	}
 	if it.Kind == "card" && (act == "approve" || act == "reject") {
 		a.cosWBCardDecide(s, cosTreatCardFromInbox(it), act)
+		return
+	}
+	// Agent 改进聚合入口只做页面跳转，不调用任何写接口；真正处理在 Agent 改进队列里逐条看。
+	if it.Kind == "agent_improvement" && act == "open_agent" {
+		cosTreatClose()
+		a.cosAgentImproveOpenQueue(s, it.AgentKind)
 		return
 	}
 	a.cosWIDo(s, it, act)
@@ -417,6 +425,8 @@ func cosTreatGuide(it cosWorkInboxItem, st cosWBCardState, canOperate bool) stri
 		return "先确认这一步已经完成，再点「标记本步完成」。系统会推进到下一步并回读源端；办完以回读结果为准。"
 	case "delegation":
 		return "这是跟进任务。点「催一下」提醒负责人尽快处理；催办不代替回执，多次未回会按既有规则升维。"
+	case "agent_improvement":
+		return "这是 Agent 自动巡检生成的改进队列（库存核账 / 源单补录）。点「查看研判」逐条看 AI 根因、证据与下一步；源端核对/补录后由 Agent 回读自动闭单，Agent 不直接改库存或来源单号。"
 	}
 	if len(it.Actions) == 0 {
 		return "这条事项当前没有可执行动作。先核对下面的依据；如需继续处理，可以看订单或去全部任务。"
@@ -438,6 +448,8 @@ func cosTreatSteps(it cosWorkInboxItem, st cosWBCardState, canOperate bool) []st
 		return []string{"核对当前步骤、负责人和最近动态。", "确认本步已完成，点「标记本步完成」。", "看回读结果，再处理下一件。"}
 	case "delegation":
 		return []string{"看目标、成功判据和当前卡点。", "点「催一下」提醒负责人。", "看催办反馈；未回执会按既有规则升维。"}
+	case "agent_improvement":
+		return []string{"点「查看研判」进 Agent 改进队列，逐条看 AI 根因、证据与下一步。", "按建议在 WayLink 源端核对/补录；Agent 不改库存或来源单号。", "等下次巡检（或手动运行 Agent）回读，源端条件消失后自动闭单。"}
 	}
 	return []string{"核对依据与上下文。", "按可用动作处理。", "以源端回读为准。"}
 }

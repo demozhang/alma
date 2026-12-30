@@ -979,17 +979,7 @@ func (a *App) cosInventoryAgentStrip(c *ui.Context, s *cosPanel, p *theme.Palett
 
 // cosInventoryOpenAgent 从库存页直达「全部任务 → Agent 改进」的库存核账待处理视图。
 func (a *App) cosInventoryOpenAgent(s *cosPanel) {
-	a.cosEnterSection(s, cosSecBoard)
-	ia := cosIAGetState()
-	cosIASyncTenant(ia, s)
-	ia.tasksTab = "agent"
-	st := cosAgentImproveGet()
-	if st.kind != "inventory_reconcile" || st.status != "open" {
-		st.kind, st.status = "inventory_reconcile", "open"
-		st.openID = ""
-		st.tenant, st.data, st.rows, st.err, st.moreErr = "", nil, nil, "", ""
-		a.cosAgentImproveLoad(s, true)
-	}
+	a.cosAgentImproveOpenQueue(s, "inventory_reconcile")
 }
 
 func (a *App) cosInventoryReconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) {

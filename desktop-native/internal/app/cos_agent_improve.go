@@ -821,6 +821,23 @@ func (a *App) cosAgentImproveGoInventory(s *cosPanel, view string) {
 	a.cosInventorySetView(s, view)
 }
 
+// cosAgentImproveOpenQueue 从任意待办/问题页打开「全部任务 → Agent 改进」，
+// 并把筛选切到待处理 + 指定 kind（空=全部）。只清理本地筛选并发既有只读列表请求。
+func (a *App) cosAgentImproveOpenQueue(s *cosPanel, kind string) {
+	a.cosEnterSection(s, cosSecBoard)
+	ia := cosIAGetState()
+	cosIASyncTenant(ia, s)
+	ia.tasksTab = "agent"
+	kind = strings.TrimSpace(kind)
+	st := cosAgentImproveGet()
+	if st.kind != kind || st.status != "open" {
+		st.kind, st.status = kind, "open"
+		st.openID = ""
+		st.tenant, st.data, st.rows, st.err, st.moreErr = "", nil, nil, "", ""
+		a.cosAgentImproveLoad(s, true)
+	}
+}
+
 // cosAgentImproveFindRow 在当前已载入的工作项里找详情行（找不到就不进详情）。
 func cosAgentImproveFindRow(st *cosAgentImproveState, id string) (cosAgentImproveRow, bool) {
 	if st == nil || strings.TrimSpace(id) == "" {

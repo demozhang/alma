@@ -1880,6 +1880,8 @@ func cosWIKindGlyph(kind string) string {
 		return "↻"
 	case "delegation":
 		return "→"
+	case "agent_improvement":
+		return "✦"
 	}
 	return "·"
 }

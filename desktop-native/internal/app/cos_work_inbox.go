@@ -29,26 +29,29 @@ type cosWorkInboxRole struct {
 }
 
 type cosWorkInboxItem struct {
-	ID            string   `json:"id"`
-	Kind          string   `json:"kind"`
-	State         string   `json:"state"`
-	RoleKey       string   `json:"role_key"`
-	RoleLabel     string   `json:"role_label"`
-	Title         string   `json:"title"`
-	Summary       string   `json:"summary"`
-	Subject       string   `json:"subject"`
-	ObjectType    string   `json:"object_type"`
-	ObjectID      string   `json:"object_id"`
-	OrderNo       string   `json:"order_no"`
-	Customer      string   `json:"customer"`
-	RuleID        string   `json:"rule_id"`
-	ActionKind    string   `json:"action_kind"`
-	Actions       []string `json:"actions"`
-	RefID         string   `json:"ref_id"`
-	Source        string   `json:"source"`
-	CreatedAt     string   `json:"created_at"`
-	UpdatedAt     string   `json:"updated_at"`
-	WaitedMinutes int      `json:"waited_minutes"`
+	ID         string   `json:"id"`
+	Kind       string   `json:"kind"`
+	State      string   `json:"state"`
+	RoleKey    string   `json:"role_key"`
+	RoleLabel  string   `json:"role_label"`
+	Title      string   `json:"title"`
+	Summary    string   `json:"summary"`
+	Subject    string   `json:"subject"`
+	ObjectType string   `json:"object_type"`
+	ObjectID   string   `json:"object_id"`
+	OrderNo    string   `json:"order_no"`
+	Customer   string   `json:"customer"`
+	RuleID     string   `json:"rule_id"`
+	ActionKind string   `json:"action_kind"`
+	Actions    []string `json:"actions"`
+	RefID      string   `json:"ref_id"`
+	Source     string   `json:"source"`
+	// Agent 改进聚合入口：来源为 work_items 的库存核账/源单补录；AgentKind 仅在
+	// 该岗位只有一类时非空，供跳转 Agent 改进队列时带 kind 过滤。
+	AgentKind     string `json:"agent_kind"`
+	CreatedAt     string `json:"created_at"`
+	UpdatedAt     string `json:"updated_at"`
+	WaitedMinutes int    `json:"waited_minutes"`
 	// 右栏状态分组用真值（2026-12-31 Orca 式）：未来提醒/到期/升级时间、已关闭时间。
 	RemindAt   string `json:"remind_at"`
 	DueAt      string `json:"due_at"`
@@ -202,6 +205,8 @@ func cosWIActionLabel(act string) string {
 		return "标记本步完成"
 	case "nudge":
 		return "催一下"
+	case "open_agent":
+		return "查看研判"
 	}
 	return ""
 }
