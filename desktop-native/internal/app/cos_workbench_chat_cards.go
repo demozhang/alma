@@ -357,50 +357,161 @@ func cosWBCardMeta(card cosWorkStructuredCard) string {
 
 // ---- 渲染：item 一等行 ----
 
+// cosWIFromStructured 把 SSE 结构化待办转成收件箱同形（只做展示与动作字段对齐，不编造）。
+func cosWIFromStructured(item cosWorkStructuredItem) cosWorkInboxItem {
+	obj := item.Object
+	return cosWorkInboxItem{
+		ID:            item.ID,
+		Kind:          item.Type,
+		State:         item.State,
+		RoleKey:       item.RoleKey,
+		Title:         item.Title,
+		RuleID:        item.RuleID,
+		Actions:       append([]string(nil), item.Actions...),
+		ObjectType:    obj.Type,
+		ObjectID:      obj.ID,
+		OrderNo:       obj.OrderNo,
+		Customer:      obj.Customer,
+		WaitedMinutes: item.WaitedMinutes,
+	}
+}
+
 func (a *App) cosWBItemRow(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, d *cosWorkInboxResp, item cosWorkStructuredItem) {
 	st := cosWBItemStatus(d, item)
 	selected := wb != nil && wb.selectedID == item.ID
-	b := ui.ButtonBase(c.Key(s.key("wb-chatitem-"+item.ID))).FillWidth().Shrink(0).Height(30).Radius(6).
-		Padding(2, 6).AlignItems(ui.Center).Gap(7).Margin(0, 0, 2, 2)
-	if selected {
-		b.Background(p.Muted.Alpha(0.55))
-	} else if b.Hovered() {
-		b.Background(rowHover(p))
-	}
-	b.Children(func() {
-		if st.Resolved {
+	// 已处理项保持紧凑一行（历史记录，点一下仍在右栏看详情）。
+	if !st.Pending {
+		b := ui.ButtonBase(c.Key(s.key("wb-chatitem-"+item.ID))).FillWidth().Shrink(0).Height(30).Radius(6).
+			Padding(2, 6).AlignItems(ui.Center).Gap(7).Margin(0, 0, 2, 2)
+		if selected {
+			b.Background(p.Muted.Alpha(0.55))
+		} else if b.Hovered() {
+			b.Background(rowHover(p))
+		}
+		b.Children(func() {
 			ui.Text(c, "✓").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			ui.Text(c, st.Label).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).Shrink(0)
-		} else {
-			dot := cosWBOrangeInk(p)
-			stateColor := cosWBOrangeInk(p)
-			if !st.Pending {
-				dot = p.MutedForeground.Alpha(0.6)
-				stateColor = p.MutedForeground
+			if strings.TrimSpace(item.RuleID) != "" {
+				ui.Text(c, item.RuleID).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			}
-			ui.Box(c).Width(6).Height(6).Radius(3).Background(dot).Shrink(0)
-			ui.Text(c, st.Label).FontSize(textXs).FontWeight(600).
-				TextColor(stateColor).Shrink(0)
+			ui.Text(c, item.Title).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
+				MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
+		})
+		if b.Clicked() && wb != nil {
+			wb.selectedID = item.ID
 		}
-		if strings.TrimSpace(item.RuleID) != "" {
-			ui.Text(c, item.RuleID).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		return
+	}
+	// 待办：渲染成「意见卡」——展示回答里指出的对象/规则/等待时间，并直接给出真实动作。
+	// 展示标题以 SSE item 为准（回答指的是它）；动作/引用以当前收件箱为准（可执行的才画）。
+	disp := cosWIFromStructured(item)
+	cur, hasCur := cosWBFindInboxItem(d, item.ID)
+	if hasCur {
+		if disp.Kind == "" {
+			disp.Kind = cur.Kind
 		}
-		titleColor := p.Foreground
-		if st.Resolved {
-			titleColor = p.MutedForeground
+		if disp.Title == "" {
+			disp.Title = cur.Title
 		}
-		ui.Text(c, item.Title).FontSize(textXs).TextColor(titleColor).Grow(1).MinWidth(0).
-			MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
-		if st.Pending {
-			if w := cosWIWaitedText(item.WaitedMinutes); w != "" {
+		if disp.RuleID == "" {
+			disp.RuleID = cur.RuleID
+		}
+		if disp.Customer == "" {
+			disp.Customer = cur.Customer
+		}
+		if disp.OrderNo == "" {
+			disp.OrderNo = cur.OrderNo
+		}
+		if disp.ObjectID == "" {
+			disp.ObjectID = cur.ObjectID
+		}
+		if disp.Subject == "" {
+			disp.Subject = cur.Subject
+		}
+		if disp.WaitedMinutes == 0 {
+			disp.WaitedMinutes = cur.WaitedMinutes
+		}
+		disp.Actions = append([]string(nil), cur.Actions...)
+		disp.RefID = cur.RefID
+	}
+	primary, secondary := cosWIRowDisplay(disp)
+	wi := cosWIGet()
+	busy := wi.busy[item.ID]
+	canOperate := s != nil && s.client != nil && s.client.cosCanOperate()
+	ui.Column(c).FillWidth().Shrink(0).Margin(0, 0, 6, 0).Padding(5, 8).Radius(8).
+		Border(1, cosWBOrangeInk(p).Alpha(0.35)).Background(cosWBOrangeBg(p).Alpha(0.55)).Children(func() {
+		head := ui.ButtonBase(c.Key(s.key("wb-chatitem-"+item.ID))).FillWidth().Shrink(0).Padding(2, 2).Radius(6).
+			AlignItems(ui.Center).Gap(7).Label(primary).Tooltip("在右栏查看详情")
+		if selected {
+			head.Background(p.Muted.Alpha(0.5))
+		} else if head.Hovered() {
+			head.Background(rowHover(p))
+		}
+		head.Children(func() {
+			ui.Box(c).Width(6).Height(6).Radius(3).Background(cosWBOrangeInk(p)).Shrink(0)
+			ui.Text(c, st.Label).FontSize(textXs).FontWeight(600).TextColor(cosWBOrangeInk(p)).Shrink(0)
+			if strings.TrimSpace(disp.RuleID) != "" {
+				ui.Text(c, disp.RuleID).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).
+					Padding(1, 4).Radius(4).Border(1, p.Border).Background(p.Card)
+			}
+			ui.Text(c, primary).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).
+				MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
+			if w := cosWIWaitedText(disp.WaitedMinutes); w != "" {
 				ui.Text(c, w).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			}
-			ui.Text(c, "↗").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, "↗").FontSize(textXs).TextColor(cosWBOrangeInk(p)).Shrink(0)
+		})
+		if head.Clicked() && wb != nil {
+			wb.selectedID = item.ID
+		}
+		if secondary != "" {
+			ui.Text(c, secondary).FontSize(textXs).TextColor(p.MutedForeground).
+				MaxLines(1).Ellipsis("…").Padding(2, 8, 2, 2)
+		}
+		// 动作行：只画当前收件箱里真实存在且已知的动作；提交走既有 cosWIDo，不新增写口。
+		ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(5).Wrap().Padding(2, 2, 0, 2).
+			Margin(2, 0, 0, 0).Children(func() {
+			acts := disp.Actions
+			if hasCur {
+				acts = cur.Actions
+			} else {
+				// 收件箱里已找不到这条：只保留可查看，不显示可能无效的动作。
+				acts = nil
+			}
+			if canOperate && len(acts) > 0 && busy {
+				ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			} else if canOperate && hasCur {
+				for _, act := range acts {
+					label := cosWIActionLabel(act)
+					if label == "" {
+						continue
+					}
+					if mgBtn(c.Key(s.key("wb-chatact-"+item.ID+"-"+act)), p, btnOpt{V: btnPrimary, Sm: true, Label: label}).
+						Shrink(0).Clicked() {
+						a.cosWIDo(s, cur, act)
+					}
+				}
+			} else if !canOperate && len(disp.Actions) > 0 {
+				ui.Text(c, "只读账号：等待审批人/负责人处理").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			}
+			if hasCur && cur.ObjectID != "" {
+				if mgBtn(c.Key(s.key("wb-chatorder-"+item.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "看订单"}).
+					Shrink(0).Clicked() {
+					a.cosOpenOrderByNo(s, cur.ObjectID)
+				}
+			}
+			if mgBtn(c.Key(s.key("wb-chatopen-"+item.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "在右栏查看 ↗"}).
+				Shrink(0).Clicked() && wb != nil {
+				wb.selectedID = item.ID
+			}
+		})
+		if e := wi.actErr[item.ID]; e != "" {
+			ui.Text(c, "失败："+e).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		}
+		if n := wi.notes[item.ID]; n != "" {
+			ui.Text(c, "✓ "+n).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0).Wrap()
 		}
 	})
-	if b.Clicked() {
-		wb.selectedID = item.ID
-	}
 }
 
 // ---- 动作（只调既有接口） ----

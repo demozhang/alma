@@ -25,14 +25,19 @@ type cosWBChatFixture struct {
 	stream  string
 	failApp bool
 	failRej bool
+	failAdv bool
+	failNdg bool
 	appr    map[string]bool
 	rej     map[string]bool
+	adv     map[string]bool
+	ndg     map[string]bool
 	inboxN  int
 }
 
 func newCosWBChatFixture(t *testing.T, base func() *cosWorkInboxResp) *cosWBChatFixture {
 	t.Helper()
-	f := &cosWBChatFixture{t: t, base: base, appr: map[string]bool{}, rej: map[string]bool{}}
+	f := &cosWBChatFixture{t: t, base: base, appr: map[string]bool{}, rej: map[string]bool{},
+		adv: map[string]bool{}, ndg: map[string]bool{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 		f.mu.Lock()
@@ -84,6 +89,34 @@ func newCosWBChatFixture(t *testing.T, base func() *cosWorkInboxResp) *cosWBChat
 			}
 			_, _ = io.WriteString(w, `{"ok":true}`)
 			return
+		case r.Method == http.MethodPost && strings.Contains(path, "/delegations/") && strings.HasSuffix(path, "/nudge"):
+			id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/tenants/TEN-WI/delegations/"), "/nudge")
+			fail := f.failNdg
+			if !fail {
+				f.ndg[id] = true
+			}
+			f.mu.Unlock()
+			if fail {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = io.WriteString(w, `{"code":"NUDGE_FAILED"}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"ok":true}`)
+			return
+		case r.Method == http.MethodPost && strings.Contains(path, "/workflows/instances/") && strings.HasSuffix(path, "/advance"):
+			id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/tenants/TEN-WI/app-plugins/"+cosAlertsPlugin+"/workflows/instances/"), "/advance")
+			fail := f.failAdv
+			if !fail {
+				f.adv[id] = true
+			}
+			f.mu.Unlock()
+			if fail {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = io.WriteString(w, `{"code":"ADVANCE_FAILED"}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"ok":true,"state":"advanced"}`)
+			return
 		default:
 			f.mu.Unlock()
 			http.NotFound(w, r)
@@ -133,6 +166,12 @@ func (f *cosWBChatFixture) setFail(app, rej bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failApp, f.failRej = app, rej
+}
+
+func (f *cosWBChatFixture) setItemFail(adv, ndg bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failAdv, f.failNdg = adv, ndg
 }
 
 func (f *cosWBChatFixture) count(sub string) int {
@@ -212,7 +251,10 @@ func TestCosWBChatDecisionCardApproveKeyboardAndResolved(t *testing.T) {
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"协议待办：SO-10001",
+		"SO-10001",
+		"协议待办 · R10",
+		"在右栏查看 ↗",
+		"标记本步完成",
 		"协议确认卡：10720",
 		"待拍板 · 需要你处理",
 		"需要你处理",
@@ -261,13 +303,21 @@ func TestCosWBChatDecisionCardApproveKeyboardAndResolved(t *testing.T) {
 			t.Errorf("展开单条工具详情缺 %q\n%s", want, detail)
 		}
 	}
-	// 点击会话 item/card 行 → 对应工作项成为右栏当前事项。
-	if err := tt.Click("协议待办：SO-10001"); err != nil {
+	// 点击意见卡头部/「在右栏查看」→ 对应工作项成为右栏当前事项。
+	if err := tt.Click("SO-10001"); err != nil {
 		t.Fatalf("点击会话 item 行失败: %v", err)
 	}
 	tt.Frame()
 	if wb.selectedID != "flow:SWF-2" {
 		t.Fatalf("点击 item 行后 selectedID = %q，want flow:SWF-2", wb.selectedID)
+	}
+	wb.selectedID = ""
+	if err := tt.Click("在右栏查看 ↗"); err != nil {
+		t.Fatalf("点击在右栏查看失败: %v", err)
+	}
+	tt.Frame()
+	if wb.selectedID != "flow:SWF-2" {
+		t.Fatalf("点击在右栏查看后 selectedID = %q，want flow:SWF-2", wb.selectedID)
 	}
 	if err := tt.Click("协议确认卡：10720"); err != nil {
 		t.Fatalf("点击会话 card 行失败: %v", err)

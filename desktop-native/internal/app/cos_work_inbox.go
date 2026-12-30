@@ -101,19 +101,24 @@ type cosWorkInboxState struct {
 	busy      map[string]bool
 	actErr    map[string]string
 	note      string
+	// 每个事项最近一次动作成功后的真实反馈（按事项 ID；刷新收件箱不清，切租户清）。
+	notes map[string]string
 }
 
 var cosWISt *cosWorkInboxState
 
 func cosWIGet() *cosWorkInboxState {
 	if cosWISt == nil {
-		cosWISt = &cosWorkInboxState{busy: map[string]bool{}, actErr: map[string]string{}}
+		cosWISt = &cosWorkInboxState{busy: map[string]bool{}, actErr: map[string]string{}, notes: map[string]string{}}
 	}
 	if cosWISt.busy == nil {
 		cosWISt.busy = map[string]bool{}
 	}
 	if cosWISt.actErr == nil {
 		cosWISt.actErr = map[string]string{}
+	}
+	if cosWISt.notes == nil {
+		cosWISt.notes = map[string]string{}
 	}
 	return cosWISt
 }
@@ -135,6 +140,7 @@ func (a *App) cosWIFetch(s *cosPanel) {
 		st.tenant, st.role = want, ""
 		st.fetchedAt = time.Time{}
 		st.busy, st.actErr = map[string]bool{}, map[string]string{}
+		st.notes = map[string]string{}
 	}
 	client := s.client
 	go func() {
@@ -234,6 +240,10 @@ func (a *App) cosWIDo(s *cosPanel, it cosWorkInboxItem, act string) {
 	st.busy[it.ID] = true
 	delete(st.actErr, it.ID)
 	st.note = ""
+	if st.notes == nil {
+		st.notes = map[string]string{}
+	}
+	delete(st.notes, it.ID)
 	go func() {
 		var err error
 		switch {
@@ -259,8 +269,10 @@ func (a *App) cosWIDo(s *cosPanel, it cosWorkInboxItem, act string) {
 			}
 			if act == "nudge" {
 				st.note = "已催一下（第 3 次会自动升维）"
+				st.notes[it.ID] = st.note
 			} else {
 				st.note = "已处理：" + it.Title
+				st.notes[it.ID] = "已处理，源端已刷新"
 			}
 			a.cosWIFetch(s)
 		})
