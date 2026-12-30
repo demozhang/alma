@@ -55,6 +55,8 @@ func TestCosWorkRuleAliases(t *testing.T) {
 		{"销售", "R5", true}, {"销售", "R2", false},
 		{"数据运维", "R1", true}, {"数据运维", "R7", false},
 		{"财务经理", "R2", true}, {"运营经理", "R10", true},
+		// 2026-12-30 prod 新增角色：客户经理（viewer）与销售经理同口径（只读 R5/R14），不能退化成看全部。
+		{"客户经理", "R5", true}, {"客户经理", "R2", false}, {"销售经理", "R5", true}, {"销售经理", "R2", false},
 	}
 	for _, c := range cases {
 		if got := cosWorkRuleForRole(c.rule, c.label); got != c.want {

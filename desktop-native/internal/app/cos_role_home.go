@@ -1099,6 +1099,26 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 				})
 				return
 			}
+			// 2026-12-30 UI 友好化第一批（参考创始人截图「今天要做什么？」）：
+			// 一句话入口 + 人话摘要 + 快捷入口；不用记规则号，先看第一栏。
+			ui.Column(c).FillWidth().Shrink(0).Padding(2, 12, 6, 12).Children(func() {
+				ui.Text(c, "今天要做什么？").FontSize(16).FontWeight(600).TextColor(p.Foreground)
+				ui.Text(c, fmt.Sprintf("有 %d 件需要你处理、%d 件正在跟进、%d 件已结束。不用记规则号——先看下面第一栏，每张卡只做一件事；不确定就点「问 COS」。",
+					nAction, nWaiting, nClosed)).FontSize(textSm).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(8, 0, 0, 0).Children(func() {
+					if mgBtn(c.Key(s.key("rh-quick-ask")), p, btnOpt{V: btnPrimary, Sm: true, Label: "问 COS"}).Shrink(0).Clicked() {
+						a.cosAskOpenData(s, s.section, "今天哪些订单最急？")
+					}
+					if mgBtn(c.Key(s.key("rh-quick-brief")), p, btnOpt{V: btnGhost, Sm: true, Label: "看今日总览"}).Shrink(0).Clicked() {
+						a.cosEnterSection(s, cosSecBrief)
+					}
+					if mgBtn(c.Key(s.key("rh-quick-orders")), p, btnOpt{V: btnGhost, Sm: true, Label: "去订单"}).Shrink(0).Clicked() {
+						a.cosEnterSection(s, cosSecOrders)
+					}
+					ui.Text(c, "不知道怎么问？试试：今天哪些订单最急？").FontSize(textXs).TextColor(p.MutedForeground).
+						Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				})
+			})
 			ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(10).Padding(12).Children(board)
 		})
 	})
@@ -1226,7 +1246,7 @@ func (a *App) cosRoleHomeActionColumn(c *ui.Context, s *cosPanel, p *theme.Palet
 	a.cosRoleHomeDelegationSection(c, s, p, "委托 · 待你处理", delegs, now, delegErr)
 	shown += len(delegs)
 	if shown == 0 && st.apprErr == "" && st.alertsErr == "" && st.flowsErr == "" {
-		cosEmptyLine(c, p, "当前没有需要你处理的订单任务 ✓")
+		cosEmptyLine(c, p, "现在没有需要你处理的事 ✓ 可以点上方「问 COS」或「看今日总览」，也可以去订单里逛逛。")
 	}
 }
 

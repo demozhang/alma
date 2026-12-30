@@ -17,7 +17,7 @@ func TestCosWorkbenchSnapshotIncludeStreamPath(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"snapshot_id":"WB-1","as_of_label":"14:30","refresh_seconds":60,"stale_after_seconds":120,`+
 			`"counts":{},"total":0,"delegations":[],"sync":{"available":false},`+
-			`"value_stream":{"available":true,"snapshot_id":"WB-1","as_of_label":"14:30","thresholds_status":"待拍（D-11）",`+
+			`"value_stream":{"available":true,"snapshot_id":"WB-1","as_of_label":"14:30","thresholds_status":"已定稿（D-11，2026-12-30）",`+
 			`"summary":{"red":0,"yellow":0,"green":0,"unavailable":11,"open_records":0},"rings":[],"note":"n"}}`)
 	}))
 	defer srv.Close()
@@ -30,7 +30,7 @@ func TestCosWorkbenchSnapshotIncludeStreamPath(t *testing.T) {
 	if gotURI != "/v1/tenants/TEN-VS/workbench-snapshot?include=value_stream" {
 		t.Fatalf("uri = %q", gotURI)
 	}
-	if d.ValueStream == nil || !d.ValueStream.Available || d.ValueStream.ThresholdsStatus != "待拍（D-11）" {
+	if d.ValueStream == nil || !d.ValueStream.Available || d.ValueStream.ThresholdsStatus != "已定稿（D-11，2026-12-30）" {
 		t.Fatalf("value_stream = %+v", d.ValueStream)
 	}
 }
@@ -42,6 +42,7 @@ func TestCosValueStreamBoardRender(t *testing.T) {
 		{Ring: "F-01", Name: "客户咨询/需求", Connected: false, Status: "未接入",
 			Missing: "未接入（需新增：客户会话/委托记录表 customer_request，S1–S4 对话落表）"},
 		{Ring: "F-06", Name: "拣配/发货/改期", Connected: true, Status: "黄", Rules: []string{"R10"},
+			SLA:     &cosValueStreamSLA{Label: "T+15min 提醒", Value: 15, Unit: "min"},
 			Missing: "部分接入：改期堆积 A-RESCHED-1 需新增",
 			Cells: cosValueStreamCells{InProgress: &inProg, Overdue: &overdue,
 				AvgStayDisplay: "—", CompletionRateDisplay: "—", TopWaitReason: &wait, TopWaitReasonInferred: true},
@@ -61,7 +62,7 @@ func TestCosValueStreamBoardRender(t *testing.T) {
 		tenant: "TEN-X", data: &cosWorkbenchSnapshot{
 			SnapshotID: "WB-TEST", AsOfLabel: "14:30", RefreshSeconds: 60, StaleAfterSeconds: 120,
 			ValueStream: &cosValueStream{
-				Available: true, SnapshotID: "WB-TEST", AsOfLabel: "14:30", ThresholdsStatus: "待拍（D-11）",
+				Available: true, SnapshotID: "WB-TEST", AsOfLabel: "14:30", ThresholdsStatus: "已定稿（D-11，2026-12-30）",
 				Summary: cosValueStreamSummary{Red: 0, Yellow: 1, Green: 0, Unavailable: 10, OpenRecords: 84},
 				Rings:   rings, Note: "只读聚合：不补 0；阈值数字待 D-11。",
 			},
@@ -80,9 +81,10 @@ func TestCosValueStreamBoardRender(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"价值流看板 · 11 环", "截至 14:30 · 快照 WB-TEST", "待拍（D-11）",
+		"价值流看板 · 11 环", "截至 14:30 · 快照 WB-TEST", "已定稿（D-11，2026-12-30）",
 		"红 0 · 黄 1 · 绿 0 · 未接入 10",
-		"F-06 拣配/发货/改期", "在单 84 · 超时 0 · 停留 — · 达成率 — · 等待 等仓/等工厂（推断）",
+		"F-06 拣配/发货/改期", "在单 84 · 超时 0 · 停留 — · 达成率 — · 等待 等仓/等工厂（推断） · SLA T+15min 提醒",
+		"阈值/SLA：已定稿（D-11，2026-12-30）", "D-11 数字在配置",
 		"F-01 客户咨询/需求", "未接入（需新增：客户会话/委托记录表 customer_request",
 		"单 SO-10720（10720）· 石器时代 · R10 部分发货未发齐", "去订单", "收起 ▴",
 		"不补 0",
@@ -246,6 +248,7 @@ func TestCosValueStreamIssueListAndSignalRender(t *testing.T) {
 					Rules: []cosValueStreamRule{{Rule: "R10", Title: "部分发货未发齐", Severity: "warn"}}},
 			}},
 		{Ring: "F-11", Name: "复盘/学习", Connected: true, Status: "—", Missing: "部分接入：learning-loop overview 学习案例数；周报需新增",
+			SLA:    &cosValueStreamSLA{Label: "周一", Value: 1, Unit: "week"},
 			Signal: &cosValueStreamSignal{Label: "学习案例", Unit: "条", Source: "learning-loop overview", Display: "7"}},
 	}
 	for _, code := range []string{"F-01", "F-02", "F-03", "F-04", "F-05", "F-07", "F-08", "F-09", "F-10"} {
@@ -256,7 +259,7 @@ func TestCosValueStreamIssueListAndSignalRender(t *testing.T) {
 		tenant: "TEN-X", data: &cosWorkbenchSnapshot{
 			SnapshotID: "WB-TEST", AsOfLabel: "15:20",
 			ValueStream: &cosValueStream{
-				Available: true, AsOfLabel: "15:20", ThresholdsStatus: "待拍（D-11）",
+				Available: true, AsOfLabel: "15:20", ThresholdsStatus: "已定稿（D-11，2026-12-30）",
 				Summary: cosValueStreamSummary{Red: 0, Yellow: 1, Green: 0, Unavailable: 9, SignalOnly: 1},
 				Rings:   rings,
 			},
@@ -289,7 +292,7 @@ func TestCosValueStreamIssueListAndSignalRender(t *testing.T) {
 		"单 SO-10864（10864）· 石器时代 · R10 部分发货未发齐",
 		"单 SO-10865（10865）· 石器时代 · R10 部分发货未发齐",
 		"其余 66 单未显示（每次最多拉 50 单）。", "再看 50 单 ▾",
-		"F-11 复盘/学习", "学习案例 7 条（learning-loop overview）· 停留 — · 达成率 — · 等待 —（需新增）",
+		"F-11 复盘/学习", "学习案例 7 条（learning-loop overview）· 停留 — · 达成率 — · 等待 —（需新增） · SLA 周一",
 		"部分接入：learning-loop overview 学习案例数；周报需新增",
 	} {
 		if !strings.Contains(texts, want) {

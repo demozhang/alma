@@ -49,6 +49,7 @@ type cosValueStreamCells struct {
 
 type cosValueStreamRing struct {
 	Signal    *cosValueStreamSignal  `json:"signal,omitempty"`
+	SLA       *cosValueStreamSLA     `json:"sla,omitempty"`
 	Ring      string                 `json:"ring"`
 	Name      string                 `json:"name"`
 	Connected bool                   `json:"connected"`
@@ -67,6 +68,13 @@ type cosValueStreamSummary struct {
 	SignalOnly       int `json:"signal_only"`
 	OpenRecords      int `json:"open_records"`
 	OpenUniqueOrders int `json:"open_unique_orders"`
+}
+
+// cosValueStreamSLA 环级 SLA（D-11 定稿；数字由后端配置下发，前端只展示不写死）。
+type cosValueStreamSLA struct {
+	Label string `json:"label"`
+	Value int    `json:"value"`
+	Unit  string `json:"unit"`
 }
 
 // cosValueStreamSignal 非订单类信号（R3：F-11 复盘/学习 = learning-loop overview 学习案例数）。
@@ -365,7 +373,7 @@ func (a *App) cosValueStreamBoard(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			return
 		}
 		if vs.ThresholdsStatus != "" {
-			ui.Text(c, "阈值/预测窗数字："+vs.ThresholdsStatus+"（按 A 表默认，不另造轴）").
+			ui.Text(c, "阈值/SLA："+vs.ThresholdsStatus+"（D-11 数字在配置；缺源时间戳的规则不套阈值，不另造轴）").
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		}
 		for i := range vs.Rings {
@@ -396,8 +404,12 @@ func (a *App) cosValueStreamBoard(c *ui.Context, s *cosPanel, p *theme.Palette) 
 					} else if sig.Value != nil {
 						val = fmt.Sprintf("%d", *sig.Value)
 					}
-					ui.Text(c, fmt.Sprintf("%s %s %s（%s）· 停留 — · 达成率 — · 等待 —（需新增）",
-						orDash(sig.Label), val, orDash(sig.Unit), orDash(sig.Source))).
+					line := fmt.Sprintf("%s %s %s（%s）· 停留 — · 达成率 — · 等待 —（需新增）",
+						orDash(sig.Label), val, orDash(sig.Unit), orDash(sig.Source))
+					if r.SLA != nil && strings.TrimSpace(r.SLA.Label) != "" {
+						line += " · SLA " + r.SLA.Label
+					}
+					ui.Text(c, line).
 						FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 					return
 				}
@@ -417,6 +429,9 @@ func (a *App) cosValueStreamBoard(c *ui.Context, s *cosPanel, p *theme.Palette) 
 				}
 				cells := fmt.Sprintf("在单 %d · 超时 %d · 停留 %s · 达成率 %s · 等待 %s",
 					inProg, overdue, orDash(r.Cells.AvgStayDisplay), orDash(r.Cells.CompletionRateDisplay), wait)
+				if r.SLA != nil && strings.TrimSpace(r.SLA.Label) != "" {
+					cells += " · SLA " + r.SLA.Label
+				}
 				ui.Text(c, cells).FontSize(textXs).TextColor(p.MutedForeground).
 					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 				fullCount := len(r.Samples)

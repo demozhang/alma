@@ -561,6 +561,8 @@ func cosWorkRoleAlias(roleLabel string) string {
 		return "运营经理"
 	case strings.Contains(label, "销售"):
 		return "销售经理"
+	case strings.Contains(label, "客户经理"):
+		return "销售经理"
 	case strings.Contains(label, "数据"):
 		return "数据运维"
 	case strings.Contains(label, "运营经理"):

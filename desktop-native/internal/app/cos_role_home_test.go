@@ -609,9 +609,11 @@ func TestCosRoleHomeRenderEmptyColumns(t *testing.T) {
 	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
 	for _, want := range []string{
 		"待你处理·拍板（0）", "Agent 跟进中（0）", "已回读闭单（0）",
-		"当前没有需要你处理的订单任务 ✓",
+		"现在没有需要你处理的事 ✓ 可以点上方「问 COS」或「看今日总览」，也可以去订单里逛逛。",
 		"没有 Agent 跟进中的订单任务 ✓",
 		"没有已回读闭单的订单任务 ✓",
+		// 2026-12-30 UI 友好化：一句「今天要做什么？」+ 三个快捷入口（参考创始人截图）
+		"今天要做什么？", "有 0 件需要你处理、0 件正在跟进、0 件已结束", "问 COS", "看今日总览", "去订单",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("空态缺 %q\n--- texts ---\n%s", want, texts)
