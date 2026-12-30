@@ -23,7 +23,7 @@ func TestCosWorkbenchSnapshotClient(t *testing.T) {
 	defer srv.Close()
 	c := &cosClient{base: srv.URL, hc: srv.Client()}
 	c.tenant = "TEN-WB"
-	d, err := c.cosWorkbenchSnapshot()
+	d, err := c.cosWorkbenchSnapshot(false)
 	if err != nil {
 		t.Fatalf("err = %v", err)
 	}

@@ -31,6 +31,7 @@ type cosWorkbenchSnapshot struct {
 	Total             int              `json:"total"`
 	Delegations       []cosDelegation  `json:"delegations"`
 	Sync              cosWorkbenchSync `json:"sync"`
+	ValueStream       *cosValueStream  `json:"value_stream"`
 	Note              string           `json:"note"`
 }
 
@@ -49,6 +50,9 @@ type cosWorkbenchState struct {
 	detailErr     map[string]string
 	detailOpen    map[string]bool
 	hintOpen      map[string]bool
+	// P0-2 价值流看板（V-01）：include=value_stream 时由快照一并返回；wantStream 由总览置位。
+	wantStream bool
+	streamOpen map[string]bool
 }
 
 var cosWorkbenchSt *cosWorkbenchState
@@ -72,6 +76,9 @@ func (st *cosWorkbenchState) ensureMaps() {
 	if st.hintOpen == nil {
 		st.hintOpen = map[string]bool{}
 	}
+	if st.streamOpen == nil {
+		st.streamOpen = map[string]bool{}
+	}
 }
 
 func cosWorkbenchGet() *cosWorkbenchState {
@@ -83,14 +90,18 @@ func cosWorkbenchGet() *cosWorkbenchState {
 }
 
 // cosWorkbenchSnapshot 拉工作台快照（只读）。
-func (c *cosClient) cosWorkbenchSnapshot() (*cosWorkbenchSnapshot, error) {
+func (c *cosClient) cosWorkbenchSnapshot(includeStream bool) (*cosWorkbenchSnapshot, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
 	if tenant == "" {
 		return nil, fmt.Errorf("未登录")
 	}
-	resp, err := c.do("GET", "/v1/tenants/"+tenant+"/workbench-snapshot", nil)
+	path := "/v1/tenants/" + tenant + "/workbench-snapshot"
+	if includeStream {
+		path += "?include=value_stream"
+	}
+	resp, err := c.do("GET", path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +148,7 @@ func (a *App) cosWorkbenchLoad(s *cosPanel) {
 	st.loading, st.err = true, ""
 	client := s.client
 	go func() {
-		d, err := client.cosWorkbenchSnapshot()
+		d, err := client.cosWorkbenchSnapshot(st.wantStream)
 		a.cosMutateState(s, func() {
 			if cur2, _ := client.tenantInfo(); cur2 != cur || st.gen != gen {
 				return

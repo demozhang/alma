@@ -2142,6 +2142,7 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	bf := s.brief
 	// 资源池摘要行（P0-1：总览只放摘要；完整卡在我的工作 → 智能体团队 · 团队）。
 	a.cosResourcePoolEnsure(s)
+	a.cosWorkbenchEnsureStream(s)
 	// 分区头压短（创始人截图 6）：一句够。
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Children(func() {
 		ui.Text(c, "今日运营 · 数字与要盯的事").
@@ -2151,6 +2152,8 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Text(c, cosResourcePoolSummaryText(rp.data)).FontSize(textXs).TextColor(p.MutedForeground).
 			Padding(0, 12, 0, 0).MaxLines(2).Wrap()
 	}
+	// P0-2 价值流看板（V-01 基础版）：11 环 × 6 格，与我的工作共用同一快照（同 id、同截至 HH:MM）。
+	a.cosValueStreamBoard(c, s, p)
 	// 顶部指标带（三段等高，创始人截图 5）：今日新单+环比 / 金额 / 存量签收率 / 人工待办占比。
 	// 迷你趋势：today_orders.trend 真值在场（近 7 日逐日新单，PROBE 2026-12-28）——有就画。
 	{
