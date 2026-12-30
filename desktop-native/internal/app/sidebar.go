@@ -64,34 +64,38 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 		ui.Box(c).Height(39).Shrink(0).DragWindow()
 		inWorkspace := cosSidebarRouteActive(a)
 		workbench := cosWorkbenchSidebarActive()
-		if !collapsed {
-			if workbench {
-				a.cosWorkbenchSidebarHeader(c, p)
-			} else {
-				a.cosScopeSwitch(c, p)
-			}
-			if inWorkspace && !workbench {
-				a.cosWorkspaceSidebarHeader(c, p)
-			} else if !workbench {
-				a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
-				a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
-			}
-		}
-		// 承诺 OS 页面左栏始终是 COS 分区菜单（2026-12-30 创始人真机：
-		// Herdr/Alma 侧栏模式下点「承诺 OS」，左菜单消失，只剩 Alma 侧栏与「运营」角色胶囊）。
-		// 与 sidebar_gtd.go / sidebar_project.go 的 COS 分支保持一致；别再被 hdsSidebarOn 抢走。
-		if workbench {
+		sidebarBody := func() {
 			if !collapsed {
-				a.cosWorkbenchSidebarNav(c, p)
+				if workbench {
+					a.cosWorkbenchSidebarHeader(c, p)
+				} else {
+					a.cosScopeSwitch(c, p)
+				}
+				if inWorkspace && !workbench {
+					a.cosWorkspaceSidebarHeader(c, p)
+				} else if !workbench {
+					a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
+					a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
+				}
 			}
-		} else if cosSidebarShowsSections(inWorkspace, collapsed) {
-			a.cosSidebarNav(c, p)
-		} else {
-			a.threadListView(c, p, collapsed)
+			// 承诺 OS 页面左栏始终是 COS 分区菜单（2026-12-30 创始人真机：
+			// Herdr/Alma 侧栏模式下点「承诺 OS」，左菜单消失，只剩 Alma 侧栏与「运营」角色胶囊）。
+			// 与 sidebar_gtd.go / sidebar_project.go 的 COS 分支保持一致；别再被 hdsSidebarOn 抢走。
+			if workbench {
+				if !collapsed {
+					a.cosWorkbenchSidebarNav(c, p)
+				}
+			} else if cosSidebarShowsSections(inWorkspace, collapsed) {
+				a.cosSidebarNav(c, p)
+			} else {
+				a.threadListView(c, p, collapsed)
+			}
+			if !collapsed {
+				a.sbFooter(c, p)
+			}
 		}
-		if !collapsed {
-			a.sbFooter(c, p)
-		}
+		// 非无人车统一工作台：极窄全局功能 rail 在最左，岗位 Agent 侧栏在其右（cos_wb_rail.go）。
+		a.cosSidebarWithWorkbenchRail(c, p, workbench, collapsed, sidebarBody)
 		a.sbResizeHandle(c, p)
 	})
 }

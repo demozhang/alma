@@ -364,7 +364,8 @@ func (a *App) cosWorkbenchSidebarHeader(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-// cosWorkbenchSidebarNav 工作台侧栏：岗位 Agent 列表 + 全部功能区（其余功能仍可达）。
+// cosWorkbenchSidebarNav 工作台侧栏：只留岗位 Agent 列表 + 自动调度 + 全部岗位。
+// 全局功能入口（看板/订单/客户/库存/分析/资料/设置）已收进最左极窄 rail（cos_wb_rail.go）。
 func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 	s := cosMainSt
 	if s == nil || s.client == nil {
@@ -406,26 +407,6 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 				cosWBSelectRole(s, "")
 				if s.section != cosSecInbox {
 					a.cosEnterSection(s, cosSecInbox)
-				}
-			}
-			ui.Box(c).Height(1).FillWidth().Background(p.Border.Alpha(0.6)).Margin(9, 0, 7, 0)
-			ui.Row(c).FillWidth().Padding(2, 6, 4, 6).Children(func() {
-				ui.Text(c, "全部功能").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
-			})
-			for _, e := range []struct{ sec, label string }{
-				{cosSecBrief, "看板"},
-				{cosSecOrders, "订单"},
-				{cosSecCustomers, "客户"},
-				{cosSecInventory, "库存"},
-				{cosSecAnalysis, "分析"},
-				{cosSecWorkspaceFiles, "资料"},
-				{cosSecSettings, "设置"},
-			} {
-				sec, label := e.sec, e.label
-				if mgBtn(c.Key(s.key("wbs-nav-"+sec)), p, btnOpt{
-					V: btnGhost, Sm: true, Label: label, Icon: cosSectionIcon(sec),
-				}).FillWidth().Shrink(0).Clicked() {
-					a.cosEnterSection(s, sec)
 				}
 			}
 		})
