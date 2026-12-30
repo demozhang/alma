@@ -7,7 +7,7 @@ package app
 //
 //	① 待你处理·拍板：当前步骤是人的 manual/审批且归当前账号的任务——待批审批
 //	   （批准/驳回）+ 我名下可推进流程（确认并推进）+ R5 数据质量卡（平台无补录口 →
-//	   「已核对并通知 IT」，等盛包数据运维在源端 WayLink 补名回读）。
+//	   「已核对并通知 IT」，等盛包数据运维在源端 WayLink 补名回读；2026-12-30 起流程看板可先登记客户名）。
 //	② Agent 跟进中：我名下进行中但当前步骤无人工动作（等源端回读/等别人）——显示
 //	   等谁/等什么/多久；可 @催办（发 #订单·履约，人点才发）。
 //	③ 已回读闭单：只认源端回读关单（关闭原因/时间，只读）。
@@ -704,7 +704,7 @@ func cosRoleHomeNextStep(r cosAlertRule) string {
 	case "R4":
 		return "催签收/查物流"
 	case "R5":
-		return "平台无补录口，通知盛包数据运维在源端补名，等回读"
+		return "在流程看板登记核对后的客户名（先记平台），通知盛包数据运维在源端补名，等回读"
 	case "R7":
 		return "供应经理跟工厂交期，必要时提改交期审批"
 	case "R8":
@@ -1415,6 +1415,10 @@ func (a *App) cosRoleHomeR5Card(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 				}
 			}
 			a.cosAlertMentionBtn(c, s, p, cosRoleHomeR5MentionRule(r)) // 发给数据运维（草稿可改）
+			// 2026-12-30 先能写：去流程看板 R5 展开卡登记核对后的客户名（先记平台）。
+			ui.Button(c.Key(s.key("rh-r5-board")), "去流程看板登记客户名").Shrink(0).OnClick(func() {
+				a.cosboardOpenRule(s, "R5")
+			})
 			ui.Button(c.Key(s.key("rh-r5-copy")), "复制单号").Shrink(0).OnClick(func() {
 				if no := cosRoleHomeR5FirstOrder(r); no != "" {
 					c.WriteClipboard(no)

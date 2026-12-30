@@ -1,6 +1,10 @@
 package app
 
 import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -19,7 +23,7 @@ func TestCosBoardMentionDraftR5UsesSourceOrderAndDataOps(t *testing.T) {
 		t.Fatalf("subject = %q, want source order no", got)
 	}
 	got := cosBoardMentionDraft(in)
-	want := "@盛包数据运维 请跟进：R5 缺客户名补录流程 · 单号 2187949303009118-01（请在源端 WayLink 补齐客户名；平台无补录接口） —— 承诺 OS 流程看板"
+	want := "@盛包数据运维 请跟进：R5 缺客户名补录流程 · 单号 2187949303009118-01（请在源端 WayLink 补齐客户名；平台先登记客户名，写口开放后回写） —— 承诺 OS 流程看板"
 	if got != want {
 		t.Fatalf("R5 draft = %q\nwant %q", got, want)
 	}
@@ -72,8 +76,10 @@ func TestCosBoardR5DetailShowsWhereAndOrder(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"订单 2187949303009118-01（内部行号 925）", "客户名缺失", "热敏打印纸80X80无芯",
-		"在哪补：源端 WayLink（本平台没有补客户名的接口，不能在这里补录）",
-		"谁来做：盛包数据运维（IT）在源端补齐客户名；运营先核对客户归属",
+		"先记平台：在下方填写核对后的客户名（平台先留痕，不直接改源端）",
+		"源端补名：由盛包数据运维（IT）在 WayLink 补齐；WayLink 写口开放后改由审批回写",
+		"补齐后系统回读自动销项；平台登记不会改客户名、不会关单（闭单只认源端回读）",
+		"客户归属补名（先记平台，不改源端）", "保存客户名（先记平台）",
 		"当前步骤：运营核对客户归属（补名在源端）",
 		"已核对并通知 IT，等源端回读", "@盛包数据运维 催补名（发到 #订单·履约）",
 		"复制单号", "查看流程步骤与催办记录",
@@ -97,8 +103,8 @@ func TestCosBoardR5DetailShowsWhereAndOrder(t *testing.T) {
 	tt.Frame()
 	opened := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"收起流程步骤与催办记录", "运营核对客户归属（平台不补名）",
-		"由 IT 在源端 WayLink 补客户名", "等待客户名补齐回读",
+		"收起流程步骤与催办记录", "运营核对客户归属（平台先登记）",
+		"由盛包数据运维/IT 在源端 WayLink 补名（写口开放后由审批回写）", "等待客户名补齐回读",
 		"履约值班 Agent 在 #订单·履约平台内催办（累计第 2 次）",
 	} {
 		if !strings.Contains(opened, want) {
@@ -124,5 +130,90 @@ func TestCosBoardR5DetailShowsWhereAndOrder(t *testing.T) {
 	confirm := strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(confirm, "确认「已核对并通知 IT，等源端回读」？") || !strings.Contains(confirm, "推进后进入「等待客户名补齐回读」") {
 		t.Fatalf("R5 advance confirm text wrong\n%s", confirm)
+	}
+}
+
+func TestCosBoardSaveCustomerClientAndRecordedDisplay(t *testing.T) {
+	var gotPath, gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"ok":true,"instance":{"id":"SWF-R5-1","rule_id":"R5","workflow_id":"r5_customer_fix","status":"in_progress","current_step":"ops_fix_customer","customer_fix":{"customer_name":"石器时代 / 亚运村店","note":"核对签收单","submitted_by":"盛包运营履约","submitted_at":"2026-12-30T07:40:00Z","status":"pending_source_write","status_label":"已在平台记录；待源端回写（WayLink 写口开放后）","source_written":false}}}`)
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client()}
+	c.tenant = "TEN-R5"
+	res, err := c.cosBoardSaveCustomer("SWF-R5-1", "石器时代 / 亚运村店", "核对签收单")
+	if err != nil {
+		t.Fatalf("cosBoardSaveCustomer err = %v", err)
+	}
+	if gotPath != "/v1/tenants/TEN-R5/app-plugins/shengbao-waylink/workflows/instances/SWF-R5-1/customer-attribution" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if !strings.Contains(gotBody, "石器时代 / 亚运村店") || !strings.Contains(gotBody, "customer_name") || !strings.Contains(gotBody, "核对签收单") {
+		t.Fatalf("body = %q", gotBody)
+	}
+	if res == nil || res.Instance == nil || res.Instance.CustomerFix == nil || res.Instance.CustomerFix.SourceWritten {
+		t.Fatalf("res = %+v", res)
+	}
+	// 无身份：报错不静默
+	c2 := &cosClient{}
+	if _, err := c2.cosBoardSaveCustomer("SWF-R5-1", "x", ""); err == nil {
+		t.Fatal("未登录应报错")
+	}
+	// 已记录客户名的显示：状态为「待源端回写/未写源端」
+	oldBoard := cosboardSt
+	cosboardSt = &cosboardState{
+		expanded: map[string]bool{}, adv: map[string]*cosboardAdv{},
+		mention: map[string]*cosboardMention{}, cust: map[string]*cosboardCustForm{},
+	}
+	t.Cleanup(func() { cosboardSt = oldBoard })
+	oldFold := cosOMFoldOpen
+	cosOMFoldOpen = map[string]bool{}
+	t.Cleanup(func() { cosOMFoldOpen = oldFold })
+	in := cosBoardInstance{
+		ID: "SWF-R5-1", RuleID: "R5", WorkflowID: "r5_customer_fix", WorkflowName: "R5 缺客户名补录流程",
+		ObjectType: "order", ObjectID: "925", Owner: "运营履约", Status: "in_progress",
+		CurrentStep: "ops_fix_customer", CurrentStepName: "运营核对并补客户名", CanAdvance: true,
+		Order: &cosBoardOrderBrief{OrderNo: "2187949303009118-01", Customer: "", Goods: "打印纸"},
+		CustomerFix: &cosBoardCustomerFix{
+			CustomerName: "石器时代 / 亚运村店", Note: "核对签收单", SubmittedBy: "盛包运营履约",
+			SubmittedAt: "2026-12-30T07:40:00Z", Status: "pending_source_write",
+			StatusLabel: "已在平台记录；待源端回写（WayLink 写口开放后）", SourceWritten: false,
+		},
+	}
+	panel := &cosPanel{client: &cosClient{role: "ops", tenant: "TEN-X"}, prefix: "cosm-"}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(1000).Height(1400).Children(func() {
+			(&App{}).cosboardDetail(ctx, panel, themeLightForTest(), in)
+		})
+	}, 1020, 1440)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"已记录客户名：石器时代 / 亚运村店", "提交人 盛包运营履约",
+		"未写源端；闭单仍只看源端回读（WayLink 补名写口开放后由审批回写）。",
+		"保存客户名（先记平台）",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("R5 saved display missing %q\n%s", want, texts)
+		}
+	}
+	// 只读角色：不显示保存按钮，只提示等待。
+	panelV := &cosPanel{client: &cosClient{role: "viewer", tenant: "TEN-X"}, prefix: "cosm-"}
+	tt2 := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(1000).Height(1400).Children(func() {
+			(&App{}).cosboardDetail(ctx, panelV, themeLightForTest(), in)
+		})
+	}, 1020, 1440)
+	tt2.Frame()
+	textsV := strings.Join(tt2.Texts(), "\n")
+	if !strings.Contains(textsV, "只读账号：等待负责人/运营登记客户名。") {
+		t.Fatalf("viewer 应只提示等待\n%s", textsV)
+	}
+	if strings.Contains(textsV, "保存客户名（先记平台）") {
+		t.Fatalf("viewer 不应出现保存按钮\n%s", textsV)
 	}
 }

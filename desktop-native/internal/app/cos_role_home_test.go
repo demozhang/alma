@@ -162,8 +162,8 @@ func TestCosRoleHomeNextStep(t *testing.T) {
 	if got := cosRoleHomeNextStep(cosAlertRule{Rule: "R10"}); got != "跟仓管确认剩余件数发出时间，发齐回读关单" {
 		t.Errorf("R10 无参数 next = %q", got)
 	}
-	// R5（创始人口径）：平台无补录口，补名在源端，通知数据运维。
-	if got := cosRoleHomeNextStep(cosAlertRule{Rule: "R5"}); got != "平台无补录口，通知盛包数据运维在源端补名，等回读" {
+	// R5（2026-12-30 创始人口径更新：先能写）：流程看板先登记客户名，再通知数据运维源端补名。
+	if got := cosRoleHomeNextStep(cosAlertRule{Rule: "R5"}); got != "在流程看板登记核对后的客户名（先记平台），通知盛包数据运维在源端补名，等回读" {
 		t.Errorf("R5 next = %q", got)
 	}
 	r9 := cosAlertRule{Rule: "R9", Samples: []cosAlertSample{{Reason: "差异 5 件（应拣 5 / 实拣 0）"}}}
@@ -579,8 +579,8 @@ func TestCosRoleHomeRenderOpsTaskBoard(t *testing.T) {
 		// 审批卡（拍板）：要批什么 + chips + 真实按钮。
 		"批准", "驳回", "去处理",
 		"单号 SO-9001", "金额 ¥647.93", "要批：补应收/改账",
-		// R5 数据质量卡：平台无补录口口径 + 通知数据运维。
-		"R5 订单缺客户名", "下一步：平台无补录口，通知盛包数据运维在源端补名，等回读",
+		// R5 数据质量卡：先记平台口径 + 通知数据运维。
+		"R5 订单缺客户名", "下一步：在流程看板登记核对后的客户名（先记平台），通知盛包数据运维在源端补名，等回读",
 		"已核对并通知 IT", "单号 EX-9",
 		// 可推进任务卡：源单号 + 问题名 + chips + 确认并推进 + 复制单号 + 看详情。
 		"单号 SO-101", "R10 部分发货跟进", "计划 4 件", "尚差 1 件", "确认并推进", "复制单号", "看详情",

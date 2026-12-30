@@ -154,6 +154,17 @@ type cosBoardOrderBrief struct {
 	FulfillmentStatus string `json:"fulfillment_status"`
 }
 
+// cosBoardCustomerFix R5 客户归属补名（先记平台；未写源端、未闭单）。
+type cosBoardCustomerFix struct {
+	CustomerName  string `json:"customer_name"`
+	Note          string `json:"note"`
+	SubmittedBy   string `json:"submitted_by"`
+	SubmittedAt   string `json:"submitted_at"`
+	Status        string `json:"status"`
+	StatusLabel   string `json:"status_label"`
+	SourceWritten bool   `json:"source_written"`
+}
+
 type cosBoardInstance struct {
 	ID               string                `json:"id"`
 	RuleID           string                `json:"rule_id"`
@@ -182,6 +193,7 @@ type cosBoardInstance struct {
 	BreakInfo        *cosBoardBreak        `json:"break_info"`
 	History          []cosBoardHistoryItem `json:"history"`
 	Steps            []cosBoardStep        `json:"steps"`
+	CustomerFix      *cosBoardCustomerFix  `json:"customer_fix"`
 }
 
 type cosBoardOwnerAcct struct {
@@ -312,6 +324,35 @@ func (c *cosClient) cosBoardAdvance(instanceID, action, note string) (*cosBoardA
 	body, _ := json.Marshal(map[string]any{"action": action, "note": note})
 	path := "/v1/tenants/" + tenant + "/app-plugins/" + cosAlertsPlugin +
 		"/workflows/instances/" + url.PathEscape(instanceID) + "/advance"
+	resp, err := c.do("POST", path, body)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, cosIntentErr(resp.StatusCode, raw)
+	}
+	var out cosBoardAdvanceResp
+	if err := decodeJSONBody(resp.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// cosBoardSaveCustomer R5 客户归属补名（先记平台）：POST 既有插件流程端点
+// …/workflows/instances/{id}/customer-attribution。只写 COS 工作流实例（留痕/历史），
+// 不改源端、不改订单客户名、不关单；闭单仍只认源端回读。
+func (c *cosClient) cosBoardSaveCustomer(instanceID, customerName, note string) (*cosBoardAdvanceResp, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	body, _ := json.Marshal(map[string]any{"customer_name": customerName, "note": note})
+	path := "/v1/tenants/" + tenant + "/app-plugins/" + cosAlertsPlugin +
+		"/workflows/instances/" + url.PathEscape(instanceID) + "/customer-attribution"
 	resp, err := c.do("POST", path, body)
 	if err != nil {
 		return nil, err
@@ -485,6 +526,8 @@ type cosboardState struct {
 	// rule 非空 = 只看某规则的实例（「去处理」从规则卡跳进来时设；清除回全量）。
 	rule    string
 	mention map[string]*cosboardMention // 实例 id → @催办表单
+	// R5 客户归属补名（2026-12-30 创始人：先能写）实例 id → 表单状态。
+	cust map[string]*cosboardCustForm
 
 	// 筛选（后端真参数 q/date_from/date_to/owner/mine/tab_counts）
 	filters    cosListFilterState
@@ -493,6 +536,14 @@ type cosboardState struct {
 }
 
 // cosboardMention 「@催办」小表单状态（人点：草稿→发送到 #订单·履约）。
+// cosboardCustForm R5 客户归属补名表单（先记平台；源端写口开放后回写）。
+type cosboardCustForm struct {
+	name string
+	note string
+	busy bool
+	err  string
+}
+
 type cosboardMention struct {
 	open   bool
 	inited bool
@@ -505,9 +556,22 @@ var cosboardSt *cosboardState
 
 func cosboardGetState() *cosboardState {
 	if cosboardSt == nil {
-		cosboardSt = &cosboardState{expanded: map[string]bool{}, adv: map[string]*cosboardAdv{}, mention: map[string]*cosboardMention{}}
+		cosboardSt = &cosboardState{expanded: map[string]bool{}, adv: map[string]*cosboardAdv{}, mention: map[string]*cosboardMention{}, cust: map[string]*cosboardCustForm{}}
 	}
 	return cosboardSt
+}
+
+// custFor 取（懒建）某实例的 R5 客户归属补名表单状态。
+func (st *cosboardState) custFor(id string) *cosboardCustForm {
+	if st.cust == nil {
+		st.cust = map[string]*cosboardCustForm{}
+	}
+	f := st.cust[id]
+	if f == nil {
+		f = &cosboardCustForm{}
+		st.cust[id] = f
+	}
+	return f
 }
 
 // mentionFor 取（懒建）某实例的 @催办表单状态。
@@ -959,13 +1023,14 @@ func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in co
 		if isR5 {
 			ui.Column(c).FillWidth().Padding(8).Radius(radiusXs).Background(p.Muted.Alpha(0.35)).
 				Margin(4, 0, 0, 0).Children(func() {
-				ui.Text(c, "在哪补：源端 WayLink（本平台没有补客户名的接口，不能在这里补录）").
+				ui.Text(c, "先记平台：在下方填写核对后的客户名（平台先留痕，不直接改源端）").
 					FontSize(textXs).TextColor(p.Foreground).Wrap()
-				ui.Text(c, "谁来做：盛包数据运维（IT）在源端补齐客户名；运营先核对客户归属").
+				ui.Text(c, "源端补名：由盛包数据运维（IT）在 WayLink 补齐；WayLink 写口开放后改由审批回写").
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-				ui.Text(c, "补齐后系统回读自动销项；本页的提交只记录「已核对/已通知」，不会改客户名").
+				ui.Text(c, "补齐后系统回读自动销项；平台登记不会改客户名、不会关单（闭单只认源端回读）").
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			})
+			a.cosboardCustomerFixBox(c, s, p, in)
 		}
 		// 3) 当前步骤（R5 源步骤文案「补客户名」容易误读成本页可补，改成准确说法）。
 		stepNow := strings.TrimSpace(cosHumanWorkbenchText(in.CurrentStepName))
@@ -1030,8 +1095,8 @@ func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in co
 				name := cosHumanWorkbenchText(st.Name)
 				hint := cosHumanWorkbenchText(st.Hint)
 				if st.Key == "ops_fix_customer" {
-					name = "运营核对客户归属（平台不补名）"
-					hint = "核对正确客户名，把单号交给盛包数据运维/IT；由 IT 在源端 WayLink 补客户名。"
+					name = "运营核对客户归属（平台先登记）"
+					hint = "核对客户归属并在平台登记客户名；由盛包数据运维/IT 在源端 WayLink 补名（写口开放后由审批回写）。"
 				}
 				line := fmt.Sprintf("%s %s（%s）", mark, name, orDash(cosHumanWorkbenchText(st.Owner)))
 				if strings.TrimSpace(hint) != "" {
@@ -1089,7 +1154,10 @@ func cosBoardMentionDraftTo(in cosBoardInstance, target string) string {
 	}
 	s := "@" + target + " 请跟进：" + name + " · 单号 " + cosBoardSubject(in)
 	if isBoardR5(in) {
-		return s + "（请在源端 WayLink 补齐客户名；平台无补录接口） —— 承诺 OS 流程看板"
+		if cf := in.CustomerFix; cf != nil && strings.TrimSpace(cf.CustomerName) != "" {
+			return s + "（客户名：" + cf.CustomerName + "；平台已登记，请源端补名） —— 承诺 OS 流程看板"
+		}
+		return s + "（请在源端 WayLink 补齐客户名；平台先登记客户名，写口开放后回写） —— 承诺 OS 流程看板"
 	}
 	if step := strings.TrimSpace(in.CurrentStepName); step != "" {
 		s += "（当前步骤：" + step + "）"
@@ -1246,6 +1314,85 @@ func cosboardAdvanceAction(in cosBoardInstance) string {
 
 // cosboardAdvanceBox 可推进步的小表单：备注输入（可空）+「<advance_label>」按钮
 // → 两步确认（显示将进入的下一步「等待源端回读」）→ 确认后 POST；成功后整板重拉。
+// cosboardCustomerFixBox R5 客户归属补名（先能写）：填核对后的客户名 → 保存到 COS 工作流实例。
+// 只读角色只提示等待；保存不改源端/不改订单客户名/不关单（闭单只看源端回读）。
+func (a *App) cosboardCustomerFixBox(c *ui.Context, s *cosPanel, p *theme.Palette, in cosBoardInstance) {
+	if in.Status != "in_progress" {
+		return
+	}
+	st := cosboardGetState()
+	f := st.custFor(in.ID)
+	ui.Column(c).FillWidth().Padding(8).Radius(radiusXs).Background(p.Muted.Alpha(0.2)).
+		Margin(4, 0, 0, 0).Children(func() {
+		ui.Text(c, "客户归属补名（先记平台，不改源端）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
+		if cf := in.CustomerFix; cf != nil && strings.TrimSpace(cf.CustomerName) != "" {
+			line := "已记录客户名：" + cf.CustomerName
+			if by := strings.TrimSpace(cf.SubmittedBy); by != "" {
+				line += " · 提交人 " + by
+			}
+			if ts := strings.TrimSpace(cf.SubmittedAt); ts != "" {
+				line += " · " + cosalertsTime(ts)
+			}
+			if lbl := strings.TrimSpace(cf.StatusLabel); lbl != "" {
+				line += " · " + lbl
+			}
+			ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "未写源端；闭单仍只看源端回读（WayLink 补名写口开放后由审批回写）。").
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+		}
+		if s != nil && s.client != nil && s.client.cosCanOperate() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+				ui.TextInput(c.Key(s.key("board-cust-name-"+in.ID)), &f.name).Grow(1).MinWidth(0).
+					Placeholder("核对后的客户名（≤80 字）")
+				ui.TextInput(c.Key(s.key("board-cust-note-"+in.ID)), &f.note).Grow(1).MinWidth(0).
+					Placeholder("备注：依据/谁核对（可留空）")
+				lbl := "保存客户名（先记平台）"
+				if f.busy {
+					lbl = "保存中…"
+				}
+				gb := ui.PrimaryButton(c, lbl).Key(s.key("board-cust-save-" + in.ID)).Shrink(0)
+				if gb.Clicked() {
+					a.cosboardCustomerSubmit(s, in, f)
+				}
+			})
+			if f.err != "" {
+				cosHumanErrorBlock(c, p, "board-cust-err-"+in.ID, f.err)
+			}
+		} else {
+			ui.Text(c, "只读账号：等待负责人/运营登记客户名。").FontSize(textXs).
+				TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		}
+	})
+}
+
+// cosboardCustomerSubmit 保存客户名（先记 COS）→ 成功重拉看板；失败如实显示错误。
+func (a *App) cosboardCustomerSubmit(s *cosPanel, in cosBoardInstance, f *cosboardCustForm) {
+	if f == nil || f.busy || s == nil || s.client == nil {
+		return
+	}
+	name := strings.TrimSpace(f.name)
+	if name == "" {
+		f.err = "请填写核对后的客户名"
+		return
+	}
+	f.busy, f.err = true, ""
+	note := strings.TrimSpace(f.note)
+	client, id := s.client, in.ID
+	go func() {
+		_, err := client.cosBoardSaveCustomer(id, name, note)
+		a.cosMutateState(s, func() {
+			f.busy = false
+			if err != nil {
+				f.err = err.Error()
+				return
+			}
+			f.name, f.note = "", ""
+			s.note = "已记录客户名：" + name + "（先记平台，未写源端；等源端回读）"
+			a.cosboardFetch(s)
+		})
+	}()
+}
+
 func (a *App) cosboardAdvanceBox(c *ui.Context, s *cosPanel, p *theme.Palette, in cosBoardInstance) {
 	// 角色闸：viewer 只读——写钮不画（ops/owner 可推进）。
 	if s.client != nil && !s.client.cosCanOperate() {
