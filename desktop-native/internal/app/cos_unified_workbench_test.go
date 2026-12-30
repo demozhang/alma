@@ -87,7 +87,7 @@ func TestCosUnifiedWorkbenchRenderAndFold(t *testing.T) {
 		"10720 申请改期到 12-31", "第2件待确认：SO-10001", "第3件待确认：SO-10002",
 		"其余 5 件按分组折叠在右侧「待办」",
 		"5 / 8 已显示", "显示其余 3 项", "当前事项", "批准", "驳回", "看订单",
-		"发送", "真实 work-inbox 聚合 · 未调用模型编数",
+		"发送", "收件箱实时数据 · 未让模型编数",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("新工作台缺 %q\n%s", want, texts)
@@ -172,6 +172,9 @@ func TestCosUnifiedWorkbenchSendUsesChatWithRole(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"type\":\"status\",\"text\":\"正在读取当前页面上下文并分析问题…\"}\n\n")
 		_, _ = io.WriteString(w, "data: {\"type\":\"tool\",\"tool\":\"query_work_inbox\",\"args\":{\"role_label\":\"运营经理\"},\"chars\":128}\n\n")
+		_, _ = io.WriteString(w, "data: {\"type\":\"view\",\"view\":{\"key\":\"work_inbox\",\"label\":\"工作台\"}}\n\n")
+		_, _ = io.WriteString(w, "data: {\"type\":\"item\",\"item\":{\"id\":\"flow:SWF-2\",\"type\":\"flow\",\"state\":\"todo\",\"role_key\":\"运营经理\",\"title\":\"协议待办：SO-10001\",\"rule_id\":\"R10\",\"actions\":[\"advance\"],\"object\":{\"id\":\"10001\",\"order_no\":\"SO-10001\"}}}\n\n")
+		_, _ = io.WriteString(w, "data: {\"type\":\"card\",\"card\":{\"id\":\"CC-1\",\"work_item_id\":\"card:CC-1\",\"title\":\"协议确认卡：10720\",\"state\":\"todo\",\"actions\":[\"approve\",\"reject\"],\"object\":{\"id\":\"10720\"}}}\n\n")
 		_, _ = io.WriteString(w, "data: {\"type\":\"delta\",\"text\":\"R10 还有 117 件\"}\n\n")
 		_, _ = io.WriteString(w, "data: {\"type\":\"delta\",\"text\":\"待确认。\"}\n\n")
 		_, _ = io.WriteString(w, "data: {\"type\":\"done\",\"response\":{\"answer\":\"R10 还有 117 件待确认。\",\"model\":\"deepseek-flash\",\"trace_id\":\"TRACE-WB\",\"tool_trace\":[{\"tool\":\"query_work_inbox\",\"result_chars\":128}]}}\n\n")
@@ -208,6 +211,9 @@ func TestCosUnifiedWorkbenchSendUsesChatWithRole(t *testing.T) {
 	if !strings.Contains(texts, "R10 还有 117 件待确认。") || !strings.Contains(texts, "已查台账") {
 		t.Errorf("会话渲染缺回答/工具来源\n%s", texts)
 	}
+	if !strings.Contains(texts, "协议待办：SO-10001") || !strings.Contains(texts, "协议确认卡：10720") || !strings.Contains(texts, "待拍板") {
+		t.Errorf("会话未消费 SSE view/item/card 结构化事件\n%s", texts)
+	}
 }
 
 func TestCosUnifiedWorkbenchSidebarNav(t *testing.T) {
@@ -237,6 +243,97 @@ func TestCosUnifiedWorkbenchSidebarNav(t *testing.T) {
 	for _, bad := range []string{"分区导航", "个人", "工作区"} {
 		if strings.Contains(texts, bad) {
 			t.Errorf("工作台侧栏不应出现 %q\n%s", bad, texts)
+		}
+	}
+}
+
+func TestCosUnifiedWorkbenchSidebarStaysOnSixViews(t *testing.T) {
+	oldMain := cosMainSt
+	t.Cleanup(func() { cosMainSt = oldMain })
+	for _, sec := range []string{cosSecInbox, cosSecBrief, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecAnalysis, cosSecWorkspaceFiles} {
+		cosMainSt = &cosPanel{section: sec, client: &cosClient{tenant: "TEN-WI"}}
+		if !cosWorkbenchSidebarActive() {
+			t.Errorf("section %q 应保留统一工作台侧栏（不再切回旧分区导航）", sec)
+		}
+	}
+	cosMainSt = &cosPanel{section: cosSecSettings, client: &cosClient{tenant: "TEN-WI"}}
+	if cosWorkbenchSidebarActive() {
+		t.Fatal("设置页仍应走原壳侧栏")
+	}
+}
+
+func TestCosChatStreamParsesStructuredWorkbenchEvents(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"type\":\"view\",\"view\":{\"key\":\"work_inbox\",\"label\":\"工作台\"}}\n\n")
+		_, _ = io.WriteString(w, "data: {\"type\":\"item\",\"item\":{\"id\":\"card:CC-1\",\"type\":\"card\",\"title\":\"改期\"}}\n\n")
+		_, _ = io.WriteString(w, "data: {\"type\":\"card\",\"card\":{\"id\":\"CC-1\",\"title\":\"改期\",\"actions\":[\"approve\"]}}\n\n")
+		_, _ = io.WriteString(w, "data: {\"type\":\"done\",\"response\":{\"answer\":\"ok\",\"model\":\"m\",\"trace_id\":\"T\"}}\n\n")
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-WI"}
+	var got []cosChatStreamEvent
+	resp, err := c.aiChatStreamContext("", "", "今天要做什么", nil, map[string]any{"screen": "work_inbox"}, func(ev cosChatStreamEvent) {
+		got = append(got, ev)
+	})
+	if err != nil || resp == nil || resp.Answer != "ok" {
+		t.Fatalf("stream err=%v resp=%+v", err, resp)
+	}
+	if len(got) != 4 {
+		t.Fatalf("events = %d, want 4", len(got))
+	}
+	if got[0].Type != "view" || got[0].View["label"] != "工作台" {
+		t.Fatalf("view event = %+v", got[0])
+	}
+	if got[1].Type != "item" || got[1].Item["id"] != "card:CC-1" {
+		t.Fatalf("item event = %+v", got[1])
+	}
+	if got[2].Type != "card" || got[2].Card["id"] != "CC-1" {
+		t.Fatalf("card event = %+v", got[2])
+	}
+}
+
+func TestCosUnifiedWorkbenchUVDNavUsesRealFunctions(t *testing.T) {
+	oldMain := cosMainSt
+	t.Cleanup(func() { cosMainSt = oldMain })
+	c := &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "owner", roleLabel: "所有者", userID: "USR-UVD"}
+	panel := &cosPanel{client: c, prefix: "uvd-", section: cosSecBrief}
+	cosMainSt = panel
+	for _, sec := range []string{
+		cosSecWorkbench, cosSecBrief, cosSecOpsAlerts, cosSecNotify, cosSecOrders,
+		cosSecReconcile, cosSecVehicles, cosSecPlan, cosSecBilling, cosSecVehicleOps,
+		cosSecWorkLedger, cosSecWorkspaceFiles,
+	} {
+		cosMainSt.section = sec
+		if !cosWorkbenchSidebarActive() {
+			t.Errorf("无人车 section %q 应保留统一侧栏", sec)
+		}
+	}
+	cosMainSt.section = cosSecSettings
+	if cosWorkbenchSidebarActive() {
+		t.Fatal("设置页不应由无人车统一侧栏接管")
+	}
+	cosMainSt.section = cosSecBrief
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(320).Height(900).Children(func() {
+			a.cosWorkbenchSidebarHeader(ctx, themeLightForTest())
+			a.cosWorkbenchSidebarNav(ctx, themeLightForTest())
+		})
+	}, 340, 920)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"无人车运营", "今日运营 · 任务与车辆", "报警 / 待卸确认", "订单 / 任务",
+		"财务对账", "车辆", "排布", "计费", "线路车效", "工作账本", "工作区文件",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("无人车侧栏缺真实功能 %q\n%s", want, texts)
+		}
+	}
+	for _, bad := range []string{"运营经理", "供应经理", "财务经理", "自动调度", "需要你 0", "流程看板", "客户", "库存", "分析"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("无人车侧栏不应出现盛包专属/假零入口 %q\n%s", bad, texts)
 		}
 	}
 }

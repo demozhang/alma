@@ -522,6 +522,11 @@ func cosAskDockVisible(sec string, ai *cosAIState) bool {
 	if sec == cosSecAI && ai != nil && ai.activeAssistant() != nil {
 		return false
 	}
+	// 统一工作台自带 Agent 会话输入区；底部再挂一个「问 COS 助手」会出现两个输入框
+	// （2026-12-30 真机截图验收）。工作台的输入已带岗位/页面上下文并走 /chat/stream。
+	if sec == cosSecInbox {
+		return false
+	}
 	return true
 }
 
