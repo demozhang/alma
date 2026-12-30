@@ -416,6 +416,166 @@ func cosLearningScopeLine(sc cosLearningScope) string {
 		sc.CasesTotal, sc.CasesCaptured, sc.EvalCasesTotal, cap, score, sc.ShadowDecisionsTotal)
 }
 
+type cosLearningGuidance struct {
+	Step string
+	Hint string
+}
+
+func cosLearningCapTitle(cap *cosLearningCapability) string {
+	if cap == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s %s 版", cosHumanCapabilityName(cap.Name), orDash(cap.Version))
+}
+
+// cosLearningNextGuidance 根据当前场景的真实案例/测试集/候选/生效能力，给出只读的下一步指引。
+// 只描述状态与页面已有动作，不自动确认/生成/上线，不把“候选”说成“已上线”。
+func cosLearningNextGuidance(ov *cosLearningOverview, isOwner, canOperate bool) cosLearningGuidance {
+	if ov == nil {
+		return cosLearningGuidance{}
+	}
+	if !canOperate {
+		return cosLearningReadonlyGuidance(ov)
+	}
+	s := ov.Summary
+	if s.CasesCaptured > 0 {
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("还有 %d 条学习案例待确认", s.CasesCaptured),
+			Hint: "在下方「待审案例」点「确认转测试案例」（或忽略）；确认后会进入测试集，再生成候选能力。",
+		}
+	}
+	if s.ActiveCapability != nil {
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("已上线 %s，下一轮 AI 研判会按它做后验校验", cosLearningCapTitle(s.ActiveCapability)),
+			Hint: "当前没有待确认案例；新的人工反馈会继续积累为学习案例。源端改数/改单仍由人工处理，能力只约束本地自动调优先级。",
+		}
+	}
+	if s.EvalCasesTotal > 0 && s.CapabilitiesTotal == 0 {
+		return cosLearningGuidance{
+			Step: "已有测试案例，尚未生成候选能力",
+			Hint: "点「生成候选能力」，再对候选做「历史回放」；回放通过后仍需 owner 受控上线。",
+		}
+	}
+	var cand *cosLearningCapability
+	if s.LatestCandidate != nil {
+		cand = s.LatestCandidate
+	} else if len(ov.Capabilities) > 0 {
+		cand = &ov.Capabilities[0]
+	}
+	if cand == nil {
+		if s.CasesTotal == 0 {
+			return cosLearningGuidance{
+				Step: "暂无学习案例",
+				Hint: "还没有已决定的人工判断可供学习；先在 Agent 改进详情采纳/驳回/人工修改，或同步已决定审批。",
+			}
+		}
+		return cosLearningGuidance{
+			Step: "已有案例，但还没有可用的测试案例",
+			Hint: "在下方「待审案例」确认一条为测试案例；被忽略的案例不会进入测试集。",
+		}
+	}
+	switch cand.Status {
+	case "eval_passed":
+		hint := "受控上线仅 owner 可操作；请 owner 在候选能力卡完成受控上线（需二次确认）。"
+		if isOwner {
+			hint = "在下方候选能力卡点「受控上线（owner）」，再点一次「确认上线」；上线后只做影子/后验校验，不改源端。"
+		}
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("候选 %s 已通过回放，等待 owner 受控上线", cosLearningCapTitle(cand)),
+			Hint: hint,
+		}
+	case "draft":
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("候选 %s 尚未历史回放", cosLearningCapTitle(cand)),
+			Hint: "在候选能力卡点「历史回放」，门禁通过后才可受控上线。",
+		}
+	case "eval_failed":
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("候选 %s 回放未通过门禁", cosLearningCapTitle(cand)),
+			Hint: "先看候选卡上的门禁失败项，补充或修正测试案例后重新生成候选/回放。",
+		}
+	case "rejected":
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("候选 %s 已被驳回", cosLearningCapTitle(cand)),
+			Hint: "调整案例或特征后重新生成候选。",
+		}
+	default:
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("候选 %s 当前状态：%s", cosLearningCapTitle(cand), orDash(cand.StatusLabel)),
+			Hint: "按下方候选能力卡继续处理。",
+		}
+	}
+}
+
+// cosLearningReadonlyGuidance 只读账号只看到当前状态与“请转 owner/运营”，
+// 不出现确认/生成/回放/上线等按钮名，避免看起来像自己能操作。
+func cosLearningReadonlyGuidance(ov *cosLearningOverview) cosLearningGuidance {
+	s := ov.Summary
+	if s.CasesCaptured > 0 {
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("还有 %d 条学习案例待确认", s.CasesCaptured),
+			Hint: "当前账号只读；请 owner/运营在下方「待审案例」处理。",
+		}
+	}
+	if s.ActiveCapability != nil {
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("已上线 %s，下一轮 AI 研判会按它做后验校验", cosLearningCapTitle(s.ActiveCapability)),
+			Hint: "当前账号只读；已上线能力只做本地后验校验，源端仍由人工处理。",
+		}
+	}
+	if s.EvalCasesTotal > 0 && s.CapabilitiesTotal == 0 {
+		return cosLearningGuidance{
+			Step: "已有测试案例，等待 owner/运营继续处理",
+			Hint: "当前账号只读；请 owner/运营在下方继续。",
+		}
+	}
+	var cand *cosLearningCapability
+	if s.LatestCandidate != nil {
+		cand = s.LatestCandidate
+	} else if len(ov.Capabilities) > 0 {
+		cand = &ov.Capabilities[0]
+	}
+	if cand == nil {
+		if s.CasesTotal == 0 {
+			return cosLearningGuidance{
+				Step: "暂无学习案例",
+				Hint: "当前账号只读；待产生人工判断后再由 owner/运营处理。",
+			}
+		}
+		return cosLearningGuidance{
+			Step: "已有案例，等待 owner/运营确认测试案例",
+			Hint: "当前账号只读；请 owner/运营在下方处理。",
+		}
+	}
+	switch cand.Status {
+	case "eval_passed":
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("候选 %s 已通过回放，等待 owner 上线", cosLearningCapTitle(cand)),
+			Hint: "当前账号只读；需 owner 完成上线。",
+		}
+	case "draft":
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("候选 %s 尚未回放", cosLearningCapTitle(cand)),
+			Hint: "当前账号只读；请 owner/运营继续。",
+		}
+	case "eval_failed":
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("候选 %s 回放未通过门禁", cosLearningCapTitle(cand)),
+			Hint: "当前账号只读；请 owner/运营继续。",
+		}
+	case "rejected":
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("候选 %s 已被驳回", cosLearningCapTitle(cand)),
+			Hint: "当前账号只读；请 owner/运营继续。",
+		}
+	default:
+		return cosLearningGuidance{
+			Step: fmt.Sprintf("候选 %s 当前状态：%s", cosLearningCapTitle(cand), orDash(cand.StatusLabel)),
+			Hint: "当前账号只读；请 owner/运营继续。",
+		}
+	}
+}
+
 // cosLearningTrialCase 取某场景的第一个测试案例做试算输入；没有测试集回 nil
 // （视图据此显示「无测试集，不能试算」，不发请求）。
 func cosLearningTrialCase(ov *cosLearningOverview, scopeKey string) *cosLearningEvalCase {
@@ -749,6 +909,9 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		_, _, role, _, platform := s.client.myIdentity()
 		canOperate := s.client.cosCanOperate()
 		isOwner := role == "owner" || platform
+		if g := cosLearningNextGuidance(ov, isOwner, canOperate); strings.TrimSpace(g.Step) != "" {
+			cosLearningGuidanceBox(c, p, g)
+		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Padding(12).Children(func() {
 				// 1. effect hero：影子一致率 + note（原始 JSON 默认收起）
@@ -796,6 +959,20 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 			})
 		})
+	})
+}
+
+// cosLearningGuidanceBox 下一步指引条（只读；动作仍由下方原有按钮触发）。
+func cosLearningGuidanceBox(c *ui.Context, p *theme.Palette, g cosLearningGuidance) {
+	ui.Column(c).FillWidth().Shrink(0).Margin(0, 12, 4, 12).Padding(6, 8).Radius(radiusSm).
+		Border(1, p.Border).Background(p.Muted.Alpha(0.18)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, "下一步").FontSize(textXs).FontWeight(600).TextColor(p.Primary).Shrink(0)
+			ui.Text(c, g.Step).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+		})
+		if hint := strings.TrimSpace(g.Hint); hint != "" {
+			ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(2, 0, 0, 0)
+		}
 	})
 }
 
