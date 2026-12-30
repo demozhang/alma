@@ -137,6 +137,154 @@ func TestCosInventoryMovementRender(t *testing.T) {
 	}
 }
 
+func TestCosInventoryReconcileRender(t *testing.T) {
+	old := cosInventorySt
+	t.Cleanup(func() { cosInventorySt = old })
+	cats := []cosInvRecCategory{
+		{Code: "inbound_still_negative", Label: "有入库仍为负", Count: 3,
+			Recommendation: "核对入库数量、出库及后续耗用，确认是入库少记还是实际超卖；先对账，不自动改库存。"},
+		{Code: "opening_negative", Label: "期初导入即为负", Count: 2,
+			Recommendation: "核对期初盘点/导入数据是否录错；确认后更正期初，再判断是否为实际超卖。"},
+		{Code: "opening_insufficient", Label: "期初有记录仍为负", Count: 6,
+			Recommendation: "期初有记录但仍被耗成负数：核对期初数量是否偏低、期间是否漏记入库或存在超卖；先对账再决定补录或盘亏。"},
+		{Code: "missing_opening", Label: "缺期初/缺入库", Count: 228,
+			Recommendation: "先查首条出库前是否有期初或采购入库未导入；确认无历史库存后，再按盘亏/超卖处理。"},
+	}
+	row := cosInvRecRow{
+		BalanceID: "6209", ExternalID: "6209", GoodsName: "【烤五行】专属链接【TJF】",
+		SpecSummary: "规格甲", SkuCode: "SKU-6209", InventoryUnit: "件", Quantity: -8,
+		WarehouseName: "平谷-亚冷仓", LocationName: "默认仓位", UpdateTime: "2026-12-30 10:37:43",
+		Category: "inbound_still_negative", CategoryLabel: "有入库仍为负",
+		Recommendation: "核对入库数量、出库及后续耗用，确认是入库少记还是实际超卖；先对账，不自动改库存。",
+		MovementCount:  4, InboundCount: 1, PickingCount: 3, InboundQuantity: 10,
+		MissingSourceCount: 1,
+		FirstMovement: &cosInvRecMovementEvidence{
+			ExternalID: "M-PICK", MovementType: "PICKING_OUT", MovementLabel: "拣货出库",
+			CreateTime: "2026-12-20 09:00:00", QuantityBefore: 0, QuantityChange: -5, QuantityAfter: -5,
+			SourceNo: "PK-5", OperatorName: "张三",
+		},
+		LastMovement: &cosInvRecMovementEvidence{
+			ExternalID: "M-IN", MovementType: "INBOUND", MovementLabel: "入库",
+			CreateTime: "2026-12-23 10:02:53", QuantityBefore: -18, QuantityChange: 10, QuantityAfter: -8,
+			SourceNo: "", SourceNoMiss: true, OperatorName: "刘晨红", Remark: "手工入库",
+		},
+	}
+	rec := &cosInvRecResp{
+		LedgerScope: "inventory_balance+inventory_movement",
+		Summary: cosInvRecSummary{
+			Negative: 239, ThresholdNegative: 8, Categories: cats,
+			CategoryCounts: map[string]int{
+				"inbound_still_negative": 3, "opening_negative": 2,
+				"opening_insufficient": 6, "missing_opening": 228,
+			},
+			NegativeQtyByUnit: map[string]float64{"件": -2989, "包": -2, "箱": -1},
+			SnapshotMax:       "2026-12-30 10:37:43",
+			Movements: cosInvRecMovementSummary{
+				Total: 2865, LinkedToActiveBalance: 2865, InboundCount: 64, InboundMissingSourceNo: 64,
+				OutboundCount: 17, OutboundMissingSourceNo: 17,
+			},
+		},
+		Categories: cats,
+		Rows:       []cosInvRecRow{row},
+		Total:      239, Limit: 50, Offset: 0,
+		Caveats: []string{
+			"本清单只核对 A 库存流水（inventory_balance + inventory_movement）；订单履约侧的发货/收货明细（shipment / shipment_item / receipt_item）不混入库存账。",
+			"64 条入库和 17 条其他出库全部缺来源单号；WayLink 未提供采购单号/其他出库单号/批次/单价，本清单照实标缺，由仓管核账时补录，不自动编造。",
+		},
+	}
+	cosInventorySt = &cosInventoryState{
+		tenant: "TEN-X", view: "reconcile", recData: rec, recRows: rec.Rows,
+	}
+	panel := cosDataTestPanel("TEN-X")
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1500).Height(2400).Children(func() {
+			a.cosInventoryContent(c, panel, themeLightForTest())
+		})
+	}, 1520, 2420)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"负库存核账", "只认 A 库存流水", "不改库存、不补期初/入库、不派单",
+		"库存余额", "库存流水",
+		"239 行", "阈值负库存 8 行", "3 个单位", "件 -2989 · 包 -2 · 箱 -1",
+		"有入库仍为负", "期初导入即为负", "期初有记录仍为负", "缺期初/缺入库",
+		"3 行", "2 行", "6 行", "228 行", "核对入库数量、出库/耗用", "核对期初导入是否录错",
+		"源头单据缺口", "81 条缺来源单号", "入库 64 条（缺 64）· 其他出库 17 条（缺 17）",
+		"全部 239", "有入库仍为负 3", "缺期初/缺入库 228",
+		"【烤五行】专属链接【TJF】", "SKU SKU-6209", "数量 -8 件", "未设阈值", "余额 #6209",
+		"核账建议：核对入库数量", "流水 4 笔：入库 1 · 其他出库 0 · 调整 0 · 拣货 3",
+		"其中缺来源单号 1 笔", "首条流水：拣货出库 -5 件（0 → -5 件）",
+		"最后流水：入库 +10 件（-18 → -8 件）", "缺来源单号", "备注：手工入库",
+		"已加载 1 / 共 239 条（快照 2026-12-30 10:37:43）",
+		"不混入库存账", "由仓管核账时补录，不自动编造",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("负库存核账渲染缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+}
+
+func TestCosInventoryReconcileClient(t *testing.T) {
+	var gotPath, gotCategory, gotQ, gotLimit, gotOffset string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		q := r.URL.Query()
+		gotCategory, gotQ, gotLimit, gotOffset = q.Get("category"), q.Get("q"), q.Get("limit"), q.Get("offset")
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"total":239,"limit":50,"offset":100,"summary":{"negative":239,"threshold_negative":8,"categories":[{"code":"inbound_still_negative","label":"有入库仍为负","count":3}],"movements":{"total":2865,"inbound_count":64,"inbound_missing_source_no":64,"outbound_count":17,"outbound_missing_source_no":17}},"rows":[{"balance_id":"6209","quantity":-8,"inventory_unit":"件","category":"inbound_still_negative","first_movement":{"external_id":"M1","movement_type":"INBOUND","movement_label":"入库","source_no_missing":true},"last_movement":null}]}`)
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-X", role: "ops"}
+	d, err := c.cosInventoryReconcile("inbound_still_negative", "烤五行", 50, 100)
+	if err != nil {
+		t.Fatalf("cosInventoryReconcile err: %v", err)
+	}
+	if gotPath != "/v1/tenants/TEN-X/app-plugins/shengbao-waylink/inventory/reconcile" {
+		t.Errorf("path = %q", gotPath)
+	}
+	if gotCategory != "inbound_still_negative" || gotQ != "烤五行" || gotLimit != "50" || gotOffset != "100" {
+		t.Errorf("query = category%q q%q limit%q offset%q", gotCategory, gotQ, gotLimit, gotOffset)
+	}
+	if d == nil || d.Total != 239 || len(d.Rows) != 1 || d.Rows[0].BalanceID != "6209" {
+		t.Fatalf("resp = %+v", d)
+	}
+	if d.Rows[0].FirstMovement == nil || !d.Rows[0].FirstMovement.SourceNoMiss || d.Rows[0].LastMovement != nil {
+		t.Fatalf("movement evidence = %+v / %+v", d.Rows[0].FirstMovement, d.Rows[0].LastMovement)
+	}
+	if d.Summary.Negative != 239 || d.Summary.Movements.InboundMissingSourceNo != 64 {
+		t.Fatalf("summary = %+v", d.Summary)
+	}
+}
+
+func TestCosInvRecHelpers(t *testing.T) {
+	if got := cosInvRecQtyByUnitText(map[string]float64{"箱": -1, "包": -2, "件": -2989}); got != "件 -2989 · 包 -2 · 箱 -1" {
+		t.Errorf("qty by unit = %q", got)
+	}
+	if got := cosInvRecQtyByUnitText(nil); got != "无负库存" {
+		t.Errorf("empty qty by unit = %q", got)
+	}
+	m := &cosInvRecMovementEvidence{
+		MovementLabel: "入库", QuantityBefore: -18, QuantityChange: 10, QuantityAfter: -8,
+		SourceNo: "", OperatorName: "刘晨红", CreateTime: "2026-12-23 10:02:53",
+	}
+	got := cosInvRecEvidenceText("件", m)
+	for _, want := range []string{"入库 +10 件", "-18 → -8 件", "2026-12-23 10:02:53", "操作人 刘晨红", "缺来源单号"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("evidence %q 缺 %q", got, want)
+		}
+	}
+	if !cosInvRecSameMovement(&cosInvRecMovementEvidence{ExternalID: "M1"}, &cosInvRecMovementEvidence{ExternalID: "M1"}) {
+		t.Error("same movement should be true")
+	}
+	if cosInvRecSameMovement(&cosInvRecMovementEvidence{ExternalID: "M1"}, &cosInvRecMovementEvidence{ExternalID: "M2"}) {
+		t.Error("different movement should be false")
+	}
+	if cosInvRecSameMovement(nil, &cosInvRecMovementEvidence{ExternalID: "M1"}) {
+		t.Error("nil movement should be false")
+	}
+}
+
 func TestCosInventoryClientQueryParams(t *testing.T) {
 	var gotView, gotRisk, gotType, gotLimit, gotOffset string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
