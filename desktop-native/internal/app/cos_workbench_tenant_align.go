@@ -19,13 +19,14 @@ type cosUVDNavItem struct {
 	label string
 }
 
-// 无人车真实功能（顺序=界面顺序）；只列统一壳内应保留的，不含盛包的流程看板/客户/库存/分析等。
+// 无人车真实功能（顺序=界面顺序）；只列统一壳内应保留的，不含盛包的流程看板/客户/库存/分析/订单中心等。
+// 注意：cosSecOrders（订单中心）是盛包 shengbao-waylink 数据源，无人车 404，不列——
+// 无人车的「任务跟踪」就在「今日运营 · 任务与车辆」里（platform/tasks）。
 var cosUVDNavItems = []cosUVDNavItem{
-	{cosSecWorkbench, "我的工作"},
+	{cosSecWorkbench, "工作台"},
 	{cosSecBrief, "今日运营 · 任务与车辆"},
 	{cosSecOpsAlerts, "报警 / 待卸确认"},
 	{cosSecNotify, "通知"},
-	{cosSecOrders, "订单 / 任务"},
 	{cosSecReconcile, "财务对账"},
 	{cosSecVehicles, "车辆"},
 	{cosSecPlan, "排布"},
