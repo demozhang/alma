@@ -176,3 +176,43 @@ func TestCosWBNotifySourceSessionUIAndGoHome(t *testing.T) {
 		t.Errorf("会话线程文件未落盘: %v", err)
 	}
 }
+
+func TestCosWBThreadsWebLocalStoragePersistence(t *testing.T) {
+	oldMode, oldRead, oldWrite, oldOverride :=
+		cosWBThreadsWebMode, cosWBThreadsWebRead, cosWBThreadsWebWrite, cosWBThreadsPathOverride
+	t.Cleanup(func() {
+		cosWBThreadsWebMode, cosWBThreadsWebRead, cosWBThreadsWebWrite, cosWBThreadsPathOverride =
+			oldMode, oldRead, oldWrite, oldOverride
+	})
+	cosWBThreadsPathOverride = ""
+	cosWBThreadsWebMode = true
+	var mem []byte
+	cosWBThreadsWebRead = func() ([]byte, bool) { return append([]byte(nil), mem...), true }
+	cosWBThreadsWebWrite = func(b []byte) bool { mem = append([]byte(nil), b...); return true }
+	// Web（WASM）没有可写 $HOME：主会话与来源会话线程走 localStorage 同一份 JSON；
+	// 返回主线/重新打开来源会话/刷新页面都从这里读回，不再丢聊天记录。
+	home := cosWBSessionMsgs("主会话")
+	sess := cosWBSessionMsgs("来源会话")
+	if err := cosWBThreadsStoreSaveMany("TEN-WI", "USR-OPS", map[string][]cosWorkChatMsg{"运营经理": home}); err != nil {
+		t.Fatalf("Web 主会话保存失败: %v", err)
+	}
+	if len(mem) == 0 {
+		t.Fatal("Web 模式应写入 localStorage（内存替身）")
+	}
+	if err := cosWBThreadsStoreSaveManySession("TEN-WI", "USR-OPS", "slack:ops-room:CHM-1",
+		map[string][]cosWorkChatMsg{"运营经理": sess}); err != nil {
+		t.Fatalf("Web 来源会话保存失败: %v", err)
+	}
+	gotHome := cosWBThreadsStoreLoadSession("TEN-WI", "USR-OPS", "")
+	gotSess := cosWBThreadsStoreLoadSession("TEN-WI", "USR-OPS", "slack:ops-room:CHM-1")
+	if len(gotHome["运营经理"]) != 2 || gotHome["运营经理"][0].Text != "主会话问题" {
+		t.Fatalf("Web 主会话恢复失败: %+v", gotHome)
+	}
+	if len(gotSess["运营经理"]) != 2 || gotSess["运营经理"][0].Text != "来源会话问题" {
+		t.Fatalf("Web 来源会话恢复失败: %+v", gotSess)
+	}
+	// 同一份 localStorage JSON 里两个线程键都在（home 与 session: 分开）。
+	if !strings.Contains(string(mem), "|home") || !strings.Contains(string(mem), "|session:slack:ops-room:CHM-1") {
+		t.Errorf("localStorage 应同时保留主会话与来源会话两个线程键: %s", string(mem))
+	}
+}

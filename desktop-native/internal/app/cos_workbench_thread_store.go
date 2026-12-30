@@ -47,6 +47,8 @@ const (
 	cosWBThreadsMaxToolResultRunes = 8200
 	// cosWBThreadsFileName 本地线程文件名（位于用户 home 下；不存 cookie/token）。
 	cosWBThreadsFileName = ".alma-cos-workbench-threads.json"
+	// Web（WASM）没有可写的 $HOME：同一份线程 JSON 改存 localStorage 的这个前缀键下。
+	cosWBThreadsWebPref = "cos-workbench-threads.json"
 )
 
 var (
@@ -60,6 +62,12 @@ var (
 	cosWBThreadsMu sync.Mutex
 	// cosWBThreadsLastErr 最近一次读写错误（坏文件/权限失败只记这里，不崩溃）。
 	cosWBThreadsLastErr error
+
+	// Web 版（wasm）线程存储：默认走 webPrefRead/Write（localStorage）；桌面保持文件。
+	// 变量可在测试里替换为内存读写，覆盖 Web 分支（go test 本身不是 wasm 构建）。
+	cosWBThreadsWebMode  = webBuild
+	cosWBThreadsWebRead  = func() ([]byte, bool) { return webPrefRead(cosWBThreadsWebPref) }
+	cosWBThreadsWebWrite = func(b []byte) bool { return webPrefWrite(cosWBThreadsWebPref, b) }
 )
 
 // cosWBStoredMsg 持久化消息结构：只存可渲染/可恢复字段，带显式 JSON 字段名。
@@ -121,6 +129,11 @@ func cosWBThreadsFilePath() string {
 		return ""
 	}
 	return cosWBThreadsDefaultFilePath()
+}
+
+// cosWBThreadsUsesWebStore Web 版且未注入文件路径时，线程 JSON 存 localStorage。
+func cosWBThreadsUsesWebStore() bool {
+	return cosWBThreadsWebMode && strings.TrimSpace(cosWBThreadsPathOverride) == ""
 }
 
 // ---- 键与上下文 ----
@@ -414,16 +427,25 @@ func cosWBThreadsEmptyFile() *cosWBThreadsFile {
 
 // cosWBThreadsReadLocked 读文件；不存在视为空；坏 JSON/版本不支持/读取失败返回错误。
 func cosWBThreadsReadLocked() (*cosWBThreadsFile, error) {
-	p := cosWBThreadsFilePath()
-	if p == "" {
-		return cosWBThreadsEmptyFile(), nil
-	}
-	b, err := os.ReadFile(p)
-	if err != nil {
-		if os.IsNotExist(err) {
+	var b []byte
+	if cosWBThreadsUsesWebStore() {
+		b, _ = cosWBThreadsWebRead()
+		if len(strings.TrimSpace(string(b))) == 0 {
 			return cosWBThreadsEmptyFile(), nil
 		}
-		return nil, err
+	} else {
+		p := cosWBThreadsFilePath()
+		if p == "" {
+			return cosWBThreadsEmptyFile(), nil
+		}
+		var err error
+		b, err = os.ReadFile(p)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return cosWBThreadsEmptyFile(), nil
+			}
+			return nil, err
+		}
 	}
 	if strings.TrimSpace(string(b)) == "" {
 		return nil, errCosWBThreads("线程文件为空")
@@ -524,7 +546,7 @@ func cosWBThreadsStoreSaveManySession(tenant, user, sessionID string, byRole map
 	cosWBThreadsMu.Lock()
 	defer cosWBThreadsMu.Unlock()
 	p := cosWBThreadsFilePath()
-	if p == "" {
+	if !cosWBThreadsUsesWebStore() && p == "" {
 		return nil
 	}
 	tenant = strings.TrimSpace(tenant)
@@ -682,6 +704,12 @@ func cosWBThreadsWriteBudgetLocked(f *cosWBThreadsFile, path string) error {
 		if err != nil {
 			return err
 		}
+	}
+	if cosWBThreadsUsesWebStore() {
+		if !cosWBThreadsWebWrite(data) {
+			return errCosWBThreads("Web 本地存储写入失败")
+		}
+		return nil
 	}
 	return cosWBThreadsWriteFileAtomic(path, data)
 }
