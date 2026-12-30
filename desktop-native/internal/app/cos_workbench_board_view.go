@@ -222,7 +222,14 @@ func (a *App) cosWorkbenchBoardView(c *ui.Context, s *cosPanel, p *theme.Palette
 		})
 		selRing := cosWBBoardSel.ring
 		if selRing == "" || !cosWBRingExists(vs.Rings, selRing) {
-			selRing = cosWBBoardDefaultRing(vs.Rings)
+			// 默认选中最值得看的环：优先第一条真实建议所在的环（红环优先），否则第一个红/黄环。
+			selRing = ""
+			if len(sugs) > 0 && cosWBRingExists(vs.Rings, sugs[0].Ring) {
+				selRing = sugs[0].Ring
+			}
+			if selRing == "" {
+				selRing = cosWBBoardDefaultRing(vs.Rings)
+			}
 		}
 		var sel *cosValueStreamRing
 		for i := range vs.Rings {

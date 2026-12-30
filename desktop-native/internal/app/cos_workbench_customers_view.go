@@ -340,10 +340,14 @@ func (a *App) cosWorkbenchCustomersView(c *ui.Context, s *cosPanel, p *theme.Pal
 				a.cosCustomersSearch(s)
 			}
 		})
+		winW, _ := c.Size()
+		showContext := winW >= 1280 // 窄窗口先保客户列表+360 可读；宽屏才并排第三列「关系/对接人」
 		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Padding(0, 14, 10, 14).Gap(10).Children(func() {
 			a.cosWBCListPane(c, s, p, display)
 			a.cosWBCDetailPane(c, s, p, display)
-			a.cosWBCContextPane(c, s, p, display)
+			if showContext {
+				a.cosWBCContextPane(c, s, p, display)
+			}
 		})
 	})
 }
