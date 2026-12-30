@@ -231,10 +231,12 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 		if cosMentionIsAgentDigest(it) {
 			// 2026-12-30：机器人催办/日报展开后按单号处理；给两步直达入口
 			// （左边菜单已无「待办」，旧文案引导的入口失效）。
+			// 2026-12-30 晚：入口收口到统一处理窗口——消息里匹配真实岗位待办后直接在窗口里办，
+			// 不再先跳到工作台再找一遍；匹配不到会如实说明，不造动作。
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				ui.Button(c.Key(s.key("mention-go-work-"+it.ID)), "去我的工作处理").Shrink(0).OnClick(func() {
-					a.cosEnterSection(s, cosSecWorkbench)
-				})
+				if mgBtn(c.Key(s.key("mention-treat-"+it.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "处理"}).Shrink(0).Clicked() {
+					a.cosTreatOpenMention(s, it)
+				}
 				ui.Button(c.Key(s.key("mention-go-tasks-"+it.ID)), "去全部任务看单").Shrink(0).OnClick(func() {
 					a.cosEnterSection(s, cosSecBoard)
 				})

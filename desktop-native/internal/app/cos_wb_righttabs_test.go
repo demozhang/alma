@@ -150,15 +150,15 @@ func TestCosWBRightTabsDefaultTodoAndApprovalNeverFold(t *testing.T) {
 	if got := cosWBRightActiveTab(panel, wb); got != cosWBRightTabTodo {
 		t.Fatalf("默认右栏 active tab = %q，want todo", got)
 	}
-	// Orca 右栏顶部 activity bar：当前 tab 永远带文字，其余按宽度逐项装填（342px 下先显示到「分析」），
+	// Orca 右栏顶部 activity bar：当前 tab 永远带文字，其余按宽度逐项装填（新增「通知」后 342px 下先显示到「库存」），
 	// 放不下的进「更多模块」菜单（后面验证菜单里是全部模块）。
-	for _, label := range []string{"待办", "全部任务", "看板", "订单", "客户", "库存", "分析", "更多模块"} {
+	for _, label := range []string{"待办", "通知", "全部任务", "看板", "订单", "客户", "库存", "更多模块"} {
 		if !cosWBRightExactTexts(tt.Texts(), label) {
 			t.Errorf("右栏模块条缺 %q\n%s", label, texts)
 		}
 	}
-	if cosWBRightExactTexts(tt.Texts(), "资料") || cosWBRightExactTexts(tt.Texts(), "规则") {
-		t.Errorf("342px 默认宽度不应同时塞下「资料」「规则」（应渐进折叠进更多模块）\n%s", texts)
+	if cosWBRightExactTexts(tt.Texts(), "分析") || cosWBRightExactTexts(tt.Texts(), "资料") || cosWBRightExactTexts(tt.Texts(), "规则") {
+		t.Errorf("342px 默认宽度不应同时塞下「分析」「资料」「规则」（应渐进折叠进更多模块）\n%s", texts)
 	}
 	for _, want := range []string{
 		"10720 申请改期到 12-31", "显示其余 2 项", "6 / 8 已显示",
@@ -183,7 +183,7 @@ func TestCosWBRightTabsDefaultTodoAndApprovalNeverFold(t *testing.T) {
 	if !strings.Contains(menu, "功能模块") {
 		t.Errorf("… 菜单没有列出功能模块\n%s", menu)
 	}
-	for _, label := range []string{"全部任务", "看板", "订单", "客户", "库存", "分析", "资料", "规则"} {
+	for _, label := range []string{"通知", "全部任务", "看板", "订单", "客户", "库存", "分析", "资料", "规则"} {
 		if !strings.Contains(menu, label) {
 			t.Errorf("… 菜单缺模块 %q\n%s", label, menu)
 		}
@@ -220,10 +220,19 @@ func TestCosWBRightModuleTabsComeFromSections(t *testing.T) {
 	for _, d := range cosWBRightTabDefs {
 		labels[d.label] = true
 	}
-	for _, wantLabel := range []string{"待办", "全部任务", "看板", "订单", "客户", "库存", "分析", "资料", "规则"} {
+	for _, wantLabel := range []string{"待办", "通知", "全部任务", "看板", "订单", "客户", "库存", "分析", "资料", "规则"} {
 		if !labels[wantLabel] {
 			t.Errorf("右栏模块定义缺 %q", wantLabel)
 		}
+	}
+	if got := cosWBRightSectionTab(cosSecMentions); got != cosWBRightTabMessages {
+		t.Errorf("通知归档 section → tab %q，want %q", got, cosWBRightTabMessages)
+	}
+	if got := cosWBRightActiveTab(&cosPanel{section: cosSecMentions}, &cosWBState{}); got != cosWBRightTabMessages {
+		t.Errorf("通知归档 active tab = %q，want %q", got, cosWBRightTabMessages)
+	}
+	if cosWBRightIsModuleTab(cosWBRightTabMessages) {
+		t.Error("通知 tab 应沿用窄栏，不应按 720 宽模块处理")
 	}
 	if got := cosWBRightActiveTab(&cosPanel{section: cosSecInbox}, &cosWBState{rightTab: cosWBRightTabRules}); got != cosWBRightTabRules {
 		t.Errorf("cosSecInbox + rightTab=rules → %q，want rules", got)

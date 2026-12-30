@@ -117,6 +117,26 @@ func newCosWBChatFixture(t *testing.T, base func() *cosWorkInboxResp) *cosWBChat
 			}
 			_, _ = io.WriteString(w, `{"ok":true,"state":"advanced"}`)
 			return
+		case r.Method == http.MethodGet && strings.HasPrefix(path, "/v1/tenants/TEN-WI/confirmation-cards"):
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"items":[{"id":"CC-1","status":"pending","title":"10720 申请改期到 12-31","summary":"客户申请改期到 12-31","reason":"规则 R10 命中：改期需要运营确认","action_type":"reschedule","order_no":"SO-10720","rule_id":"R10","created_at":"2026-12-30T03:00:00Z"}]}`)
+			return
+		case r.Method == http.MethodGet && strings.Contains(path, "/app-plugins/"+cosAlertsPlugin+"/workflows"):
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"instances":[{"id":"SWF-2","rule_id":"R10","workflow_name":"待确认流程","status":"in_progress","status_label":"进行中","current_step":"ops_confirm","current_step_name":"运营确认","owner":"运营经理","object_type":"order","object_id":"10720","order":{"order_no":"SO-10001","customer":"石器时代","goods":"餐盒","business_date":"2026-12-30","fulfillment_status":"PAID"},"steps":[{"key":"ops_confirm","name":"运营确认","owner":"运营经理","hint":"核对订单与客户"},{"key":"close","name":"完结","owner":"系统"}],"history":[{"at":"2026-12-30T03:00:00Z","note":"已创建流程","actor":"系统"}]}],"total":1}`)
+			return
+		case r.Method == http.MethodGet && strings.HasSuffix(path, "/slack/mentions"):
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"items":[],"count":0}`)
+			return
+		case r.Method == http.MethodGet && strings.HasPrefix(path, "/v1/tenants/TEN-WI/delegations/"):
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"delegation":{"id":"D-1","goal":"核查 SO-10002 的 R3「积压」，给出催拆建议","success_criteria":"给出可执行的催拆建议","waiting_reason":"等待负责人回执","rule_id":"R3","object_type":"order","object_id":"8116","customer":"客户乙","status":"pending","nudge_count":1,"max_nudge":3,"escalation_level":0,"escalate_to":"运营经理"},"receipt":null}`)
+			return
 		default:
 			f.mu.Unlock()
 			http.NotFound(w, r)

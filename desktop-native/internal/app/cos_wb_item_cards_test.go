@@ -51,6 +51,7 @@ func cosWBAdviceSetup(t *testing.T, f *cosWBChatFixture, role string) (*App, *co
 }
 
 func TestCosWBItemAdviceCardActions(t *testing.T) {
+	cosTreatTestReset(t)
 	f := newCosWBChatFixture(t, cosWBAdviceTestData)
 	a, panel, wi, wb := cosWBAdviceSetup(t, f, "ops")
 	tt := cosWBRenderTester(t, a, panel)
@@ -72,6 +73,15 @@ func TestCosWBItemAdviceCardActions(t *testing.T) {
 	if wb.selectedID != "flow:SWF-2" {
 		t.Fatalf("点击意见卡头部后 selectedID = %q, want flow:SWF-2", wb.selectedID)
 	}
+	// 意见卡「处理」→ 打开统一处理窗口（状态落在 flow:SWF-2；生产由 cosMainShell 挂载弹层）。
+	if err := tt.Click("处理"); err != nil {
+		t.Fatalf("找不到意见卡处理按钮: %v", err)
+	}
+	tt.Frame()
+	if st := cosTreatGet(); !st.open || !st.hasItem || st.item.ID != "flow:SWF-2" {
+		t.Fatalf("意见卡处理应打开 flow:SWF-2 处理窗口，got open=%v item=%q", st.open, st.item.ID)
+	}
+	cosTreatClose()
 	// 标记本步完成：真实调用流程推进接口。
 	if err := tt.Click("标记本步完成"); err != nil {
 		t.Fatalf("找不到标记本步完成按钮: %v", err)

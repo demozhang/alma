@@ -85,12 +85,14 @@ func TestCosMentionCardOrderDeepLinks(t *testing.T) {
 	for _, want := range []string{
 		"查订单 2614982635727426-01",
 		"查订单 2608056473470387-01_A",
-		"去我的工作处理",
 		"去全部任务看单",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("机器人催办卡缺 %q\n%s", want, texts)
 		}
+	}
+	if _, ok := tt.Find("处理"); !ok {
+		t.Errorf("机器人催办卡缺「处理」窗口入口\n%s", texts)
 	}
 	// 普通提及不出现单号按钮。
 	tt2 := ui.NewTester(func(c *ui.Context) {
@@ -121,5 +123,8 @@ func TestCosMentionCardOrderDeepLinks(t *testing.T) {
 	}
 	if strings.Contains(txt3, "去我的工作处理") {
 		t.Fatalf("普通提及不应出现机器人处理按钮\n%s", txt3)
+	}
+	if _, ok := tt3.Find("处理"); ok {
+		t.Fatalf("普通提及不应出现「处理」按钮（不把聊天消息伪装成可执行待办）\n%s", txt3)
 	}
 }

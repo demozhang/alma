@@ -334,6 +334,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			})
 		})
 		a.cosPaletteOverlay(c, s, p) // ⌘K 面板浮层（open 才画）
+		a.cosTreatOverlay(c, s, p)   // 统一处理窗口（open 才画；详情/动作/下一件都在这里）
 		// 主体：导航 | 内容（MinWidth(0)：Grow Row 缺它会保 min-content 宽顶出窗口右缘，创始人 2026-12-27 真机报）
 		ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().Children(func() {
 			// 分区菜单统一在左工作区（cosSidebarNav，三个侧栏模式一致）。
@@ -369,7 +370,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						if cosTenantIsUnmanned(s) {
 							a.cosmentionsContent(c, s, p)
 						} else {
-							a.cosIAArchiveContent(c, s, p)
+							// 通知归档（非无人车）= 右栏「通知」模块：主区保持会话，消息就地看、就地处理。
+							a.cosUnifiedWorkbenchContent(c, s, p)
 						}
 					case cosSecBrief:
 						if cosTenantIsUnmanned(s) {

@@ -24,6 +24,7 @@ import (
 
 const (
 	cosWBRightTabTodo      = ""
+	cosWBRightTabMessages  = "messages"
 	cosWBRightTabTasks     = "tasks"
 	cosWBRightTabBoard     = "board"
 	cosWBRightTabOrders    = "orders"
@@ -50,6 +51,7 @@ type cosWBRightTabDef struct {
 // cosWBRightTabDefs 右栏顶部模块（顺序=Orca 参考图：主页/待办在前，图标 tab 跟随，… 里可看全名）。
 var cosWBRightTabDefs = []cosWBRightTabDef{
 	{cosWBRightTabTodo, "待办", "", cosINavWorkbench},
+	{cosWBRightTabMessages, "通知", cosSecMentions, luMessageSquare},
 	{cosWBRightTabTasks, "全部任务", cosSecBoard, cosINavBoard},
 	{cosWBRightTabBoard, "看板", cosSecBrief, cosINavBrief},
 	{cosWBRightTabOrders, "订单", cosSecOrders, cosINavOrders},
@@ -72,6 +74,8 @@ func cosWBRightTabByID(id string) *cosWBRightTabDef {
 // cosWBRightSectionTab：模块 section → 右栏 tab。空 = 不是右栏模块。
 func cosWBRightSectionTab(sec string) string {
 	switch sec {
+	case cosSecMentions:
+		return cosWBRightTabMessages
 	case cosSecBoard:
 		return cosWBRightTabTasks
 	case cosSecBrief:
@@ -92,6 +96,9 @@ func cosWBRightSectionTab(sec string) string {
 
 // cosWBRightIsModuleTab：完整模块（非待办、非规则摘要）；宽度/外层 padding 用。
 func cosWBRightIsModuleTab(id string) bool {
+	if id == cosWBRightTabMessages {
+		return false // 通知沿用窄栏（342~640），不当 720 宽表格模块
+	}
 	def := cosWBRightTabByID(id)
 	return def != nil && def.sec != ""
 }
@@ -176,12 +183,16 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 	}
 	tab := cosWBRightActiveTab(s, wb)
 	width := a.cosWBRightEffectiveWidth(c, s, wb)
+	msgUnread := cosMentionsUnread(s)
 	// Orca 口径：命中区 32px（原 24）、当前 tab 永远带文字；其它图标按可用宽逐项装填，
 	// 放不下的进「…」菜单（不再在 292px 阈值一次性隐藏所有非当前图标）。
 	const tabHit float32 = 32
 	activeW := float32(33)
 	if def := cosWBRightTabByID(tab); def != nil {
 		activeW += float32(len([]rune(def.label))) * 12
+	}
+	if tab == cosWBRightTabMessages && msgUnread > 0 {
+		activeW += 18 // 当前 tab 的未读数占位
 	}
 	// 行 padding 8 + 更多 28 + 收起 28 + 预留间距 10；active 先占，其它按顺序装填。
 	avail := width - 8 - 28 - 28 - 10
@@ -204,14 +215,22 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 				continue
 			}
 			key := s.key("wb-rtab-" + cosWBRightTabKey(td.id))
+			tip := td.label
+			if td.id == cosWBRightTabMessages && msgUnread > 0 {
+				tip = fmt.Sprintf("%s（%d 条未读）", td.label, msgUnread)
+			}
 			if on {
 				b := ui.ButtonBase(c.Key(key)).Shrink(0).Height(28).Radius(7).Padding(0, 7).
-					AlignItems(ui.Center).Gap(4).Label(td.label).Tooltip(td.label).Background(p.Muted).KeepFocus()
+					AlignItems(ui.Center).Gap(4).Label(td.label).Tooltip(tip).Background(p.Muted).KeepFocus()
 				b.Children(func() {
 					if td.icon != nil {
 						ui.Icon(c, td.icon).Size(15, 15).TextColor(p.Foreground).Shrink(0)
 					}
 					ui.Text(c, td.label).FontSize(cosTextMeta).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
+					if td.id == cosWBRightTabMessages && msgUnread > 0 {
+						ui.Text(c, fmt.Sprintf("%d", msgUnread)).FontSize(textXs).FontWeight(600).
+							TextColor(cosWBOrangeInk(p)).Shrink(0)
+					}
 				})
 				if b.Clicked() {
 					a.cosWBRightSwitch(s, wb, td.id)
@@ -219,13 +238,16 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 				continue
 			}
 			b := ui.ButtonBase(c.Key(key)).Shrink(0).Size(32, 32).Radius(7).
-				Justify(ui.Center).AlignItems(ui.Center).Label(td.label).Tooltip(td.label).KeepFocus()
+				Justify(ui.Center).AlignItems(ui.Center).Label(td.label).Tooltip(tip).KeepFocus()
 			if b.Hovered() {
 				b.Background(rowHover(p))
 			}
 			b.Children(func() {
 				if td.icon != nil {
 					ui.Icon(c, td.icon).Size(15, 15).TextColor(p.MutedForeground)
+				}
+				if td.id == cosWBRightTabMessages && msgUnread > 0 {
+					ui.Box(c).Width(5).Height(5).Radius(3).Background(cosWBOrangeInk(p)).Shrink(0)
 				}
 			})
 			if b.Clicked() {
@@ -271,7 +293,10 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 								ui.Icon(c, td.icon).Size(14, 14).TextColor(p.Foreground).Shrink(0)
 							}
 							ui.Text(c, td.label).FontSize(cosTextRow).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-							if td.id == tab {
+							if td.id == cosWBRightTabMessages && msgUnread > 0 {
+								ui.Text(c, fmt.Sprintf("%d 条未读", msgUnread)).FontSize(cosTextMeta).
+									TextColor(cosWBOrangeInk(p)).Shrink(0)
+							} else if td.id == tab {
 								ui.Text(c, "当前").FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 							}
 						})
@@ -507,6 +532,8 @@ func (a *App) cosWBRightTabsPanel(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			cosWBEmbeddedModule = true
 			defer func() { cosWBEmbeddedModule = false }()
 			switch tab {
+			case cosWBRightTabMessages:
+				a.cosmentionsContent(c, s, p)
 			case cosWBRightTabTasks:
 				a.cosIATasksContent(c, s, p)
 			case cosWBRightTabBoard:

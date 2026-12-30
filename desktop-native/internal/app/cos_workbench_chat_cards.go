@@ -483,6 +483,14 @@ func (a *App) cosWBItemRow(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cos
 				// 收件箱里已找不到这条：只保留可查看，不显示可能无效的动作。
 				acts = nil
 			}
+			// 「处理」打开统一处理窗口（为什么找你 / 怎么处理 / 依据 / 动作 / 下一件）。
+			// 下面的快捷动作保留，熟手可一步完成；新手不用再猜该去哪儿。
+			if hasCur {
+				if mgBtn(c.Key(s.key("wb-chattreat-"+item.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "处理"}).
+					Shrink(0).Clicked() {
+					a.cosTreatOpen(s, cur, "workbench")
+				}
+			}
 			if canOperate && len(acts) > 0 && busy {
 				ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			} else if canOperate && hasCur {
@@ -586,6 +594,14 @@ func (a *App) cosWBCardDecide(s *cosPanel, card cosWorkStructuredCard, act strin
 				return
 			}
 			cosWBSetCardDecision(wb, key, act)
+			if wi.notes == nil {
+				wi.notes = map[string]string{}
+			}
+			if act == "approve" {
+				wi.notes[key] = "已批准，源端已刷新"
+			} else {
+				wi.notes[key] = "已驳回，已记录原因"
+			}
 			if act == "reject" {
 				*cosWBCardNote(wb, key) = ""
 			}

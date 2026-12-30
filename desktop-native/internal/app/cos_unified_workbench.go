@@ -196,7 +196,7 @@ func cosWorkbenchSidebarActive() bool {
 	// 不再一跳去看板/订单就切回旧「分区导航」。设置等工具页仍走原壳。
 	switch cosMainSt.section {
 	case cosSecBrief, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecAnalysis, cosSecWorkspaceFiles,
-		cosSecBoard: // 「全部任务」/流程看板/按规则等从分析·去流程看板入口可达：也留在统一壳内
+		cosSecBoard, cosSecMentions: // 「全部任务」/通知归档等从右栏模块入口可达：也留在统一壳内
 		return true
 	}
 	return false
@@ -209,6 +209,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 	}
 	wb := cosWBGet()
 	if wb.tenant != cur {
+		cosTreatClose()
 		// 切租户前先把旧租户线程按旧身份存盘（此时 client 可能已是新租户，不能按新身份写旧消息）。
 		if wb.threadTenant != "" || wb.threadUser != "" {
 			cosWBThreadsSaveFor(wb, wb.threadTenant, wb.threadUser)
@@ -588,6 +589,10 @@ func (a *App) cosUnifiedWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Pa
 	}
 	a.cosWBSyncTenant(s)
 	a.cosWIEnsure(s)
+	// 通知未读角标/右侧「通知」tab：与旧工作台一致，进入工作台就幂等拉一次提及（失败不连累收件箱）。
+	if s.client.hc != nil {
+		a.cosmentionsEnsure(s)
+	}
 	wi := cosWIGet()
 	wb := cosWBGet()
 	if wi.err != "" {
@@ -866,7 +871,7 @@ func wbAsOf(wi *cosWorkInboxState) string {
 
 func (a *App) cosWorkbenchNeedRow(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, it cosWorkInboxItem, compact bool) {
 	b := ui.ButtonBase(c.Key(s.key("wb-need-"+it.ID))).FillWidth().Shrink(0).Height(30).Radius(6).
-		Padding(2, 6).AlignItems(ui.Center).Gap(7).Margin(0, 0, 2, 2)
+		Padding(2, 6).AlignItems(ui.Center).Gap(7).Margin(0, 0, 2, 2).Tooltip("打开处理窗口")
 	if wb.selectedID == it.ID {
 		b.Background(p.Muted.Alpha(0.55))
 	} else if b.Hovered() {
@@ -888,6 +893,8 @@ func (a *App) cosWorkbenchNeedRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	})
 	if b.Clicked() {
 		wb.selectedID = it.ID
+		// 值班摘要的建议条也直接打开统一处理窗口：看依据、按方法做、继续下一件，不再只是选中右栏。
+		a.cosTreatOpen(s, it, "summary")
 	}
 }
 
@@ -1566,6 +1573,9 @@ func (a *App) cosWorkbenchDetail(c *ui.Context, s *cosPanel, p *theme.Palette, w
 			ui.Text(c, it.Summary).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).Wrap()
 		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Wrap().Children(func() {
+			if mgBtn(c.Key(s.key("wb-treat-"+it.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "处理"}).Shrink(0).Clicked() {
+				a.cosTreatOpen(s, it, "right")
+			}
 			if s.client != nil && s.client.cosCanOperate() {
 				for _, act := range it.Actions {
 					label := cosWIActionLabel(act)

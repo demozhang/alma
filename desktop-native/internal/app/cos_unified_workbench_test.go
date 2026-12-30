@@ -192,6 +192,12 @@ func TestCosUnifiedWorkbenchViewerReadOnly(t *testing.T) {
 func TestCosUnifiedWorkbenchSendUsesChatWithRole(t *testing.T) {
 	var gotBody map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 工作台进入时幂等拉一次通知（右侧「通知」tab/未读角标）；本用例只验证发送与 SSE 消费。
+		if r.URL.Path == "/v1/tenants/TEN-WI/slack/mentions" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"items":[],"count":0}`)
+			return
+		}
 		if r.URL.Path != "/v1/tenants/TEN-WI/chat/stream" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
