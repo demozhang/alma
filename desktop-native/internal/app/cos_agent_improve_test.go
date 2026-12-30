@@ -390,6 +390,13 @@ func cosAgentImproveAIState(rows []cosAgentImproveRow) *cosAgentImproveState {
 	st.data.Summary.AI = cosAgentImproveAISummary{
 		Available: true, Model: "deepseek-flash", Open: 3, Analyzed: 2, Pending: 1,
 		CandidateFound: 1, ByConfidence: map[string]int{"high": 1, "medium": 1},
+		TopCauses: []cosAgentImproveCauseCount{
+			{Cause: "缺期初/采购入库未导入", Count: 2},
+			{Cause: "缺采购来源单号，备注有疑似编号", Count: 1},
+			{Cause: "入库不足", Count: 1},
+			{Cause: "第四类不应显示", Count: 5},
+			{Cause: "空根因", Count: 0},
+		},
 		LastRun: &cosAgentImproveAIRun{
 			AtLabel: "2026-12-31 02:40", Analyzed: 2, PriorityChanged: 1, Rejected: 0,
 		},
@@ -419,12 +426,20 @@ func TestCosAgentImproveAIRenderAndDetail(t *testing.T) {
 		"待 AI 研判 1 项",
 		"上次 AI 研判 2026-12-31 02:40（分析 2 · 调整优先级 1 · 丢弃 0）",
 		"AI 分析（待 1）",
+		"AI 根因 Top 3", "已研判 2 / 待处理 3",
+		"· 缺期初/采购入库未导入", "2 项",
+		"· 缺采购来源单号，备注有疑似编号", "· 入库不足",
 		"AI 根因：缺期初/采购入库未导入 · 置信度 高",
 		"AI：请仓管核对流水 M-IN 前的期初/采购入库记录，再判断是否超卖。",
 		"AI 根因：缺采购来源单号，备注有疑似编号 · 置信度 中 · 候选单号 202612181446001（待人工确认）",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("AI 列表缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+	for _, gone := range []string{"第四类不应显示", "空根因"} {
+		if strings.Contains(texts, gone) {
+			t.Errorf("AI 根因 Top 3 不应显示被过滤/截断的 %q\n%s", gone, texts)
 		}
 	}
 
@@ -812,5 +827,33 @@ func TestCosAgentImproveEditedFeedbackUI(t *testing.T) {
 	}
 	if cosAgentImproveSt.feedbackNote != "" || cosAgentImproveSt.feedbackEditID != "" {
 		t.Errorf("提交成功后应清空修改说明/编辑态：%+v", cosAgentImproveSt)
+	}
+}
+
+func TestCosAgentImproveTopCausesFiltersAndCapsAtThree(t *testing.T) {
+	in := []cosAgentImproveCauseCount{
+		{Cause: "  ", Count: 9},
+		{Cause: "零条不显示", Count: 0},
+		{Cause: " 缺期初/采购入库未导入 ", Count: 12},
+		{Cause: "入库不足", Count: 5},
+		{Cause: "缺采购来源单号", Count: 3},
+		{Cause: "第四类应被截断", Count: 1},
+	}
+	got := cosAgentImproveTopCauses(in, 3)
+	if len(got) != 3 {
+		t.Fatalf("Top 3 数量 = %d，got %+v", len(got), got)
+	}
+	want := []cosAgentImproveCauseCount{
+		{Cause: "缺期初/采购入库未导入", Count: 12},
+		{Cause: "入库不足", Count: 5},
+		{Cause: "缺采购来源单号", Count: 3},
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("Top[%d] = %+v，want %+v", i, got[i], want[i])
+		}
+	}
+	if got := cosAgentImproveTopCauses(in, 0); len(got) != 0 {
+		t.Fatalf("n<=0 应返回空：%+v", got)
 	}
 }

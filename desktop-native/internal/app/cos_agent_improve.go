@@ -140,19 +140,24 @@ type cosAgentImproveAIRun struct {
 }
 
 type cosAgentImproveAISummary struct {
-	Available      bool                  `json:"available"`
-	Model          string                `json:"model"`
-	Reason         string                `json:"reason"`
-	Message        string                `json:"message"`
-	Open           int                   `json:"open"`
-	Analyzed       int                   `json:"analyzed"`
-	Rejected       int                   `json:"rejected"`
-	Pending        int                   `json:"pending"`
-	CandidateFound int                   `json:"candidate_found"`
-	ByConfidence   map[string]int        `json:"by_confidence"`
-	TopCauses      []map[string]any      `json:"top_causes"`
-	LastRun        *cosAgentImproveAIRun `json:"last_run"`
-	Version        string                `json:"version"`
+	Available      bool                        `json:"available"`
+	Model          string                      `json:"model"`
+	Reason         string                      `json:"reason"`
+	Message        string                      `json:"message"`
+	Open           int                         `json:"open"`
+	Analyzed       int                         `json:"analyzed"`
+	Rejected       int                         `json:"rejected"`
+	Pending        int                         `json:"pending"`
+	CandidateFound int                         `json:"candidate_found"`
+	ByConfidence   map[string]int              `json:"by_confidence"`
+	TopCauses      []cosAgentImproveCauseCount `json:"top_causes"`
+	LastRun        *cosAgentImproveAIRun       `json:"last_run"`
+	Version        string                      `json:"version"`
+}
+
+type cosAgentImproveCauseCount struct {
+	Cause string `json:"cause"`
+	Count int    `json:"count"`
 }
 
 // cosAgentImproveScorecard AI 研判实效记分卡（只统计真实人工反馈；无反馈时采纳率为 null，
@@ -997,6 +1002,51 @@ func cosAgentImproveNoticeText(st *cosAgentImproveState) string {
 	return strings.Join(parts, " · ")
 }
 
+func cosAgentImproveTopCauses(list []cosAgentImproveCauseCount, n int) []cosAgentImproveCauseCount {
+	if n <= 0 {
+		return nil
+	}
+	out := make([]cosAgentImproveCauseCount, 0, n)
+	for _, x := range list {
+		cause := strings.TrimSpace(x.Cause)
+		if cause == "" || x.Count <= 0 {
+			continue
+		}
+		out = append(out, cosAgentImproveCauseCount{Cause: cause, Count: x.Count})
+		if len(out) >= n {
+			break
+		}
+	}
+	return out
+}
+
+// cosAgentImproveRootCauses 把后端已聚合的 AI 根因 Top 3 呈现为可扫读的洞察：
+// 真实根因 + 条数 + AI 覆盖；只统计已成功研判的待处理项，不编造分类。
+func (a *App) cosAgentImproveRootCauses(c *ui.Context, p *theme.Palette, ai cosAgentImproveAISummary) {
+	top := cosAgentImproveTopCauses(ai.TopCauses, 3)
+	if len(top) == 0 || ai.Analyzed <= 0 {
+		return
+	}
+	ui.Column(c).FillWidth().Shrink(0).Margin(2, 24, 4, 24).Padding(6, 8).Radius(radiusSm).
+		Border(1, p.Border).Background(p.Muted.Alpha(0.18)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, fmt.Sprintf("AI 根因 Top %d", len(top))).FontSize(textXs).FontWeight(600).
+				TextColor(p.Primary).Shrink(0)
+			ui.Text(c, fmt.Sprintf("已研判 %d / 待处理 %d", ai.Analyzed, ai.Open)).
+				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		})
+		for _, cause := range top {
+			cause := cause
+			ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8).Margin(2, 0, 0, 0).Children(func() {
+				ui.Text(c, "· "+cause.Cause).FontSize(textXs).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(2).Wrap()
+				ui.Text(c, fmt.Sprintf("%d 项", cause.Count)).FontSize(textXs).
+					TextColor(p.MutedForeground).Shrink(0)
+			})
+		}
+	})
+}
+
 // cosAgentImproveScorecard AI 研判实效记分卡：只用真实人工反馈与回读事件，无反馈不画假比率。
 func (a *App) cosAgentImproveScorecard(c *ui.Context, s *cosPanel, p *theme.Palette, sc cosAgentImproveScorecard) {
 	ui.Column(c).FillWidth().Shrink(0).Margin(2, 24, 4, 24).Padding(8, 10).Radius(radiusSm).
@@ -1213,6 +1263,7 @@ func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palett
 			ui.Row(c).FillWidth().Shrink(0).Padding(6, 24).Children(func() { cosErrLine(c, p, st.analyzeErr) })
 		}
 		cosOrcaNotice(c, p, cosAgentImproveNoticeText(st))
+		a.cosAgentImproveRootCauses(c, p, sm.AI)
 		a.cosAgentImproveScorecard(c, s, p, sm.Scorecard)
 		if sm.Memory.Available || sm.Memory.ActiveCount > 0 || sm.Memory.LastRun != nil || strings.TrimSpace(sm.Memory.Message) != "" {
 			a.cosAgentImproveMemoryPanel(c, s, p, sm.Memory, canOperate)
