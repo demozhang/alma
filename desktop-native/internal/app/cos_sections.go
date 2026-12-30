@@ -1096,7 +1096,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 	case cosSecNotify:
 		a.cosNotifyEnsure(s)
 	case cosSecInbox:
-		a.cosWIEnsure(s)
+		// 统一工作台：每次进入重拉收件箱（源端回读会核销过期自动委托）；停留中由 cosWIEnsure 按 TTL 刷新。
+		a.cosWIFetch(s)
 	case cosSecRules:
 		a.cosrulesEnsure(s)
 	case cosSecApprovalCenter:

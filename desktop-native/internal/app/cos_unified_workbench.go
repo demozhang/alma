@@ -121,7 +121,9 @@ type cosWBState struct {
 	cardDecisions map[string]string
 	cardNotes     map[string]*string
 	toolOpen      map[string]bool
-	summaryH      float32
+	// 长回答默认收起为精简预览；按消息 key 记展开状态。
+	answerOpen map[string]bool
+	summaryH   float32
 }
 
 var cosWBSt *cosWBState
@@ -141,6 +143,9 @@ func cosWBGet() *cosWBState {
 	}
 	if cosWBSt.toolOpen == nil {
 		cosWBSt.toolOpen = map[string]bool{}
+	}
+	if cosWBSt.answerOpen == nil {
+		cosWBSt.answerOpen = map[string]bool{}
 	}
 	return cosWBSt
 }
@@ -219,6 +224,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.cardDecisions = map[string]string{}
 		wb.cardNotes = map[string]*string{}
 		wb.toolOpen = map[string]bool{}
+		wb.answerOpen = map[string]bool{}
 		wb.summaryH = 0
 	}
 	// 切租户/首次拿到租户+账号时加载对应线程（同租户账号变化时由 ensure 内部处理存旧/清空/加载）。
@@ -853,13 +859,36 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			}
 		})
 		// 正文：复用 Alma 既有 Markdown 渲染（表格/代码块/列表/粗体等），流式用 Stream、终态用 View。
+		// 长回答默认只显示换行边界内的精简预览，可一键展开全文（旧线程里的长回答也不会一屏字）。
 		if strings.TrimSpace(m.Text) != "" {
 			a.applyMarkdownTheme(p)
+			preview, total, collapsible := cosWBAnswerPreview(m.Text)
+			expanded := wb != nil && wb.answerOpen[msgKey]
+			show := m.Text
+			if collapsible && !expanded {
+				show = preview
+			}
 			ui.Column(c).FillWidth().Margin(1, 0, 0, 0).Children(func() {
 				if m.StartedAt > 0 && m.WorkedSeconds == 0 {
-					markdown.Stream(c, m.Text, &a.md)
+					markdown.Stream(c, show, &a.md)
 				} else {
-					markdown.View(c, m.Text, &a.md)
+					markdown.View(c, show, &a.md)
+				}
+				if collapsible {
+					label := fmt.Sprintf("展开全文（共 %d 字）", total)
+					if expanded {
+						label = "收起"
+					}
+					if mgBtn(c.Key(s.key("wb-ans-"+msgKey)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() && wb != nil {
+						if wb.answerOpen == nil {
+							wb.answerOpen = map[string]bool{}
+						}
+						if expanded {
+							delete(wb.answerOpen, msgKey)
+						} else {
+							wb.answerOpen[msgKey] = true
+						}
+					}
 				}
 			})
 		}
@@ -868,10 +897,12 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			a.cosWBToolTraceBlock(c, s, p, wb, msgKey, entries)
 		}
 		viewLabel := cosWBViewLabel(m.View)
-		if viewLabel != "" || len(m.Cards) > 0 || len(m.Items) > 0 {
+		// 「视图 · 工作台」对用户是噪音（对话本来就在工作台）；其它结构化视图标签保留。
+		showView := viewLabel != "" && viewLabel != "工作台"
+		if showView || len(m.Cards) > 0 || len(m.Items) > 0 {
 			ui.Column(c).FillWidth().Margin(5, 0, 0, 0).Children(func() {
 				// D2：view SSE 事件（真实字段才有）作为结构化行的上下文标签。
-				if viewLabel != "" {
+				if showView {
 					ui.Row(c).FillWidth().Shrink(0).Margin(0, 0, 4, 0).Children(func() {
 						ui.Text(c, "视图 · "+viewLabel).FontSize(textXs).TextColor(p.MutedForeground).
 							Padding(1, 6).Radius(5).Background(p.Muted.Alpha(0.35))
@@ -1106,7 +1137,55 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 			}
 			wb.scrollToEnd = true
 		})
+		// 对话结束后重拉工作台：源端回读可能核销了自动委托（订单已签收等），计数立即对齐。
+		// 只在仍停留在统一工作台时拉；测试/其它分区不额外发请求。
+		if s.section == cosSecInbox && cosWorkbenchSidebarActive() {
+			a.cosWIFetch(s)
+		}
 	}()
+}
+
+// cosWBAnswerPreview 长回答的精简预览：按换行边界截到约 240 字，避免截坏代码块/表格。
+// 返回预览、全文字数与是否可折叠。短回答、单行长段落、含代码块或表格的回答不折叠。
+func cosWBAnswerPreview(text string) (string, int, bool) {
+	const limit = 240
+	clean := strings.TrimRight(text, " \t\r\n")
+	total := len([]rune(clean))
+	if total <= limit || strings.Contains(clean, "```") ||
+		strings.Contains(clean, "\n|") || strings.HasPrefix(clean, "|") {
+		return "", total, false
+	}
+	lines := strings.Split(clean, "\n")
+	var b strings.Builder
+	n, last := 0, 0
+	for i, line := range lines {
+		lr := len([]rune(line))
+		add := lr
+		if b.Len() > 0 {
+			add++
+		}
+		if b.Len() > 0 && n+add > limit {
+			break
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n")
+			n++
+		}
+		b.WriteString(line)
+		n += lr
+		last = i + 1
+		if n >= limit {
+			break
+		}
+	}
+	if last == 0 || last >= len(lines) {
+		return "", total, false
+	}
+	preview := strings.TrimRight(b.String(), " \t\r\n")
+	if preview == "" || len([]rune(preview)) >= total {
+		return "", total, false
+	}
+	return preview, total, true
 }
 
 // cosWorkbenchRight 右侧：待办（主页）+ 功能模块区（Orca 右栏 activity bar）。

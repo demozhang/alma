@@ -12,9 +12,13 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 const cosSecInbox = "work_inbox"
+
+// 工作台数据保鲜：进入工作台立即刷新（cosEnterSection），停留时最多每 60 秒重拉一次。
+const cosWIRefreshAfter = 60 * time.Second
 
 type cosWorkInboxRole struct {
 	Key       string `json:"key"`
@@ -87,15 +91,16 @@ func (c *cosClient) cosWorkInbox() (*cosWorkInboxResp, error) {
 }
 
 type cosWorkInboxState struct {
-	tenant   string
-	loading  bool
-	fetching bool
-	err      string
-	data     *cosWorkInboxResp
-	role     string
-	busy     map[string]bool
-	actErr   map[string]string
-	note     string
+	tenant    string
+	loading   bool
+	fetching  bool
+	err       string
+	data      *cosWorkInboxResp
+	fetchedAt time.Time
+	role      string
+	busy      map[string]bool
+	actErr    map[string]string
+	note      string
 }
 
 var cosWISt *cosWorkInboxState
@@ -128,6 +133,7 @@ func (a *App) cosWIFetch(s *cosPanel) {
 	st.fetching, st.loading, st.err = true, true, ""
 	if st.tenant != want {
 		st.tenant, st.role = want, ""
+		st.fetchedAt = time.Time{}
 		st.busy, st.actErr = map[string]bool{}, map[string]string{}
 	}
 	client := s.client
@@ -138,6 +144,7 @@ func (a *App) cosWIFetch(s *cosPanel) {
 			if cur, _ := client.tenantInfo(); cur != want {
 				return
 			}
+			st.fetchedAt = time.Now()
 			if err != nil {
 				st.err, st.data = err.Error(), nil
 				return
@@ -153,7 +160,8 @@ func (a *App) cosWIEnsure(s *cosPanel) {
 	if st.fetching || cur == "" {
 		return
 	}
-	if st.tenant != cur || (st.data == nil && st.err == "") {
+	stale := !st.fetchedAt.IsZero() && time.Since(st.fetchedAt) > cosWIRefreshAfter
+	if st.tenant != cur || (st.data == nil && st.err == "") || stale {
 		a.cosWIFetch(s)
 	}
 }

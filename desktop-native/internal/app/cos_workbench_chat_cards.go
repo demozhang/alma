@@ -514,7 +514,7 @@ func cosWBToolEntries(m cosWorkChatMsg) []cosWBToolEntry {
 
 func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, msgKey string, entries []cosWBToolEntry) {
 	open := wb != nil && wb.toolOpen[msgKey]
-	label := fmt.Sprintf("已查台账 · %d 个工具", len(entries))
+	label := fmt.Sprintf("已核对 %d 项数据", len(entries))
 	// Orca NativeChatBotUpdateFold 的更新行：图标栈 + 中等字重计数 + 最新一行摘要 + 展开箭头；
 	// 整行紧凑一行，默认折叠；展开后每个工具一行摘要，不铺大段原始 JSON。
 	ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(5).Margin(3, 0, 0, 0).Children(func() {
@@ -522,10 +522,10 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		if mgBtn(c.Key(s.key("wb-tools-"+msgKey)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() {
 			cosWBSetToolOpen(wb, msgKey, !open)
 		}
-		// 最新一条真实工具名当摘要（同 Orca 的最新一行）；参数仍只在展开后显示。
+		// 最新一条真实工具转成中文动作摘要（给运营看人话）；原始工具名只在展开后显示。
 		last := strings.TrimSpace(entries[len(entries)-1].Tool)
 		if last != "" {
-			ui.Text(c, last).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
+			ui.Text(c, cosWBToolLabel(last)).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
 				MaxLines(1).Ellipsis("…")
 		} else {
 			ui.Box(c).Grow(1)
@@ -555,6 +555,53 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			}
 		}
 	})
+}
+
+// cosWBToolLabel 把只读工具名翻成运营听得懂的动作；未知工具不把内部名甩到主界面。
+func cosWBToolLabel(tool string) string {
+	switch strings.TrimSpace(tool) {
+	case "query_work_inbox":
+		return "查岗位待办"
+	case "query_effect_feedback":
+		return "查效果反馈"
+	case "query_shengbao_orders", "query_order_status":
+		return "查订单"
+	case "query_shengbao_order_timeline":
+		return "查订单轨迹"
+	case "query_shengbao_order_changes":
+		return "查订单变化"
+	case "query_shengbao_delivery_plan":
+		return "查交付计划"
+	case "query_shengbao_receipts":
+		return "查签收凭证"
+	case "query_shengbao_alerts":
+		return "查规则命中"
+	case "query_shengbao_workflows":
+		return "查流程"
+	case "query_shengbao_rule_settings":
+		return "查规则设置"
+	case "query_shengbao_kpi":
+		return "查经营指标"
+	case "query_shengbao_followups":
+		return "查跟单"
+	case "query_money_compare":
+		return "查应收对账"
+	case "query_open_tasks":
+		return "查在办"
+	case "query_pending_approvals":
+		return "查待审批"
+	case "query_commitment_stats":
+		return "查订单统计"
+	case "query_workspace_docs":
+		return "查资料"
+	case "query_workspace_members", "query_team":
+		return "查成员"
+	case "query_capacity":
+		return "查运力"
+	case "query_fleet", "query_vehicle_status", "query_vehicle_live", "query_task_live":
+		return "查车辆"
+	}
+	return "查数据"
 }
 
 // cosWBCompactJSON 工具参数的单行紧凑摘要（键排序由 encoding/json 保证；过长截断，不编造）。

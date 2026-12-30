@@ -235,7 +235,7 @@ func TestCosUnifiedWorkbenchSendUsesChatWithRole(t *testing.T) {
 	}
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "R10 还有 117 件待确认。") || !strings.Contains(texts, "已查台账") {
+	if !strings.Contains(texts, "R10 还有 117 件待确认。") || !strings.Contains(texts, "已核对") {
 		t.Errorf("会话渲染缺回答/工具来源\n%s", texts)
 	}
 	if !strings.Contains(texts, "协议待办：SO-10001") || !strings.Contains(texts, "协议确认卡：10720") || !strings.Contains(texts, "待拍板") {

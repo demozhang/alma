@@ -212,7 +212,6 @@ func TestCosWBChatDecisionCardApproveKeyboardAndResolved(t *testing.T) {
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"视图 · 工作台",
 		"协议待办：SO-10001",
 		"协议确认卡：10720",
 		"待拍板 · 需要你处理",
@@ -220,7 +219,7 @@ func TestCosWBChatDecisionCardApproveKeyboardAndResolved(t *testing.T) {
 		"↗",
 		"1 批准", "2 驳回",
 		"驳回备注",
-		"已查台账 · 1 个工具",
+		"已核对 1 项数据",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("会话决策卡缺 %q\n%s", want, texts)
@@ -229,16 +228,19 @@ func TestCosWBChatDecisionCardApproveKeyboardAndResolved(t *testing.T) {
 	if strings.Contains(texts, "★") {
 		t.Errorf("协议没有推荐字段，不应显示 ★\n%s", texts)
 	}
+	if strings.Contains(texts, "视图 · 工作台") {
+		t.Errorf("工作台对话不应再显示「视图 · 工作台」噪音\n%s", texts)
+	}
 	if strings.Contains(texts, `"role_label": "运营经理"`) {
 		t.Errorf("工具参数默认折叠不应直接显示\n%s", texts)
 	}
 	// 展开工具轨迹：显示工具名、格式化 args、字符数（计数行本身不再写「展开/收起」，由 chevron 表示）。
-	if err := tt.Click("已查台账 · 1 个工具"); err != nil {
+	if err := tt.Click("已核对 1 项数据"); err != nil {
 		t.Fatalf("点击工具折叠失败: %v", err)
 	}
 	tt.Frame()
 	expanded := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"query_work_inbox · 128 字符", `"role_label":"运营经理"`, `"limit":5`, "已查台账 · 1 个工具", "query_work_inbox"} {
+	for _, want := range []string{"query_work_inbox · 128 字符", `"role_label":"运营经理"`, `"limit":5`, "已核对 1 项数据", "query_work_inbox"} {
 		if !strings.Contains(expanded, want) {
 			t.Errorf("展开工具轨迹缺 %q\n%s", want, expanded)
 		}
@@ -422,7 +424,7 @@ func TestCosWBChatApproveOnlyCardHasNoNoteInput(t *testing.T) {
 			t.Errorf("批准卡缺 %q\n%s", want, texts)
 		}
 	}
-	for _, bad := range []string{"驳回", "驳回备注", "★", "已查台账 ·", "视图 ·"} {
+	for _, bad := range []string{"驳回", "驳回备注", "★", "已核对", "视图 ·"} {
 		if strings.Contains(texts, bad) {
 			t.Errorf("approve-only 卡不应出现 %q\n%s", bad, texts)
 		}
