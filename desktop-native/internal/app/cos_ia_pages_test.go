@@ -13,7 +13,7 @@ import (
 )
 
 func TestCosIANavPerProfileAndOwnerPlatform(t *testing.T) {
-	newLabels := []string{"我的工作", "岗位收件箱", "全部任务", "订单", "客户", "库存", "总览", "分析", "资料与规则", "通知归档", "AI 助手"}
+	newLabels := []string{"我的工作", "工作台", "全部任务", "订单", "客户", "库存", "总览", "分析", "资料与规则", "通知归档", "AI 助手"}
 	newSecs := []string{cosSecWorkbench, cosSecInbox, cosSecBoard, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI}
 	newGroups := []string{cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupAnalysis, cosIANavGroupDocs, cosIANavGroupDocs, cosIANavGroupDocs}
 

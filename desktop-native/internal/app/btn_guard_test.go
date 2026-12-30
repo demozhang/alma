@@ -143,6 +143,9 @@ var btnGuardAllow = map[string]bool{
 	"cos_vehicles.go:cosvehiclesContent":               true,
 	"cos_wb_alerts.go:cosWbAlertsSection":              true,
 	"cos_work_ledger_ui.go:cosWLListView":              true,
+	// 统一工作台：带头像/计数徽标的岗位列表行、带橙点的 Needs you 行，不是文本按钮。
+	"cos_unified_workbench.go:cosWorkbenchAgentRow": true,
+	"cos_unified_workbench.go:cosWorkbenchNeedRow":  true,
 	"cos_workbench.go:cosWbBulkApproveBar":             true,
 	"cos_workbench.go:cosWbChips":                      true,
 	"cos_workbench.go:cosWorkbenchContent":             true,

@@ -31,7 +31,7 @@ func TestCosProfileNavOpsSidebar(t *testing.T) {
 	// 2026-12-30 原型 v1 新导航：工作 4 项 + 分析 1 项 + 资料 3 项（AI 助手在资料组）。
 	want := []cosNavEntry{
 		{sec: cosSecWorkbench, label: "我的工作", group: cosIANavGroupWork},
-		{sec: cosSecInbox, label: "岗位收件箱", group: cosIANavGroupWork},
+		{sec: cosSecInbox, label: "工作台", group: cosIANavGroupWork},
 		{sec: cosSecBoard, label: "全部任务", group: cosIANavGroupWork},
 		{sec: cosSecOrders, label: "订单", group: cosIANavGroupWork},
 		{sec: cosSecCustomers, label: "客户", group: cosIANavGroupWork},
@@ -68,12 +68,12 @@ func TestCosProfileNavOpsSidebar(t *testing.T) {
 	}, 320, 900)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"工作", "分析", "资料", "我的工作", "全部任务", "订单", "客户", "库存", "总览", "分析", "资料与规则", "通知归档", "AI 助手"} {
+	for _, want := range []string{"工作", "分析", "资料", "我的工作", "工作台", "全部任务", "订单", "客户", "库存", "总览", "分析", "资料与规则", "通知归档", "AI 助手"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("ops sidebar missing %q: %s", want, texts)
 		}
 	}
-	for _, hidden := range []string{"工作台", "今日工作", "今日运营", "异常", "流程看板", "跟单", "订单监控", "运营 KPI", "工作账本", "学习闭环", "决策账", "专有智能账", "工作区文件", "审批", "待办", "提及我", "车辆", "对账", "排布", "计费", "线路车效", "系统管理", "更多"} {
+	for _, hidden := range []string{"岗位收件箱", "今日工作", "今日运营", "异常", "流程看板", "跟单", "订单监控", "运营 KPI", "工作账本", "学习闭环", "决策账", "专有智能账", "工作区文件", "审批", "待办", "提及我", "车辆", "对账", "排布", "计费", "线路车效", "系统管理", "更多"} {
 		if strings.Contains(texts, hidden) {
 			t.Errorf("ops sidebar must not show old entry %q: %s", hidden, texts)
 		}

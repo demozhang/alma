@@ -63,11 +63,16 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 		// The h-12 drag strip; the button cluster floats over it (sbChrome).
 		ui.Box(c).Height(39).Shrink(0).DragWindow()
 		inWorkspace := cosSidebarRouteActive(a)
+		workbench := cosWorkbenchSidebarActive()
 		if !collapsed {
-			a.cosScopeSwitch(c, p)
-			if inWorkspace {
-				a.cosWorkspaceSidebarHeader(c, p)
+			if workbench {
+				a.cosWorkbenchSidebarHeader(c, p)
 			} else {
+				a.cosScopeSwitch(c, p)
+			}
+			if inWorkspace && !workbench {
+				a.cosWorkspaceSidebarHeader(c, p)
+			} else if !workbench {
 				a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
 				a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
 			}
@@ -75,7 +80,11 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 		// 承诺 OS 页面左栏始终是 COS 分区菜单（2026-12-30 创始人真机：
 		// Herdr/Alma 侧栏模式下点「承诺 OS」，左菜单消失，只剩 Alma 侧栏与「运营」角色胶囊）。
 		// 与 sidebar_gtd.go / sidebar_project.go 的 COS 分支保持一致；别再被 hdsSidebarOn 抢走。
-		if cosSidebarShowsSections(inWorkspace, collapsed) {
+		if workbench {
+			if !collapsed {
+				a.cosWorkbenchSidebarNav(c, p)
+			}
+		} else if cosSidebarShowsSections(inWorkspace, collapsed) {
 			a.cosSidebarNav(c, p)
 		} else {
 			a.threadListView(c, p, collapsed)

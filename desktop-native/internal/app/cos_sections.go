@@ -294,7 +294,9 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			who, _, _ := s.client.cosWhoAmI()
 			rl := s.client.cosRoleDisplay()
 			ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(7).Children(func() {
-				a.cosScopePill(c, p, false)
+				if !cosWorkbenchSidebarActive() {
+					a.cosScopePill(c, p, false)
+				}
 				if strings.TrimSpace(tname) != "" {
 					ui.Text(c, tname).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 					ui.Text(c, "·").FontSize(textXs).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
@@ -366,7 +368,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 							a.cosIAOverviewContent(c, s, p)
 						}
 					case cosSecInbox:
-						a.cosWorkInboxContent(c, s, p)
+						a.cosUnifiedWorkbenchContent(c, s, p)
 					case cosSecAnalysis:
 						a.cosIAAnalysisContent(c, s, p)
 					case cosSecKPI:
@@ -456,7 +458,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					default:
 						// 默认=工作台（运营视角 IA：运营 80% 时间在这）；审批双栏从
 						// 工作台「详情」进入（2'6 闭环照旧可达）。
-						a.cosWorkbenchContent(c, s, p)
+						a.cosUnifiedWorkbenchContent(c, s, p)
 					}
 				}
 				// 操作反馈 toast（右下角，4 秒自动消失）：在常驻对话条上方。

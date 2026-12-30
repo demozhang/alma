@@ -110,7 +110,7 @@ type cosProfileNavSpec struct {
 func cosRoleNavEntries() []cosProfileNavEntry {
 	return []cosProfileNavEntry{
 		{cosSecWorkbench, "我的工作"},
-		{cosSecInbox, "岗位收件箱"},
+		{cosSecInbox, "工作台"},
 		{cosSecBoard, "全部任务"},
 		{cosSecOrders, "订单"},
 		{cosSecCustomers, "客户"},

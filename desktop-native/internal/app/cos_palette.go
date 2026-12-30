@@ -131,7 +131,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		{"orders", "订单（订单中心）", func() { a.cosEnterSection(s, cosSecOrders) }},
 		{"all-tasks", "全部任务（流程看板 / 按规则 / 跟单）", func() { a.cosEnterSection(s, cosSecBoard) }},
 		{"analysis", "分析（运营 KPI / 工作账本 / 学习闭环 / 决策账 / 专有智能账）", func() { a.cosEnterSection(s, cosSecAnalysis) }},
-		{"work-inbox", "岗位收件箱（按岗位：待办/等待/今日完成）", func() { a.cosEnterSection(s, cosSecInbox) }},
+		{"work-inbox", "工作台（岗位 Agent 会话 + 待办）", func() { a.cosEnterSection(s, cosSecInbox) }},
 		{"kpi", "分析 · 运营 KPI", func() { a.cosEnterSection(s, cosSecKPI) }},
 		{"learning", "分析 · 学习闭环", func() { a.cosEnterSection(s, cosSecLearning) }},
 		{"ledger", "分析 · 决策账", func() { a.cosEnterSection(s, cosSecLedger) }},
