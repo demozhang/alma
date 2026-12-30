@@ -75,6 +75,19 @@ var cosHumanCodeDict = map[string]string{
 	"DISCOVER_FETCH_FAILED":   "连接数据源失败，请检查地址与凭据后重试",
 	"PREVIEW_FETCH_FAILED":    "预览对齐拉取数据失败，请检查地址与凭据后重试",
 	"PLUGIN_MAPPING_CONFLICT": "同名数据源已有一套不同的字段映射（数据源页单独配置的），请先到「数据源 / 映射与权限」处理那一处",
+	// LLM 网关（2026-12-31）：租户虚拟密钥/钱包与平台上游密钥/模型/路由的错误 code 中文口径。
+	"LLM_KEY_NOT_FOUND":      "虚拟密钥不存在或已被删除",
+	"TENANT_NOT_FOUND":       "未找到对应租户",
+	"LLM_WALLET_NOT_FOUND":   "钱包不存在",
+	"LLM_GATEWAY_DISABLED":   "LLM 网关未启用",
+	"PLATFORM_ADMIN_ONLY":    "仅平台管理员可操作",
+	"MODEL_NOT_FOUND":        "模型不存在",
+	"ROUTE_NOT_FOUND":        "路由不存在",
+	"UPSTREAM_KEY_NOT_FOUND": "上游密钥不存在",
+	"LLM_VALIDATION":         "填写内容有误，请检查后重试",
+	"LLM_MODEL_CONFLICT":     "该 provider/model_id 组合已存在",
+	"LLM_ROUTE_CONFLICT":     "该路由别名已存在",
+	"NOT_AUTHENTICATED":      "登录已过期，请重新登录",
 }
 
 // cosHumanTermDict 界面上的英文枚举/术语 → 中性中文（按语境通用；未知返回空由调用方兜底）。

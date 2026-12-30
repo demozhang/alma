@@ -31,7 +31,7 @@ func cosResetConsoleDrillState(t *testing.T) {
 }
 
 func TestCosConsoleDrillTenantSections(t *testing.T) {
-	for _, sec := range []string{cosSecCapabilities, cosSecApps, cosSecSources, cosSecConfigCenter, cosSecOpsIntel, cosSecReconcile} {
+	for _, sec := range []string{cosSecCapabilities, cosSecApps, cosSecSources, cosSecConfigCenter, cosSecOpsIntel, cosSecReconcile, cosSecLlmGateway} {
 		if !cosConsoleTenantSection(sec) {
 			t.Errorf("section %q must be tenant-level in console", sec)
 		}

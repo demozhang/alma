@@ -39,7 +39,7 @@ func cosConsoleDrillGetState() *cosConsoleDrillState {
 // 平台级三页（租户管理/平台治理/账号与角色，均在 cosSecPlatformAdmin 内）不受影响。
 func cosConsoleTenantSection(sec string) bool {
 	switch sec {
-	case cosSecCapabilities, cosSecApps, cosSecSources, cosSecConfigCenter, cosSecOpsIntel, cosSecReconcile:
+	case cosSecCapabilities, cosSecApps, cosSecSources, cosSecConfigCenter, cosSecOpsIntel, cosSecReconcile, cosSecLlmGateway:
 		return true
 	}
 	return false

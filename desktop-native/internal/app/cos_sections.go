@@ -495,6 +495,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosSsoGroupsContent(c, s, p)
 					case cosSecOpsIntel:
 						a.cosOpsIntelContent(c, s, p)
+					case cosSecLlmGateway:
+						a.cosLlmGatewayContent(c, s, p)
 					case cosSecMy2FA:
 						a.cosMy2FAContent(c, s, p)
 					case cosSecVehicles:
@@ -1162,6 +1164,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		// SSO 与用户组：内容首帧按 tab 懒加载
 	case cosSecOpsIntel:
 		// 运维与智能：内容首帧按 tab 懒加载
+	case cosSecLlmGateway:
+		// LLM 网关：内容首帧按 tab 懒加载
 	case cosSecMy2FA:
 		// 我的 2FA：内容首帧加载
 	case cosSecSettings:
@@ -1355,6 +1359,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		// SSO 与用户组：内容首帧按 tab 懒加载
 	case cosSecOpsIntel:
 		// 运维与智能：内容首帧按 tab 懒加载
+	case cosSecLlmGateway:
+		a.cosLlmGatewayRefresh(s)
 	case cosSecMy2FA:
 		// 我的 2FA：内容首帧加载
 	case cosSecSettings:
@@ -2726,5 +2732,7 @@ func cosClearSections(s *cosPanel) {
 	cosNavGroupCollapsed = map[string]bool{}
 	cosOpsIntelSt = nil
 	cosMy2FASt = nil
+	cosLlmGatewaySt = nil
+	cosPlatformLlmSt = nil
 	cosConsoleDrillSt = nil
 }
