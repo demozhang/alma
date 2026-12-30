@@ -76,6 +76,8 @@ func TestCosLlmGatewayClientPathsAndBodies(t *testing.T) {
 			fmt.Fprint(w, `{"keys":[]}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/tenants/TEN-1/llm/keys":
 			fmt.Fprint(w, `{"id":"LMK-1","raw_key":"llmk_secret","key":"llmk_abcd…wxyz","status":"active"}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/tenants/TEN-1/llm/keys/default":
+			fmt.Fprint(w, `{"id":"LMK-DEF","tenant_id":"TEN-1","name":"默认密钥","raw_key":"llmk_def_secret","key":"llmk_defg…wxyz","status":"active","allow_models":["chat-fast","chat-smart"],"rpm_limit":0,"tpm_limit":0,"concurrency_limit":0,"spend_cap_cents":0,"data_residency":"","billing_mode":"prepaid","wallet":{"id":"LLW-1","balance_cents":0,"billing_enabled":false,"billing_mode":"none"}}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/tenants/TEN-1/llm/keys/LMK-1/revoke":
 			fmt.Fprint(w, `{"id":"LMK-1","key":"llmk_abcd…wxyz","status":"revoked"}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants/TEN-1/llm/wallet":
@@ -101,6 +103,9 @@ func TestCosLlmGatewayClientPathsAndBodies(t *testing.T) {
 	if _, err := c.cosLlmGatewayCreateKey("TEN-1", map[string]any{"name": "k"}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
+	if _, err := c.cosLlmGatewayCreateDefaultKey("TEN-1", ""); err != nil {
+		t.Fatalf("create default: %v", err)
+	}
 	if err := c.cosLlmGatewayRevokeKey("TEN-1", "LMK-1"); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
@@ -124,6 +129,7 @@ func TestCosLlmGatewayClientPathsAndBodies(t *testing.T) {
 	want := []string{
 		"GET /v1/tenants/TEN-1/llm/keys",
 		"POST /v1/tenants/TEN-1/llm/keys",
+		"POST /v1/tenants/TEN-1/llm/keys/default",
 		"POST /v1/tenants/TEN-1/llm/keys/LMK-1/revoke",
 		"GET /v1/tenants/TEN-1/llm/wallet",
 		"POST /v1/tenants/TEN-1/llm/wallet/topup",
@@ -147,6 +153,13 @@ func TestCosLlmGatewayClientPathsAndBodies(t *testing.T) {
 			_ = json.Unmarshal([]byte(c.body), &b)
 			if b["amount_cents"] != float64(5000) || b["reason"] != "测试" {
 				t.Errorf("topup body = %v", b)
+			}
+		}
+		if c.path == "/v1/tenants/TEN-1/llm/keys/default" {
+			var b map[string]any
+			_ = json.Unmarshal([]byte(c.body), &b)
+			if len(b) != 0 {
+				t.Errorf("default key body = %v, want empty", b)
 			}
 		}
 	}
@@ -208,7 +221,7 @@ func TestCosLlmGatewayViewerReadOnly(t *testing.T) {
 	})
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, forbidden := range []string{"签发密钥", "确认签发", "吊销", "充值"} {
+	for _, forbidden := range []string{"生成默认密钥", "确认生成", "签发密钥", "确认签发", "吊销", "充值", "高级选项"} {
 		if strings.Contains(texts, forbidden) {
 			t.Errorf("viewer render leaked write label %q: %q", forbidden, texts)
 		}
@@ -271,6 +284,10 @@ func TestCosLlmGatewayOwnerDoubleConfirm(t *testing.T) {
 		return st != nil && st.keysLoaded && !st.keysLoading
 	})
 	cosLlmGatewaySt.newName = "测试密钥"
+	tt.Frame()
+	if err := tt.Click("高级选项（自定义签发）"); err != nil {
+		t.Fatalf("click 高级选项: %v", err)
+	}
 	tt.Frame()
 	if err := tt.Click("签发密钥"); err != nil {
 		t.Fatalf("click 签发密钥: %v", err)
@@ -497,6 +514,8 @@ func TestCosPlatformLlmClientPathsAndBodies(t *testing.T) {
 			fmt.Fprint(w, `{"id":"R-1","alias":"chat-fast","candidates":[],"weights":{}}`)
 		case "/v1/platform/llm/upstream-keys":
 			fmt.Fprint(w, `{"upstream_keys":[]}`)
+		case "/v1/platform/llm/bootstrap":
+			fmt.Fprint(w, `{"upstream":{"id":"LUK-1","provider":"deepseek","base_url":"https://api.deepseek.com/v1","region":"","status":"active","configured":true,"updated_at":"2026-12-31T00:00:00Z"},"created":{"models":[{"id":"M-1","provider":"deepseek","model_id":"deepseek-v4-pro"},{"id":"M-2","provider":"deepseek","model_id":"deepseek-flash"}],"routes":[{"id":"R-1","alias":"chat-fast"},{"id":"R-2","alias":"chat-smart"}]},"updated":{"models":[],"routes":[]},"skipped_existing":{"models":[],"routes":[]},"cost_unset":true,"note":"成本价未自动填写"}`)
 		case "/v1/platform/llm/upstream-keys/UK-1":
 			fmt.Fprint(w, `{"id":"UK-1","status":"disabled","configured":true}`)
 		case "/v1/platform/llm/tenants":
@@ -535,6 +554,9 @@ func TestCosPlatformLlmClientPathsAndBodies(t *testing.T) {
 	if _, err := c.cosPlatformLlmTenants(); err != nil {
 		t.Fatalf("tenants: %v", err)
 	}
+	if _, err := c.cosPlatformLlmBootstrap(map[string]any{"api_key": "sk-x", "provider": "deepseek"}); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
 
 	got := rec.onlyPaths()
 	want := []string{
@@ -547,6 +569,7 @@ func TestCosPlatformLlmClientPathsAndBodies(t *testing.T) {
 		"POST /v1/platform/llm/upstream-keys",
 		"PATCH /v1/platform/llm/upstream-keys/UK-1",
 		"GET /v1/platform/llm/tenants",
+		"POST /v1/platform/llm/bootstrap",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("calls = %v, want %v", got, want)
@@ -696,5 +719,484 @@ func TestCosPlatformLlmCostNotExposedToTenant(t *testing.T) {
 	mu.Unlock()
 	if hit != 0 {
 		t.Errorf("tenant page fetched platform models %d times", hit)
+	}
+}
+
+// ---- 12. 租户一键生成默认密钥：请求路径/body、明文一次、默认参数、钱包刷新 ----
+
+func TestCosLlmGatewayDefaultKeyFlow(t *testing.T) {
+	cosResetLlmStates(t)
+	var mu sync.Mutex
+	var postPath string
+	var postBody string
+	var postCount int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants/TEN-1/llm/keys":
+			fmt.Fprint(w, `{"keys":[]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/tenants/TEN-1/llm/keys/default":
+			raw, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			postPath = r.URL.Path
+			postBody = string(raw)
+			postCount++
+			mu.Unlock()
+			fmt.Fprint(w, `{"id":"LMK-DEF","tenant_id":"TEN-1","name":"默认密钥","raw_key":"llmk_def_secret","key":"llmk_defg…wxyz","status":"active","allow_models":["chat-fast","chat-smart"],"rpm_limit":0,"tpm_limit":0,"concurrency_limit":0,"spend_cap_cents":0,"data_residency":"","billing_mode":"prepaid","wallet":{"id":"LLW-1","balance_cents":0,"billing_enabled":false,"billing_mode":"none"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	panel := llmPanel("owner", false, srv.URL, srv.Client(), "TEN-1")
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1000).Children(func() { a.cosLlmGatewayContent(c, panel, themeLightForTest()) })
+	}, 1020, 1200)
+	tt.Frame()
+	cosWaitFor(t, "keys loaded", func() bool {
+		st := cosLlmGatewaySt
+		return st != nil && st.keysLoaded && !st.keysLoading
+	})
+	tt.Frame()
+	if err := tt.Click("生成默认密钥"); err != nil {
+		t.Fatalf("click 生成默认密钥: %v", err)
+	}
+	tt.Frame()
+	mu.Lock()
+	if postCount != 0 {
+		t.Fatalf("first click must not POST, count=%d", postCount)
+	}
+	mu.Unlock()
+	if err := tt.Click("确认生成"); err != nil {
+		t.Fatalf("click 确认生成: %v", err)
+	}
+	cosWaitFor(t, "POST /keys/default", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return postCount == 1
+	})
+	mu.Lock()
+	path, body := postPath, postBody
+	mu.Unlock()
+	if path != "/v1/tenants/TEN-1/llm/keys/default" {
+		t.Errorf("default key path = %q", path)
+	}
+	var b map[string]any
+	_ = json.Unmarshal([]byte(body), &b)
+	if len(b) != 0 {
+		t.Errorf("default key body = %v, want empty (no name)", b)
+	}
+	cosWaitFor(t, "raw key", func() bool {
+		st := cosLlmGatewaySt
+		return st != nil && strings.Contains(st.showRaw, "llmk_def_secret")
+	})
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"llmk_def_secret", "复制明文", "默认参数", "chat-fast、chat-smart", "不限配额", "仅记账，不向租户收费"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("default key banner missing %q: %q", want, texts)
+		}
+	}
+	// 钱包为空时自动刷新：walletLoaded 被重置，下次进钱包 tab 重新拉取默认钱包。
+	if cosLlmGatewaySt.walletLoaded {
+		t.Errorf("walletLoaded should be reset after default key creation")
+	}
+	// 明文只显示一次：关闭后不再显示。
+	if err := tt.Click("关闭（不再显示）"); err != nil {
+		t.Fatalf("click close: %v", err)
+	}
+	if cosLlmGatewaySt.showRaw != "" || cosLlmGatewaySt.showDefault {
+		t.Errorf("showRaw/showDefault not cleared after close")
+	}
+}
+
+// ---- 13. 租户高级折叠默认收起，展开后自定义签发仍可用 ----
+
+func TestCosLlmGatewayAdvancedFoldCollapsed(t *testing.T) {
+	cosResetLlmStates(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/tenants/TEN-1/llm/keys" {
+			fmt.Fprint(w, `{"keys":[]}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	panel := llmPanel("owner", false, srv.URL, srv.Client(), "TEN-1")
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1000).Children(func() { a.cosLlmGatewayContent(c, panel, themeLightForTest()) })
+	}, 1020, 1200)
+	tt.Frame()
+	cosWaitFor(t, "keys loaded", func() bool {
+		st := cosLlmGatewaySt
+		return st != nil && st.keysLoaded && !st.keysLoading
+	})
+	tt.Frame()
+	// 默认收起：自定义签发按钮不在可见树中。
+	if _, ok := tt.Find("签发密钥"); ok {
+		t.Errorf("advanced fold should be collapsed by default (签发密钥 visible)")
+	}
+	if err := tt.Click("高级选项（自定义签发）"); err != nil {
+		t.Fatalf("click advanced fold: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("签发密钥"); !ok {
+		t.Errorf("advanced fold expanded but 签发密钥 not visible")
+	}
+	// 高级字段（RPM/TPM/并发/项目）存在：能填值并进入确认态。
+	cosLlmGatewaySt.newRPM = "10"
+	cosLlmGatewaySt.newTPM = "100"
+	cosLlmGatewaySt.newConcurrency = "5"
+	cosLlmGatewaySt.newProjectID = "proj-1"
+	tt.Frame()
+	if err := tt.Click("签发密钥"); err != nil {
+		t.Fatalf("click 签发密钥: %v", err)
+	}
+	tt.Frame()
+	if cosLlmGatewaySt.confirm != "create-key" {
+		t.Errorf("advanced custom issue did not enter confirm state (confirm=%q)", cosLlmGatewaySt.confirm)
+	}
+}
+
+// ---- 14. 平台 bootstrap 请求 body 只带 key+默认 provider/base_url ----
+
+func TestCosPlatformLlmBootstrapFlow(t *testing.T) {
+	cosResetLlmStates(t)
+	var mu sync.Mutex
+	var postBody string
+	var postCount int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/platform/llm/overview":
+			fmt.Fprint(w, `{"gateway_enabled":true,"upstream_keys":{"total":0,"active":0,"disabled":0},"models":{"total":0,"active":0,"providers":[]},"routes":{"total":0,"aliases":[]},"tenants":{"total":0,"with_wallet":0,"billing_enabled":0,"virtual_keys_total":0,"active_virtual_keys":0,"pending_reconciliation_leases":0,"balance_cents_total":0,"reserved_cents_total":0}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/platform/llm/models":
+			fmt.Fprint(w, `{"models":[]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/platform/llm/routes":
+			fmt.Fprint(w, `{"routes":[]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/platform/llm/upstream-keys":
+			fmt.Fprint(w, `{"upstream_keys":[]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/platform/llm/bootstrap":
+			raw, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			postCount++
+			postBody = string(raw)
+			mu.Unlock()
+			fmt.Fprint(w, `{"upstream":{"id":"LUK-1","provider":"deepseek","base_url":"https://api.deepseek.com/v1","region":"","status":"active","configured":true,"updated_at":"2026-12-31T00:00:00Z"},"created":{"models":[{"id":"M-1","provider":"deepseek","model_id":"deepseek-v4-pro"},{"id":"M-2","provider":"deepseek","model_id":"deepseek-flash"}],"routes":[{"id":"R-1","alias":"chat-fast"},{"id":"R-2","alias":"chat-smart"}]},"updated":{"models":[],"routes":[]},"skipped_existing":{"models":[],"routes":[]},"cost_unset":true,"note":"成本价未自动填写"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	plat := llmPanel("owner", true, srv.URL, srv.Client(), "TEN-1")
+	cosPlatformAdminSt = &cosPlatformAdminState{tab: "llm", loaded: true}
+	cosPlatformLlmSt = &cosPlatformLlmState{tab: "upstream"}
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1100).Children(func() { a.cosPlatformAdminContent(c, plat, themeLightForTest()) })
+	}, 1120, 1200)
+	tt.Frame()
+	cosWaitFor(t, "upstream loaded", func() bool {
+		st := cosPlatformLlmSt
+		return st != nil && st.upstreamLoaded && !st.upstreamLoading
+	})
+	cosPlatformLlmSt.uKey = "sk-test"
+	tt.Frame()
+	if err := tt.Click("保存并自动初始化"); err != nil {
+		t.Fatalf("click 保存并自动初始化: %v", err)
+	}
+	tt.Frame()
+	mu.Lock()
+	if postCount != 0 {
+		t.Fatalf("first click must not POST, count=%d", postCount)
+	}
+	mu.Unlock()
+	if err := tt.Click("确认初始化"); err != nil {
+		t.Fatalf("click 确认初始化: %v", err)
+	}
+	cosWaitFor(t, "POST /bootstrap", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return postCount == 1
+	})
+	mu.Lock()
+	body := postBody
+	mu.Unlock()
+	var b map[string]any
+	_ = json.Unmarshal([]byte(body), &b)
+	if b["api_key"] != "sk-test" || b["provider"] != "deepseek" {
+		t.Errorf("bootstrap body = %v", b)
+	}
+	if _, hasBase := b["base_url"]; hasBase {
+		t.Errorf("bootstrap body must not include base_url by default: %v", b)
+	}
+	cosWaitFor(t, "bootstrap note", func() bool {
+		st := cosPlatformLlmSt
+		return st != nil && strings.Contains(st.note, "已自动配置")
+	})
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"已自动配置：上游密钥、2 个模型、2 条路由（chat-fast/chat-smart）", "上游密钥（deepseek）已配置", "新建 4 项", "成本价未自动填写"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("bootstrap summary missing %q: %q", want, texts)
+		}
+	}
+	if strings.Contains(texts, "sk-test") {
+		t.Errorf("bootstrap leaked api key: %q", texts)
+	}
+}
+
+// ---- 15. 平台上游高级折叠默认收起 ----
+
+func TestCosPlatformLlmUpstreamAdvancedCollapsed(t *testing.T) {
+	cosResetLlmStates(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/platform/llm/upstream-keys" {
+			fmt.Fprint(w, `{"upstream_keys":[]}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	plat := llmPanel("owner", true, srv.URL, srv.Client(), "TEN-1")
+	cosPlatformAdminSt = &cosPlatformAdminState{tab: "llm", loaded: true}
+	cosPlatformLlmSt = &cosPlatformLlmState{tab: "upstream"}
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1100).Children(func() { a.cosPlatformAdminContent(c, plat, themeLightForTest()) })
+	}, 1120, 1200)
+	tt.Frame()
+	cosWaitFor(t, "upstream loaded", func() bool {
+		st := cosPlatformLlmSt
+		return st != nil && st.upstreamLoaded && !st.upstreamLoading
+	})
+	tt.Frame()
+	if _, ok := tt.Find("手动新增上游密钥"); ok {
+		t.Errorf("advanced fold should be collapsed by default (手动新增上游密钥 visible)")
+	}
+	if err := tt.Click("高级选项（base_url / 区域 / 手动新增上游密钥）"); err != nil {
+		t.Fatalf("click advanced fold: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("手动新增上游密钥"); !ok {
+		t.Errorf("advanced fold expanded but 手动新增上游密钥 not visible")
+	}
+}
+
+// ---- 16. 模型成本未填显示「未填（请人工填写）」，人工填写后提示「已生效」 ----
+
+func TestCosPlatformLlmModelCostUnfilledAndEffective(t *testing.T) {
+	cosResetLlmStates(t)
+	var mu sync.Mutex
+	var patchBody string
+	var patchCount int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/platform/llm/models":
+			// 两个自动建的模型，成本价全 0（未填）。
+			fmt.Fprint(w, `{"models":[{"id":"M-1","provider":"deepseek","model_id":"deepseek-v4-pro","cost_input_cents_per_1m":0,"cost_output_cents_per_1m":0,"cost_cache_read_cents_per_1m":0,"cost_cache_write_cents_per_1m":0}]}`)
+		case r.Method == http.MethodPatch && r.URL.Path == "/v1/platform/llm/models/M-1":
+			raw, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			patchCount++
+			patchBody = string(raw)
+			mu.Unlock()
+			fmt.Fprint(w, `{"id":"M-1","provider":"deepseek","model_id":"deepseek-v4-pro","cost_input_cents_per_1m":132,"cost_output_cents_per_1m":396}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	plat := llmPanel("owner", true, srv.URL, srv.Client(), "TEN-1")
+	cosPlatformAdminSt = &cosPlatformAdminState{tab: "llm", loaded: true}
+	cosPlatformLlmSt = &cosPlatformLlmState{tab: "models"}
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1100).Children(func() { a.cosPlatformAdminContent(c, plat, themeLightForTest()) })
+	}, 1120, 1200)
+	tt.Frame()
+	cosWaitFor(t, "models loaded", func() bool {
+		st := cosPlatformLlmSt
+		return st != nil && st.modelsLoaded && !st.modelsLoading
+	})
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "未填（请人工填写）") {
+		t.Errorf("unfilled model cost should show 未填（请人工填写）: %q", texts)
+	}
+	// 编辑该模型并人工填写成本（不自动预填 0）。
+	if err := tt.Click("编辑"); err != nil {
+		t.Fatalf("click 编辑: %v", err)
+	}
+	tt.Frame()
+	if cosPlatformLlmSt.mCostInput != "" || cosPlatformLlmSt.mCostOutput != "" ||
+		cosPlatformLlmSt.mCostCacheRead != "" || cosPlatformLlmSt.mCostCacheWrite != "" {
+		t.Errorf("unfilled model edit should not prefill cost, got in=%q out=%q cr=%q cw=%q",
+			cosPlatformLlmSt.mCostInput, cosPlatformLlmSt.mCostOutput, cosPlatformLlmSt.mCostCacheRead, cosPlatformLlmSt.mCostCacheWrite)
+	}
+	cosPlatformLlmSt.mCostInput = "132"
+	cosPlatformLlmSt.mCostOutput = "396"
+	cosPlatformLlmSt.mCostCacheRead = "66"
+	cosPlatformLlmSt.mCostCacheWrite = "132"
+	tt.Frame()
+	if err := tt.Click("编辑模型"); err != nil {
+		t.Fatalf("click 编辑模型: %v", err)
+	}
+	tt.Frame()
+	mu.Lock()
+	if patchCount != 0 {
+		t.Fatalf("first click must not PATCH, count=%d", patchCount)
+	}
+	mu.Unlock()
+	if err := tt.Click("确认保存"); err != nil {
+		t.Fatalf("click 确认保存: %v", err)
+	}
+	cosWaitFor(t, "PATCH /models/M-1", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return patchCount == 1
+	})
+	mu.Lock()
+	body := patchBody
+	mu.Unlock()
+	var b map[string]any
+	_ = json.Unmarshal([]byte(body), &b)
+	if b["cost_input_cents_per_1m"] != float64(132) || b["cost_output_cents_per_1m"] != float64(396) ||
+		b["cost_cache_read_cents_per_1m"] != float64(66) || b["cost_cache_write_cents_per_1m"] != float64(132) {
+		t.Errorf("model cost body = %v", b)
+	}
+	cosWaitFor(t, "cost effective note", func() bool {
+		st := cosPlatformLlmSt
+		return st != nil && strings.Contains(st.note, "已生效")
+	})
+}
+
+// ---- 17. 新错误码中文（缺少 key / 主密钥未配 / 默认密钥已存在） ----
+
+func TestCosLlmGatewayNewErrorCodesChinese(t *testing.T) {
+	cases := []struct {
+		status  int
+		body    string
+		wantSub string
+		bad     string
+	}{
+		{422, `{"code":"API_KEY_REQUIRED","detail":"api key required"}`, "DeepSeek API Key", "API_KEY_REQUIRED"},
+		{409, `{"code":"UPSTREAM_KEY_NOT_CONFIGURED","detail":"no upstream key"}`, "主密钥未配置", "UPSTREAM_KEY_NOT_CONFIGURED"},
+		{409, `{"code":"LLM_DEFAULT_KEY_EXISTS","detail":"already exists"}`, "默认密钥", "LLM_DEFAULT_KEY_EXISTS"},
+		{409, `{"code":"LLM_BOOTSTRAP_FAILED","detail":"bootstrap failed"}`, "自动初始化失败", "LLM_BOOTSTRAP_FAILED"},
+	}
+	for _, c := range cases {
+		err := cosLlmGatewayErr(c.status, []byte(c.body))
+		msg := cosHumanErrorText(err.Error())
+		if !strings.Contains(msg, c.wantSub) {
+			t.Errorf("status %d → %q, want contains %q", c.status, msg, c.wantSub)
+		}
+		if strings.Contains(msg, c.bad) {
+			t.Errorf("status %d leaked raw code %q in %q", c.status, c.bad, msg)
+		}
+	}
+}
+
+// ---- 18. 409 已有默认密钥：读 extra.key 展示已有掩码，不弹错 ----
+
+func TestCosLlmGatewayDefaultKeyExistsShowsMask(t *testing.T) {
+	cosResetLlmStates(t)
+	var mu sync.Mutex
+	var postCount int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants/TEN-1/llm/keys":
+			fmt.Fprint(w, `{"keys":[{"id":"LMK-OLD","name":"默认密钥","key":"llmk_aaaa…bbbb","status":"active"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/tenants/TEN-1/llm/keys/default":
+			mu.Lock()
+			postCount++
+			mu.Unlock()
+			w.WriteHeader(http.StatusConflict)
+			fmt.Fprint(w, `{"code":"LLM_DEFAULT_KEY_EXISTS","detail":"该租户已有默认密钥","extra":{"key":"llmk_aaaa…bbbb"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	panel := llmPanel("owner", false, srv.URL, srv.Client(), "TEN-1")
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1000).Children(func() { a.cosLlmGatewayContent(c, panel, themeLightForTest()) })
+	}, 1020, 1200)
+	tt.Frame()
+	cosWaitFor(t, "keys loaded", func() bool {
+		st := cosLlmGatewaySt
+		return st != nil && st.keysLoaded && !st.keysLoading
+	})
+	tt.Frame()
+	if err := tt.Click("生成默认密钥"); err != nil {
+		t.Fatalf("click 生成默认密钥: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("确认生成"); err != nil {
+		t.Fatalf("click 确认生成: %v", err)
+	}
+	cosWaitFor(t, "POST /keys/default", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return postCount == 1
+	})
+	cosWaitFor(t, "default exists mask", func() bool {
+		st := cosLlmGatewaySt
+		return st != nil && st.defaultExistsMask != ""
+	})
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"已有默认密钥", "llmk_aaaa…bbbb"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("default-exists banner missing %q: %q", want, texts)
+		}
+	}
+	if cosLlmGatewaySt.actErr != "" {
+		t.Errorf("default-exists should not set actErr: %q", cosLlmGatewaySt.actErr)
+	}
+	if cosLlmGatewaySt.showRaw != "" {
+		t.Errorf("default-exists should not show raw key")
+	}
+}
+
+// ---- 19. 自定义签发校验：高级字段组装 body ----
+
+func TestCosLlmGatewayValidateKeyAdvancedBody(t *testing.T) {
+	body, err := cosLlmGatewayValidateKey("运营默认", "chat-fast, chat-smart", "5000", "10", "100", "5", "proj-1")
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if body["name"] != "运营默认" {
+		t.Errorf("name = %v", body["name"])
+	}
+	models, _ := body["allow_models"].([]string)
+	if len(models) != 2 || models[0] != "chat-fast" || models[1] != "chat-smart" {
+		t.Errorf("allow_models = %v", body["allow_models"])
+	}
+	if body["spend_cap_cents"] != 5000 || body["rpm_limit"] != 10 || body["tpm_limit"] != 100 || body["concurrency_limit"] != 5 || body["project_id"] != "proj-1" {
+		t.Errorf("advanced body = %v", body)
+	}
+	// 空高级字段不写进 body。
+	body2, err := cosLlmGatewayValidateKey("k", "", "", "", "", "", "")
+	if err != nil {
+		t.Fatalf("validate minimal: %v", err)
+	}
+	for _, k := range []string{"allow_models", "spend_cap_cents", "rpm_limit", "tpm_limit", "concurrency_limit", "project_id"} {
+		if _, ok := body2[k]; ok {
+			t.Errorf("minimal body should not include %q: %v", k, body2)
+		}
 	}
 }

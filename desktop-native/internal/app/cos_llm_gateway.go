@@ -59,6 +59,34 @@ type cosLlmKeyCreated struct {
 	AllowModels []string `json:"allow_models"`
 }
 
+// cosLlmDefaultKeyCreated 一键默认密钥响应：raw_key 只此一次，带默认参数与自动确保的钱包。
+type cosLlmDefaultKeyCreated struct {
+	ID               string        `json:"id"`
+	TenantID         string        `json:"tenant_id"`
+	Name             string        `json:"name"`
+	RawKey           string        `json:"raw_key"`
+	Key              string        `json:"key"`
+	Status           string        `json:"status"`
+	AllowModels      []string      `json:"allow_models"`
+	RPMLimit         int           `json:"rpm_limit"`
+	TPMLimit         int           `json:"tpm_limit"`
+	ConcurrencyLimit int           `json:"concurrency_limit"`
+	SpendCapCents    int           `json:"spend_cap_cents"`
+	DataResidency    string        `json:"data_residency"`
+	BillingMode      string        `json:"billing_mode"`
+	Wallet           *cosLlmWallet `json:"wallet"`
+}
+
+// cosLlmDefaultKeyExistsErr 409 LLM_DEFAULT_KEY_EXISTS：已有同名 active 默认密钥，
+// MaskedKey 为后端 extra.key 给的已有掩码（不回 raw_key）。
+type cosLlmDefaultKeyExistsErr struct {
+	MaskedKey string
+}
+
+func (e *cosLlmDefaultKeyExistsErr) Error() string {
+	return "该租户已有默认密钥"
+}
+
 type cosLlmWallet struct {
 	ID               string `json:"id"`
 	TenantID         string `json:"tenant_id"`
@@ -225,22 +253,23 @@ func cosLlmGatewayPydanticMsg(msg string) string {
 }
 
 // cosLlmGatewayCall 租户 LLM 网关通用请求（GET/POST；路径不含 /llm 前缀）。
-func (c *cosClient) cosLlmGatewayCall(tenant, method, path string, body any, out any) error {
+// cosLlmGatewayDo 租户 LLM 网关通用请求，返回原始响应体与状态码（不解析错误）。
+func (c *cosClient) cosLlmGatewayDo(tenant, method, path string, body any) ([]byte, int, error) {
 	tenant = strings.TrimSpace(tenant)
 	if tenant == "" {
-		return fmt.Errorf("未登录")
+		return nil, 0, fmt.Errorf("未登录")
 	}
 	var rd io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return nil, 0, err
 		}
 		rd = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequest(method, strings.TrimRight(c.base, "/")+"/v1/tenants/"+url.PathEscape(tenant)+"/llm"+path, rd)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	c.mu.Lock()
 	ck := c.cookie
@@ -253,12 +282,20 @@ func (c *cosClient) cosLlmGatewayCall(tenant, method, path string, body any, out
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if resp.StatusCode >= 400 {
-		return cosLlmGatewayErr(resp.StatusCode, data)
+	return data, resp.StatusCode, nil
+}
+
+func (c *cosClient) cosLlmGatewayCall(tenant, method, path string, body any, out any) error {
+	data, status, err := c.cosLlmGatewayDo(tenant, method, path, body)
+	if err != nil {
+		return err
+	}
+	if status >= 400 {
+		return cosLlmGatewayErr(status, data)
 	}
 	if out != nil && len(bytes.TrimSpace(data)) > 0 {
 		return json.Unmarshal(data, out)
@@ -282,6 +319,48 @@ func (c *cosClient) cosLlmGatewayCreateKey(tenant string, body map[string]any) (
 		return nil, err
 	}
 	return &out, nil
+}
+
+// cosLlmGatewayCreateDefaultKey 一键生成默认密钥：自动确保钱包 + 默认虚拟 key。
+func (c *cosClient) cosLlmGatewayCreateDefaultKey(tenant string, name string) (*cosLlmDefaultKeyCreated, error) {
+	body := map[string]any{}
+	if strings.TrimSpace(name) != "" {
+		body["name"] = strings.TrimSpace(name)
+	}
+	data, status, err := c.cosLlmGatewayDo(tenant, "POST", "/keys/default", body)
+	if err != nil {
+		return nil, err
+	}
+	if status >= 400 {
+		if status == http.StatusConflict {
+			if masked := cosLlmDefaultKeyExistsMask(data); masked != "" {
+				return nil, &cosLlmDefaultKeyExistsErr{MaskedKey: masked}
+			}
+		}
+		return nil, cosLlmGatewayErr(status, data)
+	}
+	var out cosLlmDefaultKeyCreated
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// cosLlmDefaultKeyExistsMask 从 409 LLM_DEFAULT_KEY_EXISTS 响应读 extra.key（已有掩码）。
+func cosLlmDefaultKeyExistsMask(raw []byte) string {
+	var e struct {
+		Code  string `json:"code"`
+		Extra struct {
+			Key string `json:"key"`
+		} `json:"extra"`
+	}
+	if json.Unmarshal(raw, &e) != nil {
+		return ""
+	}
+	if strings.ToUpper(strings.TrimSpace(e.Code)) != "LLM_DEFAULT_KEY_EXISTS" {
+		return ""
+	}
+	return strings.TrimSpace(e.Extra.Key)
 }
 
 func (c *cosClient) cosLlmGatewayRevokeKey(tenant, keyID string) error {
@@ -370,15 +449,22 @@ type cosLlmGatewayState struct {
 	leasesErr     string
 	leases        []cosLlmLease
 
-	// 签发密钥表单
+	// 签发密钥表单（高级自定义签发 + 一键默认密钥）
 	newName        string
 	newAllowModels string
 	newSpendCap    string
+	newRPM         string
+	newTPM         string
+	newConcurrency string
+	newProjectID   string
+	keysAdvanced   bool // 高级选项折叠（默认收起）
 	// 明文只显示一次（签发成功后存这里；「关闭」清空，之后只能看到掩码）
-	showRaw     string
-	showRawName string
-	copied      string
-	copiedSeq   int
+	showRaw           string
+	showRawName       string
+	showDefault       bool   // 是否为「生成默认密钥」产出的默认 key（展示默认参数）
+	defaultExistsMask string // 409 LLM_DEFAULT_KEY_EXISTS 时展示已有掩码（不弹错）
+	copied            string
+	copiedSeq         int
 
 	// 钱包充值表单
 	topupAmount string
@@ -430,21 +516,43 @@ func cosLlmGatewayCountText(n int) string {
 	return b.String()
 }
 
-func cosLlmGatewayValidateKey(name, allowModels, spendCap string) (string, []string, int, error) {
+// cosLlmGatewayValidateKey 校验并组装自定义签发 body（名称/模型白名单/限额/并发/项目，均可选）。
+func cosLlmGatewayValidateKey(name, allowModels, spendCap, rpm, tpm, concurrency, projectID string) (map[string]any, error) {
 	name = strings.TrimSpace(name)
 	if len([]rune(name)) > 120 {
-		return "", nil, 0, fmt.Errorf("名称不超过 120 字")
+		return nil, fmt.Errorf("名称不超过 120 字")
 	}
 	models := cosAppCSV(allowModels) // 复用逗号/顿号分隔清洗
-	sc := 0
+	body := map[string]any{"name": name}
+	if len(models) > 0 {
+		body["allow_models"] = models
+	}
 	if strings.TrimSpace(spendCap) != "" {
 		n, err := strconv.Atoi(strings.TrimSpace(spendCap))
 		if err != nil || n < 0 {
-			return "", nil, 0, fmt.Errorf("单键限额需为非负整数（分）")
+			return nil, fmt.Errorf("单键限额需为非负整数（分）")
 		}
-		sc = n
+		if n > 0 {
+			body["spend_cap_cents"] = n
+		}
 	}
-	return name, models, sc, nil
+	for _, f := range []struct{ key, val, label string }{
+		{"rpm_limit", rpm, "每分钟请求数（RPM）"},
+		{"tpm_limit", tpm, "每分钟 token 数（TPM）"},
+		{"concurrency_limit", concurrency, "并发数"},
+	} {
+		if strings.TrimSpace(f.val) != "" {
+			n, err := strconv.Atoi(strings.TrimSpace(f.val))
+			if err != nil || n < 0 {
+				return nil, fmt.Errorf("%s需为非负整数", f.label)
+			}
+			body[f.key] = n
+		}
+	}
+	if p := strings.TrimSpace(projectID); p != "" {
+		body["project_id"] = p
+	}
+	return body, nil
 }
 
 func cosLlmGatewayValidateTopup(amount string) (int, error) {
@@ -508,7 +616,9 @@ func cosLlmGatewayResetData(st *cosLlmGatewayState) {
 	st.ledgerLoaded, st.ledgerLoading, st.ledgerErr, st.ledger = false, false, "", nil
 	st.leasesLoaded, st.leasesLoading, st.leasesErr, st.leases = false, false, "", nil
 	st.confirm, st.actErr, st.note, st.busy = "", "", "", ""
-	st.showRaw, st.showRawName = "", ""
+	st.showRaw, st.showRawName, st.showDefault = "", "", false
+	st.defaultExistsMask = ""
+	st.keysAdvanced = false
 }
 
 // ---- 拉取 ----
@@ -648,17 +758,11 @@ func (a *App) cosLlmGatewayCreateKey(s *cosPanel, tenant string) {
 	if st.busy != "" {
 		return
 	}
-	name, models, spendCap, err := cosLlmGatewayValidateKey(st.newName, st.newAllowModels, st.newSpendCap)
+	body, err := cosLlmGatewayValidateKey(st.newName, st.newAllowModels, st.newSpendCap,
+		st.newRPM, st.newTPM, st.newConcurrency, st.newProjectID)
 	if err != nil {
 		st.actErr, st.note, st.confirm = "签发密钥失败："+err.Error(), "", ""
 		return
-	}
-	body := map[string]any{"name": name}
-	if len(models) > 0 {
-		body["allow_models"] = models
-	}
-	if spendCap > 0 {
-		body["spend_cap_cents"] = spendCap
 	}
 	st.busy, st.confirm, st.actErr, st.note = "create-key", "", "", ""
 	go func() {
@@ -675,11 +779,53 @@ func (a *App) cosLlmGatewayCreateKey(s *cosPanel, tenant string) {
 			}
 			st.note = "已签发虚拟密钥（写审计）"
 			st.newName, st.newAllowModels, st.newSpendCap = "", "", ""
+			st.newRPM, st.newTPM, st.newConcurrency, st.newProjectID = "", "", "", ""
 			if created != nil && strings.TrimSpace(created.RawKey) != "" {
 				st.showRaw = created.RawKey
 				st.showRawName = strings.TrimSpace(created.Name)
+				st.showDefault = false
 			}
 			st.keysLoaded = false
+			a.cosLlmGatewayLoadTab(s, "keys", tenant)
+		})
+	}()
+}
+
+// cosLlmGatewayCreateDefaultKey 一键生成默认密钥：自动确保钱包 + 默认虚拟 key（默认参数）。
+func (a *App) cosLlmGatewayCreateDefaultKey(s *cosPanel, tenant string) {
+	st := cosLlmGatewayGetState()
+	if st.busy != "" {
+		return
+	}
+	st.busy, st.confirm, st.actErr, st.note = "create-default", "", "", ""
+	st.defaultExistsMask = ""
+	go func() {
+		created, err := s.client.cosLlmGatewayCreateDefaultKey(tenant, "")
+		if err != nil && a.cosAuthGone(s, err) {
+			a.cosMutateState(s, func() { st.busy = "" })
+			return
+		}
+		a.cosMutateState(s, func() {
+			st.busy = ""
+			if err != nil {
+				if existsErr, ok := err.(*cosLlmDefaultKeyExistsErr); ok && existsErr.MaskedKey != "" {
+					// 已有同名 active 默认密钥：展示已有掩码，不弹错。
+					st.note = ""
+					st.defaultExistsMask = existsErr.MaskedKey
+					return
+				}
+				st.actErr = "生成默认密钥失败：" + err.Error()
+				return
+			}
+			st.note = "已生成默认密钥（写审计）"
+			st.defaultExistsMask = ""
+			if created != nil && strings.TrimSpace(created.RawKey) != "" {
+				st.showRaw = created.RawKey
+				st.showRawName = strings.TrimSpace(created.Name)
+				st.showDefault = true
+			}
+			st.keysLoaded = false
+			st.walletLoaded, st.wallet = false, nil // 钱包为空时自动刷新显示默认钱包
 			a.cosLlmGatewayLoadTab(s, "keys", tenant)
 		})
 	}()
@@ -841,6 +987,10 @@ func (a *App) cosLlmGatewayRawKeyBanner(c *ui.Context, s *cosPanel, p *theme.Pal
 		if st.showRawName != "" {
 			ui.Text(c, "名称："+st.showRawName).FontSize(textXs).TextColor(p.Foreground).Margin(3, 0, 0, 0).Wrap()
 		}
+		if st.showDefault {
+			ui.Text(c, "默认参数：模型 chat-fast、chat-smart · 不限配额 · 仅记账，不向租户收费").
+				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(3, 0, 0, 0).Wrap()
+		}
 		ui.Text(c, st.showRaw).FontSize(textSm).TextColor(p.Foreground).Margin(3, 0, 0, 0).Wrap()
 		ui.Text(c, "关闭后将无法再次查看明文，请立即复制保存。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
@@ -862,7 +1012,7 @@ func (a *App) cosLlmGatewayRawKeyBanner(c *ui.Context, s *cosPanel, p *theme.Pal
 				ui.Text(c, "已复制").FontSize(textXs).TextColor(cosIndGreen(p)).Shrink(0)
 			}
 			ui.Button(c, "关闭（不再显示）").Key(s.key("llm-raw-close")).Shrink(0).OnClick(func() {
-				st.showRaw, st.showRawName = "", ""
+				st.showRaw, st.showRawName, st.showDefault = "", "", false
 			})
 		})
 	})
@@ -873,37 +1023,88 @@ func (a *App) cosLlmGatewayKeysTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 		cosErrLine(c, p, st.keysErr)
 	}
 	a.cosLlmGatewayRawKeyBanner(c, s, p, st)
+	if st.defaultExistsMask != "" {
+		ui.Column(c.Key(s.key("llm-default-exists"))).FillWidth().Padding(9).Margin(6, 0, 8, 0).Radius(radiusMd).
+			Border(1, cvIndAmber(p)).Background(p.Card).Children(func() {
+			ui.Text(c, "该租户已有默认密钥（无需重复生成）").FontSize(textXs).FontWeight(600).TextColor(cvIndAmber(p)).Wrap()
+			ui.Text(c, "密钥："+st.defaultExistsMask).FontSize(textXs).TextColor(p.Foreground).Margin(3, 0, 0, 0).Wrap()
+		})
+	}
 	if canWrite {
-		ui.Column(c.Key(s.key("llm-issue"))).FillWidth().Padding(9).Margin(6, 0, 8, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
-			ui.Text(c, "签发虚拟密钥（明文只在创建成功时显示一次；写操作会写入审计）").
+		// 主按钮：一键生成默认密钥（默认参数系统自动设好）。
+		ui.Column(c.Key(s.key("llm-default"))).FillWidth().Padding(9).Margin(6, 0, 8, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
+			ui.Text(c, "生成默认密钥（系统自动配置：模型 chat-fast、chat-smart；不限配额；仅记账，不向租户收费）").
 				FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
-			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
-				ui.TextInput(c.Key(s.key("llm-new-name")), &st.newName).Grow(1).MinWidth(0).Placeholder("名称（可空，≤120 字）")
-				ui.TextInput(c.Key(s.key("llm-new-models")), &st.newAllowModels).Shrink(0).Width(150).Placeholder("模型白名单（逗号分隔）")
-				ui.TextInput(c.Key(s.key("llm-new-cap")), &st.newSpendCap).Shrink(0).Width(110).Placeholder("单键限额（分，可空）")
-			})
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
 				switch {
-				case st.busy == "create-key":
-					ui.Text(c, "签发中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-				case st.confirm == "create-key":
-					ui.Text(c, "确认签发虚拟密钥？（写审计）").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-					ui.Button(c, "取消").Key(s.key("llm-new-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
-					ui.Button(c, "确认签发").Key(s.key("llm-new-ok")).Shrink(0).OnClick(func() {
+				case st.busy == "create-default":
+					ui.Text(c, "生成中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+				case st.confirm == "create-default":
+					ui.Text(c, "确认生成默认密钥？将自动确保钱包并创建默认虚拟密钥（写审计）。").
+						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+					ui.Button(c, "取消").Key(s.key("llm-default-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
+					ui.Button(c, "确认生成").Key(s.key("llm-default-ok")).Shrink(0).OnClick(func() {
 						cur, _ := cosConsoleDrillTenant(s)
-						a.cosLlmGatewayCreateKey(s, cur)
+						a.cosLlmGatewayCreateDefaultKey(s, cur)
 					})
 				default:
-					ui.Button(c, "签发密钥").Key(s.key("llm-new-save")).Shrink(0).OnClick(func() {
-						if _, _, _, err := cosLlmGatewayValidateKey(st.newName, st.newAllowModels, st.newSpendCap); err != nil {
-							st.actErr, st.note, st.confirm = "签发密钥失败："+err.Error(), "", ""
-							return
-						}
-						st.confirm, st.actErr, st.note = "create-key", "", ""
+					ui.Button(c, "生成默认密钥").Key(s.key("llm-default-save")).Shrink(0).OnClick(func() {
+						st.confirm, st.actErr, st.note = "create-default", "", ""
 					})
 				}
 			})
 		})
+
+		// 高级选项（默认收起）：自定义签发。
+		advLbl := "高级选项（自定义签发）"
+		if st.keysAdvanced {
+			advLbl = "收起高级选项"
+		}
+		advBtn := ui.ButtonBase(c.Key(s.key("llm-keys-advanced"))).Shrink(0).Margin(0, 0, 0, 0).Label(advLbl)
+		advBtn.Children(func() {
+			ui.Text(c, advLbl).FontSize(textXs).TextColor(p.MutedForeground)
+		})
+		if advBtn.Clicked() {
+			st.keysAdvanced = !st.keysAdvanced
+		}
+		if st.keysAdvanced {
+			ui.Column(c.Key(s.key("llm-issue"))).FillWidth().Padding(9).Margin(4, 0, 8, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
+				ui.Text(c, "自定义签发（明文只在创建成功时显示一次；写操作会写入审计）").
+					FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
+					ui.TextInput(c.Key(s.key("llm-new-name")), &st.newName).Grow(1).MinWidth(0).Placeholder("名称（可空，≤120 字）")
+					ui.TextInput(c.Key(s.key("llm-new-models")), &st.newAllowModels).Shrink(0).Width(150).Placeholder("模型白名单（逗号分隔）")
+					ui.TextInput(c.Key(s.key("llm-new-cap")), &st.newSpendCap).Shrink(0).Width(110).Placeholder("单键限额（分，可空）")
+				})
+				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
+					ui.TextInput(c.Key(s.key("llm-new-rpm")), &st.newRPM).Shrink(0).Width(110).Placeholder("RPM（可空，0=不限）")
+					ui.TextInput(c.Key(s.key("llm-new-tpm")), &st.newTPM).Shrink(0).Width(110).Placeholder("TPM（可空，0=不限）")
+					ui.TextInput(c.Key(s.key("llm-new-conc")), &st.newConcurrency).Shrink(0).Width(110).Placeholder("并发（可空，0=不限）")
+					ui.TextInput(c.Key(s.key("llm-new-project")), &st.newProjectID).Shrink(0).Width(120).Placeholder("项目 ID（可空）")
+				})
+				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
+					switch {
+					case st.busy == "create-key":
+						ui.Text(c, "签发中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					case st.confirm == "create-key":
+						ui.Text(c, "确认自定义签发虚拟密钥？（写审计）").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+						ui.Button(c, "取消").Key(s.key("llm-new-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
+						ui.Button(c, "确认签发").Key(s.key("llm-new-ok")).Shrink(0).OnClick(func() {
+							cur, _ := cosConsoleDrillTenant(s)
+							a.cosLlmGatewayCreateKey(s, cur)
+						})
+					default:
+						ui.Button(c, "签发密钥").Key(s.key("llm-new-save")).Shrink(0).OnClick(func() {
+							if _, err := cosLlmGatewayValidateKey(st.newName, st.newAllowModels, st.newSpendCap, st.newRPM, st.newTPM, st.newConcurrency, st.newProjectID); err != nil {
+								st.actErr, st.note, st.confirm = "签发密钥失败："+err.Error(), "", ""
+								return
+							}
+							st.confirm, st.actErr, st.note = "create-key", "", ""
+						})
+					}
+				})
+			})
+		}
 	}
 	if st.keysLoading && !st.keysLoaded {
 		cosLoadingLine(c, p)

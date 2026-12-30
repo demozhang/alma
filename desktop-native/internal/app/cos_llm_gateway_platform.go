@@ -128,6 +128,34 @@ type cosPlatformLlmTenantUsage struct {
 	PlatformChargeCents int `json:"platform_charge_cents"`
 }
 
+// cosPlatformLlmBootstrapResp 一键初始化摘要（真实契约）：上游密钥 + created/updated/skipped_existing
+// 分组 + cost_unset（成本价一律 0 未定价，不自动填）。
+type cosPlatformLlmBootstrapResp struct {
+	Upstream struct {
+		ID         string `json:"id"`
+		Provider   string `json:"provider"`
+		BaseURL    string `json:"base_url"`
+		Region     string `json:"region"`
+		Status     string `json:"status"`
+		Configured bool   `json:"configured"`
+		UpdatedAt  string `json:"updated_at"`
+	} `json:"upstream"`
+	Created struct {
+		Models []cosPlatformLlmModel `json:"models"`
+		Routes []cosPlatformLlmRoute `json:"routes"`
+	} `json:"created"`
+	Updated struct {
+		Models []cosPlatformLlmModel `json:"models"`
+		Routes []cosPlatformLlmRoute `json:"routes"`
+	} `json:"updated"`
+	SkippedExisting struct {
+		Models []cosPlatformLlmModel `json:"models"`
+		Routes []cosPlatformLlmRoute `json:"routes"`
+	} `json:"skipped_existing"`
+	CostUnset bool   `json:"cost_unset"`
+	Note      string `json:"note"`
+}
+
 type cosPlatformLlmTenant struct {
 	ID                          string                      `json:"id"`
 	Name                        string                      `json:"name"`
@@ -257,6 +285,19 @@ func (c *cosClient) cosPlatformLlmCreateUpstream(body map[string]any) error {
 	return err
 }
 
+// cosPlatformLlmBootstrap 一键初始化：创建/更新上游密钥 + 默认模型 + 默认路由。
+func (c *cosClient) cosPlatformLlmBootstrap(body map[string]any) (*cosPlatformLlmBootstrapResp, error) {
+	b, err := c.cosPlatformLlmRequest("POST", "/v1/platform/llm/bootstrap", body)
+	if err != nil {
+		return nil, err
+	}
+	var out cosPlatformLlmBootstrapResp
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *cosClient) cosPlatformLlmPatchUpstream(id string, body map[string]any) error {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -314,13 +355,19 @@ type cosPlatformLlmState struct {
 	mEditing                                string
 	mProvider, mModelID, mAlias, mStatus    string
 	mCostInput, mCostOutput, mContextWindow string
+	mCostCacheRead, mCostCacheWrite         string
 
 	// 路由表单
 	rEditing                                    string
 	rAlias, rPurpose, rCandidates, rFailoverMax string
 
-	// 上游密钥表单
+	// 上游密钥表单（一键初始化 + 高级手动新增）
 	uProvider, uBaseURL, uRegion, uKey string
+	uManualKey                         string
+	upstreamAdvanced                   bool // 高级选项折叠（默认收起）
+
+	// 一键初始化摘要（bootstrap 响应）
+	bootstrapSummary string
 }
 
 var cosPlatformLlmSt *cosPlatformLlmState
@@ -343,6 +390,14 @@ func cosPlatformLlmBoolLabel(b bool) string {
 		return "是"
 	}
 	return "否"
+}
+
+// cosPlatformLlmCostField 成本价表单回填：未填（0）回空串，避免预填 0 误导。
+func cosPlatformLlmCostField(v int64) string {
+	if v <= 0 {
+		return ""
+	}
+	return strconv.FormatInt(v, 10)
 }
 
 func cosPlatformLlmStatusLabel(st string) string {
@@ -409,6 +464,20 @@ func cosPlatformLlmValidateModel(st *cosPlatformLlmState, creating bool) (map[st
 		}
 		body["cost_output_cents_per_1m"] = n
 	}
+	if v := strings.TrimSpace(st.mCostCacheRead); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("缓存读取成本需为非负整数（分/百万 token）")
+		}
+		body["cost_cache_read_cents_per_1m"] = n
+	}
+	if v := strings.TrimSpace(st.mCostCacheWrite); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("缓存写入成本需为非负整数（分/百万 token）")
+		}
+		body["cost_cache_write_cents_per_1m"] = n
+	}
 	if v := strings.TrimSpace(st.mContextWindow); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 {
@@ -453,7 +522,7 @@ func cosPlatformLlmValidateUpstream(st *cosPlatformLlmState, creating bool) (map
 	if provider == "" {
 		return nil, fmt.Errorf("供应商必填")
 	}
-	key := strings.TrimSpace(st.uKey)
+	key := strings.TrimSpace(st.uManualKey)
 	if creating && key == "" {
 		return nil, fmt.Errorf("密钥必填")
 	}
@@ -468,6 +537,57 @@ func cosPlatformLlmValidateUpstream(st *cosPlatformLlmState, creating bool) (map
 		body["api_key"] = key
 	}
 	return body, nil
+}
+
+// cosPlatformLlmValidateBootstrap 一键初始化：provider 固定 deepseek，只需 api_key，
+// base_url 为高级可选项；绝不自动填成本价。
+func cosPlatformLlmValidateBootstrap(st *cosPlatformLlmState) (map[string]any, error) {
+	key := strings.TrimSpace(st.uKey)
+	if key == "" {
+		return nil, fmt.Errorf("请填写 DeepSeek API Key")
+	}
+	body := map[string]any{
+		"provider": "deepseek",
+		"api_key":  key,
+	}
+	if base := strings.TrimSpace(st.uBaseURL); base != "" {
+		body["base_url"] = base
+	}
+	return body, nil
+}
+
+// cosPlatformLlmModelCostFilled 成本价是否已人工填写（四字段任一 > 0 视为已填）。
+func cosPlatformLlmModelCostFilled(m cosPlatformLlmModel) bool {
+	return m.CostInputCentsPer1m > 0 || m.CostOutputCentsPer1m > 0 ||
+		m.CostCacheReadCentsPer1m > 0 || m.CostCacheWriteCentsPer1m > 0
+}
+
+// cosPlatformLlmBootstrapSummaryText 一键初始化响应摘要（中文，不露密钥）。
+func cosPlatformLlmBootstrapSummaryText(resp *cosPlatformLlmBootstrapResp) string {
+	if resp == nil {
+		return ""
+	}
+	parts := make([]string, 0, 4)
+	if resp.Upstream.Configured || strings.TrimSpace(resp.Upstream.Provider) != "" {
+		p := strings.TrimSpace(resp.Upstream.Provider)
+		if p == "" {
+			p = "deepseek"
+		}
+		parts = append(parts, "上游密钥（"+p+"）已配置")
+	}
+	if n := len(resp.Created.Models) + len(resp.Created.Routes); n > 0 {
+		parts = append(parts, fmt.Sprintf("新建 %d 项", n))
+	}
+	if n := len(resp.Updated.Models) + len(resp.Updated.Routes); n > 0 {
+		parts = append(parts, fmt.Sprintf("更新 %d 项", n))
+	}
+	if n := len(resp.SkippedExisting.Models) + len(resp.SkippedExisting.Routes); n > 0 {
+		parts = append(parts, fmt.Sprintf("跳过已存在 %d 项", n))
+	}
+	if resp.CostUnset {
+		parts = append(parts, "成本价未自动填写，待人工填写")
+	}
+	return strings.Join(parts, "，")
 }
 
 // ---- 拉取/刷新 ----
@@ -613,7 +733,7 @@ func (a *App) cosPlatformLlmRefresh(s *cosPanel) {
 	a.cosPlatformLlmLoadTab(s, st.tab)
 }
 
-func (a *App) cosPlatformLlmRun(s *cosPanel, key string, action string, fn func() error) {
+func (a *App) cosPlatformLlmRun(s *cosPanel, key string, action string, successNote string, fn func() error) {
 	if s == nil || s.client == nil || !s.client.platform {
 		return
 	}
@@ -634,7 +754,11 @@ func (a *App) cosPlatformLlmRun(s *cosPanel, key string, action string, fn func(
 				st.actErr = action + " 失败：" + err.Error()
 				return
 			}
-			st.note = action + " 成功（写审计）"
+			if successNote != "" {
+				st.note = successNote
+			} else {
+				st.note = action + " 成功（写审计）"
+			}
 			switch st.tab {
 			case "models":
 				st.modelsLoaded, st.modelsLoading = false, false
@@ -663,9 +787,26 @@ func (a *App) cosPlatformLlmSaveModel(s *cosPanel) {
 	if !creating {
 		method, id, action = "PATCH", st.mEditing, "更新模型"
 	}
-	a.cosPlatformLlmRun(s, "model:"+st.mEditing, action, func() error {
+	successNote := action + " 成功（写审计）"
+	if cosPlatformLlmValidateHasCost(body) {
+		successNote = "模型已保存，成本已生效（写审计）"
+	}
+	a.cosPlatformLlmRun(s, "model:"+st.mEditing, action, successNote, func() error {
 		return s.client.cosPlatformLlmSaveModel(method, id, body)
 	})
+}
+
+// cosPlatformLlmValidateHasCost 表单 body 是否带成本价字段（用于「已生效」提示）。
+func cosPlatformLlmValidateHasCost(body map[string]any) bool {
+	for _, k := range []string{"cost_input_cents_per_1m", "cost_output_cents_per_1m",
+		"cost_cache_read_cents_per_1m", "cost_cache_write_cents_per_1m"} {
+		if v, ok := body[k]; ok {
+			if n, ok := v.(int64); ok && n >= 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (a *App) cosPlatformLlmSaveRoute(s *cosPanel) {
@@ -681,7 +822,7 @@ func (a *App) cosPlatformLlmSaveRoute(s *cosPanel) {
 	if !creating {
 		method, id, action = "PATCH", st.rEditing, "更新路由"
 	}
-	a.cosPlatformLlmRun(s, "route:"+st.rEditing, action, func() error {
+	a.cosPlatformLlmRun(s, "route:"+st.rEditing, action, "", func() error {
 		return s.client.cosPlatformLlmSaveRoute(method, id, body)
 	})
 }
@@ -693,10 +834,37 @@ func (a *App) cosPlatformLlmSaveUpstream(s *cosPanel) {
 		st.actErr, st.note, st.confirm = "新增上游密钥失败："+err.Error(), "", ""
 		return
 	}
-	a.cosPlatformLlmRun(s, "upstream-new", "新增上游密钥", func() error {
+	a.cosPlatformLlmRun(s, "upstream-new", "新增上游密钥", "", func() error {
 		return s.client.cosPlatformLlmCreateUpstream(body)
 	})
-	st.uKey = "" // 明文只在提交前短暂存在，提交后立刻清空（不打印/不存日志）
+	st.uManualKey = "" // 明文只在提交前短暂存在，提交后立刻清空（不打印/不存日志）
+}
+
+func (a *App) cosPlatformLlmSaveBootstrap(s *cosPanel) {
+	st := cosPlatformLlmGetState()
+	body, err := cosPlatformLlmValidateBootstrap(st)
+	if err != nil {
+		st.actErr, st.note, st.confirm = "自动初始化失败："+err.Error(), "", ""
+		return
+	}
+	a.cosPlatformLlmRun(s, "bootstrap", "自动初始化", "已自动配置：上游密钥、2 个模型、2 条路由（chat-fast/chat-smart）", func() error {
+		resp, err := s.client.cosPlatformLlmBootstrap(body)
+		if err != nil {
+			return err
+		}
+		a.cosMutateState(s, func() {
+			st.bootstrapSummary = cosPlatformLlmBootstrapSummaryText(resp)
+			// 刷新概览/模型/路由（上游 tab 由 cosPlatformLlmRun 回调按 tab 刷新）
+			st.ovLoaded, st.ovLoading = false, false
+			st.modelsLoaded, st.modelsLoading = false, false
+			st.routesLoaded, st.routesLoading = false, false
+		})
+		a.cosPlatformLlmLoadTab(s, "overview")
+		a.cosPlatformLlmLoadTab(s, "models")
+		a.cosPlatformLlmLoadTab(s, "routes")
+		return nil
+	})
+	st.uKey = "" // 明文只在提交前短暂存在，提交后立刻清空
 }
 
 func (a *App) cosPlatformLlmPatchUpstream(s *cosPanel, k cosPlatformLlmUpstreamKey, enable bool) {
@@ -707,7 +875,7 @@ func (a *App) cosPlatformLlmPatchUpstream(s *cosPanel, k cosPlatformLlmUpstreamK
 		action = "启用上游密钥"
 	}
 	id := k.ID
-	a.cosPlatformLlmRun(s, "upstream-patch:"+id, action, func() error {
+	a.cosPlatformLlmRun(s, "upstream-patch:"+id, action, "", func() error {
 		return s.client.cosPlatformLlmPatchUpstream(id, map[string]any{"status": status})
 	})
 }
@@ -818,9 +986,16 @@ func (a *App) cosPlatformLlmModelsTab(c *ui.Context, s *cosPanel, p *theme.Palet
 			ui.TextInput(c.Key(s.key("pllm-m-provider")), &st.mProvider).Shrink(0).Width(110).Placeholder("供应商（必填）")
 			ui.TextInput(c.Key(s.key("pllm-m-modelid")), &st.mModelID).Shrink(0).Width(150).Placeholder("模型 ID（必填）")
 			ui.TextInput(c.Key(s.key("pllm-m-alias")), &st.mAlias).Shrink(0).Width(110).Placeholder("别名（可空）")
-			ui.TextInput(c.Key(s.key("pllm-m-costin")), &st.mCostInput).Shrink(0).Width(100).Placeholder("输入成本（分/百万）")
-			ui.TextInput(c.Key(s.key("pllm-m-costout")), &st.mCostOutput).Shrink(0).Width(100).Placeholder("输出成本（分/百万）")
 			ui.TextInput(c.Key(s.key("pllm-m-ctx")), &st.mContextWindow).Shrink(0).Width(100).Placeholder("上下文窗口")
+		})
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
+			ui.Text(c, "成本（分/百万 token，需人工填写，系统不自动填价）").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		})
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
+			ui.TextInput(c.Key(s.key("pllm-m-costin")), &st.mCostInput).Shrink(0).Width(110).Placeholder("输入成本")
+			ui.TextInput(c.Key(s.key("pllm-m-costout")), &st.mCostOutput).Shrink(0).Width(110).Placeholder("输出成本")
+			ui.TextInput(c.Key(s.key("pllm-m-costcr")), &st.mCostCacheRead).Shrink(0).Width(120).Placeholder("缓存读取成本")
+			ui.TextInput(c.Key(s.key("pllm-m-costcw")), &st.mCostCacheWrite).Shrink(0).Width(120).Placeholder("缓存写入成本")
 		})
 		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
 			stLabel := "状态：启用"
@@ -842,6 +1017,7 @@ func (a *App) cosPlatformLlmModelsTab(c *ui.Context, s *cosPanel, p *theme.Palet
 					st.mEditing, st.confirm = "", ""
 					st.mProvider, st.mModelID, st.mAlias, st.mStatus = "", "", "", ""
 					st.mCostInput, st.mCostOutput, st.mContextWindow = "", "", ""
+					st.mCostCacheRead, st.mCostCacheWrite = "", ""
 				})
 			}
 		})
@@ -885,14 +1061,15 @@ func (a *App) cosPlatformLlmModelsTab(c *ui.Context, s *cosPanel, p *theme.Palet
 				ui.Button(c, "编辑").Key(s.key("pllm-model-edit-" + m.ID)).Shrink(0).OnClick(func() {
 					st.mEditing = m.ID
 					st.mProvider, st.mModelID, st.mAlias, st.mStatus = m.Provider, m.ModelID, m.Alias, m.Status
-					st.mCostInput = strconv.FormatInt(m.CostInputCentsPer1m, 10)
-					st.mCostOutput = strconv.FormatInt(m.CostOutputCentsPer1m, 10)
+					st.mCostInput = cosPlatformLlmCostField(m.CostInputCentsPer1m)
+					st.mCostOutput = cosPlatformLlmCostField(m.CostOutputCentsPer1m)
+					st.mCostCacheRead = cosPlatformLlmCostField(m.CostCacheReadCentsPer1m)
+					st.mCostCacheWrite = cosPlatformLlmCostField(m.CostCacheWriteCentsPer1m)
 					st.mContextWindow = strconv.Itoa(m.ContextWindow)
 					st.confirm, st.actErr, st.note = "", "", ""
 				})
 			})
 			meta := "供应商 " + cosLlmEmptyOrDash(m.Provider) + " · 模型 " + cosLlmEmptyOrDash(m.ModelID)
-			meta += " · 成本(输入/输出) " + cosMoneyCentsText(int(m.CostInputCentsPer1m)) + " / " + cosMoneyCentsText(int(m.CostOutputCentsPer1m)) + " 每百万 token"
 			if m.ContextWindow > 0 {
 				meta += " · 上下文 " + cosLlmGatewayCountText(m.ContextWindow)
 			}
@@ -900,6 +1077,14 @@ func (a *App) cosPlatformLlmModelsTab(c *ui.Context, s *cosPanel, p *theme.Palet
 				meta += " · 版本 r" + strconv.Itoa(m.Revision)
 			}
 			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			if cosPlatformLlmModelCostFilled(m) {
+				cost := fmt.Sprintf("成本（分/百万 token）：输入 %s · 输出 %s · 缓存读 %s · 缓存写 %s",
+					cosMoneyCentsText(int(m.CostInputCentsPer1m)), cosMoneyCentsText(int(m.CostOutputCentsPer1m)),
+					cosMoneyCentsText(int(m.CostCacheReadCentsPer1m)), cosMoneyCentsText(int(m.CostCacheWriteCentsPer1m)))
+				ui.Text(c, cost).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			} else {
+				ui.Text(c, "成本：未填（请人工填写）").FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
+			}
 		})
 	}
 	if len(st.models) == 0 && st.modelsLoaded {
@@ -1002,35 +1187,83 @@ func (a *App) cosPlatformLlmUpstreamTab(c *ui.Context, s *cosPanel, p *theme.Pal
 	if st.upstreamErr != "" {
 		cosErrLine(c, p, st.upstreamErr)
 	}
+	// 极简表单：只填 DeepSeek API Key，保存并自动初始化。
 	ui.Column(c.Key(s.key("pllm-upstream-form"))).FillWidth().Padding(9).Margin(6, 0, 8, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Text(c, "新增/轮换上游密钥（明文仅入站请求、服务端加密存储，响应只回「已配置」；写操作二次确认并写审计）").
+		ui.Text(c, "DeepSeek 上游密钥（保存并自动初始化：上游密钥、2 个模型、2 条路由；成本价需随后人工填写）").
 			FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("pllm-u-provider")), &st.uProvider).Shrink(0).Width(110).Placeholder("供应商（必填）")
-			ui.TextInput(c.Key(s.key("pllm-u-base")), &st.uBaseURL).Grow(1).MinWidth(0).Placeholder("base_url（可空）")
-			ui.TextInput(c.Key(s.key("pllm-u-region")), &st.uRegion).Shrink(0).Width(90).Placeholder("区域（可空）")
-			ui.TextInput(c.Key(s.key("pllm-u-key")), &st.uKey).Password().Shrink(0).Width(180).Placeholder("api_key（必填，不显示）")
+			ui.Text(c, "供应商：deepseek（自动）").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			ui.TextInput(c.Key(s.key("pllm-u-key")), &st.uKey).Password().Grow(1).MinWidth(0).Placeholder("DeepSeek API Key（必填，不显示明文）")
 		})
 		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
 			switch {
-			case st.busy == "upstream-new":
-				ui.Text(c, "创建中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-			case st.confirm == "upstream-new":
-				ui.Text(c, "确认新增/轮换上游密钥？明文仅服务端加密保存，创建后不可再查看（写审计）。").
+			case st.busy == "bootstrap":
+				ui.Text(c, "初始化中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			case st.confirm == "bootstrap":
+				ui.Text(c, "确认自动初始化？将创建/更新上游密钥、2 个默认模型与 2 条路由（写审计），成本价需随后人工填写。").
 					FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-				ui.Button(c, "取消").Key(s.key("pllm-u-confirm-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
-				ui.Button(c, "确认新增").Key(s.key("pllm-u-confirm-ok")).Shrink(0).OnClick(func() { a.cosPlatformLlmSaveUpstream(s) })
+				ui.Button(c, "取消").Key(s.key("pllm-b-confirm-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
+				ui.Button(c, "确认初始化").Key(s.key("pllm-b-confirm-ok")).Shrink(0).OnClick(func() { a.cosPlatformLlmSaveBootstrap(s) })
 			default:
-				ui.Button(c, "新增上游密钥").Key(s.key("pllm-u-save")).Shrink(0).OnClick(func() {
-					if _, err := cosPlatformLlmValidateUpstream(st, true); err != nil {
-						st.actErr, st.note, st.confirm = "新增上游密钥失败："+err.Error(), "", ""
+				ui.Button(c, "保存并自动初始化").Key(s.key("pllm-b-save")).Shrink(0).OnClick(func() {
+					if _, err := cosPlatformLlmValidateBootstrap(st); err != nil {
+						st.actErr, st.note, st.confirm = "自动初始化失败："+err.Error(), "", ""
 						return
 					}
-					st.confirm, st.actErr, st.note = "upstream-new", "", ""
+					st.confirm, st.actErr, st.note = "bootstrap", "", ""
 				})
 			}
 		})
+		if st.bootstrapSummary != "" {
+			ui.Text(c, "上次初始化："+st.bootstrapSummary).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
 	})
+
+	// 高级选项（默认收起）：base_url/区域 + 手动新增上游密钥。
+	advLbl := "高级选项（base_url / 区域 / 手动新增上游密钥）"
+	if st.upstreamAdvanced {
+		advLbl = "收起高级选项"
+	}
+	advBtn := ui.ButtonBase(c.Key(s.key("pllm-upstream-advanced"))).Shrink(0).Margin(0, 0, 0, 0).Label(advLbl)
+	advBtn.Children(func() {
+		ui.Text(c, advLbl).FontSize(textXs).TextColor(p.MutedForeground)
+	})
+	if advBtn.Clicked() {
+		st.upstreamAdvanced = !st.upstreamAdvanced
+	}
+	if st.upstreamAdvanced {
+		ui.Column(c.Key(s.key("pllm-upstream-advanced-form"))).FillWidth().Padding(9).Margin(4, 0, 8, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
+			ui.Text(c, "高级：base_url（自动初始化会带上）/ 区域 + 手动新增上游密钥（其他供应商或轮换）").
+				FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
+				ui.TextInput(c.Key(s.key("pllm-u-base")), &st.uBaseURL).Grow(1).MinWidth(0).Placeholder("base_url（可空，自动初始化会带上）")
+				ui.TextInput(c.Key(s.key("pllm-u-region")), &st.uRegion).Shrink(0).Width(90).Placeholder("区域（可空）")
+			})
+			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
+				ui.TextInput(c.Key(s.key("pllm-u-provider")), &st.uProvider).Shrink(0).Width(110).Placeholder("供应商（手动新增）")
+				ui.TextInput(c.Key(s.key("pllm-u-mkey")), &st.uManualKey).Password().Shrink(0).Width(180).Placeholder("api_key（手动新增，不显示）")
+			})
+			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
+				switch {
+				case st.busy == "upstream-new":
+					ui.Text(c, "创建中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+				case st.confirm == "upstream-new":
+					ui.Text(c, "确认手动新增上游密钥？明文仅服务端加密保存，创建后不可再查看（写审计）。").
+						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+					ui.Button(c, "取消").Key(s.key("pllm-u-confirm-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
+					ui.Button(c, "确认新增").Key(s.key("pllm-u-confirm-ok")).Shrink(0).OnClick(func() { a.cosPlatformLlmSaveUpstream(s) })
+				default:
+					ui.Button(c, "手动新增上游密钥").Key(s.key("pllm-u-save")).Shrink(0).OnClick(func() {
+						if _, err := cosPlatformLlmValidateUpstream(st, true); err != nil {
+							st.actErr, st.note, st.confirm = "新增上游密钥失败："+err.Error(), "", ""
+							return
+						}
+						st.confirm, st.actErr, st.note = "upstream-new", "", ""
+					})
+				}
+			})
+		})
+	}
 	if st.upstreamLoading && !st.upstreamLoaded {
 		cosLoadingLine(c, p)
 		return
