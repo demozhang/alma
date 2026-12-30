@@ -208,6 +208,10 @@ type cosapprovalcenterState struct {
 	err      string
 	data     *cosApprovalPolicyResp
 	edit     *cosApprovalCenterEdit
+	// P0-3：审批中心入口同时展示待确认卡（与我的工作同源、同一批 pending 卡）。
+	cards        []cosConfirmationCard
+	cardsErr     string
+	cardsFetched bool
 }
 
 var cosapprovalcenterSt *cosapprovalcenterState
@@ -225,7 +229,7 @@ func (a *App) cosapprovalcenterEnsure(s *cosPanel) {
 	if st.fetching || st.loading {
 		return
 	}
-	if st.data != nil && st.err == "" && st.tenant == cur {
+	if st.data != nil && st.err == "" && st.tenant == cur && st.cardsFetched {
 		return
 	}
 	a.cosapprovalcenterFetch(s)
@@ -248,6 +252,19 @@ func (a *App) cosapprovalcenterFetch(s *cosPanel) {
 			a.cosMutateState(s, func() { st.fetching, st.loading = false, false })
 			return
 		}
+		var cards []cosConfirmationCard
+		cardsErr := ""
+		if err == nil {
+			c, cerr := s.client.cosPendingCards()
+			if cerr != nil && a.cosAuthGone(s, cerr) {
+				a.cosMutateState(s, func() { st.fetching, st.loading = false, false })
+				return
+			}
+			cards = c
+			if cerr != nil {
+				cardsErr = cerr.Error()
+			}
+		}
 		a.cosMutateState(s, func() {
 			st.fetching, st.loading = false, false
 			if err != nil {
@@ -256,6 +273,7 @@ func (a *App) cosapprovalcenterFetch(s *cosPanel) {
 			}
 			changedTenant := st.tenant != cur
 			st.tenant, st.data, st.err = cur, data, ""
+			st.cards, st.cardsErr, st.cardsFetched = cards, cardsErr, true
 			if changedTenant || st.edit == nil {
 				st.edit = cosApprovalEditFromSettings(&data.Settings)
 			}
@@ -299,6 +317,8 @@ func (a *App) cosapprovalcenterContent(c *ui.Context, s *cosPanel, p *theme.Pale
 		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
+				// P0-3：待确认卡进审批中心（与「我的工作」同源；只落页面，渠道 D-02 未接）。
+				a.cosApprovalCenterCardsBlock(c, s, p, st)
 				// 默认审批人 + 更新时间。
 				ui.Column(c.Key("cos-approval-defaults")).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 					Radius(radiusSm).Border(1, p.Border).Children(func() {
@@ -421,4 +441,24 @@ func (a *App) cosApprovalAssignmentLines(c *ui.Context, p *theme.Palette, cfg *c
 	if strings.TrimSpace(actionKey) == "" {
 		return
 	}
+}
+
+// cosApprovalCenterCardsBlock 审批中心顶部「待你拍板 · 待确认卡」区块。
+// 与我的工作同一批 pending 卡、同一套批准/驳回（owner/ops；只读角色只提示等待）；不放假按钮。
+func (a *App) cosApprovalCenterCardsBlock(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosapprovalcenterState) {
+	if len(st.cards) > 0 {
+		ui.Column(c.Key("approval-center-cards")).FillWidth().Padding(10).Margin(0, 0, 8, 0).
+			Radius(radiusSm).Border(1, p.Border).Children(func() {
+			ui.Text(c, "来自规则命中 / Agent 草稿的 L2 动作卡：批准才走能力白名单写口（未接如实标 not_wired），驳回记学习事件；超时不自动批准；渠道 D-02 未接，只落页面。").
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 2, 4).Wrap()
+			a.cosRoleHomeCardSection(c, s, p, st.cards, st.cardsErr, "审批中心")
+		})
+		return
+	}
+	if strings.TrimSpace(st.cardsErr) != "" {
+		ui.Text(c, "待确认卡："+st.cardsErr).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 8, 0).Wrap()
+		return
+	}
+	ui.Text(c, "待你拍板 · 待确认卡：当前没有 ✓（规则命中 / Agent 草稿的 L2 动作卡会出现在这里）").
+		FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 8, 0).Wrap()
 }

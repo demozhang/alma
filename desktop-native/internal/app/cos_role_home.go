@@ -1221,7 +1221,7 @@ func (a *App) cosRoleHomeActionColumn(c *ui.Context, s *cosPanel, p *theme.Palet
 		cosErrLine(c, p, st.alertsErr)
 		ui.Button(c.Key(s.key("rh-alert-retry")), "重试").Shrink(0).OnClick(func() { a.cosRoleHomeRefresh(s) })
 	}
-	a.cosRoleHomeCardSection(c, s, p, cards, cardErr)
+	a.cosRoleHomeCardSection(c, s, p, cards, cardErr, "我的工作")
 	shown += len(cards)
 	a.cosRoleHomeDelegationSection(c, s, p, "委托 · 待你处理", delegs, now, delegErr)
 	shown += len(delegs)

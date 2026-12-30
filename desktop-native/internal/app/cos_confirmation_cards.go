@@ -81,6 +81,48 @@ func (c *cosClient) cosCardReject(id, note string) error {
 	return nil
 }
 
+// cosPendingCards 拉待确认卡列表（审批中心入口复用；读时后端会做超时提醒/升维兜底，不自动批准）。
+func (c *cosClient) cosPendingCards() ([]cosConfirmationCard, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	resp, err := c.do("GET", "/v1/tenants/"+tenant+"/confirmation-cards?status=pending&limit=50", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		if resp.StatusCode == 404 {
+			return nil, cosErrf(404, "当前租户没有待确认卡数据")
+		}
+		return nil, cosErrf(resp.StatusCode, "待确认卡拉取失败（HTTP %d）", resp.StatusCode)
+	}
+	var out struct {
+		Items []cosConfirmationCard `json:"items"`
+	}
+	if err := decodeJSONBody(resp.Body, &out); err != nil {
+		return nil, err
+	}
+	return out.Items, nil
+}
+
+// cosApprovalCenterCardsInvalidate 审批中心展示同一批待确认卡：处理后清掉旧列表并重拉。
+func (a *App) cosApprovalCenterCardsInvalidate(s *cosPanel) {
+	if s == nil || s.client == nil {
+		return
+	}
+	ac := cosapprovalcenterGetState()
+	ac.cards = nil
+	ac.cardsFetched = false
+	cur, _ := s.client.tenantInfo()
+	if cur != "" && ac.tenant == cur {
+		a.cosapprovalcenterFetch(s)
+	}
+}
+
 // cosCardDecide 点批准/驳回（owner/ops）；成功后重拉快照（后端已让缓存失效）。
 func (a *App) cosCardDecide(s *cosPanel, id string, approve bool, note string) {
 	st := cosWorkbenchGet()
@@ -112,6 +154,7 @@ func (a *App) cosCardDecide(s *cosPanel, id string, approve bool, note string) {
 			}
 			st.tenant, st.data = "", nil
 			a.cosWorkbenchEnsure(s)
+			a.cosApprovalCenterCardsInvalidate(s)
 		})
 	}()
 }
@@ -125,9 +168,10 @@ func cosCardChannelLabel(ch string) string {
 	}
 }
 
-// cosRoleHomeCardSection 「待你处理·拍板」栏的待确认卡小节（只读展示 + 批准/驳回；无假按钮）。
+// cosRoleHomeCardSection 待确认卡小节（只读展示 + 批准/驳回；无假按钮）。
+// where=入口名（「我的工作」/「审批中心」），用于驳回留痕文案；两处同源同一批 pending 卡。
 func (a *App) cosRoleHomeCardSection(c *ui.Context, s *cosPanel, p *theme.Palette,
-	cards []cosConfirmationCard, errText string) {
+	cards []cosConfirmationCard, errText string, where string) {
 	if len(cards) == 0 && errText == "" {
 		return
 	}
@@ -186,7 +230,7 @@ func (a *App) cosRoleHomeCardSection(c *ui.Context, s *cosPanel, p *theme.Palett
 					if mgBtn(c.Key(s.key("rh-card-reject-"+card.ID)), p, btnOpt{
 						V: btnGhost, Sm: true, Label: "驳回", Disabled: wb.cardBusy[card.ID],
 					}).Shrink(0).Clicked() {
-						a.cosCardDecide(s, card.ID, false, "在「我的工作」驳回")
+						a.cosCardDecide(s, card.ID, false, "在「"+where+"」驳回")
 					}
 				} else {
 					ui.Text(c, "只读账号：等待审批人确认").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
