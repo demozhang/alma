@@ -262,6 +262,20 @@ func cosIATabBar(c *ui.Context, s *cosPanel, p *theme.Palette, key, active strin
 // 取舍：原型二轮才把跟单并入「只看我关注的」；本轮先保留跟单 tab，避免功能丢失；
 // 旧流程看板/异常页/跟单原样复用（含各自刷新/权限/写口），仅在页头挂统一标题与 tabs；
 // 任务中心见 cos_tasks_center.go（同一 /workflows 数据 + 既有推进/催办写口）。
+//
+// 「全部任务」里的每个页签都可以有自己的详情页：列表态由本函数画「全部任务 + 分段 tabs」；
+// 详情态由页签注册的 provider 提供标题/meta/返回，本函数改画同一条 52px 标题带
+// （← 全部任务 + 标题 + meta），不再出现双标题带，也不再同时显示列表与详情。
+type cosIATaskDetail struct {
+	title string
+	meta  string
+	back  func()
+}
+
+// cosIATasksDetailProviders 页签详情态注册表：各页签在自己的文件 init 时注册。
+// 返回 ok=false 表示当前处于列表态（继续画「全部任务」标题带）。
+var cosIATasksDetailProviders = map[string]func() (cosIATaskDetail, bool){}
+
 func (a *App) cosIATasksContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosIAGetState()
 	cosIASyncTenant(st, s)
@@ -269,18 +283,32 @@ func (a *App) cosIATasksContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if st.tasksTab == "follow" && !canOperate {
 		st.tasksTab = "tasks"
 	}
+	detail, inDetail := cosIATaskDetail{}, false
+	if fn := cosIATasksDetailProviders[st.tasksTab]; fn != nil {
+		if d, ok := fn(); ok {
+			detail, inDetail = d, true
+		}
+	}
 	// Orca RailPage 对齐：标题带 + 分段 tabs + 内容；旧「全部任务」大标题/说明不再渲染。
 	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(p.Background).Children(func() {
-		cosOrcaHeader(c, s, p, "iat", "全部任务", "", "", nil, cosIATaskTabs(canOperate), st.tasksTab,
-			func(id string) {
-				switch id {
-				case "tasks":
-					cosTasksAdoptBoardRule()
-				case "board":
-					cosTasksPushRuleToBoard()
-				}
-				st.tasksTab = id
-			}, nil)
+		if inDetail {
+			title := strings.TrimSpace(detail.title)
+			if title == "" {
+				title = "详情"
+			}
+			cosOrcaHeader(c, s, p, "iat-"+st.tasksTab, title, detail.meta, "← 全部任务", detail.back, nil, "", nil, nil)
+		} else {
+			cosOrcaHeader(c, s, p, "iat", "全部任务", "", "", nil, cosIATaskTabs(canOperate), st.tasksTab,
+				func(id string) {
+					switch id {
+					case "tasks":
+						cosTasksAdoptBoardRule()
+					case "board":
+						cosTasksPushRuleToBoard()
+					}
+					st.tasksTab = id
+				}, nil)
+		}
 		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
 				switch st.tasksTab {
