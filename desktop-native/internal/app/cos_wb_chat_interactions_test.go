@@ -302,7 +302,7 @@ func TestCosWBChatDecisionCardApproveKeyboardAndResolved(t *testing.T) {
 		"↗",
 		"1 批准", "2 驳回",
 		"驳回备注",
-		"已核对 1 项数据",
+		"已查询 1 项数据",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("会话决策卡缺 %q\n%s", want, texts)
@@ -318,12 +318,12 @@ func TestCosWBChatDecisionCardApproveKeyboardAndResolved(t *testing.T) {
 		t.Errorf("工具参数默认折叠不应直接显示\n%s", texts)
 	}
 	// 展开工具轨迹：Orca 两层展开——第一层是紧凑人话单行（动作+字符数），原始工具名/JSON 不进主行。
-	if err := tt.Click("已核对 1 项数据"); err != nil {
+	if err := tt.Click("已查询 1 项数据"); err != nil {
 		t.Fatalf("点击工具折叠失败: %v", err)
 	}
 	tt.Frame()
 	expanded := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"128 字符", "已核对 1 项数据", "查岗位待办"} {
+	for _, want := range []string{"128 字符", "已查询 1 项数据", "查岗位待办"} {
 		if !strings.Contains(expanded, want) {
 			t.Errorf("展开工具轨迹缺 %q\n%s", want, expanded)
 		}

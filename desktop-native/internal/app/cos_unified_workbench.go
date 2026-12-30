@@ -43,6 +43,9 @@ type cosWorkChatMsg struct {
 	// 仅用于会话里「工作了 X 分 Y 秒」状态行；旧线程没有这两个字段时显示「已回答」。
 	StartedAt     int64
 	WorkedSeconds int
+	// 失败终态（Orca NativeChatWorkingStatus verdict=failure →「X 后失败」）。
+	// 只在流已报错且仍保留半截正文时置 true；空失败占位会被移除，不画假状态。
+	Failed bool
 	// 用户消息发送时刻（UTC 毫秒）；助手消息用 StartedAt 当时间。旧线程没有该字段时省略。
 	SentAt int64
 }
@@ -135,6 +138,9 @@ type cosWBState struct {
 	// 会话流是否跟随末尾：用户上滚后停止跟随，回到底部再恢复。
 	followEnd bool
 	summaryH  float32
+	// 每条助手消息在会话内容坐标里的顶部（上一帧量得）；用于 Orca
+	// NativeChatAgentControls「将此消息滚动到顶部」。只记运行时，不落盘。
+	msgY map[string]float32
 }
 
 var cosWBSt *cosWBState
@@ -160,6 +166,9 @@ func cosWBGet() *cosWBState {
 	}
 	if cosWBSt.answerOpen == nil {
 		cosWBSt.answerOpen = map[string]bool{}
+	}
+	if cosWBSt.msgY == nil {
+		cosWBSt.msgY = map[string]float32{}
 	}
 	return cosWBSt
 }
@@ -748,9 +757,11 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						Margin(2, 4, 0, 4).Wrap()
 				}
 				modelLabel := roleLabel + " Agent"
+				modelActual := false
 				for i := len(chatMsgs) - 1; i >= 0; i-- {
 					if chatMsgs[i].Role == "assistant" && strings.TrimSpace(chatMsgs[i].Model) != "" {
 						modelLabel = chatMsgs[i].Model
+						modelActual = true
 						break
 					}
 				}
@@ -791,11 +802,22 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							a.cosWBPickImages(s)
 						}
 						ui.Box(c).Grow(1)
-						ui.Text(c, modelLabel).FontSize(cosWBChatMetaSize(wb)).TextColor(p.MutedForeground).
+						mt := ui.Text(c, modelLabel).FontSize(cosWBChatMetaSize(wb)).TextColor(p.MutedForeground).
 							Shrink(0).MaxWidth(240).MaxLines(1).Ellipsis("…")
+						if modelActual {
+							// Orca composer.answeringModel：实际回答的模型。
+							mt.Tooltip("实际回答的模型：" + modelLabel)
+						} else {
+							mt.Tooltip("发送后显示本轮实际使用的模型")
+						}
 						sendDisabled := wb.busy || strings.TrimSpace(wb.input) == ""
+						sendLabel := "发送"
+						if wb.busy {
+							// 后端没有取消接口；对应 Orca 的停止位只如实显示「正在回答」，不放假停止键。
+							sendLabel = "正在回答"
+						}
 						sb := ui.ButtonBase(c.Key(s.key("wb-chat-send"))).Size(32, 32).Radius(16).
-							Justify(ui.Center).AlignItems(ui.Center).Label("发送").Tooltip("发送").Disabled(sendDisabled)
+							Justify(ui.Center).AlignItems(ui.Center).Label(sendLabel).Tooltip(sendLabel).Disabled(sendDisabled)
 						sb.M3DisabledUndimmed()
 						bg, fg := p.Primary, p.PrimaryForeground
 						switch {
@@ -818,6 +840,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						}
 					})
 				})
+				a.cosWBComposerContext(c, s, p, wb, roleLabel)
 			})
 		})
 	})
@@ -980,10 +1003,11 @@ func (a *App) cosWorkbenchNeedRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 }
 
 func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, wi *cosWorkInboxState, d *cosWorkInboxResp, m cosWorkChatMsg, chatRole string, idx int, activeCardKey string) {
+	msgKey := fmt.Sprintf("%s#%d", chatRole, idx)
 	if m.Role == "user" {
 		// Orca NativeChatUserBubble：右对齐、max-w-[80%]、rounded-xl、px-3.5 py-2.5、chat-user-surface；
 		// 气泡内容也走 Markdown（text-sm，正文行高），不是纯文本。
-		ui.Row(c).FillWidth().Justify(ui.End).Margin(0, 0, 16, 0).Children(func() {
+		ui.Column(c).FillWidth().AlignItems(ui.End).Margin(0, 0, 16, 0).Children(func() {
 			bubble := ui.Column(c).MaxWidthPercent(80).Shrink(0).Padding(10, 14).Radius(12).Background(p.ChatUserBg)
 			bubble.Children(func() {
 				a.applyMarkdownTheme(p)
@@ -995,6 +1019,19 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 				}
 				markdown.View(c, m.Text, &md)
 			})
+			// Orca NativeChatUserMessageRow：用户气泡下是复制/时刻（原版悬停出现；这里常驻，
+			// 不依赖 hover 才发现）。没有真实发送时刻的旧线程只留复制。
+			if strings.TrimSpace(m.Text) != "" || m.SentAt > 0 {
+				ui.Row(c).AlignItems(ui.Center).Gap(4).Margin(4, 0, 0, 0).Children(func() {
+					if strings.TrimSpace(m.Text) != "" {
+						a.cosWBCopyAction(c, p, s.key("wb-ucopy-"+msgKey),
+							s.prefix+"wbumsg-copy:"+msgKey, m.Text)
+					}
+					if m.SentAt > 0 {
+						cosWBChatTime(c, p, time.UnixMilli(m.SentAt), cosWBChatMetaSize(wb))
+					}
+				})
+			}
 		})
 		return
 	}
@@ -1005,18 +1042,27 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 	if strings.TrimSpace(avatar) == "" {
 		avatar = "🤖"
 	}
-	msgKey := fmt.Sprintf("%s#%d", chatRole, idx)
 	entries := cosWBToolEntries(m)
-	status := "已回答"
-	if m.WorkedSeconds > 0 {
-		status = "工作了 " + cosWBDurationText(m.WorkedSeconds)
-	} else if m.StartedAt > 0 {
-		status = "正在工作…"
-		if wb.busy && strings.TrimSpace(wb.status) != "" {
-			status = wb.status // Orca NativeChatWorkingStatus：pendingLabel 用真实活动（如「正在读取页面上下文…」）
+	now := c.Now()
+	status, liveClock := cosWBWorkStatus(wb, m, now)
+	if liveClock {
+		// Orca useNativeChatElapsedSeconds：每整秒换一次，不每帧重算。
+		c.After(cosWBNextSecondTick(m.StartedAt, now))
+	}
+	row := ui.Column(c.Key(s.key("wb-msg-"+msgKey))).FillWidth().Margin(0, 0, 16, 0)
+	// 上一帧这条消息的屏幕 Y + 当前滚动量 - 视口 Y = 这条消息在滚动内容里的顶部。
+	// 记下来供 footer 的「将此消息滚动到顶部」用；第一帧量不到就不猜。
+	if wb != nil && wb.scroll != nil {
+		if b := row.Bounds(); b.H > 0 {
+			if view := wb.scroll.Bounds(c); view.H > 0 {
+				if wb.msgY == nil {
+					wb.msgY = map[string]float32{}
+				}
+				wb.msgY[msgKey] = wb.scroll.Y + b.Y - view.Y
+			}
 		}
 	}
-	ui.Column(c).FillWidth().Margin(0, 0, 16, 0).Children(func() {
+	row.Children(func() {
 		drawHead := func() {
 			ui.Column(c).Width(24).Height(24).Radius(7).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, avatar).FontSize(13) })
@@ -1079,9 +1125,9 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 				}
 			})
 		}
-		// D1：工具轨迹折叠（真实 tool 数据才显示；Orca 的更新行在正文之后）。
+		// D1：Orca NativeChatToolRun（真实 tool 数据才显示）。
 		if len(entries) > 0 {
-			a.cosWBToolTraceBlock(c, s, p, wb, msgKey, entries)
+			a.cosWBToolTraceBlock(c, s, p, wb, msgKey, entries, !m.Failed)
 		}
 		viewLabel := cosWBViewLabel(m.View)
 		// 「视图 · 工作台」对用户是噪音（对话本来就在工作台）；其它结构化视图标签保留。
@@ -1121,15 +1167,19 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 				}
 			})
 		}
-		// Orca NativeChatAgentControls：回答完成后的轻量操作行（复制、时刻）。
-		// 流式 frontier 不显示；Reply/Fork 等没有协议的能力不放假按钮。
+		// Orca NativeChatAgentControls：回答完成后的轻量操作行（复制、置顶、时刻）。
+		// 流式 frontier 不显示；Reply/Fork/Rewind 等没有协议的能力不放假按钮。
 		if !(m.StartedAt > 0 && m.WorkedSeconds == 0) {
 			hasCopy := strings.TrimSpace(m.Text) != ""
 			if hasCopy || m.StartedAt > 0 {
 				// Orca NativeChatAgentControls：正文下 mt-3.5、图标间 gap-1（4px）。
 				ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(4).Margin(14, 0, 0, 0).Children(func() {
 					if hasCopy {
-						a.ux58Copy(c, p, "wbmsg:"+msgKey, m.Text)
+						a.cosWBCopyAction(c, p, s.key("wb-copy-"+msgKey),
+							s.prefix+"wbmsg-copy:"+msgKey, m.Text)
+					}
+					if wb != nil && wb.scroll != nil {
+						a.cosWBScrollTopAction(c, s, p, wb, msgKey)
 					}
 					if m.StartedAt > 0 {
 						cosWBChatTime(c, p, time.UnixMilli(m.StartedAt), cosWBChatMetaSize(wb))
@@ -1150,15 +1200,19 @@ func cosWBMsgRenderable(m cosWorkChatMsg) bool {
 	return m.StartedAt > 0 && m.WorkedSeconds == 0
 }
 
-// cosWBDurationText「工作了」的耗时文案（真实本地计时；不是模型编的）。
+// cosWBDurationText 对齐 Orca formatNativeChatDuration：0 秒也如实显示，
+// 满 1 小时用「X 小时 Y 分 Z 秒」，不把 61 分钟写成「61 分」。
 func cosWBDurationText(sec int) string {
-	if sec < 1 {
-		sec = 1
+	if sec < 0 {
+		sec = 0
 	}
 	if sec < 60 {
 		return fmt.Sprintf("%d 秒", sec)
 	}
-	return fmt.Sprintf("%d 分 %d 秒", sec/60, sec%60)
+	if sec < 3600 {
+		return fmt.Sprintf("%d 分 %d 秒", sec/60, sec%60)
+	}
+	return fmt.Sprintf("%d 小时 %d 分 %d 秒", sec/3600, (sec%3600)/60, sec%60)
 }
 
 // cosWBSend 走 /chat/stream（SSE，带当前岗位与页面上下文）；status/tool/delta 实时显示，done 落正文。
@@ -1243,7 +1297,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 				}
 			case "tool":
 				if strings.TrimSpace(ev.Tool) != "" {
-					wb.status = "已查：" + ev.Tool
+					wb.status = cosWBToolProgressStatus(ev.Tool)
 					msgs[idx].Tools = append(msgs[idx].Tools, cosAIToolTrace{Tool: ev.Tool, ResultChars: ev.Chars, Result: ev.Result})
 					msgs[idx].ToolCalls = append(msgs[idx].ToolCalls, cosWBToolCall{Tool: ev.Tool, Args: ev.Args, Chars: ev.Chars, Result: ev.Result})
 					wb.chat[roleKey] = msgs
@@ -1326,8 +1380,13 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 			}
 			if err != nil {
 				// 上游报错：没有正文就移除占位；已有半截正文则保留并显示失败（不假装完成）。
-				if last != nil && !cosWBMsgRenderable(*last) {
-					wb.chat[roleKey] = msgs[:len(msgs)-1]
+				if last != nil {
+					if !cosWBMsgRenderable(*last) {
+						wb.chat[roleKey] = msgs[:len(msgs)-1]
+					} else {
+						// Orca NativeChatWorkingStatus：失败结束显示「X 后失败」，不是「工作了 X」。
+						last.Failed = true
+					}
 				}
 				wb.chatErr = err.Error()
 				wb.scrollToEnd = wb.followEnd
@@ -1351,6 +1410,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 					last.Tools = resp.ToolTrace
 				}
 				if strings.TrimSpace(resp.ErrorMessage) != "" {
+					last.Failed = true
 					wb.chatErr = resp.ErrorMessage
 				}
 			}

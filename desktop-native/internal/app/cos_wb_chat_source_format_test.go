@@ -248,7 +248,7 @@ func TestCosWBToolDetailShowsResult(t *testing.T) {
 	if strings.Contains(strings.Join(tt.Texts(), "\n"), "SO-10001") {
 		t.Fatal("折叠态不应提前显示工具返回内容")
 	}
-	if err := tt.Click("已核对 1 项数据"); err != nil {
+	if err := tt.Click("已查询 1 项数据"); err != nil {
 		t.Fatalf("展开工具 run 失败: %v", err)
 	}
 	tt.Frame()

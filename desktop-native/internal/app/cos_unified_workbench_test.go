@@ -281,7 +281,7 @@ func TestCosUnifiedWorkbenchSendUsesChatWithRole(t *testing.T) {
 	}
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "R10 还有 117 件待确认。") || !strings.Contains(texts, "已核对") {
+	if !strings.Contains(texts, "R10 还有 117 件待确认。") || !strings.Contains(texts, "已查询") {
 		t.Errorf("会话渲染缺回答/工具来源\n%s", texts)
 	}
 	// 结构化待办渲染成意见卡：长模板压成「主行 SO-10001 + 副行动作 · 规则」，并带动作按钮。

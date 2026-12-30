@@ -82,7 +82,7 @@ func TestCosWBMessageActionsCopyAndTime(t *testing.T) {
 	}}
 	tt := cosWBRenderTester(t, &App{}, panel)
 	texts := strings.Join(tt.Texts(), "\n")
-	if _, ok := tt.Find("Copy"); !ok {
+	if _, ok := tt.Find("复制消息"); !ok {
 		t.Fatalf("助手消息缺复制按钮\n%s", texts)
 	}
 	wantTime := cosWBChatTimeLabel(at, time.Now())
@@ -95,7 +95,7 @@ func TestCosWBMessageActionsCopyAndTime(t *testing.T) {
 		StartedAt: at.UnixMilli(), WorkedSeconds: 0,
 	}}
 	tt2 := cosWBRenderTester(t, &App{}, panel)
-	if _, ok := tt2.Find("Copy"); ok {
+	if _, ok := tt2.Find("复制消息"); ok {
 		t.Fatal("流式 frontier 不应显示复制按钮")
 	}
 }

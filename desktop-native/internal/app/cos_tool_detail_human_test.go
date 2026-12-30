@@ -45,7 +45,7 @@ func TestCosWBToolDetailHumanizesOrderResult(t *testing.T) {
 		})
 	}, 900, 900)
 	tt.Frame()
-	if err := tt.Click("已核对 1 项数据"); err != nil {
+	if err := tt.Click("已查询 1 项数据"); err != nil {
 		t.Fatalf("展开工具 run 失败: %v", err)
 	}
 	tt.Frame()

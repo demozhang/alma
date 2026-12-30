@@ -649,27 +649,39 @@ func cosWBToolEntries(m cosWorkChatMsg) []cosWBToolEntry {
 	return out
 }
 
-func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, msgKey string, entries []cosWBToolEntry) {
+func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, msgKey string, entries []cosWBToolEntry, runSucceeded bool) {
 	open := wb != nil && wb.toolOpen[msgKey]
-	label := fmt.Sprintf("已核对 %d 项数据", len(entries))
+	// Orca NativeChatToolRun：标题按类别首次出现顺序生成句子（已查询/已搜索/…），
+	// 类别图标与展开后的工具行保持一致；最新一条作为旁边的 callLabel。
+	label := cosWBToolRunSentence(entries)
 	meta := cosWBChatMetaSize(wb)
 	bodySize := float32(cosWBChatFontSize(wb))
-	// Orca NativeChatBotUpdateFold 的更新行：图标栈 + 中等字重计数 + 最新一行摘要 + 展开箭头；
-	// 整个折叠头是一颗按钮（含 chevron 都可点）。展开后按 Orca NativeChatToolRunMembers：
+	// Orca NativeChatToolRun：类别图标 + 人话句子 + 最新一条 + 完成勾 + 展开箭头；
+	// 整个运行头是一颗按钮（含 chevron 都可点）。展开后按 Orca NativeChatToolRunMembers：
 	// 左侧竖线 + 紧凑单行工具行（人话动作 + 目标/字符数）；单行再展开才看原始工具名、
 	// 格式化参数与真实工具返回（Orca ToolLineDetail；读/搜/写/命令按类别换图标）。
-	last := strings.TrimSpace(entries[len(entries)-1].Tool)
+	last := entries[len(entries)-1]
+	lastWords := cosWBToolCallWords(last)
+	hover := "查看本轮明细"
+	if lastWords != "" {
+		hover = label + " · " + lastWords
+	}
 	row := ui.ButtonBase(c.Key(s.key("wb-tools-"+msgKey))).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(5).
-		Margin(3, 0, 0, 0).Padding(2, 0).Radius(6).Label(label).Tooltip("查看数据核对详情")
+		Margin(3, 0, 0, 0).Padding(2, 0).Radius(6).Label(label).Tooltip(hover)
 	if row.Hovered() {
 		row.Background(rowHover(p))
 	}
 	row.Children(func() {
 		ui.Icon(c, cosWBToolRunIcon(entries)).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
 		ui.Text(c, label).FontSize(meta).TextColor(p.MutedForeground).Shrink(0)
+		// Orca 只在运行已经成功结束时画勾；COS 的 tool 事件由后端在 chat() 完成后才发，
+		// 因此有事件且整轮未失败就是已完成的工具运行，不画假的「运行中」扫光。
+		if runSucceeded {
+			ui.Icon(c, luCheck).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
+		}
 		// 最新一条真实工具转成中文动作摘要（给运营看人话）；原始工具名只在展开后显示。
-		if !open && last != "" {
-			ui.Text(c, cosWBToolLabel(last)).FontSize(meta).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
+		if !open && lastWords != "" {
+			ui.Text(c, lastWords).FontSize(meta).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
 				MaxLines(1).Ellipsis("…")
 		} else {
 			ui.Box(c).Grow(1)
