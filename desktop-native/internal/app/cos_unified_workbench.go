@@ -83,6 +83,10 @@ type cosWBState struct {
 	scroll       *ui.ScrollState
 	scrollToEnd  bool
 	lastRoleSent string
+	// 线程持久化：当前 wb.chat 所属的租户/账号（空=尚未绑定身份）。
+	// 切租户/切账号时先按旧身份存盘再清空，避免把旧线程写给新身份。
+	threadTenant string
+	threadUser   string
 }
 
 var cosWBSt *cosWBState
@@ -143,6 +147,10 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 	}
 	wb := cosWBGet()
 	if wb.tenant != cur {
+		// 切租户前先把旧租户线程按旧身份存盘（此时 client 可能已是新租户，不能按新身份写旧消息）。
+		if wb.threadTenant != "" || wb.threadUser != "" {
+			cosWBThreadsSaveFor(wb, wb.threadTenant, wb.threadUser)
+		}
 		wb.tenant = cur
 		wb.roleTenant = ""
 		wb.rolePinned = false
@@ -150,6 +158,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.showMore = false
 		wb.showWaiting = false
 		wb.chat = map[string][]cosWorkChatMsg{}
+		wb.threadTenant, wb.threadUser = "", ""
 		wb.input = ""
 		wb.busy = false
 		wb.status = ""
@@ -158,6 +167,8 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.scroll = nil
 		wb.scrollToEnd = false
 	}
+	// 切租户/首次拿到租户+账号时加载对应线程（同租户账号变化时由 ensure 内部处理存旧/清空/加载）。
+	cosWBThreadsEnsure(s, wb)
 	return cur
 }
 
@@ -207,6 +218,8 @@ func cosWBInitRole(s *cosPanel, d *cosWorkInboxResp) {
 func cosWBSelectRole(s *cosPanel, key string) {
 	wi := cosWIGet()
 	wb := cosWBGet()
+	// 切岗位前保存当前会话（运行时按岗位分 key，各岗位线程互不覆盖）。
+	cosWBThreadsSavePanel(s, wb)
 	wi.role = key
 	wb.rolePinned = true
 	wb.selectedID = ""
@@ -738,6 +751,8 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 		return
 	}
 	wb := cosWBGet()
+	// 发消息前确保当前租户+账号线程已加载/绑定身份，避免把消息写进旧身份线程。
+	cosWBThreadsEnsure(s, wb)
 	if wb.busy {
 		return
 	}
@@ -777,6 +792,8 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 		cosWorkChatMsg{RoleKey: roleKey, Role: "assistant"},
 	)
 	wb.busy, wb.status, wb.scrollToEnd = true, "正在连接 Agent…", true
+	// 用户消息立即落盘（空助手占位在存储层剥离）；回答在完成/报错终态统一保存。
+	cosWBThreadsSavePanel(s, wb)
 	question := cosDataAskAugment(text)
 	// 岗位上下文：后端 _ui_context_note 只收白名单字段；role_label 已登记。
 	ctxMap := map[string]any{
@@ -852,6 +869,8 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 					}
 					wb.chat[roleKey] = msgs
 				}
+				// 流式 done：回答已完整写入，落盘一次（避免按 delta 每帧写盘）。
+				cosWBThreadsSavePanel(s, wb)
 			}
 		})
 	}
@@ -867,6 +886,8 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 			if wb.gen != gen {
 				return
 			}
+			// 流式完成/报错/空回答等所有终态：在回调退出时统一保存当前线程。
+			defer cosWBThreadsSavePanel(s, wb)
 			wb.busy, wb.status = false, ""
 			msgs := wb.chat[roleKey]
 			var last *cosWorkChatMsg
