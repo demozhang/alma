@@ -54,11 +54,12 @@ func TestCosWBItemAdviceCardActions(t *testing.T) {
 	cosTreatTestReset(t)
 	f := newCosWBChatFixture(t, cosWBAdviceTestData)
 	a, panel, wi, wb := cosWBAdviceSetup(t, f, "ops")
+	wb.rightCollapsed = true // 意见卡测试：右栏收起时中间才承担动作面（右栏展开时去重，另测）
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"SO-10001", "协议待办 · R10",
-		"SO-10002", "#8116", "R3 积压 · 客户乙",
+		"SO-10002", "R3 积压 · 客户乙",
 		"需要你处理", "标记本步完成", "催一下", "看订单", "在右栏查看 ↗",
 	} {
 		if !strings.Contains(texts, want) {
@@ -117,7 +118,8 @@ func TestCosWBItemAdviceCardActions(t *testing.T) {
 func TestCosWBItemAdviceCardFailureKeepsActionable(t *testing.T) {
 	f := newCosWBChatFixture(t, cosWBAdviceTestData)
 	f.setItemFail(false, true)
-	a, panel, wi, _ := cosWBAdviceSetup(t, f, "ops")
+	a, panel, wi, wb := cosWBAdviceSetup(t, f, "ops")
+	wb.rightCollapsed = true
 	tt := cosWBRenderTester(t, a, panel)
 	if err := tt.Click("催一下"); err != nil {
 		t.Fatalf("找不到催一下按钮: %v", err)
@@ -138,7 +140,8 @@ func TestCosWBItemAdviceCardFailureKeepsActionable(t *testing.T) {
 
 func TestCosWBItemAdviceCardReadOnly(t *testing.T) {
 	f := newCosWBChatFixture(t, cosWBAdviceTestData)
-	a, panel, _, _ := cosWBAdviceSetup(t, f, "viewer")
+	a, panel, _, wb := cosWBAdviceSetup(t, f, "viewer")
+	wb.rightCollapsed = true
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(texts, "只读账号：等待审批人/负责人处理") {
@@ -156,12 +159,50 @@ func TestCosWBItemAdviceCardReadOnly(t *testing.T) {
 
 func TestCosWBItemAdviceCardOrderLink(t *testing.T) {
 	f := newCosWBChatFixture(t, cosWBAdviceTestData)
-	a, panel, _, _ := cosWBAdviceSetup(t, f, "ops")
+	a, panel, _, wb := cosWBAdviceSetup(t, f, "ops")
+	wb.rightCollapsed = true
 	tt := cosWBRenderTester(t, a, panel)
 	if err := tt.Click("看订单"); err != nil {
 		t.Fatalf("找不到看订单按钮: %v", err)
 	}
 	if panel.section != cosSecOrders {
 		t.Fatalf("点击看订单后 section = %q, want %q", panel.section, cosSecOrders)
+	}
+}
+
+// 右栏「待办」可见时：中间不重复列同批意见卡/摘要事项，只给指向；右栏收起后恢复卡片。
+func TestCosWBRightRailDedupesChatCardsAndSummary(t *testing.T) {
+	f := newCosWBChatFixture(t, cosWBAdviceTestData)
+	a, panel, _, wb := cosWBAdviceSetup(t, f, "ops")
+	tt := cosWBRenderTester(t, a, panel)
+	texts := strings.Join(tt.Texts(), "\n")
+	// 摘要与消息都只指向右栏，不重复事项/卡片。
+	for _, want := range []string{
+		"待办清单已在右侧按状态分组列出（待办 3 件 · 等待中 1 件）；点右栏一条直接打开处理窗口。",
+		"已在右侧待办列出这 2 项；点右栏条目直接处理（中间不重复列卡片）。",
+		"#8116", // 右栏委托行仍用对象号 8116 区分同订单多条委托
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("右栏可见时应给去重指向 %q\n%s", want, texts)
+		}
+	}
+	for _, bad := range []string{"协议待办 · R10", "标记本步完成", "催一下", "在右栏查看 ↗"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("右栏已露出同批事项时中间不应重复 %q\n%s", bad, texts)
+		}
+	}
+	// 右栏收起：中间重新承担可执行意见卡 + 摘要建议条（信息不丢）。
+	wb.rightCollapsed = true
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"协议待办 · R10", "标记本步完成", "催一下", "在右栏查看 ↗"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("右栏收起后中间应恢复意见卡 %q\n%s", want, texts)
+		}
+	}
+	for _, bad := range []string{"已在右侧待办列出这 2 项", "待办清单已在右侧按状态分组列出"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("右栏收起后不应再显示指向右栏的去重文案 %q\n%s", bad, texts)
+		}
 	}
 }

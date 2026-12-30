@@ -341,6 +341,7 @@ func TestCosWorkbenchSummaryRowOpensTreatment(t *testing.T) {
 	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
 	panel := &cosPanel{client: c, prefix: "wbt-"}
 	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(3))
+	wb.rightCollapsed = true // 本用例点摘要建议条：右栏收起时摘要才列事项（右栏展开时只给数量）
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
 	// 值班摘要建议条点一下就直接开处理窗口，不再只是选中右栏。

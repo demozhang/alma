@@ -276,6 +276,7 @@ func TestCosWBChatDecisionCardApproveKeyboardAndResolved(t *testing.T) {
 	f.setStream(cosWBChatStreamBody())
 	panel := cosWBChatPanel(f)
 	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(3))
+	wb.rightCollapsed = true // 本用例验会话意见卡/确认卡；右栏展开时同批意见卡已去重（另测）
 	a := &App{}
 	a.cosWBSend(panel, "R10 还有多少没确认？")
 	cosWBChatWait(t, "SSE 完成", func() bool {

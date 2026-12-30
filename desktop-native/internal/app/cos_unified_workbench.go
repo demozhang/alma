@@ -846,7 +846,21 @@ func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		}
 		body := fmt.Sprintf("现在需要你选择 %d 件、进行中 %d 件，等待中 %d 件；今日已关闭 %d 件。", cards, active, waiting, done)
 		ui.Text(c, body).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
-		if len(roleTodos) > 0 || len(roleWaiting) > 0 {
+		rightTodo := cosWBRightShowsTodo(s, wb)
+		switch {
+		case rightTodo && len(roleTodos) > 0:
+			// 2026-12-31 创始人：「中间和右边会不会重复呢」——右栏「待办」展开且就在待办 tab 时，
+			// 右栏是待办主列表；摘要只报数量并指向右栏，不再把同批事项再列一遍。
+			line := fmt.Sprintf("待办清单已在右侧按状态分组列出（待办 %d 件", len(roleTodos))
+			if len(roleWaiting) > 0 {
+				line += fmt.Sprintf(" · 等待中 %d 件", len(roleWaiting))
+			}
+			line += "）；点右栏一条直接打开处理窗口。"
+			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6).Wrap()
+		case rightTodo && len(roleWaiting) > 0 && wb != nil && wb.showWaiting:
+			ui.Text(c, fmt.Sprintf("等待中的 %d 件已在右侧展开列出；点右栏一条直接打开处理窗口。", len(roleWaiting))).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6).Wrap()
+		case len(roleTodos) > 0 || len(roleWaiting) > 0:
 			items := roleTodos
 			if len(items) == 0 {
 				items = roleWaiting
@@ -870,7 +884,7 @@ func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				ui.Text(c, fmt.Sprintf("其余 %d 件在右侧按状态分组；点一条直接打开处理窗口。", rest)).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6)
 			}
-		} else {
+		default:
 			ui.Text(c, "这个岗位现在没有待处理事项 ✓").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6)
 		}
 		ui.Row(c).Gap(5).Margin(2, 0, 0, 0).Children(func() {
@@ -878,6 +892,50 @@ func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				Padding(2, 6).Radius(5).Background(p.Muted.Alpha(0.35))
 		})
 	})
+}
+
+// cosWBRightShowsTodo 右栏此刻是否真的在画「待办」列表：未收起 + 当前 tab 是待办
+// （待办按 section 派生：只有 cosSecInbox/无模块映射 + 非规则摘要时才是待办）。
+func cosWBRightShowsTodo(s *cosPanel, wb *cosWBState) bool {
+	if s == nil || cosTenantIsUnmanned(s) {
+		return false
+	}
+	if cosWBRightCollapsed(s, wb) {
+		return false
+	}
+	return cosWBRightActiveTab(s, wb) == cosWBRightTabTodo
+}
+
+// cosWBRightVisibleItemSet 右栏此刻真正画出来的事项 ID（待办：全部确认卡 + 前 5 条其它事项，
+// 「再显示」展开后全部；等待中仅在展开时画）。供中间去重：只藏右栏已经露出来的，不藏看不见的。
+func cosWBRightVisibleItemSet(s *cosPanel, wb *cosWBState, wi *cosWorkInboxState, d *cosWorkInboxResp) map[string]bool {
+	out := map[string]bool{}
+	if !cosWBRightShowsTodo(s, wb) || d == nil {
+		return out
+	}
+	role := cosWBRoleKey(wi)
+	todos := cosWBFilteredItems(d, role, "todo")
+	others := make([]cosWorkInboxItem, 0, len(todos))
+	for _, it := range todos {
+		if it.Kind == "card" {
+			out[it.ID] = true
+		} else {
+			others = append(others, it)
+		}
+	}
+	n := len(others)
+	if (wb == nil || !wb.showMore) && n > cosWBListLimit {
+		n = cosWBListLimit
+	}
+	for i := 0; i < n; i++ {
+		out[others[i].ID] = true
+	}
+	if wb != nil && wb.showWaiting {
+		for _, it := range cosWBFilteredItems(d, role, "waiting") {
+			out[it.ID] = true
+		}
+	}
+	return out
 }
 
 func wbAsOf(wi *cosWorkInboxState) string {
@@ -1042,12 +1100,24 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 					key := cosWBCardKey(card)
 					a.cosWBCardDecision(c, s, p, wb, wi, d, card, key != "" && key == activeCardKey)
 				}
+				// 与右栏去重：同一条事项右栏已露出（待办 tab 展开）时，中间不再重复画意见卡；
+				// 右栏收起/切到别的模块，或该条不在右栏当前可见范围内时，中间照常画。
+				rightVisible := cosWBRightVisibleItemSet(s, wb, wi, d)
+				suppressed := 0
 				for _, it := range m.Items {
 					item := it
 					if item.Type == "card" && len(m.Cards) > 0 {
 						continue
 					}
+					if rightVisible[item.ID] {
+						suppressed++
+						continue
+					}
 					a.cosWBItemRow(c, s, p, wb, d, item)
+				}
+				if suppressed > 0 {
+					ui.Text(c, fmt.Sprintf("已在右侧待办列出这 %d 项；点右栏条目直接处理（中间不重复列卡片）。", suppressed)).
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 2, 2).Wrap()
 				}
 			})
 		}

@@ -84,8 +84,8 @@ func TestCosUnifiedWorkbenchRenderAndFold(t *testing.T) {
 	for _, want := range []string{
 		"运营经理", "需要你选择 1 · 进行中 7 · 等待中 1 · 已关闭 2",
 		"现在需要你选择 1 件、进行中 7 件，等待中 1 件；今日已关闭 2 件。",
-		"10720 申请改期到 12-31", "第2件待确认：SO-10001", "第3件待确认：SO-10002",
-		"其余 5 件在右侧按状态分组；点一条直接打开处理窗口。",
+		"10720 申请改期到 12-31",
+		"待办清单已在右侧按状态分组列出（待办 8 件 · 等待中 1 件）；点右栏一条直接打开处理窗口。",
 		"再显示 2 项", "需要你选择", "进行中", "等待中", "已计划", "已关闭", "自动化",
 		"发送",
 	} {
@@ -255,6 +255,7 @@ func TestCosUnifiedWorkbenchSendUsesChatWithRole(t *testing.T) {
 	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
 	panel := &cosPanel{client: c, prefix: "wbt-"}
 	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(8))
+	wb.rightCollapsed = true // 本用例验会话消费 SSE 意见卡：右栏收起时中间才画卡片（展开时去重）
 	a := &App{}
 	a.cosWBSend(panel, "R10 还有多少没确认？")
 	deadline := time.Now().Add(3 * time.Second)
