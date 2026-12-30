@@ -85,8 +85,10 @@ type cosWBState struct {
 	lastRoleSent string
 	// 线程持久化：当前 wb.chat 所属的租户/账号（空=尚未绑定身份）。
 	// 切租户/切账号时先按旧身份存盘再清空，避免把旧线程写给新身份。
-	threadTenant string
-	threadUser   string
+	threadTenant   string
+	threadUser     string
+	rightTab       string // 右栏当前 tab：todo（默认）/ board / orders / rules
+	rightCollapsed bool   // 右栏收起态（中列保留，标题带给「展开右栏」）
 }
 
 var cosWBSt *cosWBState
@@ -166,6 +168,8 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.gen++
 		wb.scroll = nil
 		wb.scrollToEnd = false
+		wb.rightTab = ""
+		wb.rightCollapsed = false
 	}
 	// 切租户/首次拿到租户+账号时加载对应线程（同租户账号变化时由 ensure 内部处理存旧/清空/加载）。
 	cosWBThreadsEnsure(s, wb)
@@ -517,7 +521,9 @@ func (a *App) cosUnifiedWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Pa
 	cosWBInitRole(s, d)
 	ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		a.cosWorkbenchThread(c, s, p, wi, wb, d)
-		a.cosWorkbenchRight(c, s, p, wi, wb, d)
+		if !cosWBRightCollapsed(s, wb) {
+			a.cosWorkbenchRight(c, s, p, wi, wb, d)
+		}
 	})
 }
 
@@ -537,6 +543,11 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 			ui.Text(c, fmt.Sprintf("需要你 %d · 等待中 %d · 今日完成 %d", todo, waiting, done)).
 				FontSize(textXs).TextColor(p.MutedForeground).Padding(0, 0, 0, 0).Grow(1).MinWidth(0).
 				MaxLines(1).Ellipsis("…")
+			if cosWBRightCollapsed(s, wb) {
+				if mgBtn(c.Key(s.key("wb-right-expand")), p, btnOpt{V: btnGhost, Sm: true, Label: "展开右栏"}).Shrink(0).Clicked() {
+					wb.rightCollapsed = false
+				}
+			}
 		})
 		// 会话流：摘要 + 消息
 		if wb.scroll == nil {
@@ -937,6 +948,13 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 
 // cosWorkbenchRight 右侧：待办（5 条+折叠）+ 当前事项详情与真实动作。
 func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState, wb *cosWBState, d *cosWorkInboxResp) {
+	// 非无人车：右栏是 4 tab（待办/看板/订单/规则）；非待办 tab 由新文件渲染，待办沿用原实现。
+	if !cosTenantIsUnmanned(s) {
+		if tab := cosWBRightTabOf(wb); tab != cosWBRightTabTodo {
+			a.cosWBRightTabsPanel(c, s, p, wb, tab)
+			return
+		}
+	}
 	role := cosWBRoleKey(wi)
 	todo, waiting, done := cosWBTotals(s, d)
 	todos := cosWBFilteredItems(d, role, "todo")
@@ -954,9 +972,7 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 	}
 	ui.Column(c).Width(342).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
-		ui.Row(c).FillWidth().Padding(6, 6, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "待办").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
-		})
+		a.cosWBRightHeader(c, s, p, wb)
 		ui.Row(c).FillWidth().Padding(4, 6, 2, 6).AlignItems(ui.Baseline).Gap(6).Children(func() {
 			ui.Text(c, fmt.Sprintf("%d", todo)).FontSize(22).FontWeight(600).TextColor(p.Foreground)
 			ui.Text(c, "件需要你处理").FontSize(textXs).TextColor(p.MutedForeground)
