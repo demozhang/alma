@@ -563,7 +563,10 @@ func cosWorkRoleAlias(roleLabel string) string {
 		return "销售经理"
 	case strings.Contains(label, "数据"):
 		return "数据运维"
-	case strings.Contains(label, "运营"):
+	case strings.Contains(label, "运营经理"):
+		// 注意：prod 的财务/供应/仓管/数据等账号实测共用基础标签「运营」，它们不是运营经理；
+		// 不能把通用「运营」收窄成运营规则（会隐藏财务名下的 R2、供应名下的 R7 等本岗任务）。
+		// 通用「运营」走下面的兜底（返回原标签 → 显示全部规则），与上线前行为一致。
 		return "运营经理"
 	}
 	return label

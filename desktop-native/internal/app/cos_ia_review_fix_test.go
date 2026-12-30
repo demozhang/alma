@@ -48,7 +48,9 @@ func TestCosWorkRuleAliases(t *testing.T) {
 		{"财务", "R2", true}, {"财务", "R4", false},
 		{"仓管", "R3", true}, {"仓管", "R2", false}, {"仓管", "R7", false},
 		{"供应", "R7", true}, {"供应", "R2", false},
-		{"运营", "R4", true}, {"运营", "R2", false},
+		// prod 的财务/供应/仓管等账号共用基础标签「运营」：不能收窄成运营规则，否则隐藏其本岗任务。
+		{"运营", "R4", true}, {"运营", "R2", true}, {"运营", "R7", true},
+		{"运营经理", "R2", false}, {"运营经理", "R10", true},
 		{"销售", "R5", true}, {"销售", "R2", false},
 		{"数据运维", "R1", true}, {"数据运维", "R7", false},
 		{"财务经理", "R2", true}, {"运营经理", "R10", true},
