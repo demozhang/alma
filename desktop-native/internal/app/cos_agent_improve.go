@@ -994,32 +994,35 @@ func (a *App) cosAgentImproveScorecard(c *ui.Context, s *cosPanel, p *theme.Pale
 				ui.Text(c, "最近反馈 "+cosalertsTime(sc.LastFeedbackAt)).FontSize(textXs).
 					TextColor(p.MutedForeground).Shrink(0)
 			}
-			ui.Box(c).Grow(1)
-			if s != nil {
+		})
+		if sc.FeedbackTotal == 0 {
+			ui.Text(c, "暂无人工反馈：采纳率不显示；在研判详情点「采纳 AI 研判 / 驳回」后自动进入学习案例。").
+				FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(2, 0, 0, 0)
+		} else {
+			rate := "—"
+			if sc.AdoptionRate != nil {
+				rate = fmt.Sprintf("%.1f%%", *sc.AdoptionRate*100)
+			}
+			ui.Text(c, fmt.Sprintf("人工反馈 %d · 采纳 %d · 驳回 %d · 人工修改 %d · 人工采纳率 %s",
+				sc.FeedbackTotal, sc.Accepted, sc.Rejected, sc.Edited, rate)).
+				FontSize(textXs).TextColor(p.Foreground).Wrap().Margin(2, 0, 0, 0)
+			ui.Text(c, fmt.Sprintf("采纳后回读闭单 %d · 重开 %d · 进入学习案例 %d",
+				sc.AcceptedClosed, sc.Reopened, sc.LearnedCases)).
+				FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(1, 0, 0, 0)
+			ui.Text(c, "口径：每个工作项取最新一次人工反馈；采纳率=采纳÷全部反馈；无反馈不显示；采纳后回读闭单只表时间先后，不证明因果。").
+				FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(2, 0, 0, 0)
+		}
+		if s != nil {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
 				if mgBtn(c.Key(s.key("agent-scorecard-learning")), p, btnOpt{
 					V: btnGhost, Sm: true, Label: "学习案例与能力",
 				}).Shrink(0).Tooltip("打开「分析 → 学习闭环」，查看人工反馈案例、候选能力、回放与受控上线").Clicked() {
 					a.cosLearningOpenScope(s, "shengbao-waylink:agent_improvement")
 				}
-			}
-		})
-		if sc.FeedbackTotal == 0 {
-			ui.Text(c, "暂无人工反馈：采纳率不显示；在研判详情点「采纳 AI 研判 / 驳回」后自动进入学习案例。").
-				FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(2, 0, 0, 0)
-			return
+				ui.Text(c, "查看反馈案例、候选能力与受控上线").FontSize(textXs).
+					TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			})
 		}
-		rate := "—"
-		if sc.AdoptionRate != nil {
-			rate = fmt.Sprintf("%.1f%%", *sc.AdoptionRate*100)
-		}
-		ui.Text(c, fmt.Sprintf("人工反馈 %d · 采纳 %d · 驳回 %d · 人工修改 %d · 人工采纳率 %s",
-			sc.FeedbackTotal, sc.Accepted, sc.Rejected, sc.Edited, rate)).
-			FontSize(textXs).TextColor(p.Foreground).Wrap().Margin(2, 0, 0, 0)
-		ui.Text(c, fmt.Sprintf("采纳后回读闭单 %d · 重开 %d · 进入学习案例 %d",
-			sc.AcceptedClosed, sc.Reopened, sc.LearnedCases)).
-			FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(1, 0, 0, 0)
-		ui.Text(c, "口径：每个工作项取最新一次人工反馈；采纳率=采纳÷全部反馈；无反馈不显示；采纳后回读闭单只表时间先后，不证明因果。").
-			FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(2, 0, 0, 0)
 	})
 }
 
