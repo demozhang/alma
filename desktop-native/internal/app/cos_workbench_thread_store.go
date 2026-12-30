@@ -165,9 +165,22 @@ func cosWBThreadsAccount(userID, email string) string {
 	return "anon"
 }
 
-// cosWBThreadsEnsure 在首次知道/变化租户+账号时同步运行时线程：
+// cosWBThreadsThreadKeyForSession 存储层的线程 key：空 = 既有 home；非空 = 来源会话
+// （加 session: 前缀，避免和岗位主会话 "home" 冲突；ID 内的 | % 由 cosWBThreadKeyPart 转义）。
+func cosWBThreadsThreadKeyForSession(sessionID string) string {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return cosWBThreadsHomeThread
+	}
+	return "session:" + sessionID
+}
+
+// cosWBThreadsEnsure 在首次知道/变化租户+账号+会话时同步运行时线程：
 //   - 身份变化（切租户/切账号）：旧身份线程先按旧身份存盘，清空 wb.chat，再加载新身份线程；
-//   - 首次绑定且 wb.chat 已有内存消息（测试/历史行为）时不清空，只补空岗位线程。
+//   - 会话变化（主会话 ↔ 来源会话，或来源会话之间）：旧会话先按旧 threadSession 存盘，
+//     清空 wb.chat，再加载目标会话（会话之间消息、历史、引用互不串）；
+//   - 首次绑定且 wb.chat 已有内存消息（测试/历史行为）时不清空，只补空岗位线程；
+//     但直接进入非空来源会话时不沿用旧内存消息，避免把主会话内容混进来源会话。
 func cosWBThreadsEnsure(s *cosPanel, wb *cosWBState) {
 	if s == nil || s.client == nil || wb == nil {
 		return
@@ -179,28 +192,37 @@ func cosWBThreadsEnsure(s *cosPanel, wb *cosWBState) {
 	}
 	uid, email, _, _, _ := s.client.myIdentity()
 	user := cosWBThreadsAccount(uid, email)
-	if wb.threadTenant == tenant && wb.threadUser == user {
+	sess := strings.TrimSpace(wb.sessionID)
+	if wb.threadTenant == tenant && wb.threadUser == user && wb.threadSession == sess {
 		return
 	}
-	oldTenant, oldUser := wb.threadTenant, wb.threadUser
+	oldTenant, oldUser, oldSession := wb.threadTenant, wb.threadUser, wb.threadSession
 	if oldTenant != "" || oldUser != "" {
-		// 切租户/账号：旧消息只能写回旧身份，绝不写到新身份下。
-		cosWBThreadsSaveFor(wb, oldTenant, oldUser)
+		// 切租户/账号/会话：旧消息只能写回旧身份+旧会话，绝不写到新身份/新会话下。
+		cosWBThreadsSaveForSession(wb, oldTenant, oldUser, oldSession)
+		wb.chat = map[string][]cosWorkChatMsg{}
+	} else if sess != "" && oldSession != sess {
 		wb.chat = map[string][]cosWorkChatMsg{}
 	}
-	wb.threadTenant, wb.threadUser = tenant, user
-	cosWBThreadsLoadInto(wb, tenant, user)
+	wb.threadTenant, wb.threadUser, wb.threadSession = tenant, user, sess
+	cosWBThreadsLoadIntoSession(wb, tenant, user, sess)
 }
 
 // cosWBThreadsLoadInto 把某身份下的所有岗位首页线程加载进运行时 map（只填空岗位，不覆盖已有内存）。
 func cosWBThreadsLoadInto(wb *cosWBState, tenant, user string) {
+	cosWBThreadsLoadIntoSession(wb, tenant, user, "")
+}
+
+// cosWBThreadsLoadIntoSession 把某身份下指定会话（空=岗位主会话）的所有岗位线程加载进
+// 运行时 map（只填空岗位，不覆盖已有内存）。
+func cosWBThreadsLoadIntoSession(wb *cosWBState, tenant, user, sessionID string) {
 	if wb == nil {
 		return
 	}
 	if wb.chat == nil {
 		wb.chat = map[string][]cosWorkChatMsg{}
 	}
-	loaded := cosWBThreadsStoreLoadHome(tenant, user)
+	loaded := cosWBThreadsStoreLoadSession(tenant, user, sessionID)
 	for role, msgs := range loaded {
 		if len(wb.chat[role]) == 0 {
 			wb.chat[role] = msgs
@@ -220,6 +242,16 @@ func cosWBThreadsSavePanel(s *cosPanel, wb *cosWBState) {
 
 // cosWBThreadsSaveFor 按指定身份保存运行时所有岗位线程（旧身份存盘时用，避免误写新租户）。
 func cosWBThreadsSaveFor(wb *cosWBState, tenant, user string) {
+	sessionID := ""
+	if wb != nil {
+		sessionID = wb.sessionID
+	}
+	cosWBThreadsSaveForSession(wb, tenant, user, sessionID)
+}
+
+// cosWBThreadsSaveForSession 按指定身份+会话保存运行时所有岗位线程。切会话/切身份前
+// 必须显式传旧的 threadSession，避免把旧会话消息写进刚切到的新会话。
+func cosWBThreadsSaveForSession(wb *cosWBState, tenant, user, sessionID string) {
 	if wb == nil {
 		return
 	}
@@ -237,7 +269,7 @@ func cosWBThreadsSaveFor(wb *cosWBState, tenant, user string) {
 	if len(byRole) == 0 {
 		return
 	}
-	_ = cosWBThreadsStoreSaveMany(tenant, user, byRole)
+	_ = cosWBThreadsStoreSaveManySession(tenant, user, sessionID, byRole)
 }
 
 // ---- 消息转换：白名单字段 + 裁剪瞬时/大 payload ----
@@ -439,8 +471,8 @@ func cosWBThreadsStoreLoad(tenant, user, role, thread string) []cosWorkChatMsg {
 	return msgs
 }
 
-// cosWBThreadsStoreLoadHome 读取某租户+账号下所有岗位的首页线程（按岗位 key 返回）。
-func cosWBThreadsStoreLoadHome(tenant, user string) map[string][]cosWorkChatMsg {
+// cosWBThreadsStoreLoadThread 读取某租户+账号下某线程键的所有岗位消息（按岗位 key 返回）。
+func cosWBThreadsStoreLoadThread(tenant, user, thread string) map[string][]cosWorkChatMsg {
 	cosWBThreadsMu.Lock()
 	defer cosWBThreadsMu.Unlock()
 	f, err := cosWBThreadsReadLocked()
@@ -452,8 +484,8 @@ func cosWBThreadsStoreLoadHome(tenant, user string) map[string][]cosWorkChatMsg 
 	tenant, user = strings.TrimSpace(tenant), strings.TrimSpace(user)
 	out := map[string][]cosWorkChatMsg{}
 	for key, st := range f.Threads {
-		t, u, role, thread, ok := cosWBThreadKeySplit(key)
-		if !ok || role == "" || thread != cosWBThreadsHomeThread {
+		t, u, role, th, ok := cosWBThreadKeySplit(key)
+		if !ok || role == "" || th != thread {
 			continue
 		}
 		if strings.TrimSpace(t) != tenant || strings.TrimSpace(u) != user {
@@ -470,9 +502,25 @@ func cosWBThreadsStoreLoadHome(tenant, user string) map[string][]cosWorkChatMsg 
 	return out
 }
 
+// cosWBThreadsStoreLoadHome 读取某租户+账号下所有岗位的首页线程（按岗位 key 返回）。
+func cosWBThreadsStoreLoadHome(tenant, user string) map[string][]cosWorkChatMsg {
+	return cosWBThreadsStoreLoadThread(tenant, user, cosWBThreadsHomeThread)
+}
+
+// cosWBThreadsStoreLoadSession 读取指定来源会话（空=岗位主会话）的所有岗位线程。
+func cosWBThreadsStoreLoadSession(tenant, user, sessionID string) map[string][]cosWorkChatMsg {
+	return cosWBThreadsStoreLoadThread(tenant, user, cosWBThreadsThreadKeyForSession(sessionID))
+}
+
 // cosWBThreadsStoreSaveMany 合并保存某租户+账号下多个岗位线程（读-改-写，其他身份线程保留）。
 // 返回错误时调用方一般忽略（lastErr 已记录）；坏文件按空表重建。
 func cosWBThreadsStoreSaveMany(tenant, user string, byRole map[string][]cosWorkChatMsg) error {
+	return cosWBThreadsStoreSaveManySession(tenant, user, "", byRole)
+}
+
+// cosWBThreadsStoreSaveManySession 合并保存指定身份+来源会话的多个岗位线程；其它会话、
+// 其它身份的线程保留不动。空 sessionID = 既有岗位主会话（home）。
+func cosWBThreadsStoreSaveManySession(tenant, user, sessionID string, byRole map[string][]cosWorkChatMsg) error {
 	cosWBThreadsMu.Lock()
 	defer cosWBThreadsMu.Unlock()
 	p := cosWBThreadsFilePath()
@@ -505,8 +553,9 @@ func cosWBThreadsStoreSaveMany(tenant, user string, byRole map[string][]cosWorkC
 		f = cosWBThreadsEmptyFile()
 	}
 	now := cosWBThreadsNow().UTC().UnixMilli()
+	thread := cosWBThreadsThreadKeyForSession(sessionID)
 	for role, msgs := range storedByRole {
-		key := cosWBThreadKey(tenant, user, role, cosWBThreadsHomeThread)
+		key := cosWBThreadKey(tenant, user, role, thread)
 		f.Threads[key] = cosWBStoredThread{UpdatedAt: now, Messages: msgs}
 	}
 	if err := cosWBThreadsWriteBudgetLocked(f, p); err != nil {

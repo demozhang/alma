@@ -280,6 +280,7 @@ func cosWBChatQuoteFromMention(it cosMention) *cosWBChatQuote {
 		Kind: "notice", ID: strings.TrimSpace(it.ID),
 		Sender: strings.TrimSpace(it.Sender), Channel: strings.TrimSpace(it.Channel),
 		At: strings.TrimSpace(it.CreatedAt), Text: cosChatStreamClip(text, cosWBQuoteMaxRunes),
+		SessionID: strings.TrimSpace(it.SessionID),
 	}
 }
 
@@ -314,8 +315,12 @@ func cosWBQuestionWithQuote(text string, q *cosWBChatQuote) string {
 	return cosWBClipRunes(head.String()+body+tail, cosWBQuestionMaxRunes)
 }
 
-// cosWBNotifyOpenChat 从通知点「对话」：收起右栏回到主对话，并把通知挂到输入区
-// （等价 Orca 点 BotItemChatLink 打开对应会话，但不伪造不存在的原会话 ID）。
+// cosWBNotifyOpenChat 从通知点「对话」（对齐 Orca BotItemChatLink）：
+//   - 通知带来源 session_id 时，打开该来源会话（本地按 session 线程持久化/恢复）；
+//     同一 Slack 线程/同一个 COS 会话的通知共享同一会话，不再占用当前岗位主会话；
+//   - 没有 session_id 时回退既有行为：在岗位主会话引用这条真实通知；
+//   - 收起右栏回到主对话，并把通知挂到输入区；来源会话顶部有「返回主会话」。
+//   - 正在回答时不切会话：流式回调仍写当前 wb.chat，切走会把回答串进别的会话。
 func (a *App) cosWBNotifyOpenChat(s *cosPanel, it cosMention) {
 	if s == nil {
 		return
@@ -324,15 +329,43 @@ func (a *App) cosWBNotifyOpenChat(s *cosPanel, it cosMention) {
 	if q == nil {
 		return
 	}
+	wb := cosWBGet()
+	if wb == nil || wb.busy {
+		return
+	}
 	if wi := cosWIGet(); wi != nil {
 		q.RoleKey = roleKeyForChat(cosWBRoleKey(wi))
 	}
-	wb := cosWBGet()
+	wb.sessionID = strings.TrimSpace(it.SessionID)
+	wb.sessionTitle = ""
+	if wb.sessionID != "" {
+		parts := make([]string, 0, 2)
+		if v := strings.TrimSpace(it.Sender); v != "" {
+			parts = append(parts, v)
+		}
+		if v := strings.TrimSpace(it.Channel); v != "" {
+			parts = append(parts, v)
+		}
+		wb.sessionTitle = strings.Join(parts, " · ")
+	}
 	wb.notice = q
 	if s.section != cosSecInbox {
 		a.cosEnterSection(s, cosSecInbox)
 	}
 	wb.rightCollapsed = true
+	// 立刻存旧会话 / 载入目标来源会话，避免第一帧还把旧会话消息画在新会话标题下。
+	cosWBThreadsEnsure(s, wb)
+}
+
+// cosWBSessionGoHome 从来源会话返回当前岗位主会话（先存来源会话，再载入主会话）。
+// 正在回答时不允许切走，避免流式回答写错会话。
+func (a *App) cosWBSessionGoHome(s *cosPanel) {
+	wb := cosWBGet()
+	if wb == nil || wb.busy {
+		return
+	}
+	wb.sessionID, wb.sessionTitle, wb.notice = "", "", nil
+	cosWBThreadsEnsure(s, wb)
 }
 
 // cosWBComposerQuoteStrip 输入区上方的通知引用条（Orca NativeChatReplyStrip）：

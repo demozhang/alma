@@ -55,13 +55,14 @@ type cosWorkChatMsg struct {
 
 // cosWBChatQuote 通知→对话的上下文：来源/时间/节选，角色只在当前待发态有效（不落盘）。
 type cosWBChatQuote struct {
-	Kind    string `json:"kind,omitempty"`
-	ID      string `json:"id,omitempty"`
-	Sender  string `json:"sender,omitempty"`
-	Channel string `json:"channel,omitempty"`
-	At      string `json:"at,omitempty"`
-	Text    string `json:"text,omitempty"`
-	RoleKey string `json:"-"`
+	Kind      string `json:"kind,omitempty"`
+	ID        string `json:"id,omitempty"`
+	Sender    string `json:"sender,omitempty"`
+	Channel   string `json:"channel,omitempty"`
+	At        string `json:"at,omitempty"`
+	Text      string `json:"text,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+	RoleKey   string `json:"-"`
 }
 
 // cosWBToolCall 是 SSE tool 事件的最小落盘形态（args 来自协议，不补造）。
@@ -114,6 +115,10 @@ type cosWBState struct {
 	showClosed  bool
 	chat        map[string][]cosWorkChatMsg
 	input       string
+	// sessionID / sessionTitle：当前对话所在的来源会话（空 = 岗位主会话）。
+	// 通知「对话」按来源会话 session_id 切到对应本地线程；sessionTitle 只作顶部来源条展示。
+	sessionID    string
+	sessionTitle string
 	// focusComposer 「常见咨询」里含占位符的问法填入输入框后，下一帧把焦点交给输入框
 	// （一次性；渲染时消费后清掉，不写进持久化线程）。
 	focusComposer bool
@@ -133,6 +138,7 @@ type cosWBState struct {
 	// 切租户/切账号时先按旧身份存盘再清空，避免把旧线程写给新身份。
 	threadTenant     string
 	threadUser       string
+	threadSession    string // 已加载进 wb.chat 的会话（""=岗位主会话；非空=来源会话）
 	rightTab         string // 右栏单例 tab（仅 rules 摘要；其余模块 tab 由 section 派生，见 cosWBRightActiveTab）
 	rightCollapsed   bool   // 右栏收起态（中列保留，标题带给「展开右栏」）
 	rightMenuOpen    bool   // 右栏顶部 … 功能模块菜单是否展开
@@ -257,6 +263,8 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.showClosed = false
 		wb.chat = map[string][]cosWorkChatMsg{}
 		wb.threadTenant, wb.threadUser = "", ""
+		wb.threadSession = ""
+		wb.sessionID, wb.sessionTitle = "", ""
 		wb.input = ""
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
 		wb.attachErr = ""
@@ -329,8 +337,15 @@ func cosWBInitRole(s *cosPanel, d *cosWorkInboxResp) {
 func cosWBSelectRole(s *cosPanel, key string) {
 	wi := cosWIGet()
 	wb := cosWBGet()
+	// 正在回答时不切岗位/会话：流式回调仍写当前 wb.chat，切岗位会清空/换载线程，
+	// 导致本轮回答丢失或串到别的会话。回答结束再切即可。
+	if wb.busy {
+		return
+	}
 	// 切岗位前保存当前会话（运行时按岗位分 key，各岗位线程互不覆盖）。
 	cosWBThreadsSavePanel(s, wb)
+	// 切岗位回到该岗位主会话（来源会话仍留在存储里，从对应通知再打开）。
+	wb.sessionID, wb.sessionTitle = "", ""
 	wi.role = key
 	wb.rolePinned = true
 	wb.selectedID = ""
@@ -729,6 +744,22 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				}
 			}
 		})
+		// 来源会话条：通知「对话」进入来源会话后，固定显示来源并给「返回主会话」；
+		// 会话历史/引用与岗位主会话分开存储，切回主会话后互不丢失。
+		if strings.TrimSpace(wb.sessionID) != "" {
+			ui.Row(c).FillWidth().Shrink(0).Padding(0, 14, 6, 14).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Icon(c, luMessageSquare).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
+				title := "来源会话"
+				if st := strings.TrimSpace(wb.sessionTitle); st != "" {
+					title += " · " + st
+				}
+				ui.Text(c, title).FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
+					MaxLines(1).Ellipsis("…")
+				if mgBtn(c.Key(s.key("wb-session-home")), p, btnOpt{V: btnGhost, Sm: true, Label: "返回主会话"}).Shrink(0).Clicked() {
+					a.cosWBSessionGoHome(s)
+				}
+			})
+		}
 		// 会话流：摘要 + 消息
 		if wb.scroll == nil {
 			wb.scroll = &ui.ScrollState{}

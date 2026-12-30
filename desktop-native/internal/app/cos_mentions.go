@@ -34,6 +34,10 @@ type cosMention struct {
 	Text      string   `json:"text"`
 	CreatedAt string   `json:"created_at"`
 	Mentions  []string `json:"mentions"`
+	// SessionID 来源会话标识（后端 slack_mentions.py）：优先消息 links.session_id
+	// （真实 COS 会话），否则 Slack 来源线程 slack:<channel>:<线程根ID>。用于「对话」
+	// 打开对应的来源会话，不再一律占用当前岗位主会话。
+	SessionID string `json:"session_id"`
 	// Digest 可选顶层字段（2026-12-30 财务日报契约）：财务对账助手每日应收底稿。
 	// 缺省=普通提及（工作台照旧按消息长文折叠显示）；结构见 cos_finance_digest.go。
 	Digest *cosFinanceDigest `json:"digest"`
@@ -217,7 +221,11 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 			}
 			chatBtn := mgBtn(c.Key(s.key("mention-chat-"+it.ID)), p,
 				btnOpt{V: btnGhost, Sm: true, Icon: luMessageSquare, Label: "对话"}).Shrink(0)
-			if chatBtn.Tooltip("带着这条通知去和当前岗位 Agent 对话").Clicked() {
+			chatTip := "带着这条通知去和当前岗位 Agent 对话"
+			if strings.TrimSpace(it.SessionID) != "" {
+				chatTip = "打开这条通知的来源会话，并引用这条通知"
+			}
+			if chatBtn.Tooltip(chatTip).Clicked() {
 				a.cosWBNotifyOpenChat(s, it)
 			}
 			if cosMentionIsAgentDigest(it) {
