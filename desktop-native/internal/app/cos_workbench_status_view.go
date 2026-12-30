@@ -102,7 +102,7 @@ func (a *App) cosWBAutomationRows(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		switch {
 		case st.patrol != nil && st.patrol.Report != nil:
 			rep := st.patrol.Report
-			patrolSub = fmt.Sprintf("最近 %s · 全部订单 %d · 命中 %d · 异常 %d",
+			patrolSub = fmt.Sprintf("最近 %s · 全部订单 %d · 命中 %d · 异常项 %d",
 				cosalertsTime(rep.RanAt), rep.Orders.Total, rep.Rules.HitOrders, len(rep.Anomalies))
 		case st.patrolErr != "" && st.patrolDone:
 			patrolSub = "巡检报告暂不可用"

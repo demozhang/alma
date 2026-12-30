@@ -45,7 +45,7 @@ func TestCosOrderPatrolRowReportAndRun(t *testing.T) {
 	})
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"自动化", "订单巡检 Bot", "查看报告", "立即巡检", "全部订单 4", "命中 2", "异常 2"} {
+	for _, want := range []string{"自动化", "订单巡检 Bot", "查看报告", "立即巡检", "全部订单 4", "命中 2", "异常项 2"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("自动化区缺 %q\n%s", want, texts)
 		}
