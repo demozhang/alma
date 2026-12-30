@@ -5,6 +5,7 @@ package app
 // 只读账号只能看进度与查看结果；Agent 不改库存/来源单号的红线仍是文案的一部分。
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -125,5 +126,40 @@ func TestCosInventoryOpenAgentJumpsToInventoryQueue(t *testing.T) {
 	ag := cosAgentImproveGet()
 	if ag.kind != "inventory_reconcile" || ag.status != "open" {
 		t.Fatalf("应筛到库存核账待处理，got kind=%q status=%q", ag.kind, ag.status)
+	}
+}
+
+// 生产统一的右栏工作台库存视图（负库存核账 tab）也必须出现 Agent 处理区，
+// 否则只改独立页时运营在真实页面看不到入口（本轮生产复核发现并补上）。
+func TestCosWorkbenchInventoryReconcileShowsAgentStrip(t *testing.T) {
+	oldAg := cosAgentImproveSt
+	t.Cleanup(func() { cosAgentImproveSt = oldAg })
+	env := cosWBISetup(t, "ops")
+	var rec cosInvRecResp
+	if err := json.Unmarshal([]byte(cosWBIRecBody("", "", cosWBIRecRows())), &rec); err != nil {
+		t.Fatalf("解析核账夹具: %v", err)
+	}
+	cosInventorySt = &cosInventoryState{
+		tenant: cosWBITestTenant, view: "reconcile",
+		recData: &rec, recRows: rec.Rows, recQInput: "", recQ: "",
+	}
+	cosAgentImproveSt = cosInvAgentStripTestState()
+	cosAgentImproveSt.tenant = cosWBITestTenant
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(900).Height(1100).Background(themeLightForTest().Background).Children(func() {
+			env.app.cosWorkbenchInventoryView(c, env.s, themeLightForTest())
+		})
+	}, 920, 1120)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"Agent 自动处理", "库存核账 + 源单补录",
+		"工作项 325（待处理 244 · 已关闭 81）· 库存核账 244 · 源单补录 81",
+		"AI 已研判 240 / 244 · 待研判 4 · 候选来源单号 12 条待人工确认 · 高置信 18",
+		"让 Agent 处理", "补齐 AI 研判（待 4）", "查看库存核账研判",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("工作台负库存核账视图缺 Agent 处理区内容 %q\n--- texts ---\n%s", want, texts)
+		}
 	}
 }

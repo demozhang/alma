@@ -642,6 +642,9 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 				}
 			}
 		})
+		if view == "reconcile" {
+			a.cosInventoryAgentStrip(c, s, p)
+		}
 		cosOrcaNotice(c, p, cosWBILoadedText(view, data, recData, len(rows), len(recRows), recQ))
 		a.cosWBITablePane(c, s, p, view, data, recData, rows, recRows, loading, errText, moreLoading, moreErr, recQ)
 	})
