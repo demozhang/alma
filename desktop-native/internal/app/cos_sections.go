@@ -2492,7 +2492,7 @@ func (a *App) cosBriefRiskRow(c *ui.Context, s *cosPanel, p *theme.Palette, idx 
 						lines = append(lines, "证据："+ev)
 					}
 					lines = append(lines, "这条风险我现在能做什么？需要先看哪些数据？")
-					a.cosAskOpenFor(s, cosSecBrief, cosAskJoin(lines...))
+					a.cosAskOpenData(s, cosSecBrief, cosAskJoin(lines...))
 				}
 			})
 		}

@@ -85,9 +85,13 @@ type cosAskPage struct {
 type cosAskState struct {
 	open    bool
 	section string
-	thr     map[string]string
-	pages   map[string]*cosAskPage // 每分区已加载消息页（分页）
-	atts    map[string][]string    // 每分区待发送的文件路径（对等切片：首页附件条的轻量路径版）
+	// mode: ""/"alma" = Alma 机器人线程（教练模式等）；"data" = COS 台账数据助手
+	// （POST /v1/tenants/{tid}/chat，只读真值）。底部常驻输入默认走 data。
+	mode     string
+	thr      map[string]string
+	pages    map[string]*cosAskPage     // 每分区已加载消息页（分页）
+	dataMsgs map[string][]cosDataAskMsg // data 模式：每分区本地对话（/chat 无服务端线程）
+	atts     map[string][]string        // 每分区待发送的文件路径（对等切片：首页附件条的轻量路径版）
 	// rebuilt 每分区是否已自动重建过线程（404/409 自愈只试一次，防死循环）；
 	// 开关抽屉/切分区即重置。
 	rebuilt       map[string]bool
@@ -115,7 +119,10 @@ var cosAskSt *cosAskState
 func cosAskGet() *cosAskState {
 	if cosAskSt == nil {
 		cosAskSt = &cosAskState{thr: map[string]string{}, pages: map[string]*cosAskPage{}, atts: map[string][]string{}, rebuilt: map[string]bool{},
-			modelSel: map[string]string{}, modelOrig: map[string]string{}, modelSeq: map[string]int{}}
+			dataMsgs: map[string][]cosDataAskMsg{}, modelSel: map[string]string{}, modelOrig: map[string]string{}, modelSeq: map[string]int{}}
+	}
+	if cosAskSt.dataMsgs == nil {
+		cosAskSt.dataMsgs = map[string][]cosDataAskMsg{}
 	}
 	return cosAskSt
 }
@@ -126,7 +133,7 @@ func cosAskGet() *cosAskState {
 // 不发消息（点输入框/发送用户自己文本的场景）。
 func (a *App) cosAskOpenFor(s *cosPanel, section, firstMessage string) {
 	st := cosAskGet()
-	if st.open && st.section == section {
+	if st.open && st.section == section && st.mode != "data" {
 		if st.busy {
 			return // 线程创建中：不重复起
 		}
@@ -140,6 +147,7 @@ func (a *App) cosAskOpenFor(s *cosPanel, section, firstMessage string) {
 	st.gen++
 	gen := st.gen
 	st.open, st.section, st.err, st.pending, st.generating, st.model, st.modelMenuOpen = true, section, "", "", false, "", false
+	st.mode, st.busy = "alma", false
 	st.rebuilt = map[string]bool{} // 线程自愈重建配额：每次开抽屉/切分区重置
 	if st.thr[section] != "" {
 		st.input = ""
@@ -545,25 +553,33 @@ func (a *App) cosAskBarView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	// section 取页面当前分区 s.section，不是抽屉自己的 st.section——后者首开时
 	// 为空串，导致标题「COS 助手 ·」截断+线程串错（创始人 2026-12-27 真机报）。
 	if ta.Valid() && ta.Focused() && !st.open {
-		a.cosAskOpenFor(s, s.section, "")
+		if cosCoachTenantOK(s) {
+			a.cosAskOpenFor(s, s.section, "")
+		} else {
+			a.cosAskOpenData(s, s.section, "")
+		}
 	}
 }
 
-// cosAskBarSend 单行发送：有线程走正常提交；没线程/线程在建则展开当首条发。
+// cosAskBarSend 底部单行发送：普通 COS 助手走 COS 台账数据助手（/chat，只读真值）；
+// 教练模式仍走 Alma 教练机器人线程（保留教练课程上下文）。
 func (a *App) cosAskBarSend(s *cosPanel, text string) {
-	st := cosAskGet()
-	text = a.cosCoachDecorate(s, st.section, text)
-	if st.thr[st.section] != "" && !st.busy && a.cosAskSubmit(s, text) {
+	text = strings.TrimSpace(text)
+	if text == "" {
 		return
 	}
-	a.cosAskOpenFor(s, st.section, text)
+	if cosCoachTenantOK(s) {
+		a.cosAskOpenFor(s, s.section, a.cosCoachDecorate(s, s.section, text))
+		return
+	}
+	a.cosAskOpenData(s, s.section, text)
 }
 
 // cosAskCardBtn 逐卡「问助手」小按钮（预填该卡关键数字，只拼内存数据）；
 // 创始人删的是分区头部的全局按钮，逐卡小按钮明确保留。
 func (a *App) cosAskCardBtn(c *ui.Context, s *cosPanel, key, section, prompt string) ui.Element {
 	return ui.Button(c.Key(key), "问助手").Shrink(0).OnClick(func() {
-		a.cosAskOpenFor(s, section, prompt)
+		a.cosAskOpenData(s, section, prompt)
 	})
 }
 
@@ -689,6 +705,10 @@ func (a *App) cosAskLoadOlder(s *cosPanel, section string) {
 func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosAskGet()
 	if !st.open {
+		return
+	}
+	if st.mode == "data" {
+		a.cosAskDataDrawerView(c, s, p)
 		return
 	}
 	ui.Column(c.Key("cos-ask-drawer")).FillWidth().Shrink(0).HeightPercent(40).

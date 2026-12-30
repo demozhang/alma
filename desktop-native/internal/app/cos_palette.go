@@ -153,7 +153,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 			if ask.open {
 				a.cosAskClose()
 			} else {
-				a.cosAskOpenFor(s, s.section, "")
+				a.cosAskOpenData(s, s.section, "")
 			}
 		}},
 		{"logout", "退出登录", func() { a.cosLogout(s) }},

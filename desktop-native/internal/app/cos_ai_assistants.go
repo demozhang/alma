@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -187,6 +188,13 @@ func cosAIHistory(msgs []cosAIMsg) []map[string]string {
 }
 
 func (c *cosClient) aiChat(agentID, domain, question string, history []map[string]string) (*cosAIChatResp, error) {
+	return c.aiChatContext(agentID, domain, question, history, map[string]any{
+		"screen": "ai_assistant", "screen_name": "小诺 AI 助手", "agent_id": agentID,
+	})
+}
+
+// aiChatContext 同 aiChat，但允许调用方带上当前界面上下文（底部 COS 助手会传当前分区名）。
+func (c *cosClient) aiChatContext(agentID, domain, question string, history []map[string]string, context map[string]any) (*cosAIChatResp, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
@@ -196,18 +204,19 @@ func (c *cosClient) aiChat(agentID, domain, question string, history []map[strin
 	if domain == "" {
 		domain = "通用"
 	}
+	if context == nil {
+		context = map[string]any{"screen": "ai_assistant", "screen_name": "小诺 AI 助手", "agent_id": agentID}
+	}
 	body := map[string]any{
 		"question": question,
 		"agent_id": agentID,
 		"mode":     "ledger",
 		"domain":   domain,
 		"history":  history,
-		"context": map[string]any{
-			"screen": "ai_assistant", "screen_name": "小诺 AI 助手", "agent_id": agentID,
-		},
+		"context":  context,
 	}
 	raw, _ := json.Marshal(body)
-	resp, err := c.do(http.MethodPost, fmt.Sprintf("/v1/tenants/%s/chat", tenant), raw)
+	resp, err := c.doLong(http.MethodPost, fmt.Sprintf("/v1/tenants/%s/chat", tenant), raw, 120*time.Second)
 	if err != nil {
 		return nil, err
 	}

@@ -207,6 +207,33 @@ func (c *cosClient) do(method, path string, body []byte) (*http.Response, error)
 	return c.hc.Do(req)
 }
 
+// doLong 同 do，但使用更长的超时：COS 数据助手 /chat 要查台账、调工具，
+// 正常 10~20 秒，复杂问题可能更久；普通 COS API 的 20 秒超时不够用。
+func (c *cosClient) doLong(method, path string, body []byte, timeout time.Duration) (*http.Response, error) {
+	var rdr io.Reader
+	if body != nil {
+		rdr = bytes.NewReader(body)
+	}
+	req, err := http.NewRequest(method, c.base+path, rdr)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	ck := c.cookie
+	c.mu.Unlock()
+	if ck != "" {
+		req.Header.Set("Cookie", ck)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	hc := &http.Client{Timeout: timeout}
+	if c.hc != nil && c.hc.Transport != nil {
+		hc.Transport = c.hc.Transport
+	}
+	return hc.Do(req)
+}
+
 // cookiePairs 从多个 Set-Cookie 头里抠出 "name=value" 拼回一个串（COS 登录会发多个，一个都不能丢）。
 func cookiePairs(setCookie []string) string {
 	var parts []string
