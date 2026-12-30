@@ -383,7 +383,7 @@ func (a *App) cosFinanceDigestStrip(c *ui.Context, s *cosPanel, p *theme.Palette
 
 // cosFinanceDigestCard 紧凑「财务日报 · 应收底稿 · 日期」卡（自带卡片外框；工作台列表里
 // 复用 cosWbRowBase 外框时改调 cosFinanceDigestCardBody，避免双层边框）。
-func (a *App) cosFinanceDigestCard(c *ui.Context, s *cosPanel, p *theme.Palette, keyPrefix string, d *cosFinanceDigest) {
+func (a *App) cosFinanceDigestCard(c *ui.Context, s *cosPanel, p *theme.Palette, keyPrefix string, d *cosFinanceDigest, mention ...*cosMention) {
 	if c == nil || d == nil {
 		return
 	}
@@ -393,12 +393,12 @@ func (a *App) cosFinanceDigestCard(c *ui.Context, s *cosPanel, p *theme.Palette,
 	card := ui.Column(c.Key(keyPrefix)).FillWidth().Shrink(0).Padding(10, 12).Margin(0, 0, 8, 0).
 		Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).Background(p.Card)
 	card.Children(func() {
-		a.cosFinanceDigestCardBody(c, s, p, keyPrefix, d)
+		a.cosFinanceDigestCardBody(c, s, p, keyPrefix, d, mention...)
 	})
 }
 
 // cosFinanceDigestCardBody 短卡内容（标题/徽标、KPI chips、actions、fyi、两个按钮）。
-func (a *App) cosFinanceDigestCardBody(c *ui.Context, s *cosPanel, p *theme.Palette, keyPrefix string, d *cosFinanceDigest) {
+func (a *App) cosFinanceDigestCardBody(c *ui.Context, s *cosPanel, p *theme.Palette, keyPrefix string, d *cosFinanceDigest, mention ...*cosMention) {
 	if c == nil || d == nil {
 		return
 	}
@@ -505,11 +505,21 @@ func (a *App) cosFinanceDigestCardBody(c *ui.Context, s *cosPanel, p *theme.Pale
 			Margin(5, 0, 0, 0).MaxLines(1).Ellipsis("…")
 	}
 
-	// 底部：[查看完整底稿] → 右侧抽屉。
-	ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+	// 底部：[查看完整底稿] → 右侧抽屉；从通知列表来时再给「对话」，
+	// 与普通通知同一入口（Orca BotItemChatLink 的底部动作位）。
+	ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 		b := mgBtn(c.Key(keyPrefix+"-open-report"), p, btnOpt{V: btnOutline, Sm: true, Label: "查看完整底稿"}).Shrink(0)
 		if b.Clicked() {
 			cosFinanceDigestOpen(keyPrefix, d)
+		}
+		if len(mention) > 0 && mention[0] != nil {
+			it := *mention[0]
+			cb := mgBtn(c.Key(keyPrefix+"-chat"), p,
+				btnOpt{V: btnGhost, Sm: true, Icon: luMessageSquare, Label: "对话"}).Shrink(0)
+			if cb.Tooltip("带着这条日报去和当前岗位 Agent 对话").Clicked() {
+				cosFinanceDigestClose()
+				a.cosWBNotifyOpenChat(s, it)
+			}
 		}
 	})
 

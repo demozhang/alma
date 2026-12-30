@@ -77,6 +77,7 @@ type cosWBStoredMsg struct {
 	StartedAt     int64                   `json:"started_at,omitempty"`
 	WorkedSeconds int                     `json:"worked_seconds,omitempty"`
 	Failed        bool                    `json:"failed,omitempty"`
+	Quote         *cosWBChatQuote         `json:"quote,omitempty"`
 	SentAt        int64                   `json:"sent_at,omitempty"`
 }
 
@@ -285,6 +286,10 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 		Failed:        m.Failed,
 		SentAt:        m.SentAt,
 	}
+	if m.Quote != nil {
+		q := *m.Quote
+		out.Quote = &q // 深拷贝：线程数据不与运行时共用指针
+	}
 	// 深拷贝切片，避免持久化数据与运行时状态共享底层数组。
 	if len(m.Tools) > 0 {
 		out.Tools = append([]cosAIToolTrace(nil), m.Tools...)
@@ -341,6 +346,10 @@ func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
 			WorkedSeconds: m.WorkedSeconds,
 			Failed:        m.Failed,
 			SentAt:        m.SentAt,
+		}
+		if m.Quote != nil {
+			q := *m.Quote
+			cm.Quote = &q
 		}
 		if len(m.Tools) > 0 {
 			cm.Tools = append([]cosAIToolTrace(nil), m.Tools...)

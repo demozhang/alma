@@ -185,7 +185,7 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			for _, it := range items {
 				// 财务日报归档：有结构化 digest 时用紧凑日报卡（与工作台同源），不再铺整篇底稿。
 				if it.Digest != nil {
-					a.cosFinanceDigestCard(c, s, p, "mention-"+it.ID, it.Digest)
+					a.cosFinanceDigestCard(c, s, p, "mention-"+it.ID, it.Digest, &it)
 					continue
 				}
 				a.cosMentionCard(c, s, p, it)
@@ -205,6 +205,26 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 			ui.Text(c, orDash(it.Sender)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
 			ui.Text(c, orDash(it.Channel)+" · "+cosalertsTime(it.CreatedAt)).
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		})
+		// Orca 的 BotItemHeader/BotItemChatLink：动作放头图下，先给「对话」入口；
+		// 只有可执行的机器人值班通知才给「处理」，普通 @ 不伪装成待办。
+		// 先动作后正文，长催办不用滚到底才能点。
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			if cosMentionIsAgentDigest(it) {
+				if mgBtn(c.Key(s.key("mention-treat-"+it.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "处理"}).Shrink(0).Clicked() {
+					a.cosTreatOpenMention(s, it)
+				}
+			}
+			chatBtn := mgBtn(c.Key(s.key("mention-chat-"+it.ID)), p,
+				btnOpt{V: btnGhost, Sm: true, Icon: luMessageSquare, Label: "对话"}).Shrink(0)
+			if chatBtn.Tooltip("带着这条通知去和当前岗位 Agent 对话").Clicked() {
+				a.cosWBNotifyOpenChat(s, it)
+			}
+			if cosMentionIsAgentDigest(it) {
+				if mgBtn(c.Key(s.key("mention-go-tasks-"+it.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "去全部任务看单"}).Shrink(0).Clicked() {
+					a.cosEnterSection(s, cosSecBoard)
+				}
+			}
 		})
 		if full {
 			ui.Text(c, it.Text).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
@@ -227,20 +247,6 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 					ast.expanded[key] = true
 				}
 			}
-		}
-		if cosMentionIsAgentDigest(it) {
-			// 2026-12-30：机器人催办/日报展开后按单号处理；给两步直达入口
-			// （左边菜单已无「待办」，旧文案引导的入口失效）。
-			// 2026-12-30 晚：入口收口到统一处理窗口——消息里匹配真实岗位待办后直接在窗口里办，
-			// 不再先跳到工作台再找一遍；匹配不到会如实说明，不造动作。
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				if mgBtn(c.Key(s.key("mention-treat-"+it.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "处理"}).Shrink(0).Clicked() {
-					a.cosTreatOpenMention(s, it)
-				}
-				ui.Button(c.Key(s.key("mention-go-tasks-"+it.ID)), "去全部任务看单").Shrink(0).OnClick(func() {
-					a.cosEnterSection(s, cosSecBoard)
-				})
-			})
 		}
 		// 2026-12-30：每条单号可点 → 订单中心带 q=单号（服务端按 order_no/external_id 匹配）
 		// 定位并自动选中该单；不限于机器人摘要，任何含「单号 X」的通知都可查；只做页内跳转，不写数据。

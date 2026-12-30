@@ -46,8 +46,22 @@ type cosWorkChatMsg struct {
 	// 失败终态（Orca NativeChatWorkingStatus verdict=failure →「X 后失败」）。
 	// 只在流已报错且仍保留半截正文时置 true；空失败占位会被移除，不画假状态。
 	Failed bool
+	// 用户消息引用的通知上下文（从通知点「对话」时带上；Orca reply quote 的最小落地）。
+	// 只随用户消息保存，用于下一次提问/历史带上来源，不把整篇催办粘进气泡。
+	Quote *cosWBChatQuote
 	// 用户消息发送时刻（UTC 毫秒）；助手消息用 StartedAt 当时间。旧线程没有该字段时省略。
 	SentAt int64
+}
+
+// cosWBChatQuote 通知→对话的上下文：来源/时间/节选，角色只在当前待发态有效（不落盘）。
+type cosWBChatQuote struct {
+	Kind    string `json:"kind,omitempty"`
+	ID      string `json:"id,omitempty"`
+	Sender  string `json:"sender,omitempty"`
+	Channel string `json:"channel,omitempty"`
+	At      string `json:"at,omitempty"`
+	Text    string `json:"text,omitempty"`
+	RoleKey string `json:"-"`
 }
 
 // cosWBToolCall 是 SSE tool 事件的最小落盘形态（args 来自协议，不补造）。
@@ -141,6 +155,8 @@ type cosWBState struct {
 	// 每条助手消息在会话内容坐标里的顶部（上一帧量得）；用于 Orca
 	// NativeChatAgentControls「将此消息滚动到顶部」。只记运行时，不落盘。
 	msgY map[string]float32
+	// 从通知点「对话」后，待发送提问引用的通知；发送/取消后清空。
+	notice *cosWBChatQuote
 }
 
 var cosWBSt *cosWBState
@@ -242,6 +258,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.busy = false
 		wb.status = ""
 		wb.chatErr = ""
+		wb.notice = nil
 		wb.gen++
 		wb.scroll = nil
 		wb.scrollToEnd = false
@@ -738,7 +755,12 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		// 唯一输入区（Orca NativeChatComposer：外框 rounded-xl + p-1.5，编辑器在框内，
 		// 底部操作条左 +、右 模型 / 圆形发送；宽度与正文一致 max-w 46rem=736。
 		// 模型/上下文只显示真实来源，不放假按钮。）
-		chatMsgs := wb.chat[roleKeyForChat(role)]
+		chatRoleKey := roleKeyForChat(role)
+		chatMsgs := wb.chat[chatRoleKey]
+		// 切岗位后不把上一岗位通知的上下文带给新 Agent。
+		if wb.notice != nil && wb.notice.RoleKey != "" && wb.notice.RoleKey != chatRoleKey {
+			wb.notice = nil
+		}
 		// Orca composer gutter：pt-2 pb-4、左右 16px；卡片 p-1.5（6px）rounded-xl。
 		ui.Column(c).FillWidth().Shrink(0).Padding(8, 16, 16, 16).Children(func() {
 			ui.Column(c).FillWidth().MaxWidth(cosWBChatMaxWidth(wb)).AlignSelf(ui.Center).Children(func() {
@@ -771,6 +793,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				}
 				ui.Column(c).FillWidth().Padding(6).Radius(12).
 					Border(1, p.Border).Background(p.ComposerBg).Children(func() {
+					a.cosWBComposerQuoteStrip(c, s, p, wb)
 					a.cosWBComposerImages(c, s, p, wb)
 					ta := ui.TextAreaBase(c.Key(s.key("wb-chat-in")), &wb.input)
 					ta.FillWidth().MinWidth(0).Lines(1, 8).MinHeight(48).Padding(4, 6, 2, 6).
@@ -1010,6 +1033,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		ui.Column(c).FillWidth().AlignItems(ui.End).Margin(0, 0, 16, 0).Children(func() {
 			bubble := ui.Column(c).MaxWidthPercent(80).Shrink(0).Padding(10, 14).Radius(12).Background(p.ChatUserBg)
 			bubble.Children(func() {
+				a.cosWBUserQuoteChip(c, p, m.Quote, cosWBChatMetaSize(wb))
 				a.applyMarkdownTheme(p)
 				md := a.cosWBMarkdownOptionsFor(wb, false)
 				if md.Theme != nil {
@@ -1244,6 +1268,11 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	roleKey := roleKeyForChat(role)
 	roleLabel := cosWBRoleLabel(s, wi)
 	old := wb.chat[roleKey]
+	// 从通知点「对话」带来的上下文只发给对应岗位的这一问；切了岗位就丢弃，不串给新 Agent。
+	quote := wb.notice
+	if quote != nil && quote.RoleKey != "" && quote.RoleKey != roleKey {
+		quote = nil
+	}
 	// 待发图片快照（真实 data URL；后端 ChatIn.images 上限 3 张）。清空在发请求前，避免重复带图。
 	images := append([]string(nil), wb.images...)
 	if len(images) > cosWBMaxImages {
@@ -1259,21 +1288,27 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 		if m.Role == "assistant" {
 			r = "assistant"
 		}
-		history = append([]map[string]string{{"role": r, "content": m.Text}}, history...)
+		content := m.Text
+		if m.Role == "user" && m.Quote != nil {
+			// 让 Agent 记得此前带通知上下文的问题；展示/线程仍只显示用户原话 + 单行来源。
+			content = cosWBQuestionWithQuote(content, m.Quote)
+		}
+		history = append([]map[string]string{{"role": r, "content": content}}, history...)
 	}
 	wb.input, wb.chatErr, wb.attachErr = "", "", ""
 	wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+	wb.notice = nil
 	wb.gen++
 	gen := wb.gen
 	startedAt := time.Now()
 	wb.chat[roleKey] = append(old,
-		cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text, SentAt: startedAt.UnixMilli()},
+		cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text, Quote: quote, SentAt: startedAt.UnixMilli()},
 		cosWorkChatMsg{RoleKey: roleKey, Role: "assistant", StartedAt: startedAt.UnixMilli()},
 	)
 	wb.busy, wb.status, wb.scrollToEnd, wb.followEnd = true, "正在连接 Agent…", true, true
 	// 用户消息立即落盘（空助手占位在存储层剥离）；回答在完成/报错终态统一保存。
 	cosWBThreadsSavePanel(s, wb)
-	question := cosDataAskAugment(text)
+	question := cosWBQuestionWithQuote(cosDataAskAugment(text), quote)
 	// 岗位上下文：后端 _ui_context_note 只收白名单字段；role_label 已登记。
 	ctxMap := map[string]any{
 		"screen":      cosSecInbox,

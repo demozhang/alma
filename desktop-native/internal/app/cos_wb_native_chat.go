@@ -21,6 +21,8 @@ import (
 )
 
 const cosWBScrollMessageRoom = 13
+const cosWBQuoteMaxRunes = 1000
+const cosWBQuestionMaxRunes = 2000
 
 // cosWBWorkStatus 对应 Orca NativeChatWorkingStatus 的文案优先级：
 // pendingLabel（realtime 活动）> 实时耗时「已工作 X」>「工作了 X」> 失败「X 后失败」。
@@ -223,5 +225,145 @@ func (a *App) cosWBComposerContext(c *ui.Context, s *cosPanel, p *theme.Palette,
 			ui.Text(c, roleLabel).FontSize(meta).TextColor(p.MutedForeground).Shrink(0).
 				MaxWidth(200).MaxLines(1).Ellipsis("…").Tooltip("当前岗位：" + roleLabel)
 		}
+	})
+}
+
+// ---- 通知 → 对话（Orca BotItemChatLink + NativeChatReplyStrip 的最小落地）----
+
+func cosWBClipRunes(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	if max == 1 {
+		return "…"
+	}
+	return string(r[:max-1]) + "…"
+}
+
+func cosWBQuoteFirstLine(text string) string {
+	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+// cosWBChatQuoteFromMention 把一条真实通知压成可带进聊天的最小上下文。
+// 只存节选（1000 字），不把整篇催办复制进线程文件；完整原文仍在通知列表。
+func cosWBChatQuoteFromMention(it cosMention) *cosWBChatQuote {
+	text := strings.TrimSpace(it.Text)
+	if text == "" {
+		return nil
+	}
+	return &cosWBChatQuote{
+		Kind: "notice", ID: strings.TrimSpace(it.ID),
+		Sender: strings.TrimSpace(it.Sender), Channel: strings.TrimSpace(it.Channel),
+		At: strings.TrimSpace(it.CreatedAt), Text: cosChatStreamClip(text, cosWBQuoteMaxRunes),
+	}
+}
+
+// cosWBQuestionWithQuote 把「通知上下文」放在用户问题前，满足 ChatIn.question ≤2000 字。
+// 通知正文预算优先让位于用户的真实问题，截断时用省略号明示。
+func cosWBQuestionWithQuote(text string, q *cosWBChatQuote) string {
+	text = strings.TrimSpace(text)
+	if q == nil {
+		return text
+	}
+	text = cosWBClipRunes(text, 1500)
+	var head strings.Builder
+	head.WriteString("【通知上下文】")
+	if q.Sender != "" {
+		head.WriteString("发送人：" + q.Sender + "；")
+	}
+	if q.Channel != "" {
+		head.WriteString("频道：" + q.Channel + "；")
+	}
+	if q.At != "" {
+		head.WriteString("时间：" + q.At + "；")
+	}
+	head.WriteString("\n")
+	tail := "\n\n【我的问题】\n" + text
+	budget := cosWBQuestionMaxRunes - len([]rune(head.String())) - len([]rune(tail))
+	body := strings.TrimSpace(q.Text)
+	if budget <= 0 {
+		body = ""
+	} else {
+		body = cosWBClipRunes(body, budget)
+	}
+	return cosWBClipRunes(head.String()+body+tail, cosWBQuestionMaxRunes)
+}
+
+// cosWBNotifyOpenChat 从通知点「对话」：收起右栏回到主对话，并把通知挂到输入区
+// （等价 Orca 点 BotItemChatLink 打开对应会话，但不伪造不存在的原会话 ID）。
+func (a *App) cosWBNotifyOpenChat(s *cosPanel, it cosMention) {
+	if s == nil {
+		return
+	}
+	q := cosWBChatQuoteFromMention(it)
+	if q == nil {
+		return
+	}
+	if wi := cosWIGet(); wi != nil {
+		q.RoleKey = roleKeyForChat(cosWBRoleKey(wi))
+	}
+	wb := cosWBGet()
+	wb.notice = q
+	if s.section != cosSecInbox {
+		a.cosEnterSection(s, cosSecInbox)
+	}
+	wb.rightCollapsed = true
+}
+
+// cosWBComposerQuoteStrip 输入区上方的通知引用条（Orca NativeChatReplyStrip）：
+// 说清这条提问从哪条通知来，可一键取消；发送后它会变成用户气泡里的来源行。
+func (a *App) cosWBComposerQuoteStrip(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState) {
+	if c == nil || s == nil || wb == nil || wb.notice == nil {
+		return
+	}
+	q := wb.notice
+	label := "就通知提问"
+	if q.Sender != "" {
+		label += " · " + q.Sender
+	}
+	ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).
+		Padding(5, 7).Radius(8).Background(p.Muted.Alpha(0.7)).Children(func() {
+		ui.Icon(c, luMessageSquare).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
+		ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+		if first := cosWBQuoteFirstLine(q.Text); first != "" {
+			ui.Text(c, "· "+cosChatStreamClip(first, 48)).FontSize(textXs).TextColor(p.MutedForeground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…").Tooltip(q.Text)
+		} else {
+			ui.Box(c).Grow(1)
+		}
+		btn := ghostIcon{w: 22, radius: 6, icon: 12, fg: p.MutedForeground, hoverFg: p.Foreground,
+			hoverBg: p.Muted.Alpha(0.6), dur: 180 * time.Millisecond}
+		if btn.build(c.Key(s.key("wb-notice-clear")), p, luX, "取消引用通知").Clicked() {
+			wb.notice = nil
+		}
+	})
+}
+
+// cosWBUserQuoteChip 已发送用户气泡里的来源行（Orca NativeChatReplyQuoteChip）：
+// 只占一行，不把整篇通知重新铺进对话；完整节选放 tooltip。
+func (a *App) cosWBUserQuoteChip(c *ui.Context, p *theme.Palette, q *cosWBChatQuote, meta float32) {
+	if q == nil {
+		return
+	}
+	label := "通知"
+	if q.Sender != "" {
+		label += " · " + q.Sender
+	}
+	if first := cosWBQuoteFirstLine(q.Text); first != "" {
+		label += " · " + cosChatStreamClip(first, 48)
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(0, 0, 4, 0).Children(func() {
+		ui.Icon(c, luMessageSquare).Size(12, 12).TextColor(p.ChatUserFg.Alpha(0.7)).Shrink(0)
+		ui.Text(c, label).FontSize(meta).TextColor(p.ChatUserFg.Alpha(0.78)).
+			MaxLines(1).Ellipsis("…").Tooltip(q.Text)
 	})
 }
