@@ -1036,13 +1036,8 @@ func (a *App) cosAgentImproveRootCauses(c *ui.Context, p *theme.Palette, ai cosA
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
 		for _, cause := range top {
-			cause := cause
-			ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8).Margin(2, 0, 0, 0).Children(func() {
-				ui.Text(c, "· "+cause.Cause).FontSize(textXs).TextColor(p.Foreground).
-					Grow(1).MinWidth(0).MaxLines(2).Wrap()
-				ui.Text(c, fmt.Sprintf("%d 项", cause.Count)).FontSize(textXs).
-					TextColor(p.MutedForeground).Shrink(0)
-			})
+			ui.Text(c, fmt.Sprintf("· %s · %d 项", cause.Cause, cause.Count)).
+				FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
 		}
 	})
 }
