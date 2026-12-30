@@ -32,6 +32,13 @@ type cosTreatmentState struct {
 	delegation    *cosDelegationDetailResp
 	flow          *cosBoardInstance
 	card          *cosConfirmationCard
+	// 订单详情（只读；2026-12-31 创始人：右栏点条目弹出订单详情+处理，不用再去订单模块逐个看）。
+	orderRef     string
+	orderLoading bool
+	orderErr     string
+	orderRow     *cosOrderRow
+	orderLc      *cosOrderLifecycle
+	orderObj     map[string]any
 }
 
 var cosTreatSt *cosTreatmentState
@@ -50,6 +57,12 @@ func (st *cosTreatmentState) clearDetail() {
 	st.delegation = nil
 	st.flow = nil
 	st.card = nil
+	st.orderRef = ""
+	st.orderLoading = false
+	st.orderErr = ""
+	st.orderRow = nil
+	st.orderLc = nil
+	st.orderObj = nil
 }
 
 // cosTreatClose 关闭窗口（不丢收件箱状态；下次打开重新按事项取详情）。
@@ -185,12 +198,21 @@ func (a *App) cosTreatLoadDetail(s *cosPanel, it cosWorkInboxItem) {
 	st.detailLoading = true
 	st.detailErr = ""
 	st.delegation, st.flow, st.card = nil, nil, nil
+	st.orderRef = cosTreatOrderRefOf(it)
+	st.orderRow, st.orderLc, st.orderObj = nil, nil, nil
+	st.orderErr = ""
+	st.orderLoading = st.orderRef != ""
 	if s == nil || s.client == nil || s.client.hc == nil {
 		st.detailLoading = false
+		st.orderLoading = false
 		return
 	}
 	client := s.client
 	cur, _ := client.tenantInfo()
+	if st.orderRef != "" {
+		// 订单详情与流程/委托/卡详情并行取；失败只影响本小节，不连累处理动作。
+		go a.cosTreatLoadOrder(s, client, key, st.orderRef)
+	}
 	go func() {
 		var err error
 		var dg *cosDelegationDetailResp
@@ -592,6 +614,8 @@ func (a *App) cosTreatBody(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cos
 			ui.Text(c, w).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		}
 	})
+	// 订单详情：同一个弹窗里直接看这单（只读），下面接着「怎么处理」与真实动作。
+	a.cosTreatOrderSection(c, s, p, st, it)
 	// 怎么处理（先给方法，再给按钮）
 	ui.Column(c).FillWidth().Padding(8, 10).Margin(8, 0, 0, 0).Radius(8).
 		Border(1, cosWBOrangeInk(p).Alpha(0.35)).Background(cosWBOrangeBg(p).Alpha(0.35)).Children(func() {
