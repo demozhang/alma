@@ -1,0 +1,567 @@
+package app
+
+// 统一工作台会话内结构化行（2026-12-30 / gb-chat-ux）：
+//   - item/card 行升级为一等行：待处理=橙点+「需要你处理」+↗，已决=灰勾+「已回答/已处理」；
+//     是否已决只看真实依据（本会话动作成功，或最新收件箱里该 id 已不在 todo/waiting）。
+//   - 决策卡选项只来自协议 actions（approve→批准、reject→驳回，其它已知动作按既有语义映射，未知不造）；
+//     键盘 1..n 作用于当前目标卡（选中卡优先，否则最新一张待处理卡），未聚焦输入框时生效。
+//   - 驳回备注走既有 cosCardReject(id, note)；批准走既有 cosCardApprove(id)（该函数不收 note，所以不给批准配输入框）。
+//   - 协议没有推荐/多选字段：不显示 ★，不造复选框。成功/失败都走既有接口，不新增写口。
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// ---- 状态依据 ----
+
+// cosWBCardKey 会话内卡片对应的收件箱工作项 id（与右栏 wb.selectedID 同口径）。
+func cosWBCardKey(cd cosWorkStructuredCard) string {
+	if k := strings.TrimSpace(cd.WorkItemID); k != "" {
+		return k
+	}
+	if id := strings.TrimSpace(cd.ID); id != "" {
+		return "card:" + id
+	}
+	return ""
+}
+
+// cosWBCardRefID 确认卡自身 id（approve/reject 接口路径用）。
+func cosWBCardRefID(cd cosWorkStructuredCard) string {
+	if id := strings.TrimSpace(cd.ID); id != "" {
+		return id
+	}
+	return strings.TrimPrefix(cosWBCardKey(cd), "card:")
+}
+
+func cosWBFindInboxItem(d *cosWorkInboxResp, id string) (cosWorkInboxItem, bool) {
+	if d == nil || id == "" {
+		return cosWorkInboxItem{}, false
+	}
+	for _, it := range d.Items {
+		if it.ID == id {
+			return it, true
+		}
+	}
+	return cosWorkInboxItem{}, false
+}
+
+func cosWBGetCardDecision(wb *cosWBState, key string) string {
+	if wb == nil || key == "" {
+		return ""
+	}
+	return wb.cardDecisions[key]
+}
+
+func cosWBSetCardDecision(wb *cosWBState, key, act string) {
+	if wb == nil || key == "" {
+		return
+	}
+	if wb.cardDecisions == nil {
+		wb.cardDecisions = map[string]string{}
+	}
+	wb.cardDecisions[key] = act
+}
+
+func cosWBCardNote(wb *cosWBState, key string) *string {
+	empty := ""
+	if wb == nil || key == "" {
+		return &empty
+	}
+	if wb.cardNotes == nil {
+		wb.cardNotes = map[string]*string{}
+	}
+	if p, ok := wb.cardNotes[key]; ok && p != nil {
+		return p
+	}
+	v := ""
+	p := &v
+	wb.cardNotes[key] = p
+	return p
+}
+
+func cosWBSetToolOpen(wb *cosWBState, key string, open bool) {
+	if wb == nil || key == "" {
+		return
+	}
+	if wb.toolOpen == nil {
+		wb.toolOpen = map[string]bool{}
+	}
+	if open {
+		wb.toolOpen[key] = true
+	} else {
+		delete(wb.toolOpen, key)
+	}
+}
+
+type cosWBCardState struct {
+	Resolved bool
+	Pending  bool
+	Label    string
+	Decision string
+}
+
+// cosWBCardStatus 卡片真实状态：本会话成功记录 > 最新收件箱是否存在/状态 > 协议 state。
+// 收件箱已加载但该卡不在其中 → 已不在 todo（只能得出「已回答」，不能猜批准/驳回）。
+func cosWBCardStatus(wb *cosWBState, d *cosWorkInboxResp, cd cosWorkStructuredCard) cosWBCardState {
+	key := cosWBCardKey(cd)
+	switch cosWBGetCardDecision(wb, key) {
+	case "approve":
+		return cosWBCardState{Resolved: true, Label: "已批准", Decision: "approve"}
+	case "reject":
+		return cosWBCardState{Resolved: true, Label: "已驳回", Decision: "reject"}
+	}
+	if d != nil {
+		if it, ok := cosWBFindInboxItem(d, key); ok {
+			switch strings.TrimSpace(it.State) {
+			case "todo":
+				return cosWBCardState{Pending: true, Label: "需要你处理"}
+			case "waiting":
+				return cosWBCardState{Label: "等待中"}
+			default:
+				return cosWBCardState{Resolved: true, Label: "已回答"}
+			}
+		}
+		return cosWBCardState{Resolved: true, Label: "已回答"}
+	}
+	switch strings.TrimSpace(cd.State) {
+	case "approved":
+		return cosWBCardState{Resolved: true, Label: "已批准", Decision: "approve"}
+	case "rejected":
+		return cosWBCardState{Resolved: true, Label: "已驳回", Decision: "reject"}
+	case "done", "resolved", "answered":
+		return cosWBCardState{Resolved: true, Label: "已回答"}
+	case "waiting":
+		return cosWBCardState{Label: "等待中"}
+	default:
+		return cosWBCardState{Pending: true, Label: "需要你处理"}
+	}
+}
+
+func cosWBItemStatus(d *cosWorkInboxResp, it cosWorkStructuredItem) cosWBCardState {
+	if d != nil {
+		if cur, ok := cosWBFindInboxItem(d, it.ID); ok {
+			switch strings.TrimSpace(cur.State) {
+			case "todo":
+				return cosWBCardState{Pending: true, Label: "需要你处理"}
+			case "waiting":
+				return cosWBCardState{Label: "等待中"}
+			default:
+				return cosWBCardState{Resolved: true, Label: "已处理"}
+			}
+		}
+		return cosWBCardState{Resolved: true, Label: "已处理"}
+	}
+	switch strings.TrimSpace(it.State) {
+	case "waiting":
+		return cosWBCardState{Label: "等待中"}
+	case "todo", "":
+		return cosWBCardState{Pending: true, Label: "需要你处理"}
+	default:
+		return cosWBCardState{Resolved: true, Label: "已处理"}
+	}
+}
+
+// ---- 选项映射 ----
+
+// cosWBCardOptions 只保留协议里真实出现且语义已知的动作，固定 approve→reject→其它已知 的顺序。
+func cosWBCardOptions(cd cosWorkStructuredCard) []string {
+	present := map[string]bool{}
+	for _, a := range cd.Actions {
+		if a = strings.TrimSpace(a); a != "" {
+			present[a] = true
+		}
+	}
+	out := make([]string, 0, len(present))
+	for _, act := range []string{"approve", "reject", "advance", "nudge"} {
+		if present[act] {
+			out = append(out, act)
+		}
+	}
+	return out
+}
+
+func cosWBCardHasAction(cd cosWorkStructuredCard, want string) bool {
+	for _, a := range cd.Actions {
+		if strings.TrimSpace(a) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// cosWBThreadActiveCard 当前按键目标：选中的待处理卡优先，否则取会话里最新一张待处理卡。
+func cosWBThreadActiveCard(wb *cosWBState, d *cosWorkInboxResp, msgs []cosWorkChatMsg) string {
+	latest := ""
+	for i := range msgs {
+		m := msgs[i]
+		if m.Role != "assistant" || strings.TrimSpace(m.Text) == "" {
+			continue
+		}
+		for _, cd := range m.Cards {
+			key := cosWBCardKey(cd)
+			if key == "" {
+				continue
+			}
+			st := cosWBCardStatus(wb, d, cd)
+			if st.Resolved || !st.Pending {
+				continue
+			}
+			if wb != nil && wb.selectedID == key {
+				return key
+			}
+			latest = key
+		}
+	}
+	return latest
+}
+
+// ---- 渲染：决策卡 ----
+
+func (a *App) cosWBCardDecision(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, wi *cosWorkInboxState, d *cosWorkInboxResp, card cosWorkStructuredCard, active bool) {
+	key := cosWBCardKey(card)
+	st := cosWBCardStatus(wb, d, card)
+	opts := cosWBCardOptions(card)
+	busy := wi != nil && wi.busy[key]
+	actErr := ""
+	if wi != nil {
+		actErr = wi.actErr[key]
+	}
+	canOperate := s != nil && s.client != nil && s.client.cosCanOperate()
+	selected := wb != nil && key != "" && wb.selectedID == key
+	ui.Column(c).FillWidth().Shrink(0).Margin(0, 0, 6, 0).Children(func() {
+		// 行头：可点，点后把对应工作项设为右栏当前事项（wb.selectedID）。
+		b := ui.ButtonBase(c.Key(s.key("wb-chatcard-"+key))).FillWidth().Shrink(0).Padding(5, 8).Radius(8).
+			AlignItems(ui.Center).Gap(7)
+		if st.Resolved {
+			b.Border(1, p.Border).Background(p.Muted.Alpha(0.35))
+		} else if st.Pending {
+			b.Border(1, cosWBOrangeInk(p).Alpha(0.35)).Background(cosWBOrangeBg(p).Alpha(0.55))
+		} else {
+			b.Border(1, p.Border).Background(p.Card)
+		}
+		if selected {
+			b.Border(1, p.Border).Background(p.SidebarAccent)
+		}
+		b.Children(func() {
+			if st.Resolved {
+				ui.Text(c, "✓").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+				ui.Text(c, st.Label).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).Shrink(0)
+			} else {
+				dot := cosWBOrangeInk(p)
+				stateColor := cosWBOrangeInk(p)
+				if !st.Pending {
+					dot = p.MutedForeground.Alpha(0.6)
+					stateColor = p.MutedForeground
+				}
+				ui.Box(c).Width(6).Height(6).Radius(3).Background(dot).Shrink(0)
+				ui.Text(c, "待拍板 · "+st.Label).FontSize(textXs).FontWeight(600).
+					TextColor(stateColor).Shrink(0)
+			}
+			if strings.TrimSpace(card.RuleID) != "" {
+				ui.Text(c, card.RuleID).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).
+					Padding(1, 4).Radius(4).Border(1, p.Border).Background(p.Card)
+			}
+			titleColor := p.Foreground
+			if st.Resolved {
+				titleColor = p.MutedForeground
+			}
+			ui.Text(c, card.Title).FontSize(textXs).TextColor(titleColor).Grow(1).MinWidth(0).
+				MaxLines(1).Ellipsis("…")
+			if st.Pending {
+				ui.Text(c, "↗").FontSize(textXs).TextColor(cosWBOrangeInk(p)).Shrink(0)
+			}
+		})
+		if b.Clicked() && key != "" {
+			wb.selectedID = key
+		}
+		if meta := cosWBCardMeta(card); meta != "" {
+			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Padding(0, 8, 0, 8).Margin(1, 0, 1, 0)
+		}
+		if len(opts) > 0 {
+			ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(5).Wrap().Padding(0, 8, 0, 8).Margin(2, 0, 0, 0).Children(func() {
+				for i, act := range opts {
+					act := act
+					label := cosWIActionLabel(act)
+					if label == "" {
+						continue
+					}
+					// 只有当前按键目标卡、待处理、可操作且未在忙时显示并接受 1..n 键位。
+					keyed := st.Pending && active && canOperate && !busy && i < 9
+					btnLabel := label
+					if keyed {
+						btnLabel = fmt.Sprintf("%d %s", i+1, label)
+					}
+					disabled := st.Resolved || busy || !canOperate
+					mb := mgBtn(c.Key(s.key("wb-chatcard-"+key+"-"+act)), p, btnOpt{V: btnOutline, Sm: true, Label: btnLabel, Disabled: disabled})
+					if mb.Clicked() && !disabled {
+						wb.selectedID = key
+						a.cosWBCardDecide(s, card, act)
+					}
+				}
+				if busy {
+					ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+				}
+				if !canOperate && st.Pending {
+					ui.Text(c, "只读账号：等待审批人/负责人处理").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+				}
+			})
+		}
+		if st.Pending && canOperate && cosWBCardHasAction(card, "reject") {
+			// 真实可用的自由输入：只随驳回提交（现有 cosCardReject 支持 note；批准函数不收 note，不配输入框）。
+			ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(6).Padding(0, 8, 0, 8).Margin(0, 0, 2, 0).Children(func() {
+				ui.Text(c, "驳回备注").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+				ti := ui.TextInput(c.Key(s.key("wb-chatcard-note-"+key)), cosWBCardNote(wb, key))
+				ti.Grow(1).MinWidth(0).Placeholder("可选，随驳回提交")
+			})
+		}
+		if e := actErr; e != "" && !st.Resolved {
+			ui.Text(c, "失败："+e).FontSize(textXs).TextColor(p.Destructive).Padding(0, 8, 0, 8).Wrap()
+		}
+	})
+	// 快捷键 1..9：只在当前目标卡上注册，输入框聚焦时不抢数字键。
+	if st.Pending && active && canOperate && !busy && c != nil && !c.TextFocused() {
+		for i, act := range opts {
+			if i >= 9 {
+				break
+			}
+			if c.Shortcut(0, ui.Key1+ui.Key(i)) {
+				if wb != nil {
+					wb.selectedID = key
+				}
+				a.cosWBCardDecide(s, card, act)
+				break
+			}
+		}
+	}
+}
+
+func cosWBCardMeta(card cosWorkStructuredCard) string {
+	parts := make([]string, 0, 4)
+	if s := strings.TrimSpace(card.Object.OrderNo); s != "" {
+		parts = append(parts, s)
+	}
+	if s := strings.TrimSpace(card.Object.Customer); s != "" {
+		parts = append(parts, "客户 "+s)
+	}
+	if w := cosWIWaitedText(card.WaitedMinutes); w != "" {
+		parts = append(parts, w)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// ---- 渲染：item 一等行 ----
+
+func (a *App) cosWBItemRow(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, d *cosWorkInboxResp, item cosWorkStructuredItem) {
+	st := cosWBItemStatus(d, item)
+	selected := wb != nil && wb.selectedID == item.ID
+	b := ui.ButtonBase(c.Key(s.key("wb-chatitem-"+item.ID))).FillWidth().Shrink(0).Height(30).Radius(6).
+		Padding(2, 6).AlignItems(ui.Center).Gap(7).Margin(0, 0, 2, 2)
+	if selected {
+		b.Background(p.Muted.Alpha(0.55))
+	} else if b.Hovered() {
+		b.Background(rowHover(p))
+	}
+	b.Children(func() {
+		if st.Resolved {
+			ui.Text(c, "✓").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, st.Label).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).Shrink(0)
+		} else {
+			dot := cosWBOrangeInk(p)
+			stateColor := cosWBOrangeInk(p)
+			if !st.Pending {
+				dot = p.MutedForeground.Alpha(0.6)
+				stateColor = p.MutedForeground
+			}
+			ui.Box(c).Width(6).Height(6).Radius(3).Background(dot).Shrink(0)
+			ui.Text(c, st.Label).FontSize(textXs).FontWeight(600).
+				TextColor(stateColor).Shrink(0)
+		}
+		if strings.TrimSpace(item.RuleID) != "" {
+			ui.Text(c, item.RuleID).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		}
+		titleColor := p.Foreground
+		if st.Resolved {
+			titleColor = p.MutedForeground
+		}
+		ui.Text(c, item.Title).FontSize(textXs).TextColor(titleColor).Grow(1).MinWidth(0).
+			MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
+		if st.Pending {
+			if w := cosWIWaitedText(item.WaitedMinutes); w != "" {
+				ui.Text(c, w).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			}
+			ui.Text(c, "↗").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		}
+	})
+	if b.Clicked() {
+		wb.selectedID = item.ID
+	}
+}
+
+// ---- 动作（只调既有接口） ----
+
+// cosWBCardDecide 会话内确认卡动作：approve/reject 走既有 cosCardApprove/cosCardReject；
+// 其它已知动作（advance/nudge）若能在当前收件箱找到对应事项则走既有 cosWIDo。
+// 成功后记录本会话结果并重拉 work-inbox；失败写 wi.actErr，卡片保持可操作。
+func (a *App) cosWBCardDecide(s *cosPanel, card cosWorkStructuredCard, act string) {
+	if s == nil || s.client == nil || s.client.hc == nil || !s.client.cosCanOperate() {
+		return
+	}
+	wb := cosWBGet()
+	wi := cosWIGet()
+	key := cosWBCardKey(card)
+	refID := cosWBCardRefID(card)
+	if key == "" || wi.busy[key] {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if cur == "" {
+		return
+	}
+	if act != "approve" && act != "reject" {
+		if it, ok := cosWBFindInboxItem(wi.data, key); ok && it.Kind != "card" {
+			a.cosWIDo(s, it, act)
+		}
+		return
+	}
+	if refID == "" {
+		return
+	}
+	label := cosWIActionLabel(act)
+	if label == "" {
+		return
+	}
+	if wi.busy == nil {
+		wi.busy = map[string]bool{}
+	}
+	if wi.actErr == nil {
+		wi.actErr = map[string]string{}
+	}
+	wb.selectedID = key
+	client := s.client
+	note := ""
+	if act == "reject" {
+		note = strings.TrimSpace(*cosWBCardNote(wb, key))
+		if note == "" {
+			note = "在工作台会话驳回"
+		}
+	}
+	wi.busy[key] = true
+	delete(wi.actErr, key)
+	go func() {
+		var err error
+		if act == "approve" {
+			err = client.cosCardApprove(refID)
+		} else {
+			err = client.cosCardReject(refID, note)
+		}
+		a.cosMutateState(s, func() {
+			delete(wi.busy, key)
+			if cur2, _ := client.tenantInfo(); cur2 != cur {
+				return
+			}
+			if err != nil {
+				wi.actErr[key] = err.Error()
+				return
+			}
+			cosWBSetCardDecision(wb, key, act)
+			if act == "reject" {
+				*cosWBCardNote(wb, key) = ""
+			}
+			a.cosWIFetch(s)
+		})
+	}()
+}
+
+// ---- D1：工具轨迹折叠 ----
+
+type cosWBToolEntry struct {
+	Tool  string
+	Args  map[string]any
+	Chars int
+}
+
+func cosWBToolEntries(m cosWorkChatMsg) []cosWBToolEntry {
+	n := len(m.ToolCalls)
+	if len(m.Tools) > n {
+		n = len(m.Tools)
+	}
+	out := make([]cosWBToolEntry, 0, n)
+	for i := 0; i < n; i++ {
+		e := cosWBToolEntry{}
+		if i < len(m.ToolCalls) {
+			e.Tool = strings.TrimSpace(m.ToolCalls[i].Tool)
+			e.Args = m.ToolCalls[i].Args
+			e.Chars = m.ToolCalls[i].Chars
+		}
+		if e.Tool == "" && i < len(m.Tools) {
+			// done 的 tool_trace 没有 args：只补工具名与字符数，不补造参数。
+			e.Tool = strings.TrimSpace(m.Tools[i].Tool)
+			e.Chars = m.Tools[i].ResultChars
+		}
+		if e.Tool == "" {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, msgKey string, entries []cosWBToolEntry) {
+	open := wb != nil && wb.toolOpen[msgKey]
+	state := "展开"
+	if open {
+		state = "收起"
+	}
+	label := fmt.Sprintf("已查台账 · %d 个工具 · %s", len(entries), state)
+	if mgBtn(c.Key(s.key("wb-tools-"+msgKey)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() {
+		cosWBSetToolOpen(wb, msgKey, !open)
+	}
+	if !open {
+		return
+	}
+	ui.Column(c).FillWidth().Shrink(0).Margin(3, 0, 3, 0).Padding(6, 8).Radius(6).
+		Background(p.Muted.Alpha(0.35)).Children(func() {
+		for _, e := range entries {
+			head := e.Tool
+			if e.Chars > 0 {
+				head += fmt.Sprintf(" · %d 字符", e.Chars)
+			}
+			ui.Text(c, head).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+			if len(e.Args) > 0 {
+				pretty := cosWBJSONPretty(e.Args, 500)
+				for _, line := range strings.Split(pretty, "\n") {
+					ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+				}
+			} else {
+				ui.Text(c, "（无参数）").FontSize(textXs).TextColor(p.MutedForeground)
+			}
+		}
+	})
+}
+
+func cosWBJSONPretty(v any, maxRunes int) string {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return cosChatStreamClip(fmt.Sprintf("%v", v), maxRunes)
+	}
+	return cosChatStreamClip(string(b), maxRunes)
+}
+
+// ---- D2：view 事件上下文标签 ----
+
+func cosWBViewLabel(view map[string]any) string {
+	if len(view) == 0 {
+		return ""
+	}
+	label := strings.TrimSpace(cosChatStreamAnyString(view["label"]))
+	if label == "" {
+		label = strings.TrimSpace(cosChatStreamAnyString(view["key"]))
+	}
+	return label
+}
