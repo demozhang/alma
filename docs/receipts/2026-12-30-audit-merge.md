@@ -22,23 +22,36 @@
 | cos_settings.go 面包屑 | app-mgmt：控制台显示「← 系统管理」留在控制台；mapping：控制台整条不渲染 | 合并口径：控制台模式渲染「← 系统管理 / <页面名>」，不提供「← 设置」跳出路径。双方测试原样通过（mapping 断言控制台无「← 设置」、app-mgmt 断言有「← 系统管理」），无测试放宽 |
 | cos_palette.go | data-sync 改「数据源与同步」文案，release 改「COS 助手」文案 | 两处不重叠，均保留 |
 
+## 基线补充（13:05）
+
+集成后 release 又新增 6 commit（客户360 v1、库存中心、负库存核账、Agent改进页、搜索回车等），
+已并入（merge 1499e4216，无冲突），全套验证重跑仍全绿，web 补丁按新树重建。
+
 ## 验证（本地，2026-12-30）
 
 - gofmt -l 改动 .go 文件：空
-- go build ./...：OK（37.9s）
-- GOOS=js GOARCH=wasm go build -mod=readonly ./internal/app：OK（23s）
-- go test ./internal/app -run 'Cos|Sidebar|BdFetchFailure|BdPickBoard' -count=1：ok 119.887s（首次跑出面包屑合并口径失败后修复，复跑全绿）
+- go build ./...：OK
+- GOOS=js GOARCH=wasm go build -mod=readonly ./internal/app：OK
+- go test ./internal/app -run 'Cos|Sidebar|BdFetchFailure|BdPickBoard' -count=1：ok 119.887s（面包屑修复后）/ 并入 6 commit 后复跑 ok 128.566s
+- Desktop-native fences 等价（CI macOS 队列拿不到 runner，本地同命令）：ledger ok 0.167s；
+  app -run 'TestMp|TestSentMessageFloatsInOnce|TestArrivedMessageFloatsInOnce|TestEntryMotionIsEarnedNotDrawn|TestSendKey' ok 2.660s
 
 ## 产物
 
 - PR：#5（base main）
-- web 补丁：/tmp/alma-cloud-deploy/web-patch-c0be8799ed1d.tar.gz（wasm alma.c0be8799ed1d.wasm）
-  sha256 ff534511e6331e92679a81e4a45e58fabd5939fe600680c142fe481e2e88bbe2
+- web 补丁：/tmp/alma-cloud-deploy/web-patch-51ab620d7a40.tar.gz（wasm alma.51ab620d7a40.wasm）
+  sha256 86a1330248e8e45ff52d4645814012da60f855c23f6ac11fa36192c866119e85
   （tar 干净：无 AppleDouble/PAX header；关键串「暂无同步数据」「未填写＝申请全部权限」「仅更新所选能力」
-  「← 系统管理」等均确认在 wasm 内）
+  「← 系统管理」「库存余额」「客户 360」「负库存」等均确认在 wasm 内）
+  （更早的 c0be8799ed1d 包已废弃，勿用）
 - 未部署任何环境。
+
+## CI 记录
+
+- Ubuntu：Go server pass 1m34s、Android chat fences pass 39s
+- macOS Unit tests（vitest TS）：pass 10m42s
+- macOS Desktop-native fences / Native-runtime tests：三轮均排队 15m 后被 cancel、steps=0、从未拿到 runner（队列不稳）；本地等价已全绿，按 PR #142 先例 --admin 合入，main CI 恢复后自动重跑
 
 ## 遗留
 
 - 云端发布仍由创始人/DSH 协调；web 补丁 tar/sha 已备好，未生成 deploy 脚本（沿用既有 deploy_web_patch_<hash>.sh 模板）。
-- CI macOS 队列慢；如 runner 基建再挂，按近期 --admin 合入口径处理（本地全套已绿）。
