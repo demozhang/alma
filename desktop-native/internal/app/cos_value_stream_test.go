@@ -99,3 +99,98 @@ func TestCosValueStreamBoardRender(t *testing.T) {
 		}
 	}
 }
+
+func TestCosValueStreamHeadlineAndSuggestions(t *testing.T) {
+	vs := &cosValueStream{
+		Available: true, AsOfLabel: "14:30",
+		Summary: cosValueStreamSummary{Red: 1, Yellow: 1, Green: 0, Unavailable: 9, OpenUniqueOrders: 12},
+		Rings: []cosValueStreamRing{
+			{Ring: "F-06", Name: "拣配/发货/改期", Connected: true, Status: "黄",
+				Samples: []cosValueStreamSample{
+					{ExternalID: "10720", OrderNo: "SO-10720", Customer: "石器时代",
+						Rules: []cosValueStreamRule{{Rule: "R10", Title: "部分发货未发齐", Severity: "warn"}}},
+					{ExternalID: "9785", OrderNo: "SO-9785", Customer: "石器时代",
+						Rules: []cosValueStreamRule{{Rule: "R10", Title: "部分发货未发齐", Severity: "warn"}}},
+				}},
+			{Ring: "F-07", Name: "签收/异常", Connected: true, Status: "红",
+				Samples: []cosValueStreamSample{
+					{ExternalID: "9785", OrderNo: "SO-9785", Customer: "石器时代",
+						Rules: []cosValueStreamRule{{Rule: "R2", Title: "已签收应收为0", Severity: "error"}}},
+				}},
+		},
+	}
+	hl := cosValueStreamHeadline(vs)
+	for _, want := range []string{
+		"今日在单 12 单", "红瓶颈 1 项（F-07 签收/异常）", "最急 SO-9785（已签收应收为0）",
+		"建议" + cosWorkRuleHint("R2"),
+	} {
+		if !strings.Contains(hl, want) {
+			t.Errorf("headline 缺 %q: %s", want, hl)
+		}
+	}
+	sugs := cosValueStreamSuggestions(vs)
+	if len(sugs) != 2 {
+		t.Fatalf("suggestions = %d, want 2 (同单去重、≤3): %+v", len(sugs), sugs)
+	}
+	if sugs[0].Ring != "F-07" || sugs[0].Rule != "R2" || sugs[0].Action == "" || sugs[0].Severity != "error" {
+		t.Errorf("red ring suggestion should come first with strictest rule: %+v", sugs[0])
+	}
+	if sugs[1].Ring != "F-06" || sugs[1].ExternalID != "10720" || sugs[1].Rule != "R10" {
+		t.Errorf("second suggestion = %+v", sugs[1])
+	}
+	// 0 在单：不编「最急」
+	empty := &cosValueStream{Available: true, Summary: cosValueStreamSummary{OpenUniqueOrders: 0}}
+	if h := cosValueStreamHeadline(empty); !strings.Contains(h, "规则命中在单 0 单") {
+		t.Errorf("empty headline = %s", h)
+	}
+	if got := cosValueStreamSuggestions(empty); len(got) != 0 {
+		t.Errorf("empty suggestions = %+v", got)
+	}
+}
+
+func TestCosValueStreamTopRender(t *testing.T) {
+	old := cosWorkbenchSt
+	cosWorkbenchSt = &cosWorkbenchState{
+		tenant: "TEN-X",
+		data: &cosWorkbenchSnapshot{
+			SnapshotID: "WB-TEST", AsOfLabel: "14:30",
+			Delegations: []cosDelegation{
+				{ID: "D-1", ObjectID: "10720", RuleID: "R10", Status: "pending", NudgeCount: 0, MaxNudge: 3},
+			},
+			ValueStream: &cosValueStream{
+				Available: true, AsOfLabel: "14:30",
+				Summary: cosValueStreamSummary{Red: 1, Yellow: 1, Unavailable: 9, OpenUniqueOrders: 12},
+				Rings: []cosValueStreamRing{
+					{Ring: "F-06", Name: "拣配/发货/改期", Connected: true, Status: "黄",
+						Samples: []cosValueStreamSample{{ExternalID: "10720", OrderNo: "SO-10720", Customer: "石器时代",
+							Rules: []cosValueStreamRule{{Rule: "R10", Title: "部分发货未发齐", Severity: "warn"}}}}},
+					{Ring: "F-07", Name: "签收/异常", Connected: true, Status: "红",
+						Samples: []cosValueStreamSample{{ExternalID: "9785", OrderNo: "SO-9785", Customer: "石器时代",
+							Rules: []cosValueStreamRule{{Rule: "R2", Title: "已签收应收为0", Severity: "error"}}}}},
+				},
+			},
+		},
+	}
+	t.Cleanup(func() { cosWorkbenchSt = old })
+	c := cosRoleHomeTestClient("ops", "运营经理", "USR-OPS")
+	panel := cosRoleHomeTestPanel(c)
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(1400).Height(700).Children(func() {
+			a.cosValueStreamTop(ctx, panel, themeLightForTest())
+		})
+	}, 1420, 720)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"今日在单 12 单", "红瓶颈 1 项（F-07 签收/异常）", "最急 SO-9785（已签收应收为0）",
+		"建议条（≤3，同单取最严；动作来自规则口径）",
+		"SO-9785（石器时代）已签收应收为0，建议" + cosWorkRuleHint("R2") + "；否则按 SLA 升级（T+2h 岗位经理 / T+24h owner）。",
+		"SO-10720（石器时代）部分发货未发齐，建议" + cosWorkRuleHint("R10"),
+		"看单", "催办",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("总览前两层缺 %q\n%s", want, texts)
+		}
+	}
+}

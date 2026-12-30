@@ -2148,12 +2148,13 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Text(c, "今日运营 · 数字与要盯的事").
 			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 	})
+	// P0-2 总览定序（R-16 前四层）：一句话（V-06）→ 建议条 ≤3（V-04 基础版）→ 价值流看板（V-01）→ 资源池摘要 → 既有指标带/问题队列。
+	a.cosValueStreamTop(c, s, p)
+	a.cosValueStreamBoard(c, s, p)
 	if rp := cosResourcePoolGet(); rp.data != nil {
 		ui.Text(c, cosResourcePoolSummaryText(rp.data)).FontSize(textXs).TextColor(p.MutedForeground).
-			Padding(0, 12, 0, 0).MaxLines(2).Wrap()
+			Padding(4, 12, 0, 0).MaxLines(2).Wrap()
 	}
-	// P0-2 价值流看板（V-01 基础版）：11 环 × 6 格，与我的工作共用同一快照（同 id、同截至 HH:MM）。
-	a.cosValueStreamBoard(c, s, p)
 	// 顶部指标带（三段等高，创始人截图 5）：今日新单+环比 / 金额 / 存量签收率 / 人工待办占比。
 	// 迷你趋势：today_orders.trend 真值在场（近 7 日逐日新单，PROBE 2026-12-28）——有就画。
 	{

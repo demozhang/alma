@@ -59,11 +59,24 @@ type cosValueStreamRing struct {
 }
 
 type cosValueStreamSummary struct {
-	Red         int `json:"red"`
-	Yellow      int `json:"yellow"`
-	Green       int `json:"green"`
-	Unavailable int `json:"unavailable"`
-	OpenRecords int `json:"open_records"`
+	Red              int `json:"red"`
+	Yellow           int `json:"yellow"`
+	Green            int `json:"green"`
+	Unavailable      int `json:"unavailable"`
+	OpenRecords      int `json:"open_records"`
+	OpenUniqueOrders int `json:"open_unique_orders"`
+}
+
+// cosValueStreamSuggestion 建议条（V-04 基础版）：同单取最严、最多 3 条；动作来自规则口径，不编。
+type cosValueStreamSuggestion struct {
+	Ring       string
+	ExternalID string
+	OrderNo    string
+	Customer   string
+	Rule       string
+	Title      string
+	Action     string
+	Severity   string
 }
 
 type cosValueStream struct {
@@ -95,6 +108,199 @@ func (a *App) cosWorkbenchEnsureStream(s *cosPanel) {
 	}
 	st.tenant, st.data, st.err = "", nil, ""
 	a.cosWorkbenchLoad(s)
+}
+
+func cosSevRank(sev string) int {
+	switch sev {
+	case "error":
+		return 0
+	case "warn":
+		return 1
+	case "info":
+		return 2
+	default:
+		return 3
+	}
+}
+
+// cosValueStreamTopSample 最急单（R-18：超时严重度 + 停留时长排序；P0 用红→黄环序 + 环内已排序样本首条）。
+func cosValueStreamTopSample(vs *cosValueStream) *cosValueStreamSample {
+	if vs == nil {
+		return nil
+	}
+	rank := map[string]int{"红": 0, "黄": 1, "绿": 2}
+	bestRank := 9
+	var best *cosValueStreamSample
+	for i := range vs.Rings {
+		r := &vs.Rings[i]
+		if !r.Connected || len(r.Samples) == 0 {
+			continue
+		}
+		rk, ok := rank[r.Status]
+		if !ok || rk >= bestRank {
+			continue
+		}
+		bestRank = rk
+		smp := r.Samples[0]
+		best = &smp
+	}
+	return best
+}
+
+// cosValueStreamHeadline 总览第一层「一句话」（V-06 基础版，变量全部取自同快照看板）。
+func cosValueStreamHeadline(vs *cosValueStream) string {
+	if vs == nil {
+		return ""
+	}
+	open := vs.Summary.OpenUniqueOrders
+	if open == 0 {
+		return "今日规则命中在单 0 单：当前没有命中已接入规则的订单（未接入环不参与判断，未命中不等于正常）。"
+	}
+	redNames := make([]string, 0, 2)
+	for _, r := range vs.Rings {
+		if r.Status == "红" {
+			redNames = append(redNames, r.Ring+" "+r.Name)
+		}
+	}
+	redPart := fmt.Sprintf("红瓶颈 %d 项", vs.Summary.Red)
+	if len(redNames) > 0 {
+		redPart += "（" + strings.Join(redNames, "、") + "）"
+	}
+	msg := fmt.Sprintf("今日在单 %d 单，%s", open, redPart)
+	if best := cosValueStreamTopSample(vs); best != nil {
+		problem := best.Rules[0].Title
+		if problem == "" {
+			problem = best.Rules[0].Rule
+		}
+		order := best.OrderNo
+		if strings.TrimSpace(order) == "" {
+			order = best.ExternalID
+		}
+		msg += fmt.Sprintf("，最急 %s（%s）", orDash(order), problem)
+		if act := cosWorkRuleHint(best.Rules[0].Rule); act != "" {
+			msg += "，建议" + act
+		}
+	}
+	return msg + "。"
+}
+
+// cosValueStreamSuggestions 总览第二层「建议条 ≤3」：只取红/黄环样本；同单去重取最严（环序红→黄 + 样本内取最严规则）。
+func cosValueStreamSuggestions(vs *cosValueStream) []cosValueStreamSuggestion {
+	if vs == nil {
+		return nil
+	}
+	rank := map[string]int{"红": 0, "黄": 1, "绿": 2}
+	rings := make([]*cosValueStreamRing, 0, len(vs.Rings))
+	for i := range vs.Rings {
+		if vs.Rings[i].Connected && (vs.Rings[i].Status == "红" || vs.Rings[i].Status == "黄") {
+			rings = append(rings, &vs.Rings[i])
+		}
+	}
+	// 稳定排序：红在前、黄在后。
+	for i := 1; i < len(rings); i++ {
+		for j := i; j > 0 && rank[rings[j].Status] < rank[rings[j-1].Status]; j-- {
+			rings[j], rings[j-1] = rings[j-1], rings[j]
+		}
+	}
+	seen := map[string]bool{}
+	out := make([]cosValueStreamSuggestion, 0, 3)
+	for _, r := range rings {
+		for _, smp := range r.Samples {
+			key := strings.TrimSpace(smp.ExternalID)
+			if key == "" {
+				key = strings.TrimSpace(smp.OrderNo)
+			}
+			if key == "" || seen[key] {
+				continue
+			}
+			seen[key] = true
+			rule, title, sev := "", "", ""
+			for _, rr := range smp.Rules {
+				if rule == "" || cosSevRank(rr.Severity) < cosSevRank(sev) {
+					rule, title, sev = rr.Rule, rr.Title, rr.Severity
+				}
+			}
+			if rule == "" {
+				continue
+			}
+			out = append(out, cosValueStreamSuggestion{
+				Ring: r.Ring, ExternalID: smp.ExternalID, OrderNo: smp.OrderNo, Customer: smp.Customer,
+				Rule: rule, Title: title, Action: cosWorkRuleHint(rule), Severity: sev,
+			})
+			if len(out) >= 3 {
+				return out
+			}
+		}
+	}
+	return out
+}
+
+// cosDelegationForOrder 找同单的未闭委托（用于建议条上的「催办」一键；没有就不放按钮）。
+func cosDelegationForOrder(st *cosWorkbenchState, externalID string) *cosDelegation {
+	if st == nil || st.data == nil || strings.TrimSpace(externalID) == "" {
+		return nil
+	}
+	for i := range st.data.Delegations {
+		dg := &st.data.Delegations[i]
+		if strings.TrimSpace(dg.ObjectID) != externalID {
+			continue
+		}
+		if dg.Status == "closed" || dg.Status == "escalated" {
+			continue
+		}
+		maxN := dg.MaxNudge
+		if maxN <= 0 {
+			maxN = 3
+		}
+		if dg.NudgeCount >= maxN {
+			continue
+		}
+		return dg
+	}
+	return nil
+}
+
+// cosValueStreamTop 总览前两层：一句话（V-06）→ 建议条 ≤3（V-04 基础版；看单 + 有委托时催办）。
+func (a *App) cosValueStreamTop(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	st := cosWorkbenchGet()
+	if st.data == nil || st.data.ValueStream == nil || !st.data.ValueStream.Available {
+		return
+	}
+	vs := st.data.ValueStream
+	ui.Column(c).FillWidth().Shrink(0).Padding(2, 12, 0, 12).Children(func() {
+		ui.Text(c, cosValueStreamHeadline(vs)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
+		sugs := cosValueStreamSuggestions(vs)
+		if len(sugs) == 0 {
+			ui.Text(c, "建议条：当前没有红/黄环可给建议（不编）。").FontSize(textXs).
+				TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+			return
+		}
+		ui.Text(c, "建议条（≤3，同单取最严；动作来自规则口径）").FontSize(textXs).
+			TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		for i := range sugs {
+			g := sugs[i]
+			order := g.OrderNo
+			if strings.TrimSpace(order) == "" {
+				order = g.ExternalID
+			}
+			line := fmt.Sprintf("%s（%s）%s，建议%s；否则按 SLA 升级（T+2h 岗位经理 / T+24h owner）。",
+				orDash(order), orDash(g.Customer), orDash(g.Title), orDash(g.Action))
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+				ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+				if strings.TrimSpace(g.ExternalID) != "" {
+					ui.Button(c.Key(s.key("vs-sug-order-"+itoa(i))), "看单").Shrink(0).OnClick(func() {
+						a.cosOpenOrderByNo(s, g.ExternalID)
+					})
+				}
+				if dg := cosDelegationForOrder(st, g.ExternalID); dg != nil && s != nil && s.client != nil && s.client.cosCanOperate() {
+					dgID := dg.ID
+					ui.Button(c.Key(s.key("vs-sug-nudge-"+itoa(i))), "催办").Shrink(0).OnClick(func() {
+						a.cosDelegationNudgeNow(s, dgID)
+					})
+				}
+			})
+		}
+	})
 }
 
 // cosValueStreamBoard 总览顶部 11 环看板（只读；未接入环显灰不造数）。
