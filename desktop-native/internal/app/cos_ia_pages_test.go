@@ -145,7 +145,7 @@ func TestCosIATasksTabsSwitch(t *testing.T) {
 	}, 1020, 820)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"全部任务", "任务", "流程看板", "按规则", "Agent 改进", "跟单", "SO-IA-1", "R10 部分发货未发齐闭环"} {
+	for _, want := range []string{"全部任务", "任务", "流程看板", "按规则", "Agent 改进", "跟单", "SO-IA-1", "部分发货未发齐闭环"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("全部任务 page missing %q: %s", want, texts)
 		}
@@ -159,7 +159,7 @@ func TestCosIATasksTabsSwitch(t *testing.T) {
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "流程看板错误") || strings.Contains(texts, "R10 部分发货未发齐闭环") {
+	if !strings.Contains(texts, "流程看板错误") || strings.Contains(texts, "部分发货未发齐闭环") {
 		t.Fatalf("流程看板 tab should render legacy board content: %s", texts)
 	}
 	if err := tt.Click("按规则"); err != nil {

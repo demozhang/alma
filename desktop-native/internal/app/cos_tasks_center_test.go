@@ -394,20 +394,27 @@ func TestCosTasksCenterRenderAndFilters(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 
 	// 列表态断言：Orca 工具条（状态下划线视图/搜索/刷新）、紧凑筛选行、真实计数提示带、
-	// 通栏表头与行；不自动选中第一条，也不同屏画详情。
+	// Orca BotItemsList 式状态分组 + BotItemRow 式行（状态图标/编号列/标题/账龄/两行 meta）；
+	// 不再画六列表头。不自动选中第一条，也不同屏画详情。
 	for _, want := range []string{
 		"全部规则", "R10", "R4", "R11",
 		"进行中", "已关闭", "已替代",
 		"范围", "全部", "我的",
 		"已加载 5 / 共 5 条 · 当前可见 4 条",
 		"SO-101", "SO-102", "SO-103", "SO-105",
-		"R10 部分发货未发齐闭环", "计划 4 件", "尚差 1 件", "账龄 ", "记录 1 条",
+		"部分发货未发齐闭环", "计划 4 件", "尚差 1 件", "账龄 ", "记录 1 条",
 		"下一步：确认剩余发出时间", "等「等签收回读」回读",
-		"规则", "单号 / 问题", "状态", "客户 / 商品", "账龄 · 参数", "下一步 / 负责人",
+		"待你处理", "Agent 跟进中", "已回读闭单", "已替代",
 		"口径：Agent 已自动建流程/催办/回读；进行中 = 待你确认（人工步骤，Agent 不代批）+ Agent 跟进中（等回读）；已关闭 / 已替代按流程状态；闭单只认源端回读。",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("任务中心渲染缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+	// Orca BotItemsList 不画表头列：旧的六列表头必须消失，改由状态分组 + 行内层级表达。
+	for _, gone := range []string{"单号 / 问题", "客户 / 商品", "账龄 · 参数", "下一步 / 负责人"} {
+		if strings.Contains(texts, gone) {
+			t.Errorf("Orca 式分组行列表不应再有旧表头 %q\n--- texts ---\n%s", gone, texts)
 		}
 	}
 	// 状态下划线四档都在（「全部」在工具条状态与范围筛选行各有一处，所以用精确 label 查）。
@@ -822,7 +829,7 @@ func TestCosTasksDeepLinkOpenRuleAdoptsFilter(t *testing.T) {
 	cosTasksSt.fetchedSig = cosTasksSig(cosTasksSt)
 	tt := cosTasksRenderTester(t, panel, cosTasksSt)
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"SO-104", "R2 应收回款核对"} {
+	for _, want := range []string{"SO-104", "应收回款核对"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("深链过滤后缺 %q\n%s", want, texts)
 		}
