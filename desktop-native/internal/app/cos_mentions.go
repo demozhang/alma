@@ -16,6 +16,7 @@ package app
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -239,7 +240,69 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 				})
 			})
 		}
+		// 2026-12-30：每条单号可点 → 订单中心带 q=单号（服务端按 order_no/external_id 匹配）
+		// 定位并自动选中该单；不限于机器人摘要，任何含「单号 X」的通知都可查；只做页内跳转，不写数据。
+		if nos := cosMentionOrderNumbers(it.Text); len(nos) > 0 {
+			if len(nos) > 12 {
+				nos = nos[:12]
+			}
+			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+				for i, no := range nos {
+					no := no
+					ui.Button(c.Key(s.key("mention-order-"+it.ID+"-"+itoa(i))), "查订单 "+no).
+						Shrink(0).OnClick(func() { a.cosOpenOrderByNo(s, no) })
+				}
+			})
+		}
 	})
+}
+
+// cosMentionOrderNumbers 从通知正文提取可深链的订单号：只认「单号 <订单号>」，
+// 订单号由字母/数字/下划线/连字符组成且至少 8 位（盛包真实单号 19–21 位，
+// 形如 2614982635727426-01、2608056473470387-01_A）；「单号 缺」和短行号回退不算。
+func cosMentionOrderNumbers(text string) []string {
+	re := regexp.MustCompile(`单号\s+([0-9A-Za-z][0-9A-Za-z_-]{7,})`)
+	seen := map[string]bool{}
+	var out []string
+	for _, m := range re.FindAllStringSubmatch(text, -1) {
+		no := strings.TrimRight(m[1], "-_")
+		if no == "" || seen[no] {
+			continue
+		}
+		seen[no] = true
+		out = append(out, no)
+	}
+	return out
+}
+
+// cosMentionApplyOrderLink 把订单中心状态切到「按该单号搜索」：回订单中心 tab、
+// 清掉状态/日期/规则筛选、写 q；保留列表实例避免丢分页配置。选中清空由调用方做。
+func cosMentionApplyOrderLink(st *cosOrderCenterState, orderNo string) {
+	if st == nil || strings.TrimSpace(orderNo) == "" {
+		return
+	}
+	st.tab = cosOCTabCenter
+	if st.list == nil {
+		st.list = &cosOrderListState{limit: 20}
+	}
+	st.list.q = strings.TrimSpace(orderNo)
+	st.list.status = ""
+	st.list.dateFrom, st.list.dateTo = "", ""
+	st.list.rule = ""
+}
+
+// cosOpenOrderByNo 从通知卡片点单号 → 订单中心按单号定位（只读跳转，进入分区会刷新列表，
+// 列表就绪后自动选中第一条命中；单号不存在时列表如实显示「没有找到订单」）。
+func (a *App) cosOpenOrderByNo(s *cosPanel, orderNo string) {
+	orderNo = strings.TrimSpace(orderNo)
+	if s == nil || orderNo == "" {
+		return
+	}
+	st := cosOCGetState()
+	cosOCSyncTenant(st, s)
+	cosMentionApplyOrderLink(st, orderNo)
+	a.cosOrderCenterClearSelection(st)
+	a.cosEnterSection(s, cosSecOrders)
 }
 
 // cosMentionIsAgentDigest 是否机器人值班催办/日报（含待办清单的通知）。
