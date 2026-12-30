@@ -11,6 +11,7 @@ package app
 // 非 draft 可 deprecated/quarantined；验收/回滚以服务端闸为准，错误原样展示。
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -345,10 +346,15 @@ func cosCapabilityErrorText(action string, err error) string {
 	return cosCapabilityErrorPrefix(action) + cosHumanError(err)
 }
 
-// cosCapabilityRawError 保留原始错误供技术详情折叠区展示；展示时再走 cosHumanErrorBlock。
+// cosCapabilityRawError 保留原始错误供技术详情折叠区展示；cosHTTPError 保留 HTTP 状态
+// 标记，展示时经 cosHumanErrorBlock 走状态/中文映射（422 Pydantic 数组错误不再露英文）。
 func cosCapabilityRawError(action string, err error) string {
 	if err == nil {
 		return ""
+	}
+	var he *cosHTTPError
+	if errors.As(err, &he) {
+		return cosCapabilityErrorPrefix(action) + fmt.Sprintf("HTTP %d：%s", he.Status, he.Msg)
 	}
 	return cosCapabilityErrorPrefix(action) + err.Error()
 }

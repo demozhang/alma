@@ -822,7 +822,7 @@ func (a *App) cosConfigCenterContent(c *ui.Context, s *cosPanel, p *theme.Palett
 		})
 		// tabs
 		ui.Row(c).FillWidth().Shrink(0).Gap(6).Margin(0, 12, 2, 6).Children(func() {
-			for _, tb := range []struct{ id, label string }{{"mapping", "② 保存映射"}, {"perm", "③ 权限约束"}} {
+			for _, tb := range []struct{ id, label string }{{"mapping", "字段映射"}, {"perm", "权限约束"}} {
 				active := st.tab == tb.id
 				b := ui.ButtonBase(c.Key(s.key("cfg-tab-"+tb.id))).Shrink(0).Radius(999).
 					Padding(3.25, 9.75).AlignItems(ui.Center).Label(tb.label)

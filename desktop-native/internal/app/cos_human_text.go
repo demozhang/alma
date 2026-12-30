@@ -779,6 +779,9 @@ func cosHumanErrorText(msg string) string {
 	if c := cosHumanKnownCodeInText(raw); c != "" {
 		return cosHumanWithPrefix(raw, c)
 	}
+	if s := cosHumanPydanticSummary(raw); s != "" {
+		return cosHumanWithPrefix(raw, s)
+	}
 	if cosHumanReadableChinese(raw) {
 		return raw
 	}
@@ -811,12 +814,36 @@ func cosHumanHTTPStatusText(status int, raw string) string {
 		}
 		return "没有权限执行此操作"
 	case status == 404:
+		if d := cosHumanCleanDetail(detail); d != "" {
+			return d
+		}
 		return "未找到请求的内容"
 	case status == 409:
 		if c := cosHumanKnownCodeInText(raw); c != "" {
 			return c
 		}
+		if d := cosHumanCleanDetail(detail); d != "" {
+			return d
+		}
+		if d := cosHumanCleanSuffix(raw); d != "" {
+			return d
+		}
+		if d := cosHumanTailAfterColon(raw); d != "" {
+			return d
+		}
 		return "请求的内容已更新，请重试"
+	case status == 422:
+		// Pydantic 数组/类型校验错误：detail 是英文 msg 数组，逐条转中文，不露英文。
+		if c := cosHumanKnownCode(code); c != "" {
+			return c
+		}
+		if d := cosHumanCleanDetail(detail); d != "" {
+			return d
+		}
+		if s := cosHumanPydanticSummary(raw); s != "" {
+			return s
+		}
+		return "提交内容不符合要求，请检查后重试"
 	case status == 429:
 		return "请求太频繁，请稍后重试"
 	case status >= 500:
@@ -4069,4 +4096,79 @@ func cosHumanTechFoldWithLabel(c *ui.Context, p *theme.Palette, key, label, raw 
 			Margin(4, 0, 0, 0).Padding(8).Radius(radiusXs).
 			Background(p.Muted.Alpha(0.35)).Wrap()
 	}
+}
+
+// ---- 应用管理审核（2026-12-30）：Pydantic/后端英文校验错误 → 中文主文案（映射追加区，只增不改） ----
+
+var cosHumanPydanticMinRe = regexp.MustCompile(`(?i)string should have at least (\d+) characters?`)
+var cosHumanPydanticMaxRe = regexp.MustCompile(`(?i)string should have at most (\d+) characters?`)
+var cosHumanPydanticValueRe = regexp.MustCompile(`(?i)value error,\s*(.*)`)
+
+// cosHumanPydanticSummary 把 Pydantic v2 校验错误与后端常见英文 detail 转成中文主文案；
+// 无匹配返回空（调用方走原有兜底）。真值来源：POST /slack/apps、/app-governance/requests、
+// /app-plugins/{id}/capabilities 等 422 响应（detail 为 msg 数组），以及
+// INVALID_APP_SCOPES / SLACK_APP_NOT_FOUND 等 RFC7807 英文 detail。
+func cosHumanPydanticSummary(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	low := strings.ToLower(raw)
+	if m := cosHumanPydanticValueRe.FindStringSubmatch(raw); len(m) > 1 {
+		if rest := strings.TrimSpace(m[1]); rest != "" && cosHumanHasHan(rest) {
+			return rest
+		}
+	}
+	if strings.Contains(low, "input should be a valid list") {
+		return "某项内容应为列表（可多项），请检查后重试"
+	}
+	if strings.Contains(low, "input should be a valid dictionary") || strings.Contains(low, "input should be a valid object") {
+		return "某项内容应为键值对象，请检查后重试"
+	}
+	if strings.Contains(low, "input should be a valid string") || strings.Contains(low, "input should be a valid text") {
+		return "某项内容应为文本，请检查后重试"
+	}
+	if strings.Contains(low, "input should be a valid integer") || strings.Contains(low, "input should be a valid number") {
+		return "某项内容应为整数，请检查后重试"
+	}
+	if strings.Contains(low, "input should be a valid boolean") {
+		return "某项内容应为是/否开关，请检查后重试"
+	}
+	if m := cosHumanPydanticMinRe.FindStringSubmatch(raw); len(m) > 1 {
+		return "某项内容长度不足（至少 " + m[1] + " 字符），请检查后重试"
+	}
+	if m := cosHumanPydanticMaxRe.FindStringSubmatch(raw); len(m) > 1 {
+		return "某项内容超出长度限制（最多 " + m[1] + " 字符），请检查后重试"
+	}
+	if strings.Contains(low, "field required") || strings.Contains(low, "missing") {
+		return "缺少必填内容，请检查后重试"
+	}
+	if strings.Contains(low, "scopes must be a non-empty subset") {
+		return "授权范围必须是该应用可申请权限的非空子集"
+	}
+	if strings.Contains(low, "bad scopes") {
+		return "授权范围无效，请重新选择"
+	}
+	if strings.Contains(low, "unknown slack app") {
+		return "未找到该应用（可能已被删除）"
+	}
+	if strings.Contains(low, "not allowed") || strings.Contains(low, "read_only_role") {
+		return "只读账号不能执行写操作"
+	}
+	return ""
+}
+
+// cosHumanTailAfterColon 取「前缀：HTTP <status>：中文详情」这类文案里最后一个冒号后的
+// 中文片段（如 409 的「当前租户开启了应用安装审核…」）；无中文/带 URL 返回空。
+func cosHumanTailAfterColon(raw string) string {
+	idx := -1
+	for _, sep := range []string{"：", ": "} {
+		if i := strings.LastIndex(raw, sep); i > idx {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		return ""
+	}
+	tail := strings.TrimSpace(raw[idx+len("："):])
+	return cosHumanCleanDetail(tail)
 }
