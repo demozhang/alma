@@ -248,6 +248,7 @@ func (c *cosClient) cosRoleHomePull() (d *cosRoleHomeData, apprErr, alertsErr, f
 // selected/sessionLog/r5Notified/advBusy/decBusy，导致详情页点推进/批准后跳回三栏、
 // 在途审批防重入失效。dirty 只重拉数据、保留本页身份与选中态。
 func (a *App) cosRoleHomeRefresh(s *cosPanel) {
+	a.cosDelegationsRefresh(s)
 	st := cosRoleHomeGet()
 	st.dirty = true
 	a.cosRoleHomeEnsure(s)
@@ -960,7 +961,9 @@ func cosRoleHomeTeamOf(in cosBoardInstance, rule cosAlertRule, roleLabel string)
 // cosMyWorkHomeContent 岗位「我的工作」页：订单任务闭环台三栏 + 点卡详情。
 func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	a.cosRoleHomeEnsure(s)
+	a.cosDelegationsEnsure(s)
 	st := cosRoleHomeGet()
+	delegSt := cosDelegationsGet()
 	ui.Column(c.Key("cos-role-home")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 			title := "我的工作"
@@ -1040,6 +1043,14 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 			nWaiting++
 		}
 		nClosed := len(view.Closed)
+		var delegItems []cosDelegation
+		if delegSt.data != nil {
+			delegItems = delegSt.data.Items
+		}
+		delegPending, delegWaiting, delegClosed := cosDelegationGroups(delegItems)
+		nAction += len(delegPending)
+		nWaiting += len(delegWaiting)
+		nClosed += len(delegClosed)
 		truncNote := ""
 		if d.Flows != nil && d.Flows.Total > len(d.Flows.Instances) {
 			truncNote = fmt.Sprintf("本页只载入最近 %d 条 / 共 %d 条任务；三栏计数仅基于已载入部分，完整列表请到「全部任务」。",
@@ -1047,13 +1058,13 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 		}
 		board := func() {
 			a.cosRoleHomeCol(c, s, p, fmt.Sprintf("待你处理·拍板（%d）", nAction), func() {
-				a.cosRoleHomeActionColumn(c, s, p, st, mine, others, alertRows, view, now)
+				a.cosRoleHomeActionColumn(c, s, p, st, mine, others, alertRows, view, now, delegPending, delegSt.err)
 			})
 			a.cosRoleHomeCol(c, s, p, fmt.Sprintf("Agent 跟进中（%d）", nWaiting), func() {
-				a.cosRoleHomeWaitingColumn(c, s, p, st, view, d.Alerts, r5, now)
+				a.cosRoleHomeWaitingColumn(c, s, p, st, view, d.Alerts, r5, now, delegWaiting)
 			})
 			a.cosRoleHomeCol(c, s, p, fmt.Sprintf("已回读闭单（%d）", nClosed), func() {
-				a.cosRoleHomeClosedColumn(c, s, p, st, view, notHitN, now)
+				a.cosRoleHomeClosedColumn(c, s, p, st, view, notHitN, now, delegClosed)
 			})
 		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
@@ -1127,7 +1138,8 @@ func (a *App) cosRoleHomeCardHead(c *ui.Context, s *cosPanel, p *theme.Palette, 
 
 // cosRoleHomeActionColumn ① 待你处理·拍板。
 func (a *App) cosRoleHomeActionColumn(c *ui.Context, s *cosPanel, p *theme.Palette,
-	st *cosRoleHomeState, mine, others []cosApproval, alertRows []cosAlertRule, view cosRoleHomeFlowView, now time.Time) {
+	st *cosRoleHomeState, mine, others []cosApproval, alertRows []cosAlertRule, view cosRoleHomeFlowView, now time.Time,
+	delegs []cosDelegation, delegErr string) {
 	shown := 0
 	if st.apprErr != "" {
 		cosErrLine(c, p, st.apprErr)
@@ -1189,6 +1201,8 @@ func (a *App) cosRoleHomeActionColumn(c *ui.Context, s *cosPanel, p *theme.Palet
 		cosErrLine(c, p, st.alertsErr)
 		ui.Button(c.Key(s.key("rh-alert-retry")), "重试").Shrink(0).OnClick(func() { a.cosRoleHomeRefresh(s) })
 	}
+	a.cosRoleHomeDelegationSection(c, s, p, "委托 · 待你处理", delegs, now, delegErr)
+	shown += len(delegs)
 	if shown == 0 && st.apprErr == "" && st.alertsErr == "" && st.flowsErr == "" {
 		cosEmptyLine(c, p, "当前没有需要你处理的订单任务 ✓")
 	}
@@ -1205,7 +1219,8 @@ func cosRoleHomeRuleHasTask(rule string, view cosRoleHomeFlowView) bool {
 
 // cosRoleHomeWaitingColumn ② Agent 跟进中。
 func (a *App) cosRoleHomeWaitingColumn(c *ui.Context, s *cosPanel, p *theme.Palette,
-	st *cosRoleHomeState, view cosRoleHomeFlowView, alerts []cosAlertRule, r5 *cosAlertRule, now time.Time) {
+	st *cosRoleHomeState, view cosRoleHomeFlowView, alerts []cosAlertRule, r5 *cosAlertRule, now time.Time,
+	delegs []cosDelegation) {
 	n := 0
 	if st.flowsErr != "" {
 		cosErrLine(c, p, st.flowsErr)
@@ -1220,6 +1235,8 @@ func (a *App) cosRoleHomeWaitingColumn(c *ui.Context, s *cosPanel, p *theme.Pale
 		a.cosRoleHomeTaskWaitingRow(c, s, p, cosRoleHomeTaskOf(view.Waiting[i], alerts, now))
 		n++
 	}
+	a.cosRoleHomeDelegationSection(c, s, p, "委托 · 等回读/受托", delegs, now, "")
+	n += len(delegs)
 	if n == 0 {
 		cosEmptyLine(c, p, "没有 Agent 跟进中的订单任务 ✓")
 	}
@@ -1227,7 +1244,8 @@ func (a *App) cosRoleHomeWaitingColumn(c *ui.Context, s *cosPanel, p *theme.Pale
 
 // cosRoleHomeClosedColumn ③ 已回读闭单：只认源端回读（关闭原因/时间，只读）。
 func (a *App) cosRoleHomeClosedColumn(c *ui.Context, s *cosPanel, p *theme.Palette,
-	st *cosRoleHomeState, view cosRoleHomeFlowView, notHitN int, now time.Time) {
+	st *cosRoleHomeState, view cosRoleHomeFlowView, notHitN int, now time.Time,
+	delegs []cosDelegation) {
 	n := 0
 	if st.flowsErr != "" {
 		cosErrLine(c, p, st.flowsErr)
@@ -1248,6 +1266,8 @@ func (a *App) cosRoleHomeClosedColumn(c *ui.Context, s *cosPanel, p *theme.Palet
 	if len(extra) > 0 {
 		ui.Text(c, strings.Join(extra, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 4, 0, 0).Wrap()
 	}
+	a.cosRoleHomeDelegationSection(c, s, p, "委托 · 已回读闭单", delegs, now, "")
+	n += len(delegs)
 	if n == 0 && len(extra) == 0 {
 		cosEmptyLine(c, p, "没有已回读闭单的订单任务 ✓")
 	}
