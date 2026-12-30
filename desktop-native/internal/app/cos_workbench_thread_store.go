@@ -73,6 +73,7 @@ type cosWBStoredMsg struct {
 	Cards         []cosWorkStructuredCard `json:"cards,omitempty"`
 	StartedAt     int64                   `json:"started_at,omitempty"`
 	WorkedSeconds int                     `json:"worked_seconds,omitempty"`
+	SentAt        int64                   `json:"sent_at,omitempty"`
 }
 
 // cosWBStoredThread 单个岗位线程（键已包含租户+账号+岗位+线程 key）。
@@ -262,7 +263,8 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 		text = cosWBTruncateUTF8(text, cosWBThreadsMaxMsgTextBytes)
 	}
 	// 助手流式空占位（无正文、无结构化内容）是瞬时状态，不落盘。
-	if role == "assistant" && strings.TrimSpace(text) == "" && len(m.Items) == 0 && len(m.Cards) == 0 {
+	if role == "assistant" && strings.TrimSpace(text) == "" && len(m.Items) == 0 && len(m.Cards) == 0 &&
+		len(m.Tools) == 0 && len(m.ToolCalls) == 0 {
 		return cosWBStoredMsg{}, false
 	}
 	if role == "user" && strings.TrimSpace(text) == "" {
@@ -276,6 +278,7 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 		TraceID:       m.TraceID,
 		StartedAt:     m.StartedAt,
 		WorkedSeconds: m.WorkedSeconds,
+		SentAt:        m.SentAt,
 	}
 	// 深拷贝切片，避免持久化数据与运行时状态共享底层数组。
 	if len(m.Tools) > 0 {
@@ -321,6 +324,7 @@ func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
 			TraceID:       m.TraceID,
 			StartedAt:     m.StartedAt,
 			WorkedSeconds: m.WorkedSeconds,
+			SentAt:        m.SentAt,
 		}
 		if len(m.Tools) > 0 {
 			cm.Tools = append([]cosAIToolTrace(nil), m.Tools...)

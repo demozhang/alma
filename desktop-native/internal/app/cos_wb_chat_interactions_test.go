@@ -240,7 +240,7 @@ func TestCosWBChatDecisionCardApproveKeyboardAndResolved(t *testing.T) {
 	}
 	tt.Frame()
 	expanded := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"query_work_inbox · 128 字符", `"role_label":"运营经理"`, `"limit":5`, "已核对 1 项数据", "query_work_inbox"} {
+	for _, want := range []string{"128 字符", `"role_label":"运营经理"`, `"limit":5`, "已核对 1 项数据", "query_work_inbox"} {
 		if !strings.Contains(expanded, want) {
 			t.Errorf("展开工具轨迹缺 %q\n%s", want, expanded)
 		}

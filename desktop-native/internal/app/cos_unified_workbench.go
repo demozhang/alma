@@ -43,6 +43,8 @@ type cosWorkChatMsg struct {
 	// 仅用于会话里「工作了 X 分 Y 秒」状态行；旧线程没有这两个字段时显示「已回答」。
 	StartedAt     int64
 	WorkedSeconds int
+	// 用户消息发送时刻（UTC 毫秒）；助手消息用 StartedAt 当时间。旧线程没有该字段时省略。
+	SentAt int64
 }
 
 // cosWBToolCall 是 SSE tool 事件的最小落盘形态（args 来自协议，不补造）。
@@ -123,7 +125,9 @@ type cosWBState struct {
 	toolOpen      map[string]bool
 	// 长回答默认收起为精简预览；按消息 key 记展开状态。
 	answerOpen map[string]bool
-	summaryH   float32
+	// 会话流是否跟随末尾：用户上滚后停止跟随，回到底部再恢复。
+	followEnd bool
+	summaryH  float32
 }
 
 var cosWBSt *cosWBState
@@ -599,6 +603,14 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		if wb.scroll == nil {
 			wb.scroll = &ui.ScrollState{}
 		}
+		// Orca 跟随策略：用户上滚即脱离自动跟随；回到底部再恢复。只有跟随中才在流式时滚到底。
+		wheelingUp := wb.scroll.WheelingUp(c)
+		if wheelingUp {
+			wb.followEnd = false
+		}
+		if !wheelingUp && wb.scroll.MaxY > 0 && wb.scroll.Y >= wb.scroll.MaxY-24 {
+			wb.followEnd = true
+		}
 		if wb.scrollToEnd {
 			wb.scroll.Y = math.MaxFloat32
 			wb.scrollToEnd = false
@@ -629,7 +641,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 					msgs := wb.chat[chatRole]
 					activeCardKey := cosWBThreadActiveCard(wb, d, msgs)
 					for i := range msgs {
-						if msgs[i].Role == "assistant" && strings.TrimSpace(msgs[i].Text) == "" {
+						if msgs[i].Role == "assistant" && !cosWBMsgRenderable(msgs[i]) {
 							continue
 						}
 						a.cosWorkbenchMsg(c, s, p, wb, wi, d, msgs[i], chatRole, i, activeCardKey)
@@ -640,6 +652,21 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				})
 			})
 		})
+		// 滚离末尾后浮出「回到底部」（Orca Jump to latest）；点击后恢复跟随。
+		if wb.scroll.MaxY > 0 && wb.scroll.Y < wb.scroll.MaxY-24 {
+			ui.Row(c).FillWidth().Shrink(0).Justify(ui.Center).Padding(0, 0, 2, 0).Children(func() {
+				btn := ui.ButtonBase(c.Key(s.key("wb-jump-bottom"))).Size(30, 30).Radius(15).Label("回到底部").
+					Tooltip("回到底部").Justify(ui.Center).AlignItems(ui.Center).Background(p.Card).Border(1, p.Border)
+				btn.Children(func() {
+					ui.Icon(c, luChevronDown).Size(14, 14).TextColor(p.MutedForeground)
+				})
+				if btn.Clicked() {
+					wb.scroll.Y = math.MaxFloat32
+					wb.followEnd = true
+					wb.scrollToEnd = true
+				}
+			})
+		}
 		// 唯一输入区（Orca NativeChatComposer：外框 rounded-xl + p-1.5，编辑器在框内，
 		// 底部操作条左 +、右 模型 / 圆形发送；宽度与正文一致 max-w 46rem=736。
 		// 模型/上下文只显示真实来源，不放假按钮。）
@@ -850,14 +877,32 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		}
 	}
 	ui.Column(c).FillWidth().Margin(0, 0, 16, 0).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
+		drawHead := func() {
 			ui.Column(c).Width(24).Height(24).Radius(7).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, avatar).FontSize(13) })
 			ui.Text(c, status).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			if len(entries) > 0 {
-				ui.Text(c, "›").FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
+				chev := "›"
+				if wb != nil && wb.toolOpen[msgKey] {
+					chev = "⌄"
+				}
+				ui.Text(c, chev).FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
 			}
-		})
+		}
+		if len(entries) > 0 {
+			// Orca NativeChatWorkingStatus：耗时行本身就是展开本轮明细的入口。
+			head := ui.ButtonBase(c.Key(s.key("wb-status-" + msgKey))).Shrink(0).Radius(6).
+				AlignItems(ui.Center).Gap(7).Label("查看本轮明细").Tooltip("查看本轮明细")
+			if head.Hovered() {
+				head.Background(rowHover(p))
+			}
+			head.Children(drawHead)
+			if head.Clicked() {
+				cosWBSetToolOpen(wb, msgKey, wb == nil || !wb.toolOpen[msgKey])
+			}
+		} else {
+			ui.Row(c).AlignItems(ui.Center).Gap(7).Children(drawHead)
+		}
 		// 正文：复用 Alma 既有 Markdown 渲染（表格/代码块/列表/粗体等），流式用 Stream、终态用 View。
 		// 长回答默认只显示换行边界内的精简预览，可一键展开全文（旧线程里的长回答也不会一屏字）。
 		if strings.TrimSpace(m.Text) != "" {
@@ -922,7 +967,32 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 				}
 			})
 		}
+		// Orca NativeChatAgentControls：回答完成后的轻量操作行（复制、时刻）。
+		// 流式 frontier 不显示；Reply/Fork 等没有协议的能力不放假按钮。
+		if !(m.StartedAt > 0 && m.WorkedSeconds == 0) {
+			hasCopy := strings.TrimSpace(m.Text) != ""
+			if hasCopy || m.StartedAt > 0 {
+				ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(1).Margin(6, 0, 0, 0).Children(func() {
+					if hasCopy {
+						a.ux58Copy(c, p, "wbmsg:"+msgKey, m.Text)
+					}
+					if m.StartedAt > 0 {
+						ux58Time(c, p, time.UnixMilli(m.StartedAt))
+					}
+				})
+			}
+		}
 	})
+}
+
+// cosWBMsgRenderable 是否有可显示内容/正在工作占位。
+// 首字前只有 StartedAt（无正文、无卡片/工具）也必须画「正在工作」，不能被当空消息跳过。
+func cosWBMsgRenderable(m cosWorkChatMsg) bool {
+	if strings.TrimSpace(m.Text) != "" || len(m.Cards) > 0 || len(m.Items) > 0 ||
+		len(m.Tools) > 0 || len(m.ToolCalls) > 0 {
+		return true
+	}
+	return m.StartedAt > 0 && m.WorkedSeconds == 0
 }
 
 // cosWBDurationText「工作了」的耗时文案（真实本地计时；不是模型编的）。
@@ -988,10 +1058,10 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	gen := wb.gen
 	startedAt := time.Now()
 	wb.chat[roleKey] = append(old,
-		cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text},
+		cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text, SentAt: startedAt.UnixMilli()},
 		cosWorkChatMsg{RoleKey: roleKey, Role: "assistant", StartedAt: startedAt.UnixMilli()},
 	)
-	wb.busy, wb.status, wb.scrollToEnd = true, "正在连接 Agent…", true
+	wb.busy, wb.status, wb.scrollToEnd, wb.followEnd = true, "正在连接 Agent…", true, true
 	// 用户消息立即落盘（空助手占位在存储层剥离）；回答在完成/报错终态统一保存。
 	cosWBThreadsSavePanel(s, wb)
 	question := cosDataAskAugment(text)
@@ -1027,7 +1097,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 				if ev.Text != "" {
 					msgs[idx].Text += ev.Text
 					wb.chat[roleKey] = msgs
-					wb.scrollToEnd = true
+					wb.scrollToEnd = wb.followEnd
 					wb.status = "正在生成回答…"
 				}
 			case "view":
@@ -1101,11 +1171,11 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 			}
 			if err != nil {
 				// 上游报错：没有正文就移除占位；已有半截正文则保留并显示失败（不假装完成）。
-				if last != nil && strings.TrimSpace(last.Text) == "" {
+				if last != nil && !cosWBMsgRenderable(*last) {
 					wb.chat[roleKey] = msgs[:len(msgs)-1]
 				}
 				wb.chatErr = err.Error()
-				wb.scrollToEnd = true
+				wb.scrollToEnd = wb.followEnd
 				return
 			}
 			if last == nil {
@@ -1129,13 +1199,13 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 					wb.chatErr = resp.ErrorMessage
 				}
 			}
-			if strings.TrimSpace(last.Text) == "" {
+			if !cosWBMsgRenderable(*last) {
 				wb.chat[roleKey] = msgs[:len(msgs)-1]
 				if wb.chatErr == "" {
 					wb.chatErr = "COS 助手没有返回正文，请重试"
 				}
 			}
-			wb.scrollToEnd = true
+			wb.scrollToEnd = wb.followEnd
 		})
 		// 对话结束后重拉工作台：源端回读可能核销了自动委托（订单已签收等），计数立即对齐。
 		// 只在仍停留在统一工作台时拉；测试/其它分区不额外发请求。
