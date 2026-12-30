@@ -106,7 +106,10 @@ func TestCosAgentImproveRender(t *testing.T) {
 		"采纳后回读闭单 1 · 重开 0 · 进入学习案例 4",
 		"全部 5", "库存核账 3", "源单补录 2",
 		"待处理 3", "已关闭 2",
-		"类型", "标题", "负责人", "优先级", "截止", "状态", "下一步",
+		"高优先级", "已关闭",
+		"负责人 仓管 · 优先级 高 · 待处理",
+		"截止 2026-12-31 21:00", "关闭 2026-12-30 22:00",
+		"下一步：按核账建议核对期初/入库或出库证据；确认前不改库存。",
 		"负库存核账 · 烤五行 · -8件 · 有入库仍为负", "仓管", "高", "2026-12-31 21:00",
 		"核账建议：核对入库数量、出库及后续耗用",
 		"按核账建议核对期初/入库或出库证据；确认前不改库存。",
@@ -270,7 +273,7 @@ func TestCosAgentImproveDetailProviderAndBack(t *testing.T) {
 		t.Fatalf("返回后 openID = %q, want empty", cosAgentImproveSt.openID)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"全部任务", "Agent 改进", "运行 Agent 巡检", "已加载 2 / 共 5 条", "类型", "标题"} {
+	for _, want := range []string{"全部任务", "Agent 改进", "运行 Agent 巡检", "已加载 2 / 共 5 条", "高优先级", "已关闭"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("返回列表后缺 %q\n%s", want, texts)
 		}
@@ -670,5 +673,44 @@ func TestCosAgentImproveScorecardZeroNoFakeRate(t *testing.T) {
 	}
 	if strings.Contains(texts, "人工采纳率") || strings.Contains(texts, "采纳后回读闭单") {
 		t.Fatalf("无反馈不应出现假 0%% 或闭单统计\n%s", texts)
+	}
+}
+
+func TestCosAgentImproveGroupRowsOrcaOrder(t *testing.T) {
+	rows := []cosAgentImproveRow{
+		{ID: "C2", Status: "closed", PriorityLabel: "中"},
+		{ID: "L1", Status: "open", PriorityLabel: "低"},
+		{ID: "H2", Status: "open", PriorityLabel: "高"},
+		{ID: "X1", Status: "open", PriorityLabel: "未知"},
+		{ID: "M1", Status: "open", PriorityLabel: "中"},
+		{ID: "H1", Status: "open", PriorityLabel: "高"},
+		{ID: "C1", Status: "closed", PriorityLabel: "高"}, // 关闭项归「已关闭」，不按优先级混排
+	}
+	groups := cosAgentImproveGroupRows(rows)
+	want := []struct {
+		label string
+		ids   []string
+	}{
+		{"高优先级", []string{"H2", "H1"}},
+		{"中优先级", []string{"M1"}},
+		{"低优先级", []string{"L1"}},
+		{"其他", []string{"X1"}},
+		{"已关闭", []string{"C2", "C1"}},
+	}
+	if len(groups) != len(want) {
+		t.Fatalf("分组数 = %d，希望 %d：%+v", len(groups), len(want), groups)
+	}
+	for i, w := range want {
+		g := groups[i]
+		if g.Label != w.label {
+			t.Errorf("分组[%d] 标签 = %q，希望 %q", i, g.Label, w.label)
+		}
+		ids := make([]string, 0, len(g.Items))
+		for _, it := range g.Items {
+			ids = append(ids, it.ID)
+		}
+		if strings.Join(ids, ",") != strings.Join(w.ids, ",") {
+			t.Errorf("分组 %q 组内顺序 = %v，希望 %v（不重排不丢行）", g.Label, ids, w.ids)
+		}
 	}
 }

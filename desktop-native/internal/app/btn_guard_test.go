@@ -23,12 +23,14 @@ var btnGuardFill = regexp.MustCompile(`p\.(Primary|Destructive)(\.Alpha\(|\.Mix\
 // text buttons (rows, segmented controls, chips, tabs) — "file.go:func".
 var btnGuardAllow = map[string]bool{
 	// 上游行/胶囊/开关类 ButtonBase（非文本按钮，上游守卫未及登记）：
-	"a1_main.go:a1GenErrorBanner":             true,
-	"artifacts_git_repos.go:artGRepoItem":     true,
-	"bd_page.go:effortChips":                  true,
-	"bots_newroom.go:botsNewRoomList":         true,
-	"composer.go:cmpNoModelHint":              true,
-	"composer_model.go:cmpGroupRow":           true,
+	"a1_main.go:a1GenErrorBanner":         true,
+	"artifacts_git_repos.go:artGRepoItem": true,
+	"bd_page.go:effortChips":              true,
+	"bots_newroom.go:botsNewRoomList":     true,
+	"composer.go:cmpNoModelHint":          true,
+	"composer_model.go:cmpGroupRow":       true,
+	// Agent 改进整行可点（Orca BotItemRow）：是列表行不是文字按钮，文字动作仍走 mgBtn。
+	"cos_agent_improve.go:cosAgentImproveRow": true,
 	"d6_notice.go:d6RoutineChip":              true,
 	"hd_glue.go:hdsScreenOff":                 true,
 	"hdc_subagents.go:hdcSubagentCard":        true,

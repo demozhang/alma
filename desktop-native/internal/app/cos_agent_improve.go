@@ -1218,19 +1218,24 @@ func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palett
 						}
 					})
 				default:
-					cosOrcaListHead(c, p, func() {
-						ui.Text(c, "类型").Width(76).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-						ui.Text(c, "标题").Grow(1).MinWidth(0).FontSize(11).FontWeight(600).
-							TextColor(p.MutedForeground).MaxLines(1)
-						ui.Text(c, "负责人").Width(64).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-						ui.Text(c, "优先级").Width(48).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-						ui.Text(c, "截止").Width(128).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-						ui.Text(c, "状态").Width(64).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-						ui.Text(c, "下一步").Width(220).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+					// Orca BotItemsList：不画七列表头，按优先级（高→中→低→其他→已关闭）分组；
+					// 组头 28px/12px semibold muted + 计数，组内保持后端顺序。
+					ui.Column(c).FillWidth().Padding(2, 16, 0, 16).Children(func() {
+						for gi, g := range cosAgentImproveGroupRows(st.rows) {
+							if gi > 0 {
+								ui.Box(c).Height(6)
+							}
+							ui.Row(c).FillWidth().Shrink(0).Height(28).AlignItems(ui.Center).Gap(6).Padding(0, 8).Children(func() {
+								ui.Text(c, g.Label).FontSize(cosTextMeta).FontWeight(600).
+									TextColor(p.MutedForeground.Alpha(0.8)).Shrink(0).MaxLines(1)
+								ui.Text(c, itoa(len(g.Items))).FontSize(cosTextMeta).FontWeight(600).
+									TextColor(p.MutedForeground.Alpha(0.8)).Shrink(0).MaxLines(1)
+							})
+							for _, r := range g.Items {
+								a.cosAgentImproveRow(c, s, p, r)
+							}
+						}
 					})
-					for _, r := range st.rows {
-						a.cosAgentImproveRow(c, s, p, r)
-					}
 				}
 				if st.moreErr != "" {
 					ui.Column(c).Padding(4, 24).Children(func() { cosErrLine(c, p, st.moreErr) })
@@ -1456,48 +1461,143 @@ func cosAgentImproveNext(r cosAgentImproveRow) string {
 	return r.NextAction
 }
 
+type cosAgentImproveRowGroup struct {
+	Label string
+	Items []cosAgentImproveRow
+}
+
+// cosAgentImproveGroupRows 按 Orca BotItemsList 的分组口径：未关闭按优先级（高→中→低→其他），
+// 已关闭归一「已关闭」放最后；组内保持后端顺序，不重排不丢行。
+func cosAgentImproveGroupRows(list []cosAgentImproveRow) []cosAgentImproveRowGroup {
+	by := make(map[string][]cosAgentImproveRow, 5)
+	for _, r := range list {
+		key := "已关闭"
+		if strings.TrimSpace(r.Status) != "closed" {
+			switch strings.TrimSpace(r.PriorityLabel) {
+			case "高":
+				key = "高优先级"
+			case "中":
+				key = "中优先级"
+			case "低":
+				key = "低优先级"
+			default:
+				key = "其他"
+			}
+		}
+		by[key] = append(by[key], r)
+	}
+	out := make([]cosAgentImproveRowGroup, 0, len(by))
+	for _, key := range []string{"高优先级", "中优先级", "低优先级", "其他", "已关闭"} {
+		if items := by[key]; len(items) > 0 {
+			out = append(out, cosAgentImproveRowGroup{Label: key, Items: items})
+		}
+	}
+	return out
+}
+
+// cosAgentImprovePriorityGlyph 优先级/关闭状态图标（Orca BotItemStatusIcon 语义）：
+// 高=橙点、中=黄半环、低=灰半环、已关闭=绿圆勾。
+func cosAgentImprovePriorityGlyph(c *ui.Context, p *theme.Palette, r cosAgentImproveRow) {
+	if strings.TrimSpace(r.Status) == "closed" {
+		ui.Icon(c, cosTasksGlyphCheck).Size(11, 11).TextColor(cosIndGreen(p)).Shrink(0)
+		return
+	}
+	switch strings.TrimSpace(r.PriorityLabel) {
+	case "高":
+		ui.Box(c).Width(10).Height(10).Radius(5).Background(cosWBOrangeInk(p)).Shrink(0)
+	case "中":
+		ui.Icon(c, cosTasksGlyphWorking).Size(11, 11).TextColor(cvIndAmber(p)).Shrink(0)
+	default:
+		ui.Icon(c, cosTasksGlyphWaiting).Size(11, 11).TextColor(p.MutedForeground).Shrink(0)
+	}
+}
+
+func cosAgentImproveRowMeta(r cosAgentImproveRow) string {
+	parts := make([]string, 0, 3)
+	if v := strings.TrimSpace(r.RoleLabel); v != "" {
+		parts = append(parts, "负责人 "+v)
+	}
+	if v := strings.TrimSpace(r.PriorityLabel); v != "" {
+		parts = append(parts, "优先级 "+v)
+	}
+	if strings.TrimSpace(r.Status) == "closed" {
+		parts = append(parts, "已关闭")
+	} else if v := strings.TrimSpace(r.StatusLabel); v != "" {
+		parts = append(parts, v)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func cosAgentImproveRowNext(r cosAgentImproveRow) string {
+	next := strings.TrimSpace(cosAgentImproveNext(r))
+	if next == "" {
+		return ""
+	}
+	if strings.HasPrefix(next, "AI：") || strings.HasPrefix(next, "下一步：") {
+		return next
+	}
+	return "下一步：" + next
+}
+
+// cosAgentImproveRow Orca BotItemRow 式行：状态/优先级图标 + 12px muted 类型列 +
+// 13px 标题 + 右侧截止/关闭时间 + 下方 AI 根因/关联建议 + 负责人/优先级/状态 + 下一步。
+// 不再用七列表格把标题和下一步挤成一两个字；整行可点进入详情。
 func (a *App) cosAgentImproveRow(c *ui.Context, s *cosPanel, p *theme.Palette, r cosAgentImproveRow) {
 	st := cosAgentImproveGet()
 	title := strings.TrimSpace(r.Title)
 	if title == "" {
 		title = orDash(r.ID)
 	}
-	b := cosOrcaRow(c, s.key("agent-improve-"+r.ID), p, st.openID == r.ID, title, func() {
+	b := ui.ButtonBase(c.Key(s.key("agent-improve-"+r.ID))).FillWidth().Shrink(0).Radius(4).
+		Padding(5, 8).Margin(0, 0, 1, 0).AlignItems(ui.Start).Label(title)
+	if st.openID == r.ID {
+		b.Background(p.Muted.Alpha(0.55))
+	} else if b.Hovered() {
+		b.Background(rowHover(p))
+	}
+	b.Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8).Children(func() {
+			ui.Row(c).Width(16).Height(20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				cosAgentImprovePriorityGlyph(c, p, r)
+			})
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+					ui.Text(c, orDash(r.KindLabel)).Width(52).Shrink(0).FontSize(textXs).
+						TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+					ui.Text(c, title).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
+						Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+					if strings.TrimSpace(r.Status) == "closed" {
+						if due := strings.TrimSpace(r.ClosedLabel); due != "" {
+							ui.Text(c, "关闭 "+due).Shrink(0).FontSize(textXs).
+								TextColor(p.MutedForeground).MaxLines(1)
+						}
+					} else if due := strings.TrimSpace(r.DueLabel); due != "" {
+						ui.Text(c, "截止 "+due).Shrink(0).FontSize(textXs).
+							TextColor(p.MutedForeground).MaxLines(1)
+					}
+				})
+				if aiLine := cosAgentImproveAILine(r); aiLine != "" {
+					ui.Text(c, aiLine).FontSize(textXs).TextColor(p.Primary).
+						MaxLines(1).Ellipsis("…").Margin(1, 0, 0, 0)
+				} else if link := strings.TrimSpace(r.LinkLabel); link != "" {
+					ui.Text(c, link).FontSize(textXs).TextColor(p.MutedForeground).
+						MaxLines(1).Ellipsis("…").Margin(1, 0, 0, 0)
+				}
+				if meta := cosAgentImproveRowMeta(r); meta != "" {
+					ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).
+						MaxLines(1).Ellipsis("…").Margin(1, 0, 0, 0)
+				}
+				if next := cosAgentImproveRowNext(r); next != "" {
+					ui.Text(c, next).FontSize(textXs).TextColor(p.MutedForeground).
+						MaxLines(2).Wrap().Margin(1, 0, 0, 0)
+				}
+			})
+		})
+	})
+	if b.Clicked() {
 		if st.openID != r.ID {
 			st.feedbackFor, st.feedbackMsg, st.feedbackErr = "", "", ""
 		}
 		st.openID = r.ID
-	})
-	b.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, orDash(r.KindLabel)).Width(76).FontSize(textXs).FontWeight(600).
-				TextColor(p.Primary).MaxLines(1).Ellipsis("…")
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, orDash(r.Title)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
-					MaxLines(1).Ellipsis("…")
-				if aiLine := cosAgentImproveAILine(r); aiLine != "" {
-					ui.Text(c, aiLine).FontSize(10.5).TextColor(p.Primary).
-						Margin(1, 0, 0, 0).MaxLines(1).Ellipsis("…")
-				} else if ll := strings.TrimSpace(r.LinkLabel); ll != "" {
-					ui.Text(c, ll).FontSize(10.5).TextColor(p.MutedForeground).
-						Margin(1, 0, 0, 0).MaxLines(1).Ellipsis("…")
-				}
-			})
-			ui.Text(c, orDash(r.RoleLabel)).Width(64).FontSize(textXs).TextColor(p.MutedForeground).
-				MaxLines(1).Ellipsis("…")
-			ui.Text(c, orDash(r.PriorityLabel)).Width(48).FontSize(textXs).TextColor(p.MutedForeground).
-				MaxLines(1)
-			ui.Text(c, orDash(r.DueLabel)).Width(128).FontSize(textXs).TextColor(p.MutedForeground).
-				MaxLines(1).Ellipsis("…")
-			ui.Column(c).Width(64).AlignItems(ui.Start).Children(func() {
-				tone := ""
-				if r.Status != "closed" {
-					tone = "red"
-				}
-				cosOrcaPill(c, p, orDash(r.StatusLabel), tone)
-			})
-			ui.Text(c, orDash(cosAgentImproveNext(r))).Width(220).FontSize(textXs).TextColor(p.MutedForeground).
-				MaxLines(1).Ellipsis("…")
-		})
-	})
+	}
 }
