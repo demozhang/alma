@@ -108,7 +108,6 @@ type App struct {
 
 	memExtract *api.MemoryExtraction // why nothing was extracted (memory_notice.go)
 
-
 	backendErr string
 	bkOverdue  atomic.Bool // the backend's deadline passed (bk_wait.go)
 	connected  bool
@@ -300,6 +299,9 @@ type App struct {
 // New creates the app state.
 func New() *App {
 	x1InitLanguage() // x1_locale.go: LanguageDetector before settings load
+	// 全局文本可复制（创始人要求）：整个应用里的普通文字默认可拖选/复制，
+	// 不用每个页面逐一手工加 Selectable()。按钮/输入框/Unselectable 保持原交互。
+	ui.SetTextSelectableByDefault(true)
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &App{
 		ctx: ctx, cancel: cancel,

@@ -4,7 +4,40 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
+
+// textSelectableByDefault is on when an app has called
+// SetTextSelectableByDefault(true) once as it starts, to make every
+// ordinary Text and RichText selectable and copyable without Selectable().
+var textSelectableByDefault atomic.Bool
+
+// SetTextSelectableByDefault makes every ordinary Text and RichText
+// paragraph selectable and copyable by default, without Selectable() on
+// each: dragging selects, double-clicking selects a word, triple-clicking
+// a line, Cmd+C copies the selection, and the context menu has Copy and
+// Select All. The paragraphs share one selection across the window, so a
+// drag continues past gaps between them, as a browser's page text does.
+//
+// Text inside controls keeps the control's interaction, as with
+// Selectable(): buttons, text inputs, editors, clickable or focusable
+// elements, and Unselectable subtrees. Selectable containers and
+// paragraphs keep their own selections. Apps turn it on once as they
+// start, before the first window is built; the package itself defaults to
+// off, so it does not change other apps or the UI's own tests.
+func SetTextSelectableByDefault(on bool) {
+	textSelectableByDefault.Store(on)
+}
+
+// defaultTextScope is the selection scope ordinary text shares when
+// SetTextSelectableByDefault is on: the root's, whose id is 1, so Select
+// All takes the window's whole text.
+func (rt *engine) defaultTextScope() uint64 {
+	if textSelectableByDefault.Load() {
+		return rt.c.root.id
+	}
+	return 0
+}
 
 // textPoint identifies a rune of a paragraph by its stable element ID.
 type textPoint struct {
@@ -31,13 +64,17 @@ type textSelection struct {
 // prepareSelectable waits until inline children have finished their text,
 // so rebuilding a paragraph does not reset its selection to its own text.
 func (rt *engine) prepareSelectable(e *node) {
-	rt.prepareSelectableIn(e, 0)
+	rt.prepareSelectableIn(e, rt.defaultTextScope())
 }
 
 func (rt *engine) prepareSelectableIn(e *node, scope uint64) {
 	if e.kind == kindText {
 		s := scope
 		if e.flags&(flagClickable|flagFocusable|flagUnselectable) != 0 || e.inputFn != nil {
+			s = 0
+		} else if s == rt.defaultTextScope() && e.flags&flagSelectable != 0 {
+			// A paragraph whose own Selectable keeps its selection to
+			// itself, outside a Selectable container.
 			s = 0
 		}
 		e.prepareSelectableScope(s)
@@ -63,14 +100,21 @@ func (e *node) prepareSelectable() {
 	}
 	scope := uint64(0)
 	if e.flags&(flagClickable|flagFocusable|flagUnselectable) == 0 && e.inputFn == nil {
+		blocked := false
 		for p := e.parent; p != nil; p = p.parent {
 			if p.kind == kindBox && p.flags&flagSelectable != 0 {
 				scope = p.id
 				break
 			}
 			if p.flags&(flagClickable|flagFocusable|flagEditable|flagUnselectable) != 0 || p.inputFn != nil {
+				blocked = true
 				break // a control owns its text
 			}
+		}
+		if scope == 0 && !blocked && e.flags&flagSelectable == 0 {
+			// Ordinary text in no Selectable container and no control:
+			// the window's default selection, when the app turned it on.
+			scope = e.c.rt.defaultTextScope()
 		}
 	}
 	e.prepareSelectableScope(scope)
