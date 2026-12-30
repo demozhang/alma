@@ -62,13 +62,13 @@ func TestCosWBChatOrcaMessageLayout(t *testing.T) {
 }
 
 func TestCosWBRightWidthClampsLikeOrca(t *testing.T) {
-	if got := cosWBRightWidth(nil, nil); got != 342 {
+	if got := (&App{}).cosWBRightWidth(nil, nil); got != 342 {
 		t.Errorf("default right width = %v, want 342", got)
 	}
-	if got := cosWBRightWidth(nil, &cosWBState{rightWidth: 100}); got != 220 {
+	if got := (&App{}).cosWBRightWidth(nil, &cosWBState{rightWidth: 100}); got != 220 {
 		t.Errorf("narrow clamp = %v, want 220", got)
 	}
-	if got := cosWBRightWidth(nil, &cosWBState{rightWidth: 900}); got != 640 {
+	if got := (&App{}).cosWBRightWidth(nil, &cosWBState{rightWidth: 900}); got != 640 {
 		t.Errorf("wide clamp = %v, want 640", got)
 	}
 }

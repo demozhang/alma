@@ -305,7 +305,9 @@ func (a *App) cosWorkspaceFilesContent(c *ui.Context, s *cosPanel, p *theme.Pale
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, fmt.Sprintf("工作区文件与画布 · %d 个（服务端 AgentTask 存储）", len(st.docs))).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			ui.Button(c, "刷新").Key(s.key("wsfile-refresh")).Shrink(0).OnClick(func() { a.cosWorkspaceFilesFetch(s) })
+			if !cosWBEmbeddedModule { // 右栏模块已由顶栏刷新统一入口，避免同屏两个刷新
+				ui.Button(c, "刷新").Key(s.key("wsfile-refresh")).Shrink(0).OnClick(func() { a.cosWorkspaceFilesFetch(s) })
+			}
 			if canWrite {
 				ui.Button(c, "＋新建文件").Key(s.key("wsfile-new-file")).Shrink(0).OnClick(func() {
 					st.formOpen, st.formKind, st.name, st.content, st.actErr, st.note = true, "file", "新建文件.md", "", "", ""

@@ -55,10 +55,14 @@ import (
 //     (composer.sendAndNewThread / composer.sendBackground).
 func (a *App) ux15Shortcuts(c *ui.Context) {
 	if a.palKey(c, "commandPalette") {
-		if a.pal.open {
-			a.closePalette()
-		} else {
-			a.openPalette()
+		// 统一工作台有自己的 ⌘K 面板（cos_palette.go，由 cosMainShell 的 cosPaletteKey 处理）；
+		// 这里不要再打开 Alma 的线程/设置面板，否则两个面板同时出现。
+		if !cosWorkbenchSidebarActive() {
+			if a.pal.open {
+				a.closePalette()
+			} else {
+				a.openPalette()
+			}
 		}
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketLeft) {

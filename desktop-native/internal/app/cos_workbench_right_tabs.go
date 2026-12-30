@@ -170,52 +170,62 @@ func cosWBRightTabKey(id string) string {
 func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState) {
 	if cosTenantIsUnmanned(s) {
 		ui.Row(c).FillWidth().Padding(6, 6, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "待办").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+			ui.Text(c, "待办").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
 		})
 		return
 	}
 	tab := cosWBRightActiveTab(s, wb)
-	width := cosWBRightEffectiveWidth(c, s, wb)
-	// 估算：9 个 24px 图标 + 2px 间距 + … 24 + 收起 24 + 行内 padding 8 = 292。
-	// 激活 tab 带文字时再多出「字数*11 + 5」；短标签放得下就显示（参考图的主页胶囊）。
-	compact := width < 292
-	labelDelta := float32(0)
+	width := a.cosWBRightEffectiveWidth(c, s, wb)
+	// Orca 口径：命中区 32px（原 24）、当前 tab 永远带文字；其它图标按可用宽逐项装填，
+	// 放不下的进「…」菜单（不再在 292px 阈值一次性隐藏所有非当前图标）。
+	const tabHit float32 = 32
+	activeW := float32(33)
 	if def := cosWBRightTabByID(tab); def != nil {
-		labelDelta = float32(len([]rune(def.label))*11 + 5)
+		activeW += float32(len([]rune(def.label))) * 12
 	}
-	showLabel := !compact && width >= 292+labelDelta
+	// 行 padding 8 + 更多 28 + 收起 28 + 预留间距 10；active 先占，其它按顺序装填。
+	avail := width - 8 - 28 - 28 - 10
+	visible := map[string]bool{tab: true}
+	used := activeW + 2
+	for _, td := range cosWBRightTabDefs {
+		if td.id == tab {
+			continue
+		}
+		if used+tabHit+2 <= avail {
+			used += tabHit + 2
+			visible[td.id] = true
+		}
+	}
 	ui.Row(c).FillWidth().Padding(4, 4, 4, 4).AlignItems(ui.Center).Gap(2).Children(func() {
 		for _, td := range cosWBRightTabDefs {
 			td := td
 			on := td.id == tab
-			if compact && !on {
+			if !visible[td.id] {
 				continue
 			}
 			key := s.key("wb-rtab-" + cosWBRightTabKey(td.id))
 			if on {
-				b := ui.ButtonBase(c.Key(key)).Shrink(0).Height(26).Radius(6).Padding(0, 6).
-					AlignItems(ui.Center).Gap(4).Label(td.label).Tooltip(td.label).Background(p.Muted)
+				b := ui.ButtonBase(c.Key(key)).Shrink(0).Height(28).Radius(7).Padding(0, 7).
+					AlignItems(ui.Center).Gap(4).Label(td.label).Tooltip(td.label).Background(p.Muted).KeepFocus()
 				b.Children(func() {
 					if td.icon != nil {
-						ui.Icon(c, td.icon).Size(13, 13).TextColor(p.Foreground).Shrink(0)
+						ui.Icon(c, td.icon).Size(15, 15).TextColor(p.Foreground).Shrink(0)
 					}
-					if showLabel {
-						ui.Text(c, td.label).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
-					}
+					ui.Text(c, td.label).FontSize(cosTextMeta).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
 				})
 				if b.Clicked() {
 					a.cosWBRightSwitch(s, wb, td.id)
 				}
 				continue
 			}
-			b := ui.ButtonBase(c.Key(key)).Shrink(0).Size(24, 24).Radius(6).
-				Justify(ui.Center).AlignItems(ui.Center).Label(td.label).Tooltip(td.label)
+			b := ui.ButtonBase(c.Key(key)).Shrink(0).Size(32, 32).Radius(7).
+				Justify(ui.Center).AlignItems(ui.Center).Label(td.label).Tooltip(td.label).KeepFocus()
 			if b.Hovered() {
 				b.Background(rowHover(p))
 			}
 			b.Children(func() {
 				if td.icon != nil {
-					ui.Icon(c, td.icon).Size(14, 14).TextColor(p.MutedForeground)
+					ui.Icon(c, td.icon).Size(15, 15).TextColor(p.MutedForeground)
 				}
 			})
 			if b.Clicked() {
@@ -225,15 +235,15 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 		ui.Box(c).Grow(1).Basis(0).MinWidth(0)
 		// … 功能模块菜单（Orca 参考图的溢出菜单）：列出全部模块（图标+名字），点哪项右栏切哪项。
 		open := wb != nil && wb.rightMenuOpen
-		more := ui.ButtonBase(c.Key(s.key("wb-rtab-more"))).Shrink(0).Size(24, 24).Radius(6).
-			Justify(ui.Center).AlignItems(ui.Center).Label("更多模块").Tooltip("更多模块")
+		more := ui.ButtonBase(c.Key(s.key("wb-rtab-more"))).Shrink(0).Size(28, 28).Radius(7).
+			Justify(ui.Center).AlignItems(ui.Center).Label("更多模块").Tooltip("更多模块").KeepFocus()
 		if open {
 			more.Background(p.Muted)
 		} else if more.Hovered() {
 			more.Background(rowHover(p))
 		}
 		more.Children(func() {
-			ui.Icon(c, luEllipsis).Size(14, 14).TextColor(p.MutedForeground)
+			ui.Icon(c, luEllipsis).Size(15, 15).TextColor(p.MutedForeground)
 		})
 		if more.Clicked() {
 			open = !open
@@ -246,11 +256,11 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 			popShadow(panel.Width(212).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
 			panel.Children(func() {
 				ui.Column(c).Padding(4).Children(func() {
-					ui.Text(c, "功能模块").FontSize(textXs).TextColor(p.MutedForeground).Padding(2, 6, 3, 6)
+					ui.Text(c, "功能模块").FontSize(cosTextMeta).TextColor(p.MutedForeground).Padding(2, 6, 3, 6)
 					for _, td := range cosWBRightTabDefs {
 						td := td
 						row := ui.ButtonBase(c.Key(s.key("wb-rtab-menu-"+cosWBRightTabKey(td.id)))).FillWidth().Shrink(0).
-							Height(28).Padding(0, 8).Radius(6).AlignItems(ui.Center).Gap(8).Label(td.label)
+							Height(28).Padding(0, 8).Radius(6).AlignItems(ui.Center).Gap(8).Label(td.label).KeepFocus()
 						if td.id == tab {
 							row.Background(p.Muted)
 						} else if row.Hovered() {
@@ -260,9 +270,9 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 							if td.icon != nil {
 								ui.Icon(c, td.icon).Size(14, 14).TextColor(p.Foreground).Shrink(0)
 							}
-							ui.Text(c, td.label).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+							ui.Text(c, td.label).FontSize(cosTextRow).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 							if td.id == tab {
-								ui.Text(c, "当前").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+								ui.Text(c, "当前").FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 							}
 						})
 						if row.Clicked() {
@@ -280,13 +290,13 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 			wb.rightMenuOpen = open
 		}
 		// 收起（参考图最右的侧栏开关图标；中列收起后仍有「展开右栏」文字入口）。
-		cl := ui.ButtonBase(c.Key(s.key("wb-rtab-collapse"))).Shrink(0).Size(24, 24).Radius(6).
-			Justify(ui.Center).AlignItems(ui.Center).Label("收起右栏").Tooltip("收起右栏")
+		cl := ui.ButtonBase(c.Key(s.key("wb-rtab-collapse"))).Shrink(0).Size(28, 28).Radius(7).
+			Justify(ui.Center).AlignItems(ui.Center).Label("收起右栏").Tooltip("收起右栏").KeepFocus()
 		if cl.Hovered() {
 			cl.Background(rowHover(p))
 		}
 		cl.Children(func() {
-			ui.Icon(c, luPanelLeftDashed).Size(14, 14).TextColor(p.MutedForeground)
+			ui.Icon(c, luPanelLeftDashed).Size(15, 15).TextColor(p.MutedForeground)
 		})
 		if cl.Clicked() && wb != nil {
 			wb.rightCollapsed = true
@@ -295,13 +305,17 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 	})
 }
 
-// cosWBRightMaxForWindow 右栏可占的最大宽度：窗口宽 - 非右栏最小保留 320 - 左 rail+岗位侧栏 360；
-// 窗口很窄时至少给 220；上限 900（模块视图需要宽度）。
-func cosWBRightMaxForWindow(c *ui.Context) float32 {
+// cosWBRightMaxForWindow 右栏可占的最大宽度：窗口宽 - 非右栏最小保留 320 - 实际左侧占用
+// （左最外 rail 已删；侧栏展开时 = sbLaidW+10，收起/窄窗为 0）；窗口很窄时至少给 220；
+// 上限 900（模块视图需要宽度）。与 Orca layout/right-sidebar-width.ts 同精神。
+func (a *App) cosWBRightMaxForWindow(c *ui.Context) float32 {
 	maxW := float32(cosWBRightMaxW)
 	if c != nil {
 		if winW, _ := c.Size(); winW > 0 {
-			m := winW - 320 - 360
+			m := winW - 320
+			if a != nil {
+				m -= a.artSidebarOccupied()
+			}
 			if m < 220 {
 				m = 220
 			}
@@ -314,7 +328,7 @@ func cosWBRightMaxForWindow(c *ui.Context) float32 {
 }
 
 // cosWBRightWidth 待办/规则摘要的右栏宽度（原口径：默认 342、min 220、max 640；窗口窄时给中间留 320）。
-func cosWBRightWidth(c *ui.Context, wb *cosWBState) float32 {
+func (a *App) cosWBRightWidth(c *ui.Context, wb *cosWBState) float32 {
 	w := float32(342)
 	if wb != nil && wb.rightWidth > 0 {
 		w = wb.rightWidth
@@ -322,7 +336,7 @@ func cosWBRightWidth(c *ui.Context, wb *cosWBState) float32 {
 	if w < 220 {
 		w = 220
 	}
-	maxW := cosWBRightMaxForWindow(c)
+	maxW := a.cosWBRightMaxForWindow(c)
 	if maxW > 640 {
 		maxW = 640
 	}
@@ -334,10 +348,10 @@ func cosWBRightWidth(c *ui.Context, wb *cosWBState) float32 {
 
 // cosWBRightEffectiveWidth 当前实际右栏宽度：模块（看板/订单/客户/库存/分析/资料/全部任务）
 // 至少 720、可到 900（窗口不够时按窗口上限）；待办/规则摘要仍按 cosWBRightWidth。
-func cosWBRightEffectiveWidth(c *ui.Context, s *cosPanel, wb *cosWBState) float32 {
+func (a *App) cosWBRightEffectiveWidth(c *ui.Context, s *cosPanel, wb *cosWBState) float32 {
 	tab := cosWBRightActiveTab(s, wb)
 	if !cosWBRightIsModuleTab(tab) {
-		return cosWBRightWidth(c, wb)
+		return a.cosWBRightWidth(c, wb)
 	}
 	w := float32(342)
 	if wb != nil && wb.rightWidth > 0 {
@@ -346,7 +360,7 @@ func cosWBRightEffectiveWidth(c *ui.Context, s *cosPanel, wb *cosWBState) float3
 	if w < cosWBRightModuleMinW {
 		w = cosWBRightModuleMinW
 	}
-	maxW := cosWBRightMaxForWindow(c)
+	maxW := a.cosWBRightMaxForWindow(c)
 	if w > maxW {
 		w = maxW
 	}
@@ -365,18 +379,21 @@ func (a *App) cosWBRightResizeHandle(c *ui.Context, s *cosPanel, p *theme.Palett
 	if cosWBRightIsModuleTab(tab) {
 		minW, maxCap = cosWBRightModuleMinW, cosWBRightMaxW
 	}
-	maxW := cosWBRightMaxForWindow(c)
+	maxW := a.cosWBRightMaxForWindow(c)
 	if maxW > maxCap {
 		maxW = maxCap
 	}
-	h := ui.Box(c.Key(s.key("wb-right-resize"))).Absolute().Left(0).Top(0).Bottom(0).Width(4).Cursor(ui.CursorResizeColumn)
-	if wb.rightResizing {
-		h.Background(p.Primary.Alpha(0.5))
+	// 可视 4px、抓取带 10px（向面板内外各延伸 3px）；可聚焦，方向键 16px / Shift 64px / Home-End。
+	h := ui.Box(c.Key(s.key("wb-right-resize"))).Absolute().Left(-3).Top(0).Bottom(0).Width(10).
+		Cursor(ui.CursorResizeColumn).Focusable().Role(ui.RoleSplitter).Label("调整右栏宽度").
+		Value(fmt.Sprintf("%d px", int(a.cosWBRightEffectiveWidth(c, s, wb))))
+	if wb.rightResizing || h.Hovered() {
+		h.Background(p.Primary.Alpha(0.32))
 	}
 	if dx, _, ok := h.Dragged(); ok {
 		if !wb.rightResizing {
 			wb.rightResizing = true
-			wb.rightDragFrom = cosWBRightEffectiveWidth(c, s, wb)
+			wb.rightDragFrom = a.cosWBRightEffectiveWidth(c, s, wb)
 			wb.rightDragMoved = 0
 		}
 		wb.rightDragMoved -= dx // 左拖（dx<0）变宽，同 Orca：Left widens。
@@ -394,8 +411,42 @@ func (a *App) cosWBRightResizeHandle(c *ui.Context, s *cosPanel, p *theme.Palett
 			cosWBSaveRightWidthUI(a, wb)
 		}
 	}
+	if h.Focused() {
+		step := float32(0)
+		switch {
+		case h.Shortcut(ui.Shift, ui.KeyLeft):
+			step = 64
+		case h.Shortcut(ui.Shift, ui.KeyRight):
+			step = -64
+		case h.Shortcut(0, ui.KeyLeft):
+			step = 16
+		case h.Shortcut(0, ui.KeyRight):
+			step = -16
+		}
+		if step != 0 {
+			w := a.cosWBRightEffectiveWidth(c, s, wb) + step
+			if w < minW {
+				w = minW
+			}
+			if w > maxW {
+				w = maxW
+			}
+			wb.rightWidth = w
+			cosWBSaveRightWidthUI(a, wb)
+		} else if h.Shortcut(0, ui.KeyHome) {
+			wb.rightWidth = minW
+			cosWBSaveRightWidthUI(a, wb)
+		} else if h.Shortcut(0, ui.KeyEnd) {
+			wb.rightWidth = maxW
+			cosWBSaveRightWidthUI(a, wb)
+		}
+	}
 	if h.DoubleClicked() {
-		wb.rightWidth = 342
+		if cosWBRightIsModuleTab(tab) {
+			wb.rightWidth = cosWBRightModuleMinW
+		} else {
+			wb.rightWidth = 342
+		}
 		cosWBSaveRightWidthUI(a, wb)
 	}
 }
@@ -449,10 +500,12 @@ func (a *App) cosWBRightTabsPanel(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	if cosWBRightIsModuleTab(tab) {
 		pad = 0
 	}
-	ui.Column(c).Width(cosWBRightEffectiveWidth(c, s, wb)).Shrink(0).FillHeight().Padding(0, pad, 8, pad).
+	ui.Column(c).Width(a.cosWBRightEffectiveWidth(c, s, wb)).Shrink(0).FillHeight().Padding(0, pad, 8, pad).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
 		a.cosWBRightHeader(c, s, p, wb)
 		ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			cosWBEmbeddedModule = true
+			defer func() { cosWBEmbeddedModule = false }()
 			switch tab {
 			case cosWBRightTabTasks:
 				a.cosIATasksContent(c, s, p)

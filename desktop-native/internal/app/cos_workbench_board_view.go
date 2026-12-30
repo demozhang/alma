@@ -141,8 +141,10 @@ func (a *App) cosWorkbenchBoardView(c *ui.Context, s *cosPanel, p *theme.Palette
 	if st.err != "" && st.data == nil {
 		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(p.Background).Children(func() {
 			cosOrcaHeader(c, s, p, "wbb", "看板", "", "", nil, nil, "", nil, func() {
-				if mgBtn(c.Key(s.key("wbb-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-					a.cosRefreshMain(s)
+				if !cosWBEmbeddedModule {
+					if mgBtn(c.Key(s.key("wbb-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+						a.cosRefreshMain(s)
+					}
 				}
 			})
 			ui.Column(c).Padding(12, 24, 12, 24).Children(func() { cosErrLine(c, p, "看板读取失败："+st.err) })
@@ -164,8 +166,10 @@ func (a *App) cosWorkbenchBoardView(c *ui.Context, s *cosPanel, p *theme.Palette
 	if !vs.Available {
 		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(p.Background).Children(func() {
 			cosOrcaHeader(c, s, p, "wbb", "看板", "数据截至 "+orDash(cosWBAsOfLabel(st)), "", nil, nil, "", nil, func() {
-				if mgBtn(c.Key(s.key("wbb-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-					a.cosRefreshMain(s)
+				if !cosWBEmbeddedModule {
+					if mgBtn(c.Key(s.key("wbb-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+						a.cosRefreshMain(s)
+					}
 				}
 			})
 			cosOrcaNotice(c, p, "当前租户没有盛包 waylink 插件：11 环全部未接入（不造假数）。")
@@ -198,8 +202,10 @@ func (a *App) cosWorkbenchBoardView(c *ui.Context, s *cosPanel, p *theme.Palette
 		orDash(cosWBAsOfLabel(st)), counts["红"], counts["黄"], counts["绿"], counts["未接入"])
 	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(p.Background).Children(func() {
 		cosOrcaHeader(c, s, p, "wbb", "看板", meta, "", nil, nil, "", nil, func() {
-			if mgBtn(c.Key(s.key("wbb-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-				a.cosRefreshMain(s)
+			if !cosWBEmbeddedModule {
+				if mgBtn(c.Key(s.key("wbb-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosRefreshMain(s)
+				}
 			}
 		})
 		cosOrcaToolbar(c, p, func() {
@@ -258,8 +264,10 @@ func (a *App) cosWorkbenchBoardDetailPage(c *ui.Context, s *cosPanel, p *theme.P
 		cosOrcaHeader(c, s, p, "wbb", sel.Ring+" "+sel.Name, meta, "← 看板", func() {
 			cosWBBoardSel.detail = false
 		}, nil, "", nil, func() {
-			if mgBtn(c.Key(s.key("wbb-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-				a.cosRefreshMain(s)
+			if !cosWBEmbeddedModule {
+				if mgBtn(c.Key(s.key("wbb-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosRefreshMain(s)
+				}
 			}
 		})
 		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
@@ -408,24 +416,24 @@ func (a *App) cosWorkbenchBoardRingRow(c *ui.Context, s *cosPanel, p *theme.Pale
 	})
 	b.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, r.Ring).Width(48).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
-			ui.Text(c, r.Name).Width(130).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+			ui.Text(c, r.Ring).Width(48).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, r.Name).Width(130).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…")
 			ui.Column(c).Width(56).AlignItems(ui.Start).Children(func() {
 				cosOrcaPill(c, p, status, cosValueRingStatusTone(status))
 			})
-			ui.Text(c, cosValueRingConnectedText(r)).Grow(1).MinWidth(120).FontSize(textXs).TextColor(p.Foreground).
+			ui.Text(c, cosValueRingConnectedText(r)).Grow(1).MinWidth(120).FontSize(cosTextTable).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…")
 			sla := cosValueRingSLAText(r)
 			if sla == "" {
 				sla = "—"
 			}
-			ui.Text(c, sla).Width(100).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			ui.Text(c, sla).Width(100).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 			sample := cosValueRingSampleText(r)
 			if sample == "" {
 				sample = "—"
 			}
-			ui.Text(c, sample).Width(120).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			ui.Text(c, sample).Width(120).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 			ui.Text(c, "›").FontSize(textBody).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
 		})
 	})
@@ -461,19 +469,19 @@ func (a *App) cosWBBoardSampleRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	ui.Column(c).FillWidth().Padding(6, 7).Radius(7).Border(1, p.Border.Alpha(0.7)).
 		Background(p.Card).Margin(0, 0, 6, 0).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
-			ui.Text(c, orDash(order)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
+			ui.Text(c, orDash(order)).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if strings.TrimSpace(sample.Customer) != "" {
-				ui.Text(c, sample.Customer).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).
+				ui.Text(c, sample.Customer).FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0).
 					MaxLines(1).Ellipsis("…")
 			}
 		})
 		if title != "" || rule != "" {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Margin(3, 0, 0, 0).Children(func() {
 				if rule != "" {
-					ui.Text(c, rule).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).Shrink(0)
+					ui.Text(c, rule).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).Shrink(0)
 				}
-				ui.Text(c, orDash(title)).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).
+				ui.Text(c, orDash(title)).FontSize(cosTextMeta).TextColor(p.Foreground).Grow(1).MinWidth(0).
 					MaxLines(1).Ellipsis("…")
 			})
 		}

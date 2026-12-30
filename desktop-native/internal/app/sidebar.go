@@ -90,7 +90,7 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 			} else {
 				a.threadListView(c, p, collapsed)
 			}
-			if !collapsed {
+			if !collapsed && !workbench {
 				a.sbFooter(c, p)
 			}
 		}

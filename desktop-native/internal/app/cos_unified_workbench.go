@@ -161,7 +161,7 @@ func cosWBOrangeInk(p *theme.Palette) ui.Color {
 	if p != nil && p.Dark {
 		return ui.Hex("#fb923c")
 	}
-	return ui.Hex("#b45309")
+	return ui.Hex("#9a4a06")
 }
 
 func cosWBOrangeBg(p *theme.Palette) ui.Color {
@@ -391,9 +391,8 @@ func (a *App) cosWorkbenchSidebarHeader(c *ui.Context, p *theme.Palette) {
 				Background(p.Foreground).Shrink(0).Children(func() {
 				ui.Text(c, "盛").FontSize(textXs).FontWeight(600).TextColor(p.Background)
 			})
-			ui.Text(c, "工作台").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+			ui.Text(c, "工作台").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			ui.Text(c, "岗位 Agent").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		})
 	})
 }
@@ -421,23 +420,56 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 				return
 			}
 			if wi.data == nil {
-				ui.Text(c, "正在读取工作台…").FontSize(textXs).TextColor(p.MutedForeground).Padding(4, 4, 4, 4)
+				// 加载骨架：与真实岗位行同形（头像方块 + 两行条），避免静态一行字。
+				for i := 0; i < 3; i++ {
+					ui.Row(c).FillWidth().Height(52).Padding(4, 8).AlignItems(ui.Center).Gap(8).Children(func() {
+						ui.Box(c).Width(30).Height(30).Radius(8).Background(p.Muted.Alpha(0.7)).Shrink(0)
+						ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+							ui.Box(c).Width(84).Height(10).Radius(5).Background(p.Muted).Margin(0, 0, 6, 0)
+							ui.Box(c).Width(126).Height(8).Radius(4).Background(p.Muted.Alpha(0.6))
+						})
+					})
+				}
 				return
 			}
 			cosWBInitRole(s, wi.data)
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(2, 6, 4, 6).Children(func() {
-				ui.Text(c, "岗位 Agent").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
-				ui.Text(c, fmt.Sprintf("%d 个岗位 · 自动调度", len(wi.data.Roles))).FontSize(textXs).
+				ui.Text(c, "岗位 Agent").FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1)
+				ui.Text(c, fmt.Sprintf("%d 个岗位 · 自动调度", len(wi.data.Roles))).FontSize(cosTextMeta).
 					TextColor(p.MutedForeground).Shrink(0)
 			})
 			for _, r := range wi.data.Roles {
 				a.cosWorkbenchAgentRow(c, s, p, wi, r)
 			}
 			a.cosWorkbenchAutoRow(c, s, p, wi)
-			// 全部岗位：让 owner/管理者能看全局；点后显式钉住，不被默认岗位重置。
-			if mgBtn(c.Key(s.key("wbs-role-all")), p, btnOpt{
-				V: btnGhost, Sm: true, Label: fmt.Sprintf("全部岗位（%d）", wi.data.Counts.Todo),
-			}).FillWidth().Shrink(0).Clicked() {
+			// 全部岗位：与岗位行同形（52px、左对齐头像/名称/计数），选中时高亮；不再居中幽灵按钮。
+			allActive := strings.TrimSpace(wi.role) == ""
+			allRow := ui.ButtonBase(c.Key(s.key("wbs-role-all"))).FillWidth().Shrink(0).Height(52).Radius(8).
+				Padding(4, 8).AlignItems(ui.Center).Gap(8).Margin(0, 0, 2, 0).Label("全部岗位")
+			if allActive {
+				allRow.Background(p.SidebarAccent).Border(1, p.Border)
+			} else {
+				allRow.Border(1, p.Border.Alpha(0))
+				if allRow.Hovered() {
+					allRow.Background(rowHover(p))
+				}
+			}
+			allRow.Children(func() {
+				ui.Column(c).Width(30).Height(30).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+					Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, "全").FontSize(cosTextRow).FontWeight(600).TextColor(p.MutedForeground) })
+				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+					ui.Text(c, "全部岗位").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
+					ui.Text(c, fmt.Sprintf("全部岗位 · %d 件需要你", wi.data.Counts.Todo)).FontSize(cosTextMeta).
+						TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+				})
+				if wi.data.Counts.Todo > 0 {
+					ui.Text(c, fmt.Sprintf("%d", wi.data.Counts.Todo)).FontSize(cosTextMeta).FontWeight(600).
+						TextColor(cosWBOrangeInk(p)).Padding(2, 6).Radius(6).Background(cosWBOrangeBg(p)).Shrink(0)
+				} else {
+					ui.Text(c, "0").FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
+				}
+			})
+			if allRow.Clicked() {
 				cosWBSelectRole(s, "")
 				if s.section != cosSecInbox {
 					a.cosEnterSection(s, cosSecInbox)
@@ -465,24 +497,25 @@ func (a *App) cosWorkbenchAgentRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 			ui.Text(c, cosWBRoleAvatar(r.Key)).FontSize(15)
 		})
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, r.Label).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+			ui.Text(c, r.Label).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…")
-			sub := fmt.Sprintf("需要你 %d · 等待 %d", r.Todo, r.Waiting)
+			// Orca 行内只有一个待办数（右侧徽标）；第二行放等待/今日完成，避免同一数字重复 2–3 次。
+			sub := fmt.Sprintf("等待 %d · 今日完成 %d", r.Waiting, r.DoneToday)
 			ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
 				dot := p.MutedForeground.Alpha(0.5)
 				if r.Todo > 0 {
 					dot = cosWBOrangeInk(p)
 				}
 				ui.Text(c, "●").FontSize(8).TextColor(dot).Shrink(0)
-				ui.Text(c, sub).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+				ui.Text(c, sub).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 			})
 		})
 		if r.Todo > 0 {
-			ui.Text(c, fmt.Sprintf("%d", r.Todo)).FontSize(textXs).FontWeight(600).
+			ui.Text(c, fmt.Sprintf("%d", r.Todo)).FontSize(cosTextMeta).FontWeight(600).
 				TextColor(cosWBOrangeInk(p)).Padding(2, 6).Radius(6).
 				Background(cosWBOrangeBg(p)).Shrink(0)
 		} else {
-			ui.Text(c, "0").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, "0").FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 		}
 	})
 	if b.Clicked() {
@@ -517,12 +550,6 @@ func (a *App) cosWorkbenchAgentRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 			a.cosEnterSection(s, cosSecInbox)
 		}
 	}
-	if active {
-		ui.Row(c).FillWidth().Shrink(0).Padding(0, 38, 4, 38).Gap(10).Children(func() {
-			ui.Text(c, fmt.Sprintf("收件箱 %d", r.Todo)).FontSize(textXs).TextColor(p.MutedForeground)
-			ui.Text(c, fmt.Sprintf("今日完成 %d", r.DoneToday)).FontSize(textXs).TextColor(p.MutedForeground)
-		})
-	}
 }
 
 func (a *App) cosWorkbenchAutoRow(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState) {
@@ -531,8 +558,8 @@ func (a *App) cosWorkbenchAutoRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			ui.Column(c).Width(30).Height(30).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, "⚙️").FontSize(15) })
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, "自动调度").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
-				ui.Text(c, "系统 · 自动派单 / 催办 / 回读").FontSize(textXs).TextColor(p.MutedForeground).
+				ui.Text(c, "自动调度").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
+				ui.Text(c, "系统 · 自动派单 / 催办 / 回读").FontSize(cosTextMeta).TextColor(p.MutedForeground).
 					MaxLines(1).Ellipsis("…")
 			})
 		})
@@ -591,10 +618,10 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		ui.Row(c).FillWidth().Shrink(0).Padding(10, 14, 8, 14).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, roleLabel).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Row(c).AlignItems(ui.Center).Gap(5).Shrink(0).Children(func() {
-				ui.Text(c, "数据截至 "+orDash(d.AsOfLabel)).FontSize(textXs).TextColor(p.MutedForeground)
+				ui.Text(c, "数据截至 "+orDash(d.AsOfLabel)).FontSize(cosTextMeta).TextColor(p.MutedForeground)
 			})
 			ui.Text(c, fmt.Sprintf("需要你 %d · 等待中 %d · 今日完成 %d", todo, waiting, done)).
-				FontSize(textXs).TextColor(p.MutedForeground).Padding(0, 0, 0, 0).Grow(1).MinWidth(0).
+				FontSize(cosTextMeta).TextColor(p.MutedForeground).Padding(0, 0, 0, 0).Grow(1).MinWidth(0).
 				MaxLines(1).Ellipsis("…")
 			a.cosWBChatSettingsButton(c, s, p, wb)
 			if cosWBRightCollapsed(s, wb) {
@@ -780,8 +807,8 @@ func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(0, 0, 3, 0).Children(func() {
 			ui.Column(c).Width(26).Height(26).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, cosWBRoleAvatar(cosWBRoleKey(wi))).FontSize(14) })
-			ui.Text(c, roleLabel+" Agent").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
-			ui.Text(c, "值班摘要 · 当前收件箱").FontSize(textXs).TextColor(p.MutedForeground)
+			ui.Text(c, roleLabel+" Agent").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
+			ui.Text(c, "值班摘要 · 当前收件箱").FontSize(cosTextMeta).TextColor(p.MutedForeground)
 		})
 		body := fmt.Sprintf("现在有 %d 件需要你处理，另有 %d 件等待中；今日已完成 %d 件。", todo, waiting, done)
 		ui.Text(c, body).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
@@ -1288,7 +1315,7 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 			others = append(others, it)
 		}
 	}
-	ui.Column(c).Width(cosWBRightEffectiveWidth(c, s, wb)).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
+	ui.Column(c).Width(a.cosWBRightEffectiveWidth(c, s, wb)).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
 		a.cosWBRightHeader(c, s, p, wb)
 		ui.Row(c).FillWidth().Padding(4, 6, 2, 6).AlignItems(ui.Baseline).Gap(6).Children(func() {
@@ -1312,7 +1339,7 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 						TextColor(p.MutedForeground).Margin(0, 0, 0, 0).Grow(1).TextAlign(ui.End)
 				})
 				if len(todos) == 0 {
-					ui.Text(c, "现在没有需要你处理的事 ✓").FontSize(textXs).TextColor(p.MutedForeground).Padding(4, 6, 4, 6)
+					cosEmptyState(c, p, "现在没有需要你处理的事 ✓", "新的事项会出现在这里，直接问我即可。", "", nil)
 				}
 				for i := range cards {
 					a.cosWorkbenchRightRow(c, s, p, wb, cards[i], hasSel && sel.ID == cards[i].ID)

@@ -12,6 +12,14 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
+// COS 统一工作台专用字号（Orca 审计 G3）：meta 12 / 行标题 13 / 表体 13。
+// 不直接改全局 textXs/textSm 或 mgBtn，避免影响 Alma 旧壳与旧页面。
+const (
+	cosTextMeta  = float32(12)
+	cosTextRow   = float32(13)
+	cosTextTable = float32(13)
+)
+
 // cosLoadingLine 加载骨架位（设计基准 §3：不用内容中间的转圈/文本行）：
 // 三条渐变占位条模拟内容轮廓，加载完自然被真内容替换。
 func cosLoadingLine(c *ui.Context, p *theme.Palette) {
@@ -30,6 +38,22 @@ func cosLoadingLine(c *ui.Context, p *theme.Palette) {
 // Wrap 保底——长文案（学习/决策账空态）不截断。
 func cosEmptyLine(c *ui.Context, p *theme.Palette, text string) {
 	ui.Text(c, text).FontSize(textBody).TextColor(p.MutedForeground).Padding(14).Wrap()
+}
+
+// cosEmptyState 统一空态（Orca AutomationListEmptyView 对齐）：居中标题 + 说明 + 可选动作。
+// 主列表/独立面板用；紧凑子面板仍可用 cosEmptyLine。
+func cosEmptyState(c *ui.Context, p *theme.Palette, title, detail, actionLabel string, onAction func()) {
+	ui.Column(c).FillWidth().Padding(28, 16).AlignItems(ui.Center).Justify(ui.Center).Gap(5).Children(func() {
+		ui.Text(c, title).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).TextAlign(ui.Center).Wrap()
+		if strings.TrimSpace(detail) != "" {
+			ui.Text(c, detail).FontSize(textSm).TextColor(p.MutedForeground).TextAlign(ui.Center).Wrap()
+		}
+		if strings.TrimSpace(actionLabel) != "" && onAction != nil {
+			if mgBtn(c.Key("empty-action"), p, btnOpt{V: btnOutlineSm, Sm: true, Label: actionLabel}).Shrink(0).Clicked() {
+				onAction()
+			}
+		}
+	})
 }
 
 // cosErrLine 错误行：主文案统一走中文人话（cosHumanErrorText），原始错误留在状态/日志/技术详情。

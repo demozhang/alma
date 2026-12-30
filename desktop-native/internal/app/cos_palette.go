@@ -13,8 +13,10 @@ import (
 )
 
 type cosPalState struct {
-	open  bool
-	query string
+	open     bool
+	query    string
+	sel      int
+	selQuery string
 }
 
 var cosPalSt *cosPalState
@@ -29,6 +31,20 @@ func cosPalGet() *cosPalState {
 type cosPalItem struct {
 	key, label string
 	run        func()
+}
+
+// cosPalSel 把选中项夹到合法范围；输入变了就回到第一项。
+func cosPalSel(st *cosPalState, n int) int {
+	if st.selQuery != st.query {
+		st.selQuery, st.sel = st.query, 0
+	}
+	if st.sel >= n {
+		st.sel = n - 1
+	}
+	if st.sel < 0 {
+		st.sel = 0
+	}
+	return st.sel
 }
 
 // cosPalSectionByKey ⌘K 里「跳分区」条目 → 目标 section（岗位过滤用；刷新/深挖/退出等本地动作不在表里）。
@@ -213,7 +229,7 @@ func (a *App) cosPaletteKey(c *ui.Context) {
 		st := cosPalGet()
 		st.open = !st.open
 		if st.open {
-			st.query = ""
+			st.query, st.sel, st.selQuery = "", 0, ""
 		}
 	}
 }
@@ -234,27 +250,68 @@ func (a *App) cosPaletteOverlay(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			panel := ui.Column(c.Key("cos-pal")).Width(440).Padding(10).Radius(radiusMd).
 				Border(1, p.Border).Background(p.Popover)
 			panel.Children(func() {
-				ui.TextInput(c.Key("cos-pal-q"), &st.query).FillWidth().Placeholder("跳到分区 / 动作…（Esc 关）")
+				q := ui.TextInput(c.Key("cos-pal-q"), &st.query).FillWidth().AutoFocus().
+					Placeholder("跳到分区 / 动作…（↑↓ 选择 · Enter 执行 · Esc 关）")
+				// 输入框聚焦时方向键/Enter 会先被它拿到；这里显式接住，否则键盘选择只在失焦时生效。
+				q.OnTextKey(func(k ui.TextKey) bool {
+					if k.Mods != 0 || k.Composing() || k.Key == ui.KeyEscape {
+						return false
+					}
+					items := cosPalFilter(a.cosPaletteItems(s), st.query)
+					if len(items) == 0 {
+						return false
+					}
+					switch k.Key {
+					case ui.KeyDown:
+						st.sel = (cosPalSel(st, len(items)) + 1) % len(items)
+						return true
+					case ui.KeyUp:
+						st.sel = (cosPalSel(st, len(items)) - 1 + len(items)) % len(items)
+						return true
+					case ui.KeyEnter:
+						it := items[cosPalSel(st, len(items))]
+						st.open, st.sel = false, 0
+						it.run()
+						return true
+					}
+					return false
+				})
 				items := cosPalFilter(a.cosPaletteItems(s), st.query)
 				if len(items) == 0 {
 					ui.Text(c, "没有匹配的命令").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 2, 0, 0)
 					return
 				}
-				for _, it := range items {
+				st.sel = cosPalSel(st, len(items))
+				if back.OverlayShortcut(0, ui.KeyDown) {
+					st.sel = (st.sel + 1) % len(items)
+				}
+				if back.OverlayShortcut(0, ui.KeyUp) {
+					st.sel = (st.sel - 1 + len(items)) % len(items)
+				}
+				if back.OverlayShortcut(0, ui.KeyEnter) {
+					it := items[st.sel]
+					st.open, st.sel = false, 0
+					it.run()
+				}
+				for i, it := range items {
 					it := it
-					b := ui.ButtonBase(c.Key("cos-pal-"+it.key)).FillWidth().Shrink(0).Radius(radiusXs).
-						Padding(5, 8).AlignItems(ui.Center).Margin(2, 0, 0, 0).Label(it.label)
-					if b.Hovered() {
+					// 文本命令行走 mgBtn（统一字号/颜色/hover），宽度与高度按弹层行拉满。
+					b := mgBtn(c.Key("cos-pal-"+it.key), p, btnOpt{V: btnGhost, Label: it.label}).
+						FillWidth().Shrink(0).Height(30).Radius(radiusXs).
+						Padding(5, 8).Justify(ui.Start).AlignItems(ui.Center).Margin(2, 0, 0, 0)
+					if i == st.sel || b.Hovered() {
 						b.Background(p.Muted)
 					}
-					b.Children(func() {
-						ui.Text(c, it.label).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-					})
 					if b.Clicked() {
 						st.open = false
 						it.run()
 					}
 				}
+				ui.Row(c).FillWidth().Margin(8, 2, 0, 0).Gap(10).Children(func() {
+					ui.Text(c, "↑↓ 选择").FontSize(textXs).TextColor(p.MutedForeground)
+					ui.Text(c, "Enter 执行").FontSize(textXs).TextColor(p.MutedForeground)
+					ui.Text(c, "Esc 关闭").FontSize(textXs).TextColor(p.MutedForeground)
+				})
 			})
 		})
 	})

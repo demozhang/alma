@@ -299,7 +299,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		// 同高、垂直居中，文字走标题带字阶（textSm/500/Foreground）。
 		ui.Row(c).FillWidth().Height(topBarH).Shrink(0).Padding(0, 12, 0, 12).AlignItems(ui.Center).
 			Background(p.Background).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.75)).
-			Shadow(0, 1, 2, 0, p.Border.Alpha(0.16)).Children(func() {
+			Shadow(0, 1, 2, 0, p.Border.Alpha(0.16)).DragWindow().Children(func() {
 			_, tname := s.client.tenantInfo()
 			who, _, _ := s.client.cosWhoAmI()
 			rl := s.client.cosRoleDisplay()
@@ -321,7 +321,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 			})
 			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
-				cosTopGhostButton(c, s.key("refresh"), "刷新", false, nil, p, func() { a.cosRefreshMain(s) })
+				cosTopRefreshButton(c, s.key("refresh"), "刷新", s.loading, p, func() { a.cosRefreshMain(s) })
 				settingsActive := s.section == cosSecSettings || cosSettingsContains(s.section)
 				cosTopGhostButton(c, s.key("settings"), "设置", settingsActive, cosSectionIcon(cosSecSettings), p, func() {
 					a.cosEnterSection(s, cosSecSettings)

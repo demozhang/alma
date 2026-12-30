@@ -54,7 +54,7 @@ func Light() *Palette {
 		Popover: ui.Hex("#ffffff"), PopoverForeground: ui.Hex("#1c1c21"), // --pop-bg
 		Primary: ui.Hex("#45474e"), PrimaryForeground: ui.Hex("#ffffff"), // --accent, --accent-fg
 		Secondary: ui.Hex("#f1f1f4"), SecondaryFg: ui.Hex("#4b4b53"), // --pill, --fg-2
-		Muted: ui.Hex("#f1f1f4"), MutedForeground: ui.Hex("#85858d"), // --pill, --muted
+		Muted: ui.Hex("#f1f1f4"), MutedForeground: ui.Hex("#686870"), // --pill, --muted（对比度 ≥4.5，见 Orca 审计）
 		Accent: ui.Hex("#e9e9ee"), AccentForeground: ui.Hex("#1c1c21"), // --pill-hover
 		Destructive: ui.Hex("#d64545"),                                                    // --red
 		Border:      ui.Hex("#e3e3e8"), Input: ui.Hex("#e3e3e8"), Ring: ui.Hex("#45474e"), // --line, --accent

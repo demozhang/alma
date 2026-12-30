@@ -207,8 +207,10 @@ func (a *App) cosWorkbenchAnalysisView(c *ui.Context, s *cosPanel, p *theme.Pale
 						cosIAGetState().tasksTab = "rules" // enter 后再设（enter 会重置 tasksTab）
 					}
 				}
-				if mgBtn(c.Key(s.key("wba-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-					a.cosRefreshMain(s)
+				if !cosWBEmbeddedModule {
+					if mgBtn(c.Key(s.key("wba-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+						a.cosRefreshMain(s)
+					}
 				}
 			})
 		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {

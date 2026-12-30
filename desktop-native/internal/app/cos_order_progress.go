@@ -540,7 +540,8 @@ func (a *App) cosOrderListReload(s *cosPanel, st *cosOrderListState) {
 	seq := st.reqSeq
 	st.busy, st.err = true, ""
 	st.offset, st.scanned, st.exhausted = 0, 0, false
-	st.rows = nil
+	// 刷新/筛选在途时保留旧行，响应回来整体替换（Orca 审计 #8：刷新不吃掉旧数据）；
+	// 错误态由 notice/表格上方错误行提示，不再整页闪空。
 	c := s.client
 	if c == nil {
 		st.busy, st.err = false, "COS 客户端未就绪"

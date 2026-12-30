@@ -5,6 +5,7 @@ package app
 
 import (
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -179,6 +180,28 @@ func cosTopGhostButton(c *ui.Context, key, label string, active bool, icon *ui.S
 		ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(fg).MaxLines(1)
 	})
 	if b.Clicked() {
+		onClick()
+	}
+}
+
+// cosTopRefreshButton 顶栏刷新：忙碌时转圈并禁用，避免重复点击/误以为没刷新。
+func cosTopRefreshButton(c *ui.Context, key, label string, busy bool, p *theme.Palette, onClick func()) {
+	b := ui.ButtonBase(c.Key(key)).Shrink(0).Height(28).Radius(7).Padding(0, 10).
+		Gap(5).AlignItems(ui.Center).Border(1, p.Border.Alpha(0.7)).Label(label).Disabled(busy)
+	fg := p.Foreground.Alpha(0.82)
+	if busy {
+		fg = p.MutedForeground
+	} else if b.Hovered() {
+		b.Background(rowHover(p))
+	}
+	b.Children(func() {
+		if busy {
+			mcIconSwap(c, key+"-spin", luLoaderCircle, 13, fg, 0, 0, 900*time.Millisecond)
+			return
+		}
+		ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(fg).MaxLines(1)
+	})
+	if b.Clicked() && !busy {
 		onClick()
 	}
 }

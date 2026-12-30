@@ -697,6 +697,10 @@ func (a *App) a1SbTip(label string) (aria, tip string) {
 		}
 		return l, l
 	case "Search":
+		if cosWorkbenchSidebarActive() {
+			l := "搜索工作台（分区/动作）"
+			return l, l
+		}
 		return i18n.T("common.search", "Search"), i18n.T("common.searchThreads", "Search threads")
 	case "New Chat":
 		l := i18n.T("chat.newChat", "New Chat")

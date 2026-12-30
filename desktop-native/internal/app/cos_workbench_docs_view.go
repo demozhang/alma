@@ -123,8 +123,10 @@ func (a *App) cosWorkbenchDocsView(c *ui.Context, s *cosPanel, p *theme.Palette)
 		cosOrcaHeader(c, s, p, "wbd", "资料", cosWBDTitleMeta(s, st, cur), "", nil,
 			[]cosIATab{{"files", "工作区文件"}, {"rules", "规则口径"}}, st.docsTab,
 			func(id string) { st.docsTab = id }, func() {
-				if mgBtn(c.Key(s.key("wbd-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-					a.cosRefreshMain(s)
+				if !cosWBEmbeddedModule {
+					if mgBtn(c.Key(s.key("wbd-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+						a.cosRefreshMain(s)
+					}
 				}
 			})
 		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {

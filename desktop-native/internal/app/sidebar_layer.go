@@ -233,9 +233,17 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 			search.MarginStart(split)
 		}
 		if search.Clicked() {
-			a.openPalette() // both sides' chats, the settings and the actions
+			if cosWorkbenchSidebarActive() {
+				// 统一工作台：搜索当前 COS 工作台（分区/动作），不打开 Alma 的线程/设置面板。
+				st := cosPalGet()
+				st.open, st.query, st.sel, st.selQuery = true, "", 0, ""
+			} else {
+				a.openPalette() // both sides' chats, the settings and the actions
+			}
 		}
-		a.sbNewButton(c, p)
+		if !cosWorkbenchSidebarActive() {
+			a.sbNewButton(c, p)
+		}
 	})
 }
 

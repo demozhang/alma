@@ -12,7 +12,7 @@ func TestCosWBRightResizeDrag(t *testing.T) {
 	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(3))
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
-	if got := cosWBRightWidth(nil, wb); got != 342 {
+	if got := (&App{}).cosWBRightWidth(nil, wb); got != 342 {
 		t.Fatalf("default width = %v, want 342", got)
 	}
 	// 左拖（dx<0）→ 右栏变宽。

@@ -40,7 +40,11 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 		// built them afresh and lost what was being typed (Discord:
 		// tangcuyu, over the relay).
 		defer a.ux4ConnBanner(c, p)
-		a.topBar(c, p)
+		// 统一 COS 页面自带同高顶栏（租户/用户/角色/刷新/设置/退出）；不要再画一条空的 Alma 标题带，
+		// 否则 y=0–47 是整条空白（Orca 审计 F3）。其它路由保持原 Alma 标题带。
+		if a.cvRoute() != cosRoute {
+			a.topBar(c, p)
+		}
 		if a.backendErr != "" || a.bkStuck() {
 			a.bkPanel(c, p) // bk_wait.go: Retry, Open Log Folder
 			return

@@ -20,17 +20,28 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
+// cosWBEmbeddedModule 当前是否在右栏模块里画 RailPage 内容（由 cosWBRightTabsPanel 设置）。
+// 嵌入态：顶部 tab 胶囊已显示模块名，52px 页标题带改为 44px、不再重复标题；详情页（有 backLabel）保持。
+var cosWBEmbeddedModule bool
+
 // cosOrcaHeader 统一标题带（Orca RailPageHeader：52px、标题 15px semibold、分段 scope、meta、右侧动作）。
 func cosOrcaHeader(c *ui.Context, s *cosPanel, p *theme.Palette, key, title, meta, backLabel string, onBack func(),
 	tabs []cosIATab, active string, onTab func(string), actions func()) {
-	ui.Row(c).FillWidth().Height(52).Shrink(0).Padding(0, 24).AlignItems(ui.Center).Gap(12).
+	embedded := cosWBEmbeddedModule && strings.TrimSpace(backLabel) == ""
+	height := float32(52)
+	if embedded {
+		height = 44
+	}
+	ui.Row(c).FillWidth().Height(height).Shrink(0).Padding(0, 24).AlignItems(ui.Center).Gap(12).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 		if backLabel != "" && onBack != nil {
 			if mgBtn(c.Key(s.key(key+"-back")), p, btnOpt{V: btnGhost, Sm: true, Label: backLabel}).Shrink(0).Clicked() {
 				onBack()
 			}
 		}
-		ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+		if !embedded {
+			ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+		}
 		if len(tabs) > 0 {
 			// Orca TaskPageSourceBar：rounded-md border border-border p-0.5 的分段控件，激活项用主题底。
 			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(1).Padding(2).Radius(6).
@@ -49,7 +60,7 @@ func cosOrcaHeader(c *ui.Context, s *cosPanel, p *theme.Palette, key, title, met
 						if on {
 							fg, fw = p.Foreground, 600
 						}
-						ui.Text(c, tb.label).FontSize(textXs).FontWeight(fw).TextColor(fg).MaxLines(1)
+						ui.Text(c, tb.label).FontSize(cosTextMeta).FontWeight(fw).TextColor(fg).MaxLines(1)
 					})
 					if b.Clicked() && onTab != nil {
 						onTab(tb.id)
@@ -58,7 +69,7 @@ func cosOrcaHeader(c *ui.Context, s *cosPanel, p *theme.Palette, key, title, met
 			})
 		}
 		if strings.TrimSpace(meta) != "" {
-			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			ui.Text(c, meta).FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		} else {
 			ui.Row(c).Grow(1).MinWidth(0)
 		}
@@ -99,7 +110,7 @@ func cosOrcaViewTab(c *ui.Context, s *cosPanel, p *theme.Palette, key, label str
 		if active {
 			fg, fw = p.Foreground, 600
 		}
-		ui.Text(c, label).FontSize(textXs).FontWeight(fw).TextColor(fg).MaxLines(1)
+		ui.Text(c, label).FontSize(cosTextMeta).FontWeight(fw).TextColor(fg).MaxLines(1)
 	})
 	if b.Clicked() && onPick != nil {
 		onPick()
@@ -113,7 +124,7 @@ func cosOrcaNotice(c *ui.Context, p *theme.Palette, text string) {
 	}
 	ui.Row(c).FillWidth().Shrink(0).Padding(6, 24).AlignItems(ui.Center).Gap(6).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.35)).Children(func() {
-		ui.Text(c, text).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+		ui.Text(c, text).FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 	})
 }
 
@@ -131,6 +142,8 @@ func cosOrcaRow(c *ui.Context, key string, p *theme.Palette, selected bool, labe
 		AlignItems(ui.Center).Label(label)
 	if selected {
 		b.Background(p.Muted.Alpha(0.55))
+	} else if b.Hovered() {
+		b.Background(rowHover(p))
 	}
 	if b.Clicked() && onClick != nil {
 		onClick()
@@ -158,13 +171,13 @@ func cosOrcaTone(p *theme.Palette, tone string) (fg, bg ui.Color) {
 	case "red":
 		return ui.Hex("#b42318"), ui.Hex("#fde8e6")
 	case "amber":
-		return ui.Hex("#9a6700"), ui.Hex("#fff4d6")
+		return ui.Hex("#805500"), ui.Hex("#fff4d6")
 	case "green":
 		return ui.Hex("#1c7c4a"), ui.Hex("#e7f6ed")
 	case "blue":
 		return ui.Hex("#355ba5"), ui.Hex("#eef3ff")
 	default:
-		return ui.Hex("#74746e"), ui.Hex("#f2f1ed")
+		return ui.Hex("#5f5f66"), ui.Hex("#f2f1ed")
 	}
 }
 

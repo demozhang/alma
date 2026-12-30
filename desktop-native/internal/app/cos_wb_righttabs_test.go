@@ -150,11 +150,15 @@ func TestCosWBRightTabsDefaultTodoAndApprovalNeverFold(t *testing.T) {
 	if got := cosWBRightActiveTab(panel, wb); got != cosWBRightTabTodo {
 		t.Fatalf("默认右栏 active tab = %q，want todo", got)
 	}
-	// Orca 右栏顶部 activity bar：待办 + 全部任务/看板/订单/客户/库存/分析/资料/规则 + … 模块菜单。
-	for _, label := range []string{"待办", "全部任务", "看板", "订单", "客户", "库存", "分析", "资料", "规则", "更多模块"} {
+	// Orca 右栏顶部 activity bar：当前 tab 永远带文字，其余按宽度逐项装填（342px 下先显示到「分析」），
+	// 放不下的进「更多模块」菜单（后面验证菜单里是全部模块）。
+	for _, label := range []string{"待办", "全部任务", "看板", "订单", "客户", "库存", "分析", "更多模块"} {
 		if !cosWBRightExactTexts(tt.Texts(), label) {
 			t.Errorf("右栏模块条缺 %q\n%s", label, texts)
 		}
+	}
+	if cosWBRightExactTexts(tt.Texts(), "资料") || cosWBRightExactTexts(tt.Texts(), "规则") {
+		t.Errorf("342px 默认宽度不应同时塞下「资料」「规则」（应渐进折叠进更多模块）\n%s", texts)
 	}
 	for _, want := range []string{
 		"10720 申请改期到 12-31", "显示其余 2 项", "6 / 8 已显示",
@@ -176,8 +180,13 @@ func TestCosWBRightTabsDefaultTodoAndApprovalNeverFold(t *testing.T) {
 	}
 	tt.Frame()
 	menu := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(menu, "功能模块") || !cosWBRightExactTexts(tt.Texts(), "全部任务") || !cosWBRightExactTexts(tt.Texts(), "资料") {
+	if !strings.Contains(menu, "功能模块") {
 		t.Errorf("… 菜单没有列出功能模块\n%s", menu)
+	}
+	for _, label := range []string{"全部任务", "看板", "订单", "客户", "库存", "分析", "资料", "规则"} {
+		if !strings.Contains(menu, label) {
+			t.Errorf("… 菜单缺模块 %q\n%s", label, menu)
+		}
 	}
 	if !wb.rightMenuOpen {
 		t.Errorf("更多模块点击后 rightMenuOpen = %v，want true", wb.rightMenuOpen)
@@ -226,16 +235,17 @@ func TestCosWBRightModuleTabsComeFromSections(t *testing.T) {
 		t.Errorf("待办/规则摘要不应算模块宽度 tab")
 	}
 	// 模块右栏至少 720（可到 900）；待办/规则仍走 342/640 原约束（c=nil 无窗口限制）。
-	if got := cosWBRightEffectiveWidth(nil, &cosPanel{section: cosSecOrders}, &cosWBState{}); got != cosWBRightModuleMinW {
+	a := &App{}
+	if got := a.cosWBRightEffectiveWidth(nil, &cosPanel{section: cosSecOrders}, &cosWBState{}); got != cosWBRightModuleMinW {
 		t.Errorf("订单模块右栏宽 = %v，want %d", got, cosWBRightModuleMinW)
 	}
-	if got := cosWBRightEffectiveWidth(nil, &cosPanel{section: cosSecOrders}, &cosWBState{rightWidth: 900}); got != 900 {
+	if got := a.cosWBRightEffectiveWidth(nil, &cosPanel{section: cosSecOrders}, &cosWBState{rightWidth: 900}); got != 900 {
 		t.Errorf("订单模块可拖到 900，got %v", got)
 	}
-	if got := cosWBRightEffectiveWidth(nil, &cosPanel{section: cosSecInbox}, &cosWBState{}); got != 342 {
+	if got := a.cosWBRightEffectiveWidth(nil, &cosPanel{section: cosSecInbox}, &cosWBState{}); got != 342 {
 		t.Errorf("待办右栏默认宽 = %v，want 342", got)
 	}
-	if got := cosWBRightEffectiveWidth(nil, &cosPanel{section: cosSecInbox}, &cosWBState{rightWidth: 900}); got != 640 {
+	if got := a.cosWBRightEffectiveWidth(nil, &cosPanel{section: cosSecInbox}, &cosWBState{rightWidth: 900}); got != 640 {
 		t.Errorf("待办右栏最大宽 = %v，want 640", got)
 	}
 }
@@ -392,6 +402,11 @@ func TestCosWBRightTabsRulesSeedAndStates(t *testing.T) {
 	cosrulesSt = cosWBRightSeedRules()
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
+	// 342px 默认宽下「规则」渐进折叠进「更多模块」菜单；从菜单进入同一入口。
+	if err := tt.Click("更多模块"); err != nil {
+		t.Fatalf("点更多模块失败: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("规则"); err != nil {
 		t.Fatalf("点规则 tab 失败: %v", err)
 	}

@@ -105,7 +105,8 @@ func TestCosWorkbenchChromeOmitsHistoryButtons(t *testing.T) {
 		}
 	}
 	var xs []float32
-	for _, key := range []string{"Toggle sidebar", "Search", "New Chat"} {
+	// 统一工作台隐藏 New Chat（新建会话走中间对话区，不再从侧栏跳离 /cos）。
+	for _, key := range []string{"Toggle sidebar", "Search"} {
 		aria, _ := a.a1SbTip(key)
 		r, ok := tt.Find(aria)
 		if !ok {
@@ -115,5 +116,26 @@ func TestCosWorkbenchChromeOmitsHistoryButtons(t *testing.T) {
 			t.Fatalf("按钮 %q 的 x=%v 没有排在前一个按钮之后（%v）", key, r.X, xs)
 		}
 		xs = append(xs, r.X)
+	}
+	if aria, _ := a.a1SbTip("New Chat"); aria != "" {
+		if r, ok := tt.Find(aria); ok {
+			t.Errorf("统一 COS 工作台不应再画 New Chat（%q @ %+v）", aria, r)
+		}
+	}
+	// 搜索入口打开 COS 工作台面板，不打开 Alma 的线程/设置面板。
+	oldPal := cosPalSt
+	t.Cleanup(func() { cosPalSt = oldPal })
+	cosPalSt = &cosPalState{}
+	a.pal.open = false
+	if aria, _ := a.a1SbTip("Search"); aria != "" {
+		if err := tt.Click(aria); err != nil {
+			t.Fatalf("点搜索失败: %v", err)
+		}
+		if !cosPalGet().open {
+			t.Errorf("搜索点击后 COS 面板应打开")
+		}
+		if a.pal.open {
+			t.Errorf("搜索点击不应打开 Alma 面板")
+		}
 	}
 }

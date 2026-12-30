@@ -307,8 +307,10 @@ func (a *App) cosWorkbenchCustomersView(c *ui.Context, s *cosPanel, p *theme.Pal
 		ui.Column(c.Key("cos-wb-customers")).Grow(1).MinHeight(0).FillWidth().
 			Background(p.Background).Children(func() {
 			cosOrcaHeader(c, s, p, "wbc", name, meta, "← 客户", func() { a.cosCustomersBack(s) }, nil, "", nil, func() {
-				if mgBtn(c.Key(s.key("wbc-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-					a.cosCustomersRefresh(s)
+				if !cosWBEmbeddedModule {
+					if mgBtn(c.Key(s.key("wbc-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+						a.cosCustomersRefresh(s)
+					}
 				}
 			})
 			ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
@@ -330,8 +332,10 @@ func (a *App) cosWorkbenchCustomersView(c *ui.Context, s *cosPanel, p *theme.Pal
 	ui.Column(c.Key("cos-wb-customers")).Grow(1).MinHeight(0).FillWidth().
 		Background(p.Background).Children(func() {
 		cosOrcaHeader(c, s, p, "wbc", "客户", meta, "", nil, nil, "", nil, func() {
-			if mgBtn(c.Key(s.key("wbc-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-				a.cosCustomersRefresh(s)
+			if !cosWBEmbeddedModule {
+				if mgBtn(c.Key(s.key("wbc-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosCustomersRefresh(s)
+				}
 			}
 		})
 		cosOrcaToolbar(c, p, nil, func() {
@@ -471,11 +475,11 @@ func (a *App) cosWBCListPane(c *ui.Context, s *cosPanel, p *theme.Palette, st *c
 					}
 					row.Children(func() {
 						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-							ui.Text(c, name).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+							ui.Text(c, name).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
 								Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-							ui.Text(c, code).FontSize(textXs).TextColor(cosWBCWarmFaint(p)).Shrink(0).MaxLines(1)
+							ui.Text(c, code).FontSize(cosTextMeta).TextColor(cosWBCWarmFaint(p)).Shrink(0).MaxLines(1)
 						})
-						ui.Text(c, meta).FontSize(textXs).TextColor(cosWBCWarmMuted(p)).
+						ui.Text(c, meta).FontSize(cosTextMeta).TextColor(cosWBCWarmMuted(p)).
 							Margin(1, 0, 0, 0).MaxLines(1).Ellipsis("…")
 					})
 					if row.Clicked() && r.ExternalID != st.selected {

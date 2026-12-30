@@ -1254,17 +1254,17 @@ func (a *App) cosTasksListPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st
 	ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
 			cosOrcaListHead(c, p, func() {
-				ui.Text(c, "规则").Width(48).Shrink(0).FontSize(11).FontWeight(600).
+				ui.Text(c, "规则").Width(48).Shrink(0).FontSize(cosTextMeta).FontWeight(600).
 					TextColor(p.MutedForeground).MaxLines(1)
-				ui.Text(c, "单号 / 问题").Grow(1).MinWidth(0).FontSize(11).FontWeight(600).
+				ui.Text(c, "单号 / 问题").Grow(1).MinWidth(0).FontSize(cosTextMeta).FontWeight(600).
 					TextColor(p.MutedForeground).MaxLines(1)
-				ui.Text(c, "状态").Width(92).Shrink(0).FontSize(11).FontWeight(600).
+				ui.Text(c, "状态").Width(92).Shrink(0).FontSize(cosTextMeta).FontWeight(600).
 					TextColor(p.MutedForeground).MaxLines(1)
-				ui.Text(c, "客户 / 商品").Width(140).Shrink(0).FontSize(11).FontWeight(600).
+				ui.Text(c, "客户 / 商品").Width(140).Shrink(0).FontSize(cosTextMeta).FontWeight(600).
 					TextColor(p.MutedForeground).MaxLines(1)
-				ui.Text(c, "账龄 · 参数").Grow(1.2).MinWidth(0).FontSize(11).FontWeight(600).
+				ui.Text(c, "账龄 · 参数").Grow(1.2).MinWidth(0).FontSize(cosTextMeta).FontWeight(600).
 					TextColor(p.MutedForeground).MaxLines(1)
-				ui.Text(c, "下一步 / 负责人").Grow(1.2).MinWidth(0).FontSize(11).FontWeight(600).
+				ui.Text(c, "下一步 / 负责人").Grow(1.2).MinWidth(0).FontSize(cosTextMeta).FontWeight(600).
 					TextColor(p.MutedForeground).MaxLines(1)
 			})
 			for i := range list {
@@ -1310,13 +1310,13 @@ func (a *App) cosTasksRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosT
 				cosOrcaPill(c, p, rule, "blue")
 			})
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, cosTasksSubject(in)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				ui.Text(c, cosTasksSubject(in)).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
 					MaxLines(1).Ellipsis("…")
 				titleLine := cosTasksTitle(in)
 				if note := cosTasksRowNote(in); note != "" {
 					titleLine += " · " + note
 				}
-				ui.Text(c, titleLine).FontSize(textXs).TextColor(p.MutedForeground).
+				ui.Text(c, titleLine).FontSize(cosTextMeta).TextColor(p.MutedForeground).
 					MaxLines(1).Ellipsis("…")
 			})
 			ui.Box(c).Width(92).Shrink(0).Children(func() {
@@ -1332,8 +1332,8 @@ func (a *App) cosTasksRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosT
 						goods = x
 					}
 				}
-				ui.Text(c, cust).FontSize(textXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-				ui.Text(c, goods).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+				ui.Text(c, cust).FontSize(cosTextMeta).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+				ui.Text(c, goods).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 			})
 			ui.Column(c).Grow(1.2).MinWidth(0).Children(func() {
 				ageText := cosBoardAgeText(cosBoardAgeDays(in, now))
@@ -1345,14 +1345,14 @@ func (a *App) cosTasksRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosT
 						ageText = "业务日 " + bd + " · " + ageText
 					}
 				}
-				ui.Text(c, ageText).FontSize(textXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+				ui.Text(c, ageText).FontSize(cosTextMeta).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 				if params := cosTasksRowParams(in, now); params != "" {
-					ui.Text(c, params).FontSize(textXs).TextColor(p.MutedForeground).
+					ui.Text(c, params).FontSize(cosTextMeta).TextColor(p.MutedForeground).
 						MaxLines(1).Ellipsis("…")
 				}
 			})
 			ui.Column(c).Grow(1.2).MinWidth(0).Children(func() {
-				ui.Text(c, cosTasksNextText(in)).FontSize(textXs).TextColor(p.Foreground).
+				ui.Text(c, cosTasksNextText(in)).FontSize(cosTextMeta).TextColor(p.Foreground).
 					MaxLines(1).Ellipsis("…")
 				meta := "负责人：" + cosTasksOwnerLabel(in)
 				if step, stepOwner := cosTasksCurrentStep(in); step != "" {
@@ -1361,7 +1361,7 @@ func (a *App) cosTasksRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosT
 						meta += "（等 " + stepOwner + "）"
 					}
 				}
-				ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).
+				ui.Text(c, meta).FontSize(cosTextMeta).TextColor(p.MutedForeground).
 					MaxLines(1).Ellipsis("…")
 			})
 		})

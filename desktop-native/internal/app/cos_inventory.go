@@ -333,12 +333,18 @@ func (a *App) cosInventoryEnsure(s *cosPanel) {
 
 // cosInventoryLoad 拉第一页（reset）或追加下一页（!reset）。租户/代号守卫旧响应不回写。
 func (a *App) cosInventoryLoad(s *cosPanel, reset bool) {
+	a.cosInventoryLoadMode(s, reset, false)
+}
+
+// cosInventoryLoadMode 拉第一页（reset）或追加下一页（!reset）。keep=true 时保留旧数据
+// 直到新响应回来整体替换（顶栏刷新用）；筛选切换仍按 reset 清空避免旧筛选串新标题。
+func (a *App) cosInventoryLoadMode(s *cosPanel, reset, keep bool) {
 	st := cosInventoryGet()
 	if s == nil || s.client == nil || s.client.hc == nil {
 		return
 	}
 	if st.view == "reconcile" {
-		a.cosInventoryLoadReconcile(s, reset)
+		a.cosInventoryLoadReconcileMode(s, reset, keep)
 		return
 	}
 	cur, _ := s.client.tenantInfo()
@@ -359,7 +365,10 @@ func (a *App) cosInventoryLoad(s *cosPanel, reset bool) {
 	view, risk, mtype := st.view, st.risk, st.mtype
 	if reset {
 		st.loading, st.err, st.moreErr = true, "", ""
-		st.tenant, st.data, st.rows = cur, nil, nil
+		st.tenant = cur
+		if !keep {
+			st.data, st.rows = nil, nil
+		}
 	} else {
 		st.moreLoading, st.moreErr = true, ""
 	}
@@ -373,7 +382,10 @@ func (a *App) cosInventoryLoad(s *cosPanel, reset bool) {
 			if reset {
 				st.loading = false
 				if err != nil {
-					st.err, st.data, st.rows = err.Error(), nil, nil
+					st.err = err.Error()
+					if !keep {
+						st.data, st.rows = nil, nil
+					}
 					return
 				}
 				st.data, st.rows, st.err = d, append([]cosInvRow(nil), d.Rows...), ""
@@ -393,6 +405,10 @@ func (a *App) cosInventoryLoad(s *cosPanel, reset bool) {
 
 // cosInventoryLoadReconcile 拉一页负库存核账；与余额/流水共用代数守卫，旧响应不回写。
 func (a *App) cosInventoryLoadReconcile(s *cosPanel, reset bool) {
+	a.cosInventoryLoadReconcileMode(s, reset, false)
+}
+
+func (a *App) cosInventoryLoadReconcileMode(s *cosPanel, reset, keep bool) {
 	st := cosInventoryGet()
 	if s == nil || s.client == nil || s.client.hc == nil {
 		return
@@ -416,8 +432,11 @@ func (a *App) cosInventoryLoadReconcile(s *cosPanel, reset bool) {
 	if reset {
 		st.loading, st.err, st.moreErr = true, "", ""
 		st.moreLoading = false
-		st.tenant, st.recData, st.recRows = cur, nil, nil
-		st.data, st.rows = nil, nil
+		st.tenant = cur
+		if !keep {
+			st.recData, st.recRows = nil, nil
+			st.data, st.rows = nil, nil
+		}
 	} else {
 		st.moreLoading, st.moreErr = true, ""
 	}
@@ -431,7 +450,10 @@ func (a *App) cosInventoryLoadReconcile(s *cosPanel, reset bool) {
 			if reset {
 				st.loading = false
 				if err != nil {
-					st.err, st.recData, st.recRows = err.Error(), nil, nil
+					st.err = err.Error()
+					if !keep {
+						st.recData, st.recRows = nil, nil
+					}
 					return
 				}
 				st.recData, st.recRows, st.err = d, append([]cosInvRecRow(nil), d.Rows...), ""
@@ -502,8 +524,13 @@ func (a *App) cosInventorySetRecSearch(s *cosPanel) {
 
 func (a *App) cosInventoryRefresh(s *cosPanel) {
 	st := cosInventoryGet()
-	st.tenant, st.data, st.rows, st.recData, st.recRows, st.err, st.moreErr = "", nil, nil, nil, nil, "", ""
-	a.cosInventoryLoad(s, true)
+	// 顶栏刷新：保留当前表格内容，仅置 loading（顶栏刷新按钮显示 spinner），成功后整体替换。
+	st.err, st.moreErr = "", ""
+	if st.view == "reconcile" {
+		a.cosInventoryLoadReconcileMode(s, true, true)
+		return
+	}
+	a.cosInventoryLoadMode(s, true, true)
 }
 
 // ---- 纯函数/小工具（测试靶）----

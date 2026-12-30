@@ -484,8 +484,10 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 			cosOrcaHeader(c, s, p, "wbi", title, curTab, "← 库存", func() {
 				cosWBISel.id = ""
 			}, nil, "", nil, func() {
-				if mgBtn(c.Key(s.key("wbi-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-					a.cosInventoryRefresh(s)
+				if !cosWBEmbeddedModule {
+					if mgBtn(c.Key(s.key("wbi-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+						a.cosInventoryRefresh(s)
+					}
 				}
 			})
 			ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
@@ -504,8 +506,10 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 				a.cosInventorySetView(s, id)
 			}
 		}, func() {
-			if mgBtn(c.Key(s.key("wbi-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-				a.cosInventoryRefresh(s)
+			if !cosWBEmbeddedModule {
+				if mgBtn(c.Key(s.key("wbi-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosInventoryRefresh(s)
+				}
 			}
 		})
 		// 工具栏：Orca 下划线视图 + 右侧真实搜索。
@@ -715,6 +719,12 @@ func (a *App) cosWBITablePane(c *ui.Context, s *cosPanel, p *theme.Palette, view
 			}
 			return
 		}
+		// 刷新失败但还保留上次数据：顶部如实提示，不清屏（错误由顶栏刷新触发）。
+		if errText != "" {
+			ui.Column(c).FillWidth().Shrink(0).Padding(2, 12).Children(func() {
+				cosErrLine(c, p, "刷新失败，仍显示上次数据："+errText)
+			})
+		}
 		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
 				switch view {
@@ -724,17 +734,17 @@ func (a *App) cosWBITablePane(c *ui.Context, s *cosPanel, p *theme.Palette, view
 					} else {
 						ui.Row(c).FillWidth().Shrink(0).Padding(0, 24).Height(30).AlignItems(ui.Center).Gap(6).
 							BorderWidth(0, 0, 1, 0).BorderColor(cosWBILineSoft(p)).Children(func() {
-							ui.Text(c, "商品 / SKU").Grow(1).MinWidth(120).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "商品 / SKU").Grow(1).MinWidth(120).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "仓库 · 仓位").Width(126).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "仓库 · 仓位").Width(126).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "现存量").Width(86).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "现存量").Width(86).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "预警阈值").Width(78).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "预警阈值").Width(78).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "水位").Width(96).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "水位").Width(96).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "更新时间").Width(132).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "更新时间").Width(132).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
 						})
 						for i := range rows {
@@ -747,19 +757,19 @@ func (a *App) cosWBITablePane(c *ui.Context, s *cosPanel, p *theme.Palette, view
 					} else {
 						ui.Row(c).FillWidth().Shrink(0).Padding(0, 24).Height(30).AlignItems(ui.Center).Gap(6).
 							BorderWidth(0, 0, 1, 0).BorderColor(cosWBILineSoft(p)).Children(func() {
-							ui.Text(c, "时间").Width(126).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "时间").Width(126).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "类型").Width(74).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "类型").Width(74).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "商品 / SKU").Grow(1).MinWidth(120).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "商品 / SKU").Grow(1).MinWidth(120).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "数量变动").Width(88).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "数量变动").Width(88).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "变动前 → 后").Width(108).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "变动前 → 后").Width(108).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "来源单号").Width(120).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "来源单号").Width(120).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "操作人 / 仓").Width(120).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "操作人 / 仓").Width(120).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
 						})
 						for i := range rows {
@@ -772,17 +782,17 @@ func (a *App) cosWBITablePane(c *ui.Context, s *cosPanel, p *theme.Palette, view
 					} else {
 						ui.Row(c).FillWidth().Shrink(0).Padding(0, 24).Height(30).AlignItems(ui.Center).Gap(6).
 							BorderWidth(0, 0, 1, 0).BorderColor(cosWBILineSoft(p)).Children(func() {
-							ui.Text(c, "商品 / SKU").Grow(1).MinWidth(120).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "商品 / SKU").Grow(1).MinWidth(120).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "分类").Width(124).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "分类").Width(124).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "数量").Width(84).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "数量").Width(84).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "预警阈值").Width(76).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "预警阈值").Width(76).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "仓库 · 仓位").Width(112).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "仓库 · 仓位").Width(112).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
-							ui.Text(c, "更新时间").Width(128).FontSize(10.5).FontWeight(600).
+							ui.Text(c, "更新时间").Width(128).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
 						})
 						for i := range recRows {
@@ -867,7 +877,7 @@ func (a *App) cosWBIBalanceRow(c *ui.Context, s *cosPanel, p *theme.Palette, r c
 	}
 	b.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, gsku).Grow(1).MinWidth(120).FontSize(textXs).FontWeight(600).
+			ui.Text(c, gsku).Grow(1).MinWidth(120).FontSize(cosTextTable).FontWeight(600).
 				TextColor(cosWBIInk(p)).MaxLines(1).Ellipsis("…")
 			wh := strings.TrimSpace(cosStrField(f, "warehouse_name"))
 			loc := strings.TrimSpace(cosStrField(f, "location_name"))
@@ -878,7 +888,7 @@ func (a *App) cosWBIBalanceRow(c *ui.Context, s *cosPanel, p *theme.Palette, r c
 				}
 				whText += loc
 			}
-			ui.Text(c, orDash(whText)).Width(126).FontSize(textXs).TextColor(cosWBIMuted(p)).
+			ui.Text(c, orDash(whText)).Width(126).FontSize(cosTextTable).TextColor(cosWBIMuted(p)).
 				MaxLines(1).Ellipsis("…")
 			qty, hasQty := cosWBINumPresent(f, "quantity")
 			unit := strings.TrimSpace(cosStrField(f, "inventory_unit"))
@@ -894,10 +904,10 @@ func (a *App) cosWBIBalanceRow(c *ui.Context, s *cosPanel, p *theme.Palette, r c
 				}
 			}
 			if qtyTone == "red" {
-				ui.Text(c, qtyText).Width(86).FontSize(textXs).FontWeight(600).
+				ui.Text(c, qtyText).Width(86).FontSize(cosTextTable).FontWeight(600).
 					TextColor(cosWBIToneColor(p, "red")).MaxLines(1).Ellipsis("…")
 			} else {
-				ui.Text(c, qtyText).Width(86).FontSize(textXs).FontWeight(600).
+				ui.Text(c, qtyText).Width(86).FontSize(cosTextTable).FontWeight(600).
 					TextColor(cosWBIInk(p)).MaxLines(1).Ellipsis("…")
 			}
 			th, hasTh := cosWBINumPresent(f, "warning_threshold")
@@ -909,7 +919,7 @@ func (a *App) cosWBIBalanceRow(c *ui.Context, s *cosPanel, p *theme.Palette, r c
 					thText = "未设阈值"
 				}
 			}
-			ui.Text(c, thText).Width(78).FontSize(textXs).TextColor(cosWBIMuted(p)).
+			ui.Text(c, thText).Width(78).FontSize(cosTextTable).TextColor(cosWBIMuted(p)).
 				MaxLines(1).Ellipsis("…")
 			ui.Column(c).Width(96).AlignItems(ui.Start).Children(func() {
 				state := cosInvBalanceStateLabel(r)
@@ -924,7 +934,7 @@ func (a *App) cosWBIBalanceRow(c *ui.Context, s *cosPanel, p *theme.Palette, r c
 				}
 				cosWBIPill(c, p, state, tone)
 			})
-			ui.Text(c, orDash(cosStrField(f, "update_time"))).Width(132).FontSize(textXs).
+			ui.Text(c, orDash(cosStrField(f, "update_time"))).Width(132).FontSize(cosTextTable).
 				TextColor(cosWBIMuted(p)).MaxLines(1).Ellipsis("…")
 		})
 	})
@@ -961,11 +971,11 @@ func (a *App) cosWBIMovementRow(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 	}
 	b.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, orDash(cosStrField(f, "create_time"))).Width(126).FontSize(textXs).
+			ui.Text(c, orDash(cosStrField(f, "create_time"))).Width(126).FontSize(cosTextTable).
 				TextColor(cosWBIMuted(p)).MaxLines(1).Ellipsis("…")
-			ui.Text(c, cosInvMovementTypeLabel(r)).Width(74).FontSize(textXs).FontWeight(600).
+			ui.Text(c, cosInvMovementTypeLabel(r)).Width(74).FontSize(cosTextTable).FontWeight(600).
 				TextColor(cosWBIInk(p)).MaxLines(1).Ellipsis("…")
-			ui.Text(c, gsku).Grow(1).MinWidth(120).FontSize(textXs).FontWeight(600).
+			ui.Text(c, gsku).Grow(1).MinWidth(120).FontSize(cosTextTable).FontWeight(600).
 				TextColor(cosWBIInk(p)).MaxLines(1).Ellipsis("…")
 			chg, hasChg := cosWBINumPresent(f, "quantity_change")
 			unit := strings.TrimSpace(cosStrField(f, "inventory_unit"))
@@ -983,7 +993,7 @@ func (a *App) cosWBIMovementRow(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 					chgInk = cosWBIToneColor(p, "red")
 				}
 			}
-			ui.Text(c, chgText).Width(88).FontSize(textXs).FontWeight(600).TextColor(chgInk).
+			ui.Text(c, chgText).Width(88).FontSize(cosTextTable).FontWeight(600).TextColor(chgInk).
 				MaxLines(1).Ellipsis("…")
 			before, hasBefore := cosWBINumPresent(f, "quantity_before")
 			after, hasAfter := cosWBINumPresent(f, "quantity_after")
@@ -1001,7 +1011,7 @@ func (a *App) cosWBIMovementRow(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 					stockText += " " + unit
 				}
 			}
-			ui.Text(c, stockText).Width(108).FontSize(textXs).TextColor(cosWBIMuted(p)).
+			ui.Text(c, stockText).Width(108).FontSize(cosTextTable).TextColor(cosWBIMuted(p)).
 				MaxLines(1).Ellipsis("…")
 			src := strings.TrimSpace(cosStrField(f, "source_no"))
 			srcText := "来源单号 " + src
@@ -1010,7 +1020,7 @@ func (a *App) cosWBIMovementRow(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 				srcText = "缺来源单号"
 				srcInk = cosWBIToneColor(p, "red")
 			}
-			ui.Text(c, srcText).Width(120).FontSize(textXs).TextColor(srcInk).
+			ui.Text(c, srcText).Width(120).FontSize(cosTextTable).TextColor(srcInk).
 				MaxLines(1).Ellipsis("…")
 			who := ""
 			for _, v := range []string{cosStrField(f, "operator_name"), cosStrField(f, "warehouse_name")} {
@@ -1021,7 +1031,7 @@ func (a *App) cosWBIMovementRow(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 					who += v
 				}
 			}
-			ui.Text(c, orDash(who)).Width(120).FontSize(textXs).TextColor(cosWBIMuted(p)).
+			ui.Text(c, orDash(who)).Width(120).FontSize(cosTextTable).TextColor(cosWBIMuted(p)).
 				MaxLines(1).Ellipsis("…")
 		})
 	})
@@ -1058,7 +1068,7 @@ func (a *App) cosWBIRecRow(c *ui.Context, s *cosPanel, p *theme.Palette, r cosIn
 			if sku := strings.TrimSpace(r.SkuCode); sku != "" {
 				gsku += " · " + sku
 			}
-			ui.Text(c, gsku).Grow(1).MinWidth(120).FontSize(textXs).FontWeight(600).
+			ui.Text(c, gsku).Grow(1).MinWidth(120).FontSize(cosTextTable).FontWeight(600).
 				TextColor(cosWBIInk(p)).MaxLines(1).Ellipsis("…")
 			ui.Column(c).Width(124).AlignItems(ui.Start).Children(func() {
 				cosWBIPill(c, p, orDash(r.CategoryLabel), "amber")
@@ -1067,21 +1077,21 @@ func (a *App) cosWBIRecRow(c *ui.Context, s *cosPanel, p *theme.Palette, r cosIn
 			if unit != "" {
 				qtyText += " " + unit
 			}
-			ui.Text(c, qtyText).Width(84).FontSize(textXs).FontWeight(600).
+			ui.Text(c, qtyText).Width(84).FontSize(cosTextTable).FontWeight(600).
 				TextColor(cosWBIToneColor(p, "red")).MaxLines(1).Ellipsis("…")
 			thText := "未设阈值"
 			if r.WarningThreshold > 0 {
 				thText = cosDataQty(r.WarningThreshold)
 			}
-			ui.Text(c, thText).Width(76).FontSize(textXs).TextColor(cosWBIMuted(p)).
+			ui.Text(c, thText).Width(76).FontSize(cosTextTable).TextColor(cosWBIMuted(p)).
 				MaxLines(1).Ellipsis("…")
 			wh := orDash(r.WarehouseName)
 			if loc := strings.TrimSpace(r.LocationName); loc != "" {
 				wh += " · " + loc
 			}
-			ui.Text(c, wh).Width(112).FontSize(textXs).TextColor(cosWBIMuted(p)).
+			ui.Text(c, wh).Width(112).FontSize(cosTextTable).TextColor(cosWBIMuted(p)).
 				MaxLines(1).Ellipsis("…")
-			ui.Text(c, orDash(r.UpdateTime)).Width(128).FontSize(textXs).TextColor(cosWBIMuted(p)).
+			ui.Text(c, orDash(r.UpdateTime)).Width(128).FontSize(cosTextTable).TextColor(cosWBIMuted(p)).
 				MaxLines(1).Ellipsis("…")
 		})
 	})
