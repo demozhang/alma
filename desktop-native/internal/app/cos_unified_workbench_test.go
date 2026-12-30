@@ -262,9 +262,16 @@ func TestCosUnifiedWorkbenchSidebarNav(t *testing.T) {
 	}, 320, 920)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"工作台", "运营经理", "自动调度", "看板", "订单", "客户", "库存", "分析", "资料", "设置", "全部岗位"} {
+	// 岗位 Agent 侧栏只留：岗位列表 + 自动调度 + 全部岗位；全局功能入口移到最左极窄 rail
+	// （cos_wb_rail.go / TestCosWorkbenchRail*）。
+	for _, want := range []string{"工作台", "运营经理", "自动调度", "全部岗位"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("工作台侧栏缺 %q\n%s", want, texts)
+		}
+	}
+	for _, moved := range []string{"全部功能", "看板", "订单", "客户", "库存", "分析", "资料", "设置"} {
+		if strings.Contains(texts, moved) {
+			t.Errorf("工作台侧栏不应再出现 %q（已移到最左 rail）\n%s", moved, texts)
 		}
 	}
 	for _, bad := range []string{"分区导航", "个人", "工作区"} {
