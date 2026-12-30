@@ -394,6 +394,13 @@ func (a *App) cosWIItemCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 					a.cosOpenOrderByNo(s, id)
 				})
 			}
+			// 流程项还没办完/在等回读时，给真实落点：去流程看板按规则过滤。
+			// 做不了的事不装按钮——这里是导航（只读页），viewer 也能去看到卡在哪一步。
+			if it.Kind == "flow" {
+				ui.Button(c.Key(s.key("wi-board-"+it.ID)), "去流程看板").Shrink(0).OnClick(func() {
+					a.cosboardOpenRule(s, it.RuleID)
+				})
+			}
 		})
 		if e := st.actErr[it.ID]; e != "" {
 			ui.Text(c, "失败："+e).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
@@ -416,16 +423,25 @@ func (a *App) cosWIWaitingRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 		if meta := cosWIItemMeta(it); meta != "" {
 			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
-		if len(it.Actions) > 0 && s != nil && s.client != nil && s.client.cosCanOperate() && !st.busy[it.ID] {
+		showActions := len(it.Actions) > 0 && s != nil && s.client != nil && s.client.cosCanOperate() && !st.busy[it.ID]
+		showBoard := it.Kind == "flow" && s != nil
+		if showActions || showBoard {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				for _, act := range it.Actions {
-					label := cosWIActionLabel(act)
-					if label == "" {
-						continue
+				if showActions {
+					for _, act := range it.Actions {
+						label := cosWIActionLabel(act)
+						if label == "" {
+							continue
+						}
+						if mgBtn(c.Key(s.key("wi-wact-"+it.ID+"-"+act)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() {
+							a.cosWIDo(s, it, act)
+						}
 					}
-					if mgBtn(c.Key(s.key("wi-wact-"+it.ID+"-"+act)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() {
-						a.cosWIDo(s, it, act)
-					}
+				}
+				if showBoard {
+					ui.Button(c.Key(s.key("wi-wboard-"+it.ID)), "去流程看板").Shrink(0).OnClick(func() {
+						a.cosboardOpenRule(s, it.RuleID)
+					})
 				}
 			})
 		}
@@ -449,7 +465,7 @@ func (a *App) cosWIQueueColumn(c *ui.Context, p *theme.Palette, d *cosWorkInboxR
 			}
 			ui.Text(c, fmt.Sprintf("· %s  %d", r.Label, r.DoneToday)).FontSize(textXs).TextColor(p.MutedForeground)
 		}
-		ui.Text(c, "规则：每件事只属于一个岗位；你处理完，需要下一岗的自动进对方；不用记规则号，细节在「看订单/看详情」。动作走既有接口（确认卡批准驳回、流程推进、委托催办）；不自动批准、不改源端，闭单只认源端回读。R5 数据质量不进本收件箱。").
+		ui.Text(c, "规则：每件事只属于一个岗位；你处理完，需要下一岗的自动进对方；不用记规则号，细节在「看订单/去流程看板」。动作走既有接口（确认卡批准驳回、流程推进、委托催办）；不自动批准、不改源端，闭单只认源端回读。R5 数据质量不进本收件箱。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(10, 0, 0, 0).Wrap()
 	})
 }

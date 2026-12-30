@@ -110,7 +110,7 @@ func TestCosWorkInboxRenderOpsAndActions(t *testing.T) {
 		"需要你处理（3）", "等待中（1）",
 		"10720 申请改期到 12-31", "运营确认剩余发货/拆批计划：SO-10720", "9785 补应收",
 		"待确认卡 · 客户 石器时代 · R10 · 负责 运营经理 · 已等 42 分钟 · 对象 SO-10720",
-		"批准", "驳回", "标记本步完成", "看订单",
+		"批准", "驳回", "标记本步完成", "看订单", "去流程看板",
 		"等待源端发齐回读：SO-WAIT-1", "已等 2 小时",
 		"需要你处理  3", "等待中      1", "今日完成    3", "今日完成 · 按岗位",
 		"R5 数据质量不进本收件箱", "不自动批准、不改源端，闭单只认源端回读",
@@ -118,6 +118,35 @@ func TestCosWorkInboxRenderOpsAndActions(t *testing.T) {
 		if !strings.Contains(texts, want) {
 			t.Errorf("岗位收件箱缺 %q\n%s", want, texts)
 		}
+	}
+}
+
+// 「做不了的事」不能只放一句说明：流程项要能一键到真落点（流程看板按规则过滤），
+// 并且跳过去真的带上这条规则的过滤条件（不是假按钮）。
+func TestCosWorkInboxFlowBoardLink(t *testing.T) {
+	oldBoard, oldWI := cosboardSt, cosWISt
+	t.Cleanup(func() { cosboardSt, cosWISt = oldBoard, oldWI })
+	cosWISt = &cosWorkInboxState{tenant: "TEN-WI", data: cosWorkInboxTestData(),
+		busy: map[string]bool{}, actErr: map[string]string{}}
+	// fetching=true 阻断进入看板后的自动重拉：本测试只验跳转与规则过滤。
+	cosboardSt = &cosboardState{fetching: true}
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wit-", section: cosSecWorkbench}
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(1500).Height(1000).Children(func() {
+			a.cosWorkInboxContent(ctx, panel, themeLightForTest())
+		})
+	}, 1520, 1020)
+	tt.Frame()
+	if err := tt.Click("去流程看板"); err != nil {
+		t.Fatalf("点「去流程看板」失败: %v", err)
+	}
+	if got := cosboardGetState().rule; got != "R10" {
+		t.Fatalf("流程看板规则过滤 = %q，want R10（流程项必须带规则跳转）", got)
+	}
+	if panel.section != cosSecBoard {
+		t.Fatalf("section = %q，want %q", panel.section, cosSecBoard)
 	}
 }
 
