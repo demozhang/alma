@@ -158,16 +158,32 @@ type cosAgentImproveMemoryRun struct {
 	UndoneRunID        string `json:"undone_run_id"`
 }
 
+type cosAgentImproveMemoryHistory struct {
+	At          string `json:"at"`
+	AtLabel     string `json:"at_label"`
+	Op          string `json:"op"`
+	Trigger     string `json:"trigger"`
+	Summary     string `json:"summary"`
+	TidySummary string `json:"tidy_summary"`
+	Learned     int    `json:"learned"`
+	Replaced    int    `json:"replaced"`
+	Merged      int    `json:"merged"`
+	Archived    int    `json:"archived"`
+	OpsCount    int    `json:"ops_count"`
+	Undone      bool   `json:"undone"`
+}
+
 type cosAgentImproveMemory struct {
-	Available   bool                        `json:"available"`
-	Model       string                      `json:"model"`
-	Reason      string                      `json:"reason"`
-	Message     string                      `json:"message"`
-	ActiveCount int                         `json:"active_count"`
-	CanUndo     bool                        `json:"can_undo"`
-	Lines       []cosAgentImproveMemoryLine `json:"lines"`
-	LastRun     *cosAgentImproveMemoryRun   `json:"last_run"`
-	Caveats     []string                    `json:"caveats"`
+	Available   bool                           `json:"available"`
+	Model       string                         `json:"model"`
+	Reason      string                         `json:"reason"`
+	Message     string                         `json:"message"`
+	ActiveCount int                            `json:"active_count"`
+	CanUndo     bool                           `json:"can_undo"`
+	Lines       []cosAgentImproveMemoryLine    `json:"lines"`
+	LastRun     *cosAgentImproveMemoryRun      `json:"last_run"`
+	History     []cosAgentImproveMemoryHistory `json:"history"`
+	Caveats     []string                       `json:"caveats"`
 }
 
 type cosAgentImproveSummary struct {
@@ -964,6 +980,29 @@ func (a *App) cosAgentImproveMemoryPanel(c *ui.Context, s *cosPanel, p *theme.Pa
 					txt += "（" + line.UpdatedLabel + "）"
 				}
 				ui.Text(c, txt).FontSize(textXs).TextColor(p.Foreground).Wrap()
+			}
+		})
+	}
+	if st.memoryOpen && len(mem.History) > 0 {
+		ui.Column(c).FillWidth().Shrink(0).Padding(4, 24, 6, 24).Gap(2).Children(func() {
+			ui.Text(c, "学习历史（最近 "+itoa(len(mem.History))+" 次整理/撤销）").
+				FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).Wrap()
+			for i, h := range mem.History {
+				if i >= 5 {
+					break
+				}
+				what := strings.TrimSpace(h.TidySummary)
+				if h.Undone {
+					what = "撤销整理：" + what
+				} else {
+					what = "整理：" + orDash(what)
+					if h.Learned+h.Replaced+h.Merged+h.Archived > 0 {
+						what += fmt.Sprintf("（新增/更新 %d · 替换 %d · 合并 %d · 归档 %d）",
+							h.Learned, h.Replaced, h.Merged, h.Archived)
+					}
+				}
+				ui.Text(c, "· "+orDash(h.AtLabel)+" "+what).FontSize(textXs).
+					TextColor(p.MutedForeground).MaxLines(2).Wrap()
 			}
 		})
 	}

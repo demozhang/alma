@@ -505,6 +505,10 @@ func TestCosAgentImproveMemoryPanelAndFeedbackButtons(t *testing.T) {
 			{ID: "MEM-2", Topic: "source", TopicLabel: "源单补录",
 				Text: "备注中的编号只能当待确认候选，不能直接当来源单号。"},
 		},
+		History: []cosAgentImproveMemoryHistory{
+			{AtLabel: "2026-12-31 03:06", Op: "memory.tidy", TidySummary: "新增 2 条经验", Learned: 2},
+			{AtLabel: "2026-12-31 03:05", Op: "memory.undo", TidySummary: "恢复 1 条记忆", Undone: true},
+		},
 	}
 	cosAgentImproveSt = st
 	panel := &cosPanel{
@@ -535,6 +539,8 @@ func TestCosAgentImproveMemoryPanelAndFeedbackButtons(t *testing.T) {
 	for _, want := range []string{
 		"收起记忆", "[库存核账] 负库存先核对期初与采购入库",
 		"[源单补录] 备注中的编号只能当待确认候选",
+		"学习历史（最近 2 次整理/撤销）", "· 2026-12-31 03:06 整理：新增 2 条经验（新增/更新 2 · 替换 0 · 合并 0 · 归档 0）",
+		"· 2026-12-31 03:05 撤销整理：恢复 1 条记忆",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("展开学习记忆缺 %q\n%s", want, texts)
