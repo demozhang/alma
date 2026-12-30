@@ -127,6 +127,21 @@ type cosAgentImproveAISummary struct {
 	Version        string                `json:"version"`
 }
 
+// cosAgentImproveScorecard AI 研判实效记分卡（只统计真实人工反馈；无反馈时采纳率为 null，
+// 不编 0；采纳后回读闭单只表时间先后，不证明因果）。
+type cosAgentImproveScorecard struct {
+	FeedbackTotal  int      `json:"feedback_total"`
+	Accepted       int      `json:"accepted"`
+	Rejected       int      `json:"rejected"`
+	Edited         int      `json:"edited"`
+	AdoptionRate   *float64 `json:"adoption_rate"`
+	AcceptedClosed int      `json:"accepted_closed"`
+	Reopened       int      `json:"reopened"`
+	LearnedCases   int      `json:"learned_cases"`
+	LastFeedbackAt string   `json:"last_feedback_at"`
+	Note           string   `json:"note"`
+}
+
 type cosAgentImproveMemoryLine struct {
 	ID           string   `json:"id"`
 	Topic        string   `json:"topic"`
@@ -187,12 +202,13 @@ type cosAgentImproveMemory struct {
 }
 
 type cosAgentImproveSummary struct {
-	Tasks   cosAgentImproveTaskSummary `json:"tasks"`
-	Sources cosAgentImproveSources     `json:"sources"`
-	LastRun *cosAgentImproveLastRun    `json:"last_run"`
-	Agent   cosAgentImproveAgent       `json:"agent"`
-	AI      cosAgentImproveAISummary   `json:"ai"`
-	Memory  cosAgentImproveMemory      `json:"memory"`
+	Tasks     cosAgentImproveTaskSummary `json:"tasks"`
+	Sources   cosAgentImproveSources     `json:"sources"`
+	LastRun   *cosAgentImproveLastRun    `json:"last_run"`
+	Agent     cosAgentImproveAgent       `json:"agent"`
+	AI        cosAgentImproveAISummary   `json:"ai"`
+	Scorecard cosAgentImproveScorecard   `json:"scorecard"`
+	Memory    cosAgentImproveMemory      `json:"memory"`
 }
 
 type cosAgentImproveRow struct {
@@ -939,6 +955,38 @@ func cosAgentImproveNoticeText(st *cosAgentImproveState) string {
 	return strings.Join(parts, " · ")
 }
 
+// cosAgentImproveScorecard AI 研判实效记分卡：只用真实人工反馈与回读事件，无反馈不画假比率。
+func (a *App) cosAgentImproveScorecard(c *ui.Context, p *theme.Palette, sc cosAgentImproveScorecard) {
+	ui.Column(c).FillWidth().Shrink(0).Margin(2, 24, 4, 24).Padding(8, 10).Radius(radiusSm).
+		Border(1, p.Border).Background(p.Muted.Alpha(0.22)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, "AI 研判记分卡").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+			ui.Text(c, "只统计真实人工反馈").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			if sc.FeedbackTotal > 0 && strings.TrimSpace(sc.LastFeedbackAt) != "" {
+				ui.Text(c, "最近反馈 "+cosalertsTime(sc.LastFeedbackAt)).FontSize(textXs).
+					TextColor(p.MutedForeground).Shrink(0)
+			}
+		})
+		if sc.FeedbackTotal == 0 {
+			ui.Text(c, "暂无人工反馈：采纳率不显示；在研判详情点「采纳 AI 研判 / 驳回」后自动进入学习案例。").
+				FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(2, 0, 0, 0)
+			return
+		}
+		rate := "—"
+		if sc.AdoptionRate != nil {
+			rate = fmt.Sprintf("%.1f%%", *sc.AdoptionRate*100)
+		}
+		ui.Text(c, fmt.Sprintf("人工反馈 %d · 采纳 %d · 驳回 %d · 人工修改 %d · 人工采纳率 %s",
+			sc.FeedbackTotal, sc.Accepted, sc.Rejected, sc.Edited, rate)).
+			FontSize(textXs).TextColor(p.Foreground).Wrap().Margin(2, 0, 0, 0)
+		ui.Text(c, fmt.Sprintf("采纳后回读闭单 %d · 重开 %d · 进入学习案例 %d",
+			sc.AcceptedClosed, sc.Reopened, sc.LearnedCases)).
+			FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(1, 0, 0, 0)
+		ui.Text(c, "口径：每个工作项取最新一次人工反馈；采纳率=采纳÷全部反馈；无反馈不显示；采纳后回读闭单只表时间先后，不证明因果。").
+			FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(2, 0, 0, 0)
+	})
+}
+
 // cosAgentImproveMemoryPanel Agent 长期学习记忆（Orca Tidy-up 口径）：
 // 显示条数/上次整理摘要，可展开查看经验，owner/ops 可“整理学习记忆”或“撤销上次整理”。
 func (a *App) cosAgentImproveMemoryPanel(c *ui.Context, s *cosPanel, p *theme.Palette, mem cosAgentImproveMemory, canOperate bool) {
@@ -1112,6 +1160,7 @@ func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palett
 			ui.Row(c).FillWidth().Shrink(0).Padding(6, 24).Children(func() { cosErrLine(c, p, st.analyzeErr) })
 		}
 		cosOrcaNotice(c, p, cosAgentImproveNoticeText(st))
+		a.cosAgentImproveScorecard(c, p, sm.Scorecard)
 		if sm.Memory.Available || sm.Memory.ActiveCount > 0 || sm.Memory.LastRun != nil || strings.TrimSpace(sm.Memory.Message) != "" {
 			a.cosAgentImproveMemoryPanel(c, s, p, sm.Memory, canOperate)
 		}

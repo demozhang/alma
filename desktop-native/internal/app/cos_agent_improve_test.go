@@ -40,6 +40,7 @@ func cosAgentImproveTestRows() []cosAgentImproveRow {
 }
 
 func cosAgentImproveTestState(rows []cosAgentImproveRow) *cosAgentImproveState {
+	adoption := 0.5
 	return &cosAgentImproveState{
 		tenant: "TEN-X", kind: "", status: "open",
 		rows: rows,
@@ -61,6 +62,11 @@ func cosAgentImproveTestState(rows []cosAgentImproveRow) *cosAgentImproveState {
 				},
 				Agent: cosAgentImproveAgent{
 					AutoRun: "WayLink 同步成功且数据完整时自动巡检，间隔 60 分钟；也可手动运行。",
+				},
+				Scorecard: cosAgentImproveScorecard{
+					FeedbackTotal: 4, Accepted: 2, Rejected: 1, Edited: 1,
+					AdoptionRate: &adoption, AcceptedClosed: 1, Reopened: 0,
+					LearnedCases: 4, LastFeedbackAt: "2026-12-31T02:40:00Z",
 				},
 			},
 			Rows: rows, Total: 5, Limit: 50, Offset: 0,
@@ -96,6 +102,8 @@ func TestCosAgentImproveRender(t *testing.T) {
 		"上次 Agent 巡检 2026-12-30 21:00（新建 5 · 更新 0 · 闭单 2）",
 		"WayLink 同步成功且数据完整时自动巡检，间隔 60 分钟；也可手动运行。",
 		"运行 Agent 巡检",
+		"AI 研判记分卡", "人工反馈 4 · 采纳 2 · 驳回 1 · 人工修改 1 · 人工采纳率 50.0%",
+		"采纳后回读闭单 1 · 重开 0 · 进入学习案例 4",
 		"全部 5", "库存核账 3", "源单补录 2",
 		"待处理 3", "已关闭 2",
 		"类型", "标题", "负责人", "优先级", "截止", "状态", "下一步",
@@ -626,4 +634,21 @@ func pathAt(paths []string, i int) string {
 		return paths[i]
 	}
 	return ""
+}
+
+func TestCosAgentImproveScorecardZeroNoFakeRate(t *testing.T) {
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(900).Height(240).Background(themeLightForTest().Background).Children(func() {
+			a.cosAgentImproveScorecard(c, themeLightForTest(), cosAgentImproveScorecard{})
+		})
+	}, 920, 260)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "AI 研判记分卡") || !strings.Contains(texts, "暂无人工反馈：采纳率不显示") {
+		t.Fatalf("无反馈记分卡应如实说明不显示采纳率\n%s", texts)
+	}
+	if strings.Contains(texts, "人工采纳率") || strings.Contains(texts, "采纳后回读闭单") {
+		t.Fatalf("无反馈不应出现假 0%% 或闭单统计\n%s", texts)
+	}
 }
