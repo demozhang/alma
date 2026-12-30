@@ -362,11 +362,15 @@ func cosTasksRenderTester(t *testing.T, panel *cosPanel, st *cosTasksCenterState
 	t.Helper()
 	old := cosTasksSt
 	cosTasksSt = st
+	oldIA := cosIASt
+	cosIASt = nil
 	t.Cleanup(func() { cosTasksSt = old })
+	t.Cleanup(func() { cosIASt = oldIA })
 	a := &App{}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(1500).Height(1700).Children(func() {
-			a.cosTasksCenterContent(c, panel, themeLightForTest())
+			// 渲染「全部任务」整页：列表态看分段 tabs，详情态看统一标题带（← 全部任务 + 标题 + meta）。
+			a.cosIATasksContent(c, panel, themeLightForTest())
 		})
 	}, 1520, 1720)
 	tt.Frame()
@@ -389,19 +393,35 @@ func TestCosTasksCenterRenderAndFilters(t *testing.T) {
 	}
 	texts := strings.Join(tt.Texts(), "\n")
 
+	// 列表态断言：Orca 工具条（状态下划线视图/搜索/刷新）、紧凑筛选行、真实计数提示带、
+	// 通栏表头与行；不自动选中第一条，也不同屏画详情。
 	for _, want := range []string{
 		"全部规则", "R10", "R4", "R11",
-		"全部状态", "进行中", "已关闭", "已替代",
+		"进行中", "已关闭", "已替代",
 		"范围", "全部", "我的",
 		"已加载 5 / 共 5 条 · 当前可见 4 条",
 		"SO-101", "SO-102", "SO-103", "SO-105",
 		"R10 部分发货未发齐闭环", "计划 4 件", "尚差 1 件", "账龄 ", "记录 1 条",
 		"下一步：确认剩余发出时间", "等「等签收回读」回读",
-		"单号 SO-101", "确认并推进", "复制单号", "去流程看板",
+		"规则", "单号 / 问题", "状态", "客户 / 商品", "账龄 · 参数", "下一步 / 负责人",
 		"口径：进行中 = 待你处理（可推进）+ Agent 跟进中（等回读）；已关闭 / 已替代按流程状态；闭单只认源端回读。",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("任务中心渲染缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+	// 状态下划线四档都在（「全部」在工具条状态与范围筛选行各有一处，所以用精确 label 查）。
+	for _, want := range []string{"全部", "进行中", "已关闭", "已替代"} {
+		if len(tt.FindAll(want)) == 0 {
+			t.Errorf("状态视图缺 label %q：\n%s", want, texts)
+		}
+	}
+	if st.openID != "" {
+		t.Fatalf("列表态不应自动选中第一条：openID=%q", st.openID)
+	}
+	for _, gone := range []string{"单号 SO-101", "确认并推进", "复制单号", "去流程看板", "智能体团队"} {
+		if strings.Contains(texts, gone) {
+			t.Errorf("列表态不应同屏渲染详情 %q：\n%s", gone, texts)
 		}
 	}
 	// 角色过滤：运营经理看不到财务 R2。
@@ -409,7 +429,44 @@ func TestCosTasksCenterRenderAndFilters(t *testing.T) {
 		t.Errorf("运营经理不应看到 R2 的 SO-104：\n%s", texts)
 	}
 
-	click := func(label string) {
+	// 列表态 → 点 SO-101 行进入详情页 → 断言详情文案（统一标题带由外层画）→ 点返回回列表。
+	if err := tt.Click("SO-101"); err != nil {
+		t.Fatalf("click row SO-101: %v", err)
+	}
+	tt.Frame()
+	if st.openID != "W-101" {
+		t.Fatalf("openID = %q，want W-101", st.openID)
+	}
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"← 全部任务", "单号 SO-101", "确认并推进", "复制单号", "去流程看板"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("SO-101 详情页缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+	if strings.Contains(texts, "Agent 改进") {
+		t.Errorf("详情态外层不应再画「全部任务」分段 tabs：\n%s", texts)
+	}
+	if err := tt.Click("← 全部任务"); err != nil {
+		t.Fatalf("click back: %v", err)
+	}
+	tt.Frame()
+	if st.openID != "" {
+		t.Fatalf("返回后 openID 应清空，got %q", st.openID)
+	}
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"已加载 5 / 共 5 条 · 当前可见 4 条", "SO-101", "SO-102", "Agent 改进"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("返回列表后缺 %q\n%s", want, texts)
+		}
+	}
+	for _, gone := range []string{"单号 SO-101", "确认并推进", "复制单号", "去流程看板"} {
+		if strings.Contains(texts, gone) {
+			t.Errorf("返回列表后不应还显示详情 %q：\n%s", gone, texts)
+		}
+	}
+
+	// 以下筛选都在列表态验证。
+	clickLabel := func(label string) {
 		t.Helper()
 		// tt.Click 内部会连续跑帧；交互改筛选后内容会在同一帧按新签名触发重拉。
 		// 单测不连网：先把签名对齐到即将生效的筛选态，再点。
@@ -425,17 +482,36 @@ func TestCosTasksCenterRenderAndFilters(t *testing.T) {
 			cp.status = "superseded"
 		case "进行中":
 			cp.status = "in_progress"
-		case "全部状态":
-			cp.status = ""
 		case "我的":
 			cp.mine = true
-		case "全部":
-			cp.mine = false
+		default:
+			t.Fatalf("clickLabel 未登记的筛选 label：%q", label)
 		}
 		st.fetchedSig = cosTasksSig(&cp)
 		if err := tt.Click(label); err != nil {
 			t.Fatalf("click %s: %v", label, err)
 		}
+		st.fetchedSig = cosTasksSig(st)
+		tt.Frame()
+	}
+	// 工具条「全部」状态 tab 与筛选行「全部」范围 chip 文案相同（Orca 视图约定）：
+	// 按渲染顺序取第一个（工具条）与最后一个（筛选行）。
+	clickAll := func(scope bool) {
+		t.Helper()
+		rects := tt.FindAll("全部")
+		if len(rects) < 2 {
+			t.Fatalf("找不到工具条状态「全部」与范围「全部」：%v", rects)
+		}
+		r := rects[0]
+		cp := *st
+		if scope {
+			r = rects[len(rects)-1]
+			cp.mine = false
+		} else {
+			cp.status = ""
+		}
+		st.fetchedSig = cosTasksSig(&cp)
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 		st.fetchedSig = cosTasksSig(st)
 		tt.Frame()
 	}
@@ -454,36 +530,36 @@ func TestCosTasksCenterRenderAndFilters(t *testing.T) {
 		}
 	}
 	// 规则筛选：R4。
-	click("R4")
+	clickLabel("R4")
 	assertOnly([]string{"SO-102", "当前可见 1 条"}, []string{"SO-101", "SO-103", "SO-105"})
 	// 清除规则。
-	click("全部规则")
+	clickLabel("全部规则")
 	assertOnly([]string{"SO-101", "SO-102", "SO-103", "SO-105", "当前可见 4 条"}, []string{"SO-104"})
 	// 状态筛选：已关闭 / 已替代 / 进行中 / 全部。
-	click("已关闭")
+	clickLabel("已关闭")
 	assertOnly([]string{"SO-103", "当前可见 1 条"}, []string{"SO-101", "SO-102", "SO-105"})
-	click("已替代")
+	clickLabel("已替代")
 	assertOnly([]string{"SO-105", "当前可见 1 条"}, []string{"SO-101", "SO-102", "SO-103"})
-	click("进行中")
+	clickLabel("进行中")
 	assertOnly([]string{"SO-101", "SO-102", "当前可见 2 条"}, []string{"SO-103", "SO-105"})
-	click("全部状态")
+	clickAll(false)
 	// 范围：我的（owner_account == 当前账号）。
-	click("我的")
+	clickLabel("我的")
 	assertOnly([]string{"SO-101", "SO-103", "当前可见 2 条", "「我的」按 owner_account（当前账号）做了本地兜底过滤"}, []string{"SO-102", "SO-105"})
-	click("全部")
+	clickAll(true)
 	assertOnly([]string{"SO-101", "SO-102", "SO-103", "SO-105", "当前可见 4 条"}, []string{"SO-104"})
-	// 点行选中：SO-102 → 右侧详情切到 SO-102（Agent 跟进中，无人工推进步）。
+	// 点行进入详情：SO-102（Agent 跟进中，无人工推进步）。
 	if err := tt.Click("SO-102"); err != nil {
 		t.Fatalf("click row SO-102: %v", err)
 	}
 	tt.Frame()
-	if st.selected != "W-102" {
-		t.Fatalf("selected = %q，want W-102", st.selected)
+	if st.openID != "W-102" {
+		t.Fatalf("openID = %q，want W-102", st.openID)
 	}
 	cur := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"单号 SO-102", "Agent 跟进中 · 等「等签收回读」回读", "负责人：司机小王"} {
 		if !strings.Contains(cur, want) {
-			t.Errorf("右侧详情缺 %q\n%s", want, cur)
+			t.Errorf("详情页缺 %q\n%s", want, cur)
 		}
 	}
 	if strings.Contains(cur, "确认并推进") {
@@ -494,11 +570,12 @@ func TestCosTasksCenterRenderAndFilters(t *testing.T) {
 func TestCosTasksDetailEvidenceTeamAndStartSession(t *testing.T) {
 	panel := cosTasksTestPanel("ops", "运营经理", "USR-OPS")
 	st := cosTasksTestState("TEN-X", "USR-OPS", "ops", false, cosTasksTestInstances(), 0)
-	st.selected = "W-101"
+	st.openID = "W-101"
 	tt := cosTasksRenderTester(t, panel, st)
 	texts := strings.Join(tt.Texts(), "\n")
 
 	for _, want := range []string{
+		"← 全部任务", "R10 · 待你处理 · 负责人 盛包运营",
 		"单号 SO-101", "R10 部分发货未发齐闭环", "待你处理",
 		"计划 4 件", "已拣 4 件", "已发 3 件", "尚差 1 件", "业务日 2026-12-28",
 		"下一步 · 运营经理（你）", "确认剩余发出时间",
@@ -668,7 +745,19 @@ func TestCosTasksReadOnlyHasNoWriteButtons(t *testing.T) {
 	st := cosTasksTestState("TEN-X", "USR-VIEW", "viewer", false, insts, 0)
 	tt := cosTasksRenderTester(t, panel, st)
 	texts := strings.Join(tt.Texts(), "\n")
+	// 列表态：角色可见性（销售经理只看到 R5，R10 不出现），且不自动选中/画详情。
+	if !strings.Contains(texts, "SO-201") || strings.Contains(texts, "SO-202") {
+		t.Fatalf("销售经理列表应只看到 R5 的 SO-201：\n%s", texts)
+	}
+	if st.openID != "" || strings.Contains(texts, "单号 SO-201") {
+		t.Fatalf("列表态不应自动打开详情：openID=%q\n%s", st.openID, texts)
+	}
+	// 点行进入只读详情（直接置 openID 渲染同一详情页）。
+	st.openID = "W-201"
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
+		"← 全部任务",
 		"SO-201", "R5 缺客户名补录流程", "客户名 缺失",
 		"下一步 · 待有操作权限的负责人", "当前角色只读，不显示写按钮",
 		"复制单号", "去流程看板", "查看原因、步骤、断点与历史",
@@ -677,7 +766,7 @@ func TestCosTasksReadOnlyHasNoWriteButtons(t *testing.T) {
 			t.Errorf("只读角色渲染缺 %q\n%s", want, texts)
 		}
 	}
-	// 角色可见性：销售经理只看到 R5，R10 不出现。
+	// 角色可见性：销售经理看不到 R10 的 SO-202。
 	if strings.Contains(texts, "SO-202") {
 		t.Errorf("销售经理不应看到 R10 的 SO-202：\n%s", texts)
 	}
@@ -821,6 +910,82 @@ func TestCosTasksFetchParamsLoadMoreAndTenantGuard(t *testing.T) {
 	cosTasksWaitFor(t, func() bool { return !st2.fetching })
 	if st2.data != nil {
 		t.Fatalf("切租户后旧响应不应回写：%+v", st2.data)
+	}
+}
+
+// 详情态标题带 provider：列表态返回 false（外层画「全部任务 + 分段 tabs」）；详情态
+// 返回单号/问题短名 + 规则·状态·负责人真实 meta + 清详情态的返回。
+func TestCosTasksDetailProviderTitleMetaAndBack(t *testing.T) {
+	old := cosTasksSt
+	t.Cleanup(func() { cosTasksSt = old })
+	st := cosTasksTestState("TEN-X", "USR-OPS", "ops", false, cosTasksTestInstances(), 0)
+	cosTasksSt = st
+	if _, ok := cosTasksDetailBand(); ok {
+		t.Fatalf("列表态 provider 应返回 false")
+	}
+	st.openID = "W-102"
+	d, ok := cosTasksDetailBand()
+	if !ok {
+		t.Fatalf("详情态 provider 应返回 true")
+	}
+	if d.title != "SO-102" {
+		t.Errorf("详情标题应取单号，got %q", d.title)
+	}
+	for _, want := range []string{"R4", "Agent 跟进中", "负责人 司机小王"} {
+		if !strings.Contains(d.meta, want) {
+			t.Errorf("详情 meta 缺 %q：%q", want, d.meta)
+		}
+	}
+	if d.back == nil {
+		t.Fatalf("详情 provider 必须提供返回")
+	}
+	d.back()
+	if st.openID != "" {
+		t.Fatalf("back 应清详情态，got openID=%q", st.openID)
+	}
+	// 实例已不在已加载数据里：仍返回可返回的标题带，不 panic。
+	st.openID = "W-GONE"
+	d, ok = cosTasksDetailBand()
+	if !ok || strings.TrimSpace(d.title) == "" || d.back == nil {
+		t.Fatalf("找不到实例时也应给出可返回的详情标题带：%+v ok=%v", d, ok)
+	}
+	d.back()
+	if st.openID != "" {
+		t.Fatalf("找不到实例时 back 也应清详情态")
+	}
+}
+
+// 切租户 / 切账号 / 切角色时清详情态（openID），不把旧租户的详情页带过去。
+func TestCosTasksIdentitySwitchClearsOpenDetail(t *testing.T) {
+	st := cosTasksTestState("TEN-X", "USR-OPS", "ops", false, cosTasksTestInstances(), 0)
+	st.openID = "W-101"
+	panel := cosTasksTestPanel("ops", "运营经理", "USR-OPS")
+	panel.client.tenant = "TEN-Y"
+	(&App{}).cosTasksSyncIdentity(st, panel)
+	if st.openID != "" {
+		t.Fatalf("切租户应清详情态：openID=%q", st.openID)
+	}
+	st.openID = "W-101"
+	panel2 := cosTasksTestPanel("ops", "运营经理", "USR-OTHER")
+	(&App{}).cosTasksSyncIdentity(st, panel2)
+	if st.openID != "" {
+		t.Fatalf("切账号应清详情态：openID=%q", st.openID)
+	}
+}
+
+// 列表态保留「加载更多」真实入口（服务端总数 > 已加载时）。
+func TestCosTasksListLoadMoreStillShown(t *testing.T) {
+	panel := cosTasksTestPanel("ops", "运营经理", "USR-OPS")
+	st := cosTasksTestState("TEN-X", "USR-OPS", "ops", false, cosTasksTestInstances(), 8)
+	tt := cosTasksRenderTester(t, panel, st)
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"已加载 5 / 共 8 条 · 当前可见 4 条", "加载更多（已加载 5 / 共 8）"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("列表态缺 %q\n%s", want, texts)
+		}
+	}
+	if st.openID != "" {
+		t.Fatalf("列表态不应自动打开详情：openID=%q", st.openID)
 	}
 }
 

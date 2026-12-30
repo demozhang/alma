@@ -2,10 +2,15 @@ package app
 
 // COS「全部任务」任务中心（订单任务闭环台原型 v1 · 全部任务页）。
 //
-// 目标：一条任务 = 一个流程实例（订单 × 问题）。左列表 + 顶部筛选；右详情
-// （单号 + 问题 + 状态、关键参数 chips、下一步/谁做、真实按钮、折叠证据、
-// 智能体团队 会话/开始/团队）。旧「流程看板」保留为「流程看板」页签，仍由
-// cos_workflow_board.go 的 cosboardContent 渲染，原能力不丢。
+// 目标：一条任务 = 一个流程实例（订单 × 问题）。对齐 Orca RailPage：
+//   - 列表态：工具条（状态下划线视图 / 搜索 / 刷新）+ 紧凑规则/范围筛选行 +
+//     计数提示带 + 通栏表头/行（规则 pill、单号/问题、状态、客户/商品、账龄/参数、
+//     下一步/负责人）；不再自动选中第一条，也不再列表 + 右详情并排。
+//   - 详情态：点行进入同区域详情页；外层「全部任务」标题带通过本文件 init 注册的
+//     provider 画「← 全部任务 + 标题 + meta」，内容用 Scroll 承载既有 cosTasksDetail
+//     （单号 + 问题 + 状态、关键参数 chips、下一步/谁做、真实按钮、折叠证据、
+//     智能体团队 会话/开始/团队）。旧「流程看板」保留为「流程看板」页签，仍由
+//     cos_workflow_board.go 的 cosboardContent 渲染，原能力不丢。
 //
 // 数据与写口（全部复用既有真值，不新造后端接口）：
 //   - 数据：GET /workflows（cosBoardPageFiltered，服务端支持 q/status/rule_id/mine/tab_counts；
@@ -52,7 +57,7 @@ type cosTasksFilterOpt struct {
 }
 
 var cosTasksStatusOpts = []cosTasksFilterOpt{
-	{"", "全部状态"},
+	{"", "全部"},
 	{"in_progress", "进行中"},
 	{"closed", "已关闭"},
 	{"superseded", "已替代"},
@@ -122,7 +127,7 @@ type cosTasksCenterState struct {
 	mine      bool   // 只看我的（服务端 mine=true + 本地 cosBoardMineMatch 兜底）
 	seenRules map[string]bool
 
-	selected     string
+	openID       string // 详情态打开的任务 ID（空=列表态；列表态不自动选中第一条）
 	teamTab      string // session | start | team
 	evidenceOpen map[string]bool
 	sessionLog   map[string][]cosTasksSessionEntry // 本页本地动作记录（不冒充持久化）
@@ -168,7 +173,7 @@ func cosTasksResetView(st *cosTasksCenterState) {
 	st.moreBusy, st.moreErr, st.moreDone = false, "", false
 	st.fetchedSig = ""
 	st.q, st.rule, st.status, st.mine = "", "", "", false
-	st.selected, st.teamTab = "", "session"
+	st.openID, st.teamTab = "", "session"
 	st.evidenceOpen = map[string]bool{}
 	st.sessionLog = map[string][]cosTasksSessionEntry{}
 	st.adv = map[string]*cosboardAdv{}
@@ -936,7 +941,64 @@ func cosTasksEvidenceOf(in cosBoardInstance) string {
 
 // ---- 视图 ----
 
-// cosTasksCenterContent 「全部任务」的「任务」页签：顶部筛选 + 左列表 + 右详情。
+func init() {
+	cosIATasksDetailProviders["tasks"] = cosTasksDetailBand
+}
+
+// cosTasksOpenInstance 详情态打开的任务（按 openID 在已加载实例里找；找不到返回 nil）。
+func cosTasksOpenInstance(st *cosTasksCenterState) *cosBoardInstance {
+	if st == nil || strings.TrimSpace(st.openID) == "" || st.data == nil {
+		return nil
+	}
+	for i := range st.data.Instances {
+		if st.data.Instances[i].ID == st.openID {
+			return &st.data.Instances[i]
+		}
+	}
+	return nil
+}
+
+// cosTasksDetailBand 「全部任务 · 任务」详情态的标题带信息（cosIATasksContent 调用）：
+// 列表态返回 false（外层画「全部任务 + 分段 tabs」）；详情态返回标题（单号/问题短名）、
+// meta（规则 · 状态 · 负责人等真实字段）与返回（清详情态回列表）。
+func cosTasksDetailBand() (cosIATaskDetail, bool) {
+	st := cosTasksSt
+	if st == nil || strings.TrimSpace(st.openID) == "" {
+		return cosIATaskDetail{}, false
+	}
+	d := cosIATaskDetail{
+		title: "任务详情",
+		back: func() {
+			if cur := cosTasksSt; cur != nil {
+				cur.openID = ""
+				cur.teamTab = "session"
+			}
+		},
+	}
+	if in := cosTasksOpenInstance(st); in != nil {
+		if title := strings.TrimSpace(cosBoardSubject(*in)); title != "" {
+			d.title = title
+		} else if title := strings.TrimSpace(cosTasksTitle(*in)); title != "" {
+			d.title = title
+		}
+		parts := make([]string, 0, 4)
+		if rule := strings.TrimSpace(in.RuleID); rule != "" {
+			parts = append(parts, rule)
+		}
+		if lbl := cosTasksStatusLabel(*in); lbl != "" {
+			parts = append(parts, lbl)
+		}
+		if owner := cosTasksOwnerLabel(*in); owner != "" {
+			parts = append(parts, "负责人 "+owner)
+		}
+		d.meta = strings.Join(parts, " · ")
+	}
+	return d, true
+}
+
+// cosTasksCenterContent 「全部任务」的「任务」页签：列表态（工具条/紧凑筛选/通栏列表）
+// 或详情态（Scroll + Padding(12,24) 承载既有 cosTasksDetail；外层标题带由
+// cosIATasksContent 画）。
 func (a *App) cosTasksCenterContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil {
 		cosEmptyLine(c, p, "未登录或会话已失效")
@@ -946,19 +1008,23 @@ func (a *App) cosTasksCenterContent(c *ui.Context, s *cosPanel, p *theme.Palette
 	a.cosTasksSyncIdentity(st, s)
 	uid, email, role, roleLabel, platform := s.client.myIdentity()
 	ui.Column(c.Key("cos-tasks-center")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		if strings.TrimSpace(st.openID) != "" {
+			cur, _ := s.client.tenantInfo()
+			if cosTasksNeedsFetch(st, cur) {
+				a.cosTasksFetch(s)
+			}
+			a.cosTasksDetailPage(c, s, p, st)
+			return
+		}
+		// 列表态：工具条与筛选行先渲染（交互当帧改筛选），随后立刻判断是否重拉。
+		a.cosTasksToolbar(c, s, p, st)
 		a.cosTasksFilterBar(c, s, p, st, role, roleLabel, platform)
-		// 筛选条渲染时可能刚处理了点击/输入：在筛选之后判断是否重拉，交互当帧即可发起。
 		cur, _ := s.client.tenantInfo()
 		if cosTasksNeedsFetch(st, cur) {
 			a.cosTasksFetch(s)
 		}
 		if st.err != "" {
-			ui.Column(c).FillWidth().Shrink(0).Padding(0, 14, 12, 14).Children(func() {
-				cosErrLine(c, p, st.err)
-				ui.Row(c).FillWidth().Padding(0, 8, 0, 0).Children(func() {
-					ui.Button(c.Key(s.key("tasks-retry")), "重试").Shrink(0).OnClick(func() { a.cosTasksFetch(s) })
-				})
-			})
+			a.cosTasksError(c, s, p, st)
 			return
 		}
 		if st.data == nil {
@@ -966,74 +1032,109 @@ func (a *App) cosTasksCenterContent(c *ui.Context, s *cosPanel, p *theme.Palette
 			return
 		}
 		list := cosTasksFiltered(st.data.Instances, st, role, roleLabel, platform, uid, email)
-		// 选中兜底：选中项不在当前可见列表里时，默认选第一条（不假装还有详情）。
-		selFound := false
-		for i := range list {
-			if list[i].ID == st.selected {
-				selFound = true
-				break
-			}
+		a.cosTasksListPanel(c, s, p, st, list)
+	})
+}
+
+// cosTasksToolbar 统一工具栏带（Orca RailPageToolbar）：左=状态下划线视图（全部/进行中/
+// 已关闭/已替代，真实 st.status），右=搜索输入（真实绑定 st.q）+ 刷新。
+func (a *App) cosTasksToolbar(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState) {
+	cosOrcaToolbar(c, p, func() {
+		for _, opt := range cosTasksStatusOpts {
+			opt := opt
+			cosOrcaViewTab(c, s, p, "tasks-status-"+opt.Key, opt.Label,
+				strings.TrimSpace(st.status) == opt.Key, func() {
+					if strings.TrimSpace(st.status) != opt.Key {
+						st.status = opt.Key
+					}
+				})
 		}
-		if !selFound {
-			if len(list) > 0 {
-				st.selected = list[0].ID
-			} else {
-				st.selected = ""
-			}
-			st.teamTab = "session"
+	}, func() {
+		ui.TextInput(c.Key(s.key("tasks-search")), &st.q).Width(240).Height(28).Radius(6).
+			Border(1, p.Input).Background(p.Background).Padding(0, 8).
+			Placeholder("搜单号 / 对象 / 流程 / 负责人")
+		if mgBtn(c.Key(s.key("tasks-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).
+			Shrink(0).Clicked() {
+			a.cosTasksFetch(s)
 		}
-		ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).FillWidth().AlignItems(ui.Start).Gap(10).
-			Padding(0, 14, 8, 14).Children(func() {
-			a.cosTasksListPanel(c, s, p, st, list)
-			a.cosTasksDetailPanel(c, s, p, st, list)
+	})
+}
+
+// cosTasksFilterBar 紧凑筛选行（工具条下方）：规则 chips + 范围（全部/我的）+ 口径说明。
+func (a *App) cosTasksFilterBar(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState,
+	role, roleLabel string, platform bool) {
+	ui.Column(c).FillWidth().Shrink(0).Padding(6, 24, 6, 24).Gap(4).Children(func() {
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(4).Children(func() {
+			ui.Text(c, "规则").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			rules := cosTasksRuleChips(st, role, roleLabel, platform)
+			cosOrcaChip(c, s, p, "tasks-rule-all", "全部规则", strings.TrimSpace(st.rule) == "", func() {
+				if strings.TrimSpace(st.rule) != "" {
+					st.rule = ""
+					cosTasksSyncBoardRuleFromTask(st)
+				}
+			})
+			for _, r := range rules {
+				r := r
+				cosOrcaChip(c, s, p, "tasks-rule-"+r, r, strings.TrimSpace(st.rule) == r, func() {
+					if strings.TrimSpace(st.rule) != r {
+						st.rule = r
+						cosTasksSyncBoardRuleFromTask(st)
+					}
+				})
+			}
+			ui.Box(c).Width(8).Shrink(0)
+			ui.Text(c, "范围").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			cosOrcaChip(c, s, p, "tasks-scope-all", "全部", !st.mine, func() {
+				if st.mine {
+					st.mine = false
+				}
+			})
+			cosOrcaChip(c, s, p, "tasks-scope-mine", "我的", st.mine, func() {
+				if !st.mine {
+					st.mine = true
+				}
+			})
+		})
+		cosLocalFilterNote(c, p, "口径：进行中 = 待你处理（可推进）+ Agent 跟进中（等回读）；已关闭 / 已替代按流程状态；闭单只认源端回读。规则/状态/搜索/我的走后端参数，前端再按角色与账号兜底。")
+	})
+}
+
+// cosTasksError 错误块（列表态/详情态共用）：真实错误 + 重试。
+func (a *App) cosTasksError(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState) {
+	ui.Column(c).FillWidth().Shrink(0).Padding(12, 24).Children(func() {
+		cosErrLine(c, p, st.err)
+		ui.Row(c).FillWidth().Padding(0, 8, 0, 0).Children(func() {
+			if mgBtn(c.Key(s.key("tasks-retry")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "重试"}).
+				Shrink(0).Clicked() {
+				a.cosTasksFetch(s)
+			}
 		})
 	})
 }
 
-// cosTasksFilterBar 顶部筛选：搜索 + 范围 + 刷新 / 规则 chips / 状态 chips + 口径说明。
-func (a *App) cosTasksFilterBar(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState,
-	role, roleLabel string, platform bool) {
-	ui.Column(c).FillWidth().Shrink(0).Padding(0, 14, 8, 14).Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.TextInput(c.Key(s.key("tasks-search")), &st.q).Width(250).Shrink(0).
-				Placeholder("搜单号 / 对象 / 流程 / 负责人")
-			ui.Text(c, "范围").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-			if cosPresetChip(c, p, s.key("tasks-scope-all"), "全部", !st.mine) && st.mine {
-				st.mine = false
-			}
-			if cosPresetChip(c, p, s.key("tasks-scope-mine"), "我的", st.mine) && !st.mine {
-				st.mine = true
-			}
-			ui.Button(c.Key(s.key("tasks-refresh")), "刷新").Shrink(0).OnClick(func() { a.cosTasksFetch(s) })
-			ui.Text(c, "数据源：/workflows（角色可见范围；全局/我的走后端参数 + 本地兜底）").
-				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+// cosTasksDetailPage 详情态内容：外层标题带已由 cosIATasksContent 画（← 全部任务 + 标题 +
+// meta）；这里只用 Scroll + Padding(12,24) 承载既有 cosTasksDetail（无右栏/卡片边框）。
+func (a *App) cosTasksDetailPage(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState) {
+	if st.err != "" {
+		a.cosTasksError(c, s, p, st)
+		return
+	}
+	if st.data == nil {
+		cosLoadingLine(c, p)
+		return
+	}
+	in := cosTasksOpenInstance(st)
+	if in == nil {
+		ui.Column(c).FillWidth().Padding(12, 24).Children(func() {
+			ui.Text(c, "该任务已不在当前已加载列表里（可能已变更或被筛掉），请返回列表查看最新数据。").
+				FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 		})
-		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(4).Children(func() {
-			ui.Text(c, "规则").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-			rules := cosTasksRuleChips(st, role, roleLabel, platform)
-			if cosPresetChip(c, p, s.key("tasks-rule-all"), "全部规则", strings.TrimSpace(st.rule) == "") && strings.TrimSpace(st.rule) != "" {
-				st.rule = ""
-				cosTasksSyncBoardRuleFromTask(st)
-			}
-			for _, r := range rules {
-				r := r
-				if cosPresetChip(c, p, s.key("tasks-rule-"+r), r, strings.TrimSpace(st.rule) == r) && strings.TrimSpace(st.rule) != r {
-					st.rule = r
-					cosTasksSyncBoardRuleFromTask(st)
-				}
-			}
+		return
+	}
+	ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		ui.Column(c).FillWidth().Padding(12, 24).Selectable().Children(func() {
+			a.cosTasksDetail(c, s, p, st, *in, time.Now())
 		})
-		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(4).Children(func() {
-			ui.Text(c, "状态").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-			for _, opt := range cosTasksStatusOpts {
-				opt := opt
-				if cosPresetChip(c, p, s.key("tasks-status-"+opt.Key), opt.Label, strings.TrimSpace(st.status) == opt.Key) &&
-					strings.TrimSpace(st.status) != opt.Key {
-					st.status = opt.Key
-				}
-			}
-		})
-		cosLocalFilterNote(c, p, "口径：进行中 = 待你处理（可推进）+ Agent 跟进中（等回读）；已关闭 / 已替代按流程状态；闭单只认源端回读。规则/状态/搜索/我的走后端参数，前端再按角色与账号兜底。")
 	})
 }
 
@@ -1092,140 +1193,176 @@ func cosTasksPushRuleToBoard() {
 	cb.fetchedSig = ""
 }
 
-// cosTasksListPanel 左侧列表：已加载/总数 + 列表行 + 加载更多。
+// cosTasksStatusTone 列表状态 pill 语义色（浅色/深色都走 cosOrcaTone）。
+func cosTasksStatusTone(label string) string {
+	switch label {
+	case "待你处理":
+		return "red"
+	case "Agent 跟进中":
+		return "amber"
+	case "已回读闭单":
+		return "green"
+	}
+	return "default"
+}
+
+// cosTasksRowParams 列表「账龄 · 参数」列的参数摘要：只取真实 chips，去掉已在相邻列
+// 展示的客户/业务日/状态/账龄/阈值，避免同一条任务在同一行重复多遍。
+func cosTasksRowParams(in cosBoardInstance, now time.Time) string {
+	chips := cosTasksChipsOf(in, now)
+	parts := make([]string, 0, len(chips))
+	for _, ch := range chips {
+		switch strings.TrimSpace(ch.Label) {
+		case "客户", "业务日", "状态", "账龄", "阈值":
+			continue
+		}
+		if v := strings.TrimSpace(ch.Label + " " + ch.Value); v != "" {
+			parts = append(parts, v)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cosTasksListPanel 通栏列表：真实计数提示带 + 表头 + 行（hairline）+ 加载更多。
 func (a *App) cosTasksListPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState, list []cosBoardInstance) {
-	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Children(func() {
-		total := cosTasksTotal(st)
-		countText := fmt.Sprintf("已加载 %d / 共 %d 条 · 当前可见 %d 条", st.loaded, total, len(list))
-		if total > 0 && st.loaded >= total && !st.moreDone {
-			countText += " · 已全部加载"
-		}
-		if st.moreDone && st.loaded < total {
-			countText += " · 服务端未返回更多"
-		}
-		if st.mine {
-			countText += " · 范围：我的"
-		}
-		ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).Children(func() {
-			ui.Text(c, countText).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
-		})
-		if st.mine && len(list) < len(st.data.Instances) {
-			cosLocalFilterNote(c, p, "「我的」按 owner_account（当前账号）做了本地兜底过滤；未绑定负责人账号的实例不算我的。")
-		}
-		if len(list) == 0 {
+	total := cosTasksTotal(st)
+	countText := fmt.Sprintf("已加载 %d / 共 %d 条 · 当前可见 %d 条", st.loaded, total, len(list))
+	if total > 0 && st.loaded >= total && !st.moreDone {
+		countText += " · 已全部加载"
+	}
+	if st.moreDone && st.loaded < total {
+		countText += " · 服务端未返回更多"
+	}
+	if st.mine {
+		countText += " · 范围：我的"
+	}
+	cosOrcaNotice(c, p, countText)
+	if st.mine && len(list) < len(st.data.Instances) {
+		cosOrcaNotice(c, p, "「我的」按 owner_account（当前账号）做了本地兜底过滤；未绑定负责人账号的实例不算我的。")
+	}
+	if len(list) == 0 {
+		ui.Column(c).FillWidth().Padding(4, 24, 4, 24).Children(func() {
 			if st.mine {
 				cosEmptyLine(c, p, "当前筛选下没有分给你的任务（可关掉「我的」看全部，或调整规则/状态/搜索）")
 			} else {
 				cosEmptyLine(c, p, "没有符合条件的订单任务（调整规则 / 状态 / 搜索 / 范围筛选）")
 			}
-			return
-		}
-		now := time.Now()
-		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Children(func() {
-				for i := range list {
-					a.cosTasksRow(c, s, p, st, list[i], now)
+		})
+		return
+	}
+	now := time.Now()
+	ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		ui.Column(c).FillWidth().Children(func() {
+			cosOrcaListHead(c, p, func() {
+				ui.Text(c, "规则").Width(48).Shrink(0).FontSize(11).FontWeight(600).
+					TextColor(p.MutedForeground).MaxLines(1)
+				ui.Text(c, "单号 / 问题").Grow(1).MinWidth(0).FontSize(11).FontWeight(600).
+					TextColor(p.MutedForeground).MaxLines(1)
+				ui.Text(c, "状态").Width(92).Shrink(0).FontSize(11).FontWeight(600).
+					TextColor(p.MutedForeground).MaxLines(1)
+				ui.Text(c, "客户 / 商品").Width(140).Shrink(0).FontSize(11).FontWeight(600).
+					TextColor(p.MutedForeground).MaxLines(1)
+				ui.Text(c, "账龄 · 参数").Grow(1.2).MinWidth(0).FontSize(11).FontWeight(600).
+					TextColor(p.MutedForeground).MaxLines(1)
+				ui.Text(c, "下一步 / 负责人").Grow(1.2).MinWidth(0).FontSize(11).FontWeight(600).
+					TextColor(p.MutedForeground).MaxLines(1)
+			})
+			for i := range list {
+				a.cosTasksRow(c, s, p, st, list[i], now)
+			}
+			if total > st.loaded && !st.moreDone {
+				lbl := fmt.Sprintf("加载更多（已加载 %d / 共 %d）", st.loaded, total)
+				if st.moreBusy {
+					lbl = "加载中…"
 				}
-				if total > st.loaded && !st.moreDone {
-					lbl := fmt.Sprintf("加载更多（已加载 %d / 共 %d）", st.loaded, total)
-					if st.moreBusy {
-						lbl = "加载中…"
-					}
-					mb := ui.ButtonBase(c.Key(s.key("tasks-more"))).Shrink(0).Label(lbl)
-					mb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary) })
-					if mb.Clicked() && !st.moreBusy {
+				ui.Row(c).FillWidth().Padding(10, 24, 10, 24).Children(func() {
+					if mgBtn(c.Key(s.key("tasks-more")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: lbl, Disabled: st.moreBusy}).
+						Shrink(0).Clicked() && !st.moreBusy {
 						a.cosTasksLoadMore(s)
 					}
-				}
-				if st.moreErr != "" {
+				})
+			}
+			if st.moreErr != "" {
+				ui.Column(c).Padding(0, 24, 10, 24).Children(func() {
 					cosHumanErrorBlock(c, p, "tasks-more-err", st.moreErr)
-				}
-			})
+				})
+			}
 		})
 	})
 }
 
-// cosTasksRow 左列表一行：规则 + 源单号 + 状态 badge + 问题短名 + 客户/商品 +
-// 参数 chips + 下一步/当前步骤/负责人；整行可点选中（无嵌套写按钮）。
+// cosTasksRow 通栏列表一行（Orca 列表行 + 底部 hairline）：规则 pill、单号/问题、
+// 状态、客户/商品、账龄与参数、下一步/负责人；整行可点进入详情页（无嵌套写按钮）。
 func (a *App) cosTasksRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState,
 	in cosBoardInstance, now time.Time) {
-	selected := st.selected == in.ID
 	rule := strings.TrimSpace(in.RuleID)
 	if rule == "" {
 		rule = "流程"
 	}
 	statusLabel := cosTasksStatusLabel(in)
-	b := ui.ButtonBase(c.Key(s.key("tasks-row-"+in.ID))).FillWidth().Shrink(0).
-		Radius(radiusSm).Border(1, p.Border.Alpha(0.75)).Padding(8).AlignItems(ui.Start).Margin(0, 0, 6, 0)
-	if selected {
-		b.Background(p.Primary.Alpha(0.06))
-		b.Border(1, p.Primary.Alpha(0.55))
-	} else if b.Hovered() {
-		b.Background(rowHover(p))
-	}
-	b.Children(func() {
-		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				g2Badge(c, rule, p.Primary, ui.Color{}, p.Border)
-				ui.Text(c, cosTasksSubject(in)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
-					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				g2Badge(c, statusLabel, cosTasksStatusInk(p, statusLabel), ui.Color{}, p.Border)
-			})
-			titleLine := cosTasksTitle(in)
-			if in.Order != nil {
-				if cust := strings.TrimSpace(in.Order.Customer); cust != "" {
-					titleLine += " · " + cust
-				}
-				if goods := strings.TrimSpace(in.Order.Goods); goods != "" {
-					titleLine += " · " + goods
-				}
-			}
-			ui.Text(c, titleLine).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).
-				MaxLines(1).Ellipsis("…")
-			if note := cosTasksRowNote(in); note != "" {
-				ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
-			}
-			cosIssueParamChips(c, p, cosTasksChipsOf(in, now))
-			ui.Text(c, cosTasksNextText(in)).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).
-				MaxLines(1).Ellipsis("…")
-			meta := "负责人：" + cosTasksOwnerLabel(in)
-			if step, stepOwner := cosTasksCurrentStep(in); step != "" {
-				meta += " · 当前：" + step
-				if strings.TrimSpace(stepOwner) != "" {
-					meta += "（等 " + stepOwner + "）"
-				}
-			}
-			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).
-				MaxLines(1).Ellipsis("…")
-		})
+	b := cosOrcaRow(c, s.key("tasks-row-"+in.ID), p, false, cosTasksSubject(in), func() {
+		st.openID = in.ID
+		st.teamTab = "session"
 	})
-	if b.Clicked() {
-		if st.selected != in.ID {
-			st.teamTab = "session"
-		}
-		st.selected = in.ID
-	}
-}
-
-// cosTasksDetailPanel 右侧详情面板（选中任务；空态提示选择）。
-func (a *App) cosTasksDetailPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState, list []cosBoardInstance) {
-	ui.Column(c).Width(440).Shrink(0).MinHeight(0).FillHeight().Background(p.Card).Radius(radiusMd).
-		Border(1, p.Border.Alpha(0.85)).Children(func() {
-		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(12).Children(func() {
-				var sel *cosBoardInstance
-				for i := range list {
-					if list[i].ID == st.selected {
-						sel = &list[i]
-						break
+	b.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Box(c).Width(48).Shrink(0).Children(func() {
+				cosOrcaPill(c, p, rule, "blue")
+			})
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				ui.Text(c, cosTasksSubject(in)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+					MaxLines(1).Ellipsis("…")
+				titleLine := cosTasksTitle(in)
+				if note := cosTasksRowNote(in); note != "" {
+					titleLine += " · " + note
+				}
+				ui.Text(c, titleLine).FontSize(textXs).TextColor(p.MutedForeground).
+					MaxLines(1).Ellipsis("…")
+			})
+			ui.Box(c).Width(92).Shrink(0).Children(func() {
+				cosOrcaPill(c, p, statusLabel, cosTasksStatusTone(statusLabel))
+			})
+			ui.Column(c).Width(140).Shrink(0).Children(func() {
+				cust, goods := "—", "—"
+				if in.Order != nil {
+					if x := strings.TrimSpace(in.Order.Customer); x != "" {
+						cust = x
+					}
+					if x := strings.TrimSpace(in.Order.Goods); x != "" {
+						goods = x
 					}
 				}
-				if sel == nil {
-					ui.Text(c, "选择一条任务，查看关键参数、下一步与智能体团队").FontSize(textXs).
-						TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-					return
+				ui.Text(c, cust).FontSize(textXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+				ui.Text(c, goods).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			})
+			ui.Column(c).Grow(1.2).MinWidth(0).Children(func() {
+				ageText := cosBoardAgeText(cosBoardAgeDays(in, now))
+				if in.ThresholdDays != nil && *in.ThresholdDays > 0 {
+					ageText += fmt.Sprintf(" · 阈值 %d 天", *in.ThresholdDays)
 				}
-				a.cosTasksDetail(c, s, p, st, *sel, time.Now())
+				if in.Order != nil {
+					if bd := strings.TrimSpace(in.Order.BusinessDate); bd != "" {
+						ageText = "业务日 " + bd + " · " + ageText
+					}
+				}
+				ui.Text(c, ageText).FontSize(textXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+				if params := cosTasksRowParams(in, now); params != "" {
+					ui.Text(c, params).FontSize(textXs).TextColor(p.MutedForeground).
+						MaxLines(1).Ellipsis("…")
+				}
+			})
+			ui.Column(c).Grow(1.2).MinWidth(0).Children(func() {
+				ui.Text(c, cosTasksNextText(in)).FontSize(textXs).TextColor(p.Foreground).
+					MaxLines(1).Ellipsis("…")
+				meta := "负责人：" + cosTasksOwnerLabel(in)
+				if step, stepOwner := cosTasksCurrentStep(in); step != "" {
+					meta += " · 当前：" + step
+					if strings.TrimSpace(stepOwner) != "" {
+						meta += "（等 " + stepOwner + "）"
+					}
+				}
+				ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).
+					MaxLines(1).Ellipsis("…")
 			})
 		})
 	})
