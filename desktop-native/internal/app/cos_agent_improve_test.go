@@ -7,6 +7,7 @@ package app
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -414,6 +415,7 @@ func TestCosAgentImproveAIRenderAndDetail(t *testing.T) {
 		"· 流水 M-PICK 拣货 -18 件",
 		"AI 建议负责人：仓管",
 		"AI 仅基于当前 COS 快照证据给出研判与建议",
+		"采纳 AI 研判", "驳回",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("AI 详情缺 %q\n--- texts ---\n%s", want, texts)
@@ -485,4 +487,137 @@ func TestCosAgentImproveAIClient(t *testing.T) {
 	if d == nil || !d.OK || d.Analyze.Analyzed != 10 || d.Analyze.Rejected != 1 || d.Analyze.PendingAfter != 50 {
 		t.Fatalf("analyze resp = %+v", d)
 	}
+}
+
+func TestCosAgentImproveMemoryPanelAndFeedbackButtons(t *testing.T) {
+	old := cosAgentImproveSt
+	t.Cleanup(func() { cosAgentImproveSt = old })
+	rows := cosAgentImproveTestAIRows()
+	st := cosAgentImproveAIState(rows)
+	st.data.Summary.Memory = cosAgentImproveMemory{
+		Available: true, Model: "deepseek-flash", ActiveCount: 2, CanUndo: true,
+		LastRun: &cosAgentImproveMemoryRun{
+			Op: "memory.tidy", TidySummary: "新增 2 条经验，归档 0 条", Learned: 2, SignalCount: 5,
+		},
+		Lines: []cosAgentImproveMemoryLine{
+			{ID: "MEM-1", Topic: "inventory", TopicLabel: "库存核账",
+				Text: "负库存先核对期初与采购入库，再判断是否超卖；不要直接改库存。", UpdatedLabel: "2026-12-31 02:50"},
+			{ID: "MEM-2", Topic: "source", TopicLabel: "源单补录",
+				Text: "备注中的编号只能当待确认候选，不能直接当来源单号。"},
+		},
+	}
+	cosAgentImproveSt = st
+	panel := &cosPanel{
+		client: &cosClient{tenant: "TEN-X", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"},
+		prefix: "agent-memory-",
+	}
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1500).Height(2400).Children(func() {
+			a.cosAgentImproveContent(c, panel, themeLightForTest())
+		})
+	}, 1520, 2420)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"Agent 学习记忆 2 条", "上次整理：新增 2 条经验，归档 0 条",
+		"整理学习记忆", "撤销上次整理", "查看记忆",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("学习记忆面板缺 %q\n%s", want, texts)
+		}
+	}
+	if err := tt.Click("查看记忆"); err != nil {
+		t.Fatalf("click view memory: %v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"收起记忆", "[库存核账] 负库存先核对期初与采购入库",
+		"[源单补录] 备注中的编号只能当待确认候选",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("展开学习记忆缺 %q\n%s", want, texts)
+		}
+	}
+	// 只读角色可看/展开记忆，但不能整理/撤销，也不能采纳/驳回 AI 研判。
+	cosAgentImproveSt.memoryOpen = false
+	cosAgentImproveSt.openID = ""
+	roPanel := &cosPanel{
+		client: &cosClient{tenant: "TEN-X", role: "viewer", roleLabel: "销售经理", userID: "USR-RO"},
+		prefix: "agent-memory-ro-",
+	}
+	roTT := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1500).Height(2400).Children(func() {
+			a.cosAgentImproveContent(c, roPanel, themeLightForTest())
+		})
+	}, 1520, 2420)
+	roTT.Frame()
+	roTexts := strings.Join(roTT.Texts(), "\n")
+	if !strings.Contains(roTexts, "查看记忆") {
+		t.Errorf("只读角色应可查看学习记忆\n%s", roTexts)
+	}
+	for _, gone := range []string{"整理学习记忆", "撤销上次整理"} {
+		if strings.Contains(roTexts, gone) {
+			t.Errorf("只读角色不应看到 %q\n%s", gone, roTexts)
+		}
+	}
+}
+
+func TestCosAgentImproveMemoryAndFeedbackClient(t *testing.T) {
+	var paths []string
+	var feedbackBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		paths = append(paths, r.URL.Path)
+		if strings.HasSuffix(r.URL.Path, "/feedback") {
+			b, _ := io.ReadAll(r.Body)
+			feedbackBody = string(b)
+			fmt.Fprint(w, `{"ok":true,"feedback":{"created":true,"work_item_id":"WI-1","decision":"accepted","decision_label":"采纳","case_id":"COC-1","message":"已记录采纳，并写入学习案例。"}}`)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/memory/tidy") {
+			fmt.Fprint(w, `{"ok":true,"memory":{"available":true,"ok":true,"changed":true,"learned":1,"memory_count":1},"overview":{"active_count":1}}`)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/memory/undo") {
+			fmt.Fprint(w, `{"ok":true,"undo":{"ok":true,"undone":true,"memory_count":0},"overview":{"active_count":0}}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-X", role: "ops"}
+	m, err := c.cosAgentImproveMemoryAction("tidy")
+	if err != nil || m == nil || m.Memory == nil || m.Memory.Learned != 1 {
+		t.Fatalf("memory tidy = %+v err=%v", m, err)
+	}
+	u, err := c.cosAgentImproveMemoryAction("undo")
+	if err != nil || u == nil || u.Undo == nil || !u.Undo.Undone {
+		t.Fatalf("memory undo = %+v err=%v", u, err)
+	}
+	fb, err := c.cosAgentImproveFeedback("WI-1", "accepted", "")
+	if err != nil || fb == nil || fb.Feedback == nil || fb.Feedback.CaseID != "COC-1" {
+		t.Fatalf("feedback = %+v err=%v", fb, err)
+	}
+	wantPaths := []string{
+		"/v1/tenants/TEN-X/app-plugins/shengbao-waylink/agent-improvements/memory/tidy",
+		"/v1/tenants/TEN-X/app-plugins/shengbao-waylink/agent-improvements/memory/undo",
+		"/v1/tenants/TEN-X/app-plugins/shengbao-waylink/agent-improvements/WI-1/feedback",
+	}
+	for i, want := range wantPaths {
+		if i >= len(paths) || paths[i] != want {
+			t.Errorf("path[%d] = %q, want %q (all=%v)", i, pathAt(paths, i), want, paths)
+		}
+	}
+	if !strings.Contains(feedbackBody, `"decision":"accepted"`) {
+		t.Errorf("feedback body = %q", feedbackBody)
+	}
+}
+
+func pathAt(paths []string, i int) string {
+	if i < len(paths) {
+		return paths[i]
+	}
+	return ""
 }

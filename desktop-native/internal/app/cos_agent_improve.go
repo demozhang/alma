@@ -127,12 +127,56 @@ type cosAgentImproveAISummary struct {
 	Version        string                `json:"version"`
 }
 
+type cosAgentImproveMemoryLine struct {
+	ID           string   `json:"id"`
+	Topic        string   `json:"topic"`
+	TopicLabel   string   `json:"topic_label"`
+	Text         string   `json:"text"`
+	EvidenceRefs []string `json:"evidence_refs"`
+	UpdatedAt    string   `json:"updated_at"`
+	UpdatedLabel string   `json:"updated_label"`
+}
+
+type cosAgentImproveMemoryRun struct {
+	At                 string `json:"at"`
+	AtLabel            string `json:"at_label"`
+	Op                 string `json:"op"`
+	Trigger            string `json:"trigger"`
+	Summary            string `json:"summary"`
+	TidySummary        string `json:"tidy_summary"`
+	Learned            int    `json:"learned"`
+	Replaced           int    `json:"replaced"`
+	Merged             int    `json:"merged"`
+	Archived           int    `json:"archived"`
+	OpsCount           int    `json:"ops_count"`
+	RejectedOperations int    `json:"rejected_operations"`
+	SignalCount        int    `json:"signal_count"`
+	Model              string `json:"model"`
+	Tokens             int    `json:"tokens"`
+	DurationMs         int    `json:"duration_ms"`
+	Undone             bool   `json:"undone"`
+	UndoneRunID        string `json:"undone_run_id"`
+}
+
+type cosAgentImproveMemory struct {
+	Available   bool                        `json:"available"`
+	Model       string                      `json:"model"`
+	Reason      string                      `json:"reason"`
+	Message     string                      `json:"message"`
+	ActiveCount int                         `json:"active_count"`
+	CanUndo     bool                        `json:"can_undo"`
+	Lines       []cosAgentImproveMemoryLine `json:"lines"`
+	LastRun     *cosAgentImproveMemoryRun   `json:"last_run"`
+	Caveats     []string                    `json:"caveats"`
+}
+
 type cosAgentImproveSummary struct {
 	Tasks   cosAgentImproveTaskSummary `json:"tasks"`
 	Sources cosAgentImproveSources     `json:"sources"`
 	LastRun *cosAgentImproveLastRun    `json:"last_run"`
 	Agent   cosAgentImproveAgent       `json:"agent"`
 	AI      cosAgentImproveAISummary   `json:"ai"`
+	Memory  cosAgentImproveMemory      `json:"memory"`
 }
 
 type cosAgentImproveRow struct {
@@ -216,24 +260,85 @@ type cosAgentImproveAnalyzeResp struct {
 	Analyze cosAgentImproveAnalyzeResult `json:"analyze"`
 }
 
+type cosAgentImproveMemoryTidyResult struct {
+	Available   bool   `json:"available"`
+	OK          bool   `json:"ok"`
+	Skipped     bool   `json:"skipped"`
+	Changed     bool   `json:"changed"`
+	Reason      string `json:"reason"`
+	Message     string `json:"message"`
+	Summary     string `json:"summary"`
+	TidySummary string `json:"tidy_summary"`
+	RunID       string `json:"run_id"`
+	Learned     int    `json:"learned"`
+	Replaced    int    `json:"replaced"`
+	Merged      int    `json:"merged"`
+	Archived    int    `json:"archived"`
+	RejectedOps int    `json:"rejected_operations"`
+	SignalCount int    `json:"signal_count"`
+	MemoryCount int    `json:"memory_count"`
+	Tokens      int    `json:"tokens"`
+	DurationMs  int    `json:"duration_ms"`
+}
+
+type cosAgentImproveMemoryUndoResult struct {
+	OK          bool   `json:"ok"`
+	Undone      bool   `json:"undone"`
+	Reason      string `json:"reason"`
+	Message     string `json:"message"`
+	RunID       string `json:"run_id"`
+	MemoryCount int    `json:"memory_count"`
+}
+
+type cosAgentImproveMemoryResp struct {
+	OK       bool                             `json:"ok"`
+	Memory   *cosAgentImproveMemoryTidyResult `json:"memory"`
+	Undo     *cosAgentImproveMemoryUndoResult `json:"undo"`
+	Overview *cosAgentImproveMemory           `json:"overview"`
+}
+
+type cosAgentImproveFeedback struct {
+	Created             bool   `json:"created"`
+	AlreadyRecorded     bool   `json:"already_recorded"`
+	WorkItemID          string `json:"work_item_id"`
+	AICommentID         string `json:"ai_comment_id"`
+	Decision            string `json:"decision"`
+	DecisionLabel       string `json:"decision_label"`
+	CaseID              string `json:"case_id"`
+	LearningCaseCreated bool   `json:"learning_case_created"`
+	Message             string `json:"message"`
+}
+
+type cosAgentImproveFeedbackResp struct {
+	OK       bool                     `json:"ok"`
+	Feedback *cosAgentImproveFeedback `json:"feedback"`
+}
+
 type cosAgentImproveState struct {
-	tenant      string
-	kind        string // ""=全部 / inventory_reconcile / source_doc_missing
-	status      string // ""=全部 / open / closed
-	openID      string // 当前打开详情的工作项 ID（列表态为空）
-	data        *cosAgentImproveResp
-	rows        []cosAgentImproveRow
-	loading     bool
-	moreLoading bool
-	running     bool
-	analyzing   bool
-	aiOpen      int
-	aiCovered   int
-	err         string
-	moreErr     string
-	runErr      string
-	analyzeErr  string
-	gen         int
+	tenant       string
+	kind         string // ""=全部 / inventory_reconcile / source_doc_missing
+	status       string // ""=全部 / open / closed
+	openID       string // 当前打开详情的工作项 ID（列表态为空）
+	data         *cosAgentImproveResp
+	rows         []cosAgentImproveRow
+	loading      bool
+	moreLoading  bool
+	running      bool
+	analyzing    bool
+	memoryBusy   bool
+	memoryOpen   bool
+	feedbackBusy bool
+	feedbackFor  string
+	feedbackMsg  string
+	feedbackErr  string
+	aiOpen       int
+	aiCovered    int
+	err          string
+	moreErr      string
+	runErr       string
+	analyzeErr   string
+	memoryErr    string
+	gen          int
 }
 
 var cosAgentImproveSt *cosAgentImproveState
@@ -349,6 +454,64 @@ func (c *cosClient) cosAgentImproveAnalyze(limit int) (*cosAgentImproveAnalyzeRe
 	return &out, nil
 }
 
+func (c *cosClient) cosAgentImproveMemoryAction(action string) (*cosAgentImproveMemoryResp, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	path := "/v1/tenants/" + url.PathEscape(tenant) + "/app-plugins/" + cosAlertsPlugin +
+		"/agent-improvements/memory/" + action
+	// 整理学习记忆需要调用模型，走 300 秒长超时。
+	resp, err := c.doLong(http.MethodPost, path, nil, 300*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, cosErrf(resp.StatusCode, "学习记忆操作失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosAgentImproveMemoryResp
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *cosClient) cosAgentImproveFeedback(workItemID, decision, note string) (*cosAgentImproveFeedbackResp, error) {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录")
+	}
+	body, _ := json.Marshal(map[string]string{"decision": decision, "note": note})
+	path := "/v1/tenants/" + url.PathEscape(tenant) + "/app-plugins/" + cosAlertsPlugin +
+		"/agent-improvements/" + url.PathEscape(workItemID) + "/feedback"
+	resp, err := c.doLong(http.MethodPost, path, body, 60*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, cosErrf(resp.StatusCode, "AI 研判反馈失败（HTTP %d）", resp.StatusCode)
+	}
+	var out cosAgentImproveFeedbackResp
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (a *App) cosAgentImproveEnsure(s *cosPanel) {
 	st := cosAgentImproveGet()
 	if s == nil || s.client == nil || st.loading {
@@ -424,7 +587,7 @@ func (a *App) cosAgentImproveLoad(s *cosPanel, reset bool) {
 func (a *App) cosAgentImproveRefresh(s *cosPanel) {
 	st := cosAgentImproveGet()
 	st.openID = ""
-	st.tenant, st.data, st.rows, st.err, st.moreErr, st.analyzeErr = "", nil, nil, "", "", ""
+	st.tenant, st.data, st.rows, st.err, st.moreErr, st.analyzeErr, st.memoryErr = "", nil, nil, "", "", "", ""
 	a.cosAgentImproveLoad(s, true)
 }
 
@@ -551,6 +714,82 @@ func (a *App) cosAgentImproveAnalyzeAll(s *cosPanel) {
 	}()
 }
 
+// cosAgentImproveMemoryRun 整理/撤销学习记忆；只写本地 append-only 记忆，完成后重新拉列表显示结果。
+func (a *App) cosAgentImproveMemoryRun(s *cosPanel, action string) {
+	st := cosAgentImproveGet()
+	if st.memoryBusy || st.running || st.analyzing || s == nil || s.client == nil || s.client.hc == nil {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if cur == "" {
+		return
+	}
+	st.memoryBusy, st.memoryErr = true, ""
+	client := s.client
+	go func() {
+		resp, err := client.cosAgentImproveMemoryAction(action)
+		a.cosMutateState(s, func() {
+			if cur2, _ := client.tenantInfo(); cur2 != cur {
+				return
+			}
+			st.memoryBusy = false
+			if err != nil {
+				st.memoryErr = err.Error()
+			} else if resp != nil {
+				if action == "undo" && resp.Undo != nil && !resp.Undo.Undone {
+					st.memoryErr = resp.Undo.Message
+				} else if action == "tidy" && resp.Memory != nil && !resp.Memory.OK {
+					st.memoryErr = resp.Memory.Message
+				}
+			}
+			st.tenant, st.data, st.rows, st.err, st.moreErr = "", nil, nil, "", ""
+		})
+		a.cosAgentImproveLoad(s, true)
+	}()
+}
+
+func (a *App) cosAgentImproveMemoryTidy(s *cosPanel) {
+	a.cosAgentImproveMemoryRun(s, "tidy")
+}
+
+func (a *App) cosAgentImproveMemoryUndo(s *cosPanel) {
+	a.cosAgentImproveMemoryRun(s, "undo")
+}
+
+// cosAgentImproveFeedbackSend 采纳/驳回 AI 研判 → 本地学习案例；不刷新列表，先在详情显示结果。
+func (a *App) cosAgentImproveFeedbackSend(s *cosPanel, workItemID, decision string) {
+	st := cosAgentImproveGet()
+	if st.feedbackBusy || s == nil || s.client == nil || s.client.hc == nil {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if cur == "" {
+		return
+	}
+	st.feedbackBusy, st.feedbackFor = true, workItemID
+	st.feedbackMsg, st.feedbackErr = "", ""
+	client := s.client
+	go func() {
+		resp, err := client.cosAgentImproveFeedback(workItemID, decision, "")
+		a.cosMutateState(s, func() {
+			if cur2, _ := client.tenantInfo(); cur2 != cur {
+				return
+			}
+			st.feedbackBusy = false
+			if err != nil {
+				st.feedbackErr = err.Error()
+				return
+			}
+			if resp != nil && resp.Feedback != nil {
+				st.feedbackMsg = strings.TrimSpace(resp.Feedback.Message)
+				if st.feedbackMsg == "" {
+					st.feedbackMsg = "已记录反馈。"
+				}
+			}
+		})
+	}()
+}
+
 func cosAgentImproveCountOfKind(list []cosAgentImproveKindCount, code string) int {
 	for _, x := range list {
 		if x.Code == code {
@@ -595,7 +834,10 @@ func cosAgentImproveDetailProvider() (cosIATaskDetail, bool) {
 	return cosIATaskDetail{
 		title: r.Title,
 		meta:  meta,
-		back:  func() { st.openID = "" },
+		back: func() {
+			st.openID = ""
+			st.feedbackFor, st.feedbackMsg, st.feedbackErr = "", "", ""
+		},
 	}, true
 }
 
@@ -662,6 +904,69 @@ func cosAgentImproveNoticeText(st *cosAgentImproveState) string {
 		parts = append(parts, "AI 不可用："+msg)
 	}
 	return strings.Join(parts, " · ")
+}
+
+// cosAgentImproveMemoryPanel Agent 长期学习记忆（Orca Tidy-up 口径）：
+// 显示条数/上次整理摘要，可展开查看经验，owner/ops 可“整理学习记忆”或“撤销上次整理”。
+func (a *App) cosAgentImproveMemoryPanel(c *ui.Context, s *cosPanel, p *theme.Palette, mem cosAgentImproveMemory, canOperate bool) {
+	st := cosAgentImproveGet()
+	summary := fmt.Sprintf("Agent 学习记忆 %d 条", mem.ActiveCount)
+	if lr := mem.LastRun; lr != nil {
+		switch {
+		case strings.TrimSpace(lr.TidySummary) != "" && lr.Op == "memory.undo":
+			summary += " · " + lr.TidySummary
+		case strings.TrimSpace(lr.TidySummary) != "":
+			summary += " · 上次整理：" + lr.TidySummary
+		case strings.TrimSpace(lr.Summary) != "":
+			summary += " · " + lr.Summary
+		}
+	} else if !mem.Available && strings.TrimSpace(mem.Message) != "" {
+		summary += " · " + mem.Message
+	}
+	ui.Row(c).FillWidth().Shrink(0).Padding(4, 24).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Text(c, summary).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
+			MaxLines(2).Wrap()
+		if mem.ActiveCount > 0 {
+			label := "查看记忆"
+			if st.memoryOpen {
+				label = "收起记忆"
+			}
+			if mgBtn(c.Key(s.key("agent-memory-view")), p, btnOpt{
+				V: btnOutlineSm, Sm: true, Label: label,
+			}).Shrink(0).Clicked() {
+				st.memoryOpen = !st.memoryOpen
+			}
+		}
+		if canOperate && mem.Available {
+			label := "整理学习记忆"
+			if st.memoryBusy {
+				label = "学习整理中…"
+			}
+			if mgBtn(c.Key(s.key("agent-memory-tidy")), p, btnOpt{
+				V: btnOutline, Sm: true, Label: label, Disabled: st.memoryBusy,
+			}).Shrink(0).Clicked() {
+				a.cosAgentImproveMemoryTidy(s)
+			}
+			if mem.CanUndo {
+				if mgBtn(c.Key(s.key("agent-memory-undo")), p, btnOpt{
+					V: btnOutline, Sm: true, Label: "撤销上次整理", Disabled: st.memoryBusy,
+				}).Shrink(0).Clicked() {
+					a.cosAgentImproveMemoryUndo(s)
+				}
+			}
+		}
+	})
+	if st.memoryOpen && len(mem.Lines) > 0 {
+		ui.Column(c).FillWidth().Shrink(0).Padding(4, 24, 6, 24).Gap(2).Children(func() {
+			for _, line := range mem.Lines {
+				txt := "· [" + orDash(line.TopicLabel) + "] " + line.Text
+				if strings.TrimSpace(line.UpdatedLabel) != "" {
+					txt += "（" + line.UpdatedLabel + "）"
+				}
+				ui.Text(c, txt).FontSize(textXs).TextColor(p.Foreground).Wrap()
+			}
+		})
+	}
 }
 
 func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
@@ -751,6 +1056,12 @@ func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palett
 			ui.Row(c).FillWidth().Shrink(0).Padding(6, 24).Children(func() { cosErrLine(c, p, st.analyzeErr) })
 		}
 		cosOrcaNotice(c, p, cosAgentImproveNoticeText(st))
+		if sm.Memory.Available || sm.Memory.ActiveCount > 0 || sm.Memory.LastRun != nil || strings.TrimSpace(sm.Memory.Message) != "" {
+			a.cosAgentImproveMemoryPanel(c, s, p, sm.Memory, canOperate)
+		}
+		if st.memoryErr != "" {
+			ui.Row(c).FillWidth().Shrink(0).Padding(6, 24).Children(func() { cosErrLine(c, p, st.memoryErr) })
+		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
 				switch {
@@ -888,6 +1199,35 @@ func (a *App) cosAgentImproveDetail(c *ui.Context, s *cosPanel, p *theme.Palette
 					ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 				})
 			}
+			canOperate := s != nil && s.client != nil && s.client.cosCanOperate()
+			if canOperate && r.Status == "open" && r.AI != nil {
+				st := cosAgentImproveGet()
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(10, 0, 0, 0).Children(func() {
+					ui.Text(c, "这条 AI 研判：").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					label := "采纳 AI 研判"
+					if st.feedbackBusy && st.feedbackFor == r.ID {
+						label = "提交中…"
+					}
+					if mgBtn(c.Key(s.key("agent-ai-feedback-ok-"+r.ID)), p, btnOpt{
+						V: btnOutline, Sm: true, Label: label, Disabled: st.feedbackBusy,
+					}).Shrink(0).Clicked() {
+						a.cosAgentImproveFeedbackSend(s, r.ID, "accepted")
+					}
+					if mgBtn(c.Key(s.key("agent-ai-feedback-no-"+r.ID)), p, btnOpt{
+						V: btnOutline, Sm: true, Label: "驳回", Disabled: st.feedbackBusy,
+					}).Shrink(0).Clicked() {
+						a.cosAgentImproveFeedbackSend(s, r.ID, "rejected")
+					}
+				})
+				if st.feedbackFor == r.ID && st.feedbackMsg != "" {
+					ui.Text(c, st.feedbackMsg).FontSize(textXs).TextColor(p.MutedForeground).
+						Margin(4, 0, 0, 0).Wrap()
+				}
+				if st.feedbackFor == r.ID && st.feedbackErr != "" {
+					ui.Text(c, st.feedbackErr).FontSize(textXs).TextColor(p.Destructive).
+						Margin(4, 0, 0, 0).Wrap()
+				}
+			}
 			if strings.TrimSpace(r.LinkLabel) != "" {
 				ui.Text(c, r.LinkLabel).FontSize(textXs).TextColor(p.MutedForeground).
 					Margin(6, 0, 0, 0).Wrap()
@@ -962,6 +1302,9 @@ func (a *App) cosAgentImproveRow(c *ui.Context, s *cosPanel, p *theme.Palette, r
 		title = orDash(r.ID)
 	}
 	b := cosOrcaRow(c, s.key("agent-improve-"+r.ID), p, st.openID == r.ID, title, func() {
+		if st.openID != r.ID {
+			st.feedbackFor, st.feedbackMsg, st.feedbackErr = "", "", ""
+		}
 		st.openID = r.ID
 	})
 	b.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
