@@ -815,13 +815,13 @@ func (a *App) cosReconOpsSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		st.dispConfirm, st.claimConfirm = false, ""
 		st.dispNote, st.dispActErr, st.claimNote, st.claimActErr = "", "", "", ""
 	}
-	ui.Text(c, "对账处置 / 追价催办 / 申诉草案 / 月结对账单").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(14, 0, 4, 0)
+	ui.Text(c, "对账处置 / 追价催办 / 申诉草案 / 月结对账单 / 每日应收应付").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(14, 0, 4, 0)
 	if st.tab == "" {
 		st.tab = "disposition"
 	}
 	a.cosReconOpsLoadTab(s, st.tab)
 	ui.Row(c).FillWidth().Wrap().Gap(6).Margin(0, 0, 6, 0).Children(func() {
-		for _, tb := range []struct{ id, label string }{{"disposition", "对账处置"}, {"claims", "追价催办"}, {"appeals", "申诉草案"}, {"monthly", "月结对账单"}} {
+		for _, tb := range []struct{ id, label string }{{"disposition", "对账处置"}, {"claims", "追价催办"}, {"appeals", "申诉草案"}, {"monthly", "月结对账单"}, {"daily", "每日应收应付"}} {
 			active := st.tab == tb.id
 			b := ui.ButtonBase(c.Key(s.key("ro-tab-"+tb.id))).Shrink(0).Radius(999).
 				Padding(3.25, 9.75).AlignItems(ui.Center).Label(tb.label)
@@ -849,6 +849,9 @@ func (a *App) cosReconOpsSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.cosReconOpsAppealsTab(c, s, p, st)
 	case "monthly":
 		a.cosReconOpsMonthlyTab(c, s, p, st)
+	case "daily":
+		// 第 5 tab：每日应收应付（无人车专属；实现在 cos_reconcile_daily_finance.go）。
+		a.cosReconDailyFinTab(c, s, p)
 	}
 }
 
