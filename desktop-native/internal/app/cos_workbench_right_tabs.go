@@ -163,7 +163,6 @@ func cosWBRightResizeHandle(c *ui.Context, s *cosPanel, p *theme.Palette, wb *co
 func (a *App) cosWBRightTabsPanel(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, tab string) {
 	ui.Column(c).Width(cosWBRightWidth(c, wb)).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
-		cosWBRightResizeHandle(c, s, p, wb)
 		a.cosWBRightHeader(c, s, p, wb)
 		switch tab {
 		case cosWBRightTabBoard:
@@ -173,6 +172,8 @@ func (a *App) cosWBRightTabsPanel(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		case cosWBRightTabRules:
 			a.cosWBRightRulesTab(c, s, p)
 		}
+		// 最后画：覆盖在右栏左缘之上，保证能抓到拖动（同原生侧栏 sbResizeHandle）。
+		cosWBRightResizeHandle(c, s, p, wb)
 	})
 }
 

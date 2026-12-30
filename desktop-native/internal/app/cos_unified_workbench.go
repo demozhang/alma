@@ -1054,7 +1054,6 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 	}
 	ui.Column(c).Width(cosWBRightWidth(c, wb)).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
-		cosWBRightResizeHandle(c, s, p, wb)
 		a.cosWBRightHeader(c, s, p, wb)
 		ui.Row(c).FillWidth().Padding(4, 6, 2, 6).AlignItems(ui.Baseline).Gap(6).Children(func() {
 			ui.Text(c, fmt.Sprintf("%d", todo)).FontSize(22).FontWeight(600).TextColor(p.Foreground)
@@ -1123,6 +1122,7 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 				})
 			})
 		})
+		cosWBRightResizeHandle(c, s, p, wb)
 	})
 }
 
