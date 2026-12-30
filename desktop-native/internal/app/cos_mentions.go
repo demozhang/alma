@@ -16,6 +16,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -226,5 +227,23 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 				}
 			}
 		}
+		if cosMentionIsAgentDigest(it) {
+			// 2026-12-30：机器人催办/日报展开后按单号处理；给两步直达入口
+			// （左边菜单已无「待办」，旧文案引导的入口失效）。
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+				ui.Button(c.Key(s.key("mention-go-work-"+it.ID)), "去我的工作处理").Shrink(0).OnClick(func() {
+					a.cosEnterSection(s, cosSecWorkbench)
+				})
+				ui.Button(c.Key(s.key("mention-go-tasks-"+it.ID)), "去全部任务看单").Shrink(0).OnClick(func() {
+					a.cosEnterSection(s, cosSecBoard)
+				})
+			})
+		}
 	})
+}
+
+// cosMentionIsAgentDigest 是否机器人值班催办/日报（含待办清单的通知）。
+func cosMentionIsAgentDigest(it cosMention) bool {
+	t := it.Text
+	return strings.Contains(t, "履约值班 Agent · 待办催办") || strings.Contains(t, "履约值班员 · R4 签收催办日报")
 }
