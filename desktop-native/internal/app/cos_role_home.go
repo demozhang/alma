@@ -975,7 +975,10 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 			}).Shrink(0).Clicked() {
 				a.cosEnterSection(s, cosSecBoard)
 				// cosEnterSection 会按分区默认把 tasksTab 重置为 tasks；必须在它之后切到 Agent 改进。
-				cosIAGetState().tasksTab = "agent"
+				ia := cosIAGetState()
+				// 首次进全部任务时 cosIASyncTenant 还会按“换租户”重置一次 tab；先把租户同步好再设 tab。
+				cosIASyncTenant(ia, s)
+				ia.tasksTab = "agent"
 			}
 			ui.Button(c.Key(s.key("rh-refresh")), "刷新").Shrink(0).OnClick(func() { a.cosRoleHomeRefresh(s) })
 		})
