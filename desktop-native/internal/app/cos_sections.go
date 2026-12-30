@@ -375,9 +375,9 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						if cosTenantIsUnmanned(s) {
 							a.cosBriefContent(c, s, p)
 						} else {
-							// 看板 P1 新 View 模板：真实价值流 + 一句话 + 建议≤3 + 11 环 + 样本单；
-							// 不再渲染旧「总览」长文（2026-12-30 创始人截图验收「差得比较远」）。
-							a.cosWorkbenchBoardView(c, s, p)
+							// 2026-12-30 创始人确认「功能模块全移右栏」：主区只留会话；
+							// 看板在右栏显示（cosWBRightTabsPanel 按 section 选 cosWorkbenchBoardView）。
+							a.cosUnifiedWorkbenchContent(c, s, p)
 						}
 					case cosSecInbox:
 						a.cosUnifiedWorkbenchContent(c, s, p)
@@ -385,8 +385,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						if cosTenantIsUnmanned(s) {
 							a.cosIAAnalysisContent(c, s, p)
 						} else {
-							// 分析新 View 模板（metrics）：标题带 + 一句话 + 真实 tabs + 既有指标/账本内容。
-							a.cosWorkbenchAnalysisView(c, s, p)
+							// 分析 = 右栏模块（主区会话不动）。
+							a.cosUnifiedWorkbenchContent(c, s, p)
 						}
 					case cosSecKPI:
 						a.coskpiContent(c, s, p)
@@ -394,22 +394,22 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						if cosTenantIsUnmanned(s) {
 							a.cosCustomersContent(c, s, p)
 						} else {
-							// 客户新 View 模板（master-detail）：左列表 + 客户 360 + 右上下文。
-							a.cosWorkbenchCustomersView(c, s, p)
+							// 客户 = 右栏模块（主区会话不动）。
+							a.cosUnifiedWorkbenchContent(c, s, p)
 						}
 					case cosSecInventory:
 						if cosTenantIsUnmanned(s) {
 							a.cosInventoryContent(c, s, p)
 						} else {
-							// 非无人车：库存新 View 模板（table + 右侧当前对象详情）。
-							a.cosWorkbenchInventoryView(c, s, p)
+							// 库存 = 右栏模块（主区会话不动）。
+							a.cosUnifiedWorkbenchContent(c, s, p)
 						}
 					case cosSecOrders:
 						if cosTenantIsUnmanned(s) {
 							a.cosordersContent(c, s, p)
 						} else {
-							// 非无人车：订单新 View 模板（table + 右侧当前对象详情）。
-							a.cosWorkbenchOrdersView(c, s, p)
+							// 订单 = 右栏模块（主区会话不动）。
+							a.cosUnifiedWorkbenchContent(c, s, p)
 						}
 					case cosSecAlerts:
 						a.cosalertsContent(c, s, p)
@@ -443,8 +443,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						if cosTenantIsUnmanned(s) {
 							a.cosWorkspaceFilesContent(c, s, p)
 						} else {
-							// 资料新 View 模板（docs）：标题带 + 一句话 + 工作区文件/规则口径 + 右侧元信息。
-							a.cosWorkbenchDocsView(c, s, p)
+							// 资料 = 右栏模块（主区会话不动）。
+							a.cosUnifiedWorkbenchContent(c, s, p)
 						}
 					case cosSecProprietary:
 						a.cosProprietaryContent(c, s, p)
@@ -484,7 +484,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						if cosTenantIsUnmanned(s) {
 							a.cosboardContent(c, s, p)
 						} else {
-							a.cosIATasksContent(c, s, p)
+							// 全部任务/流程看板/按规则/Agent 改进/跟单 = 右栏模块（主区会话不动）。
+							a.cosUnifiedWorkbenchContent(c, s, p)
 						}
 					// 无人车「工作台」= 今日运营（真实任务与车辆）；盛包=岗位首页（cosRoleHomeContent）。
 					case cosSecWorkbench:
@@ -1007,6 +1008,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 	// 新 IA 归位页：进入分区时回到该页默认 tab（深链 cosEnterSection(cosSecBoard) 仍进任务看板，
 	// cosboardOpenRule 仍跳看板带 rule 过滤）。
 	cosIAOnSectionEnter(sec)
+	// 功能模块移入右栏后，进入模块 section = 右栏切到该模块；清掉「规则」摘要单例，section 映射优先。
+	cosWBRightOnSectionEnter(s, sec)
 	// 激活组自动展开：进入折叠组成员时清掉用户主动收起标记。
 	if g := cosNavGroupForSection(sec); g != "" {
 		delete(cosNavGroupCollapsed, g)

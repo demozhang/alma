@@ -126,8 +126,8 @@ func TestCosWBRightWidthPersistsInUIState(t *testing.T) {
 		t.Fatalf("saved right width = %v, want 420 (ui=%v)", u["cosWorkbenchRightWidth"], u)
 	}
 	cosWBLoadRightWidthFromUI(map[string]any{"ui": map[string]any{"cosWorkbenchRightWidth": float64(900)}})
-	if got := cosWBGet().rightWidth; got != 640 {
-		t.Fatalf("oversize clamp = %v, want 640", got)
+	if got := cosWBGet().rightWidth; got != 900 {
+		t.Fatalf("oversize clamp = %v, want 900（模块右栏可到 900）", got)
 	}
 	cosWBLoadRightWidthFromUI(map[string]any{"ui": map[string]any{"cosWorkbenchRightWidth": float64(100)}})
 	if got := cosWBGet().rightWidth; got != 220 {

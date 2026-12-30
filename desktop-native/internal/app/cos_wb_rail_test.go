@@ -56,7 +56,7 @@ func TestCosWorkbenchRailShownOnlyOnNonUnmannedUnifiedShell(t *testing.T) {
 	}
 }
 
-func TestCosWorkbenchRailRendersEightEntriesLeftOfSidebar(t *testing.T) {
+func TestCosWorkbenchRailRendersTwoEntriesLeftOfSidebar(t *testing.T) {
 	a, _, _ := cosWBRailTestSetup(t)
 	tt := ui.NewTester(func(ctx *ui.Context) {
 		p := themeLightForTest()
@@ -70,10 +70,10 @@ func TestCosWorkbenchRailRendersEightEntriesLeftOfSidebar(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 
-	if len(cosWorkbenchRailEntries) != 8 {
-		t.Fatalf("rail 入口数 = %d，want 8", len(cosWorkbenchRailEntries))
+	if len(cosWorkbenchRailEntries) != 2 {
+		t.Fatalf("rail 入口数 = %d，want 2（功能模块已全移右栏）", len(cosWorkbenchRailEntries))
 	}
-	wantLabels := []string{"工作台", "看板", "订单", "客户", "库存", "分析", "资料", "设置"}
+	wantLabels := []string{"工作台", "设置"}
 	for i, want := range wantLabels {
 		if got := cosWorkbenchRailEntries[i].label; got != want {
 			t.Errorf("rail 第 %d 项 = %q，want %q", i, got, want)
@@ -145,15 +145,15 @@ func TestCosWorkbenchRailWrapperHidesForUnmannedAndSettings(t *testing.T) {
 		return strings.Join(tt.Texts(), "\n")
 	}
 	cosMainSt = &cosPanel{section: cosSecBrief, client: &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账"}}
-	if got := render(); !strings.Contains(got, "SIDEBAR-BODY") || strings.Contains(got, "看板") {
+	if got := render(); !strings.Contains(got, "SIDEBAR-BODY") || strings.Contains(got, "工作台") {
 		t.Errorf("无人车不应渲染 rail，只渲染原侧栏主体\n%s", got)
 	}
 	cosMainSt = &cosPanel{section: cosSecSettings, client: &cosClient{tenant: "TEN-WI"}}
-	if got := render(); !strings.Contains(got, "SIDEBAR-BODY") || strings.Contains(got, "看板") {
+	if got := render(); !strings.Contains(got, "SIDEBAR-BODY") || strings.Contains(got, "工作台") {
 		t.Errorf("设置页走原壳，不应渲染统一工作台 rail\n%s", got)
 	}
 	cosMainSt = &cosPanel{section: cosSecInbox, client: &cosClient{tenant: "TEN-WI"}}
-	if got := render(); !strings.Contains(got, "看板") {
-		t.Errorf("非无人车统一壳应渲染 rail\n%s", got)
+	if got := render(); !strings.Contains(got, "工作台") || strings.Contains(got, "看板") {
+		t.Errorf("非无人车统一壳应渲染 rail（只有工作台/设置，模块都在右栏）\n%s", got)
 	}
 }

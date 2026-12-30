@@ -664,10 +664,14 @@ func TestCosWorkbenchOrdersViewUnmannedKeepsOldAndDispatch(t *testing.T) {
 	for _, want := range []string{
 		"if cosTenantIsUnmanned(s)",
 		"a.cosordersContent(c, s, p)",
-		"a.cosWorkbenchOrdersView(c, s, p)",
+		"a.cosUnifiedWorkbenchContent(c, s, p)",
 	} {
 		if !strings.Contains(branch, want) {
 			t.Errorf("订单 dispatch 分支缺 %q\n%s", want, branch)
 		}
+	}
+	right := cosWBTestReadFile(t, "cos_workbench_right_tabs.go")
+	if !strings.Contains(right, "a.cosWorkbenchOrdersView(c, s, p)") {
+		t.Errorf("右栏模块 dispatch 缺订单新模板 a.cosWorkbenchOrdersView")
 	}
 }

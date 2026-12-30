@@ -796,10 +796,14 @@ func TestCosWorkbenchInventoryViewUnmannedKeepsOldAndDispatch(t *testing.T) {
 	for _, want := range []string{
 		"if cosTenantIsUnmanned(s)",
 		"a.cosInventoryContent(c, s, p)",
-		"a.cosWorkbenchInventoryView(c, s, p)",
+		"a.cosUnifiedWorkbenchContent(c, s, p)",
 	} {
 		if !strings.Contains(branch, want) {
 			t.Errorf("库存 dispatch 分支缺 %q\n%s", want, branch)
 		}
+	}
+	right := cosWBTestReadFile(t, "cos_workbench_right_tabs.go")
+	if !strings.Contains(right, "a.cosWorkbenchInventoryView(c, s, p)") {
+		t.Errorf("右栏模块 dispatch 缺库存新模板 a.cosWorkbenchInventoryView")
 	}
 }

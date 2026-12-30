@@ -1,19 +1,17 @@
 package app
 
-// 统一工作台右栏 4 tab（待办 / 看板 / 订单 / 规则）+ 可开合（2026-12-30）。
+// 统一工作台右栏功能模块区（Orca 右栏顶部 activity bar 形态；2026-12-30 创始人确认「全移右栏」）。
 //
-// 口径：
-//   - 只有非无人车（!cosTenantIsUnmanned）工作台启用；无人车仍走原「待办」右栏，不套 tab/收起。
-//   - 默认 tab = 待办：原右栏（审批永不折、当前事项置顶、5 条+显示其余、等待中、今日完成）
-//     渲染仍留在 cos_unified_workbench.go 原函数里，本文件只补右栏头部 tab 条与其余三个 tab。
-//   - 看板：复用 cosWorkbenchEnsureStream / cosValueStreamHeadline / cosValueStreamSuggestions，
-//     数据来自 GET workbench-snapshot?include=value_stream（真实快照，不造数）。
-//   - 订单：复用订单中心包级状态 + 既有 loader cosOrderListReload（order-progress 只读接口）；
-//     惰性触发，沿用 st.listStarted / 租户同步判重，不每帧重复请求。
-//   - 规则：复用 cosrulesGetState / a.cosrulesFetch（GET alerts?object_type=order）；
-//     只读摘要，不渲染启停/修改按钮。
-//   - 右栏收起只影响展示；状态（tab / 收起）挂在 cosWBState，换租户由 cosWBSyncTenant 重置。
-//   - 全部只读：除 tab/收起/跳转/重试读取外不新增任何写动作；viewer 同样只读。
+// 口径（创始人截图：主页 + 图标 tab + … 模块列表，点哪个都在右栏里展示）：
+//   - 左 rail 只留 工作台 / 设置；看板、订单、客户、库存、分析、资料、全部任务全部搬到右栏。
+//   - 主区只留会话：这些模块对应的 section 仍保留（深链/测试/无人车旧路径不变），但非无人车租户
+//     的 cosMainShell 对这些 section 统一渲染统一工作台；模块内容只画在右栏（见 cosWBRightTabsPanel）。
+//   - 右栏当前模块由 section 派生（cosWBRightActiveTab）：进入 cosSecOrders 等 section 时右栏显示
+//     对应模块，主区仍会话。点了模块 tab = 走 cosEnterSection(该 section)，所以既有加载/刷新/
+//     子页/跨模块跳转（如分析→全部任务、看板→样本单、规则摘要→资料·规则口径）都不用重造。
+//   - 「待办」是默认 tab；「规则」是既有只读摘要单例 tab（wb.rightTab="rules"，不动主区）。
+//   - 模块 tab 至少 720 宽（窗口不够时按窗口上限），可拖到 900；待办/规则仍用原 342/640 约束。
+//   - 无人车租户不变：右栏仍只有原「待办」，不套模块 tab/收起。
 
 import (
 	"fmt"
@@ -25,32 +23,130 @@ import (
 )
 
 const (
-	cosWBRightTabTodo   = "todo"
-	cosWBRightTabBoard  = "board"
-	cosWBRightTabOrders = "orders"
-	cosWBRightTabRules  = "rules"
+	cosWBRightTabTodo      = ""
+	cosWBRightTabTasks     = "tasks"
+	cosWBRightTabBoard     = "board"
+	cosWBRightTabOrders    = "orders"
+	cosWBRightTabCustomers = "customers"
+	cosWBRightTabInventory = "inventory"
+	cosWBRightTabAnalysis  = "analysis"
+	cosWBRightTabDocs      = "docs"
+	cosWBRightTabRules     = "rules"
 
-	cosWBRightRingLimit  = 6 // 红/黄环最多列 6 条，其余提示打开看板
-	cosWBRightOrderLimit = 8 // 订单摘要最多 8 行
+	cosWBRightRingLimit  = 6 // 红/黄环最多列 6 条（旧摘要保留）
+	cosWBRightOrderLimit = 8 // 订单摘要最多 8 行（旧摘要保留）
 	cosWBRightRuleLimit  = 8 // 规则摘要最多 8 条
+
+	cosWBRightModuleMinW = 720 // 模块在右栏里至少这么宽（看板/订单等表列需要；窗口不够时按窗口上限）
+	cosWBRightMaxW       = 900 // 模块可拖到 900（待办/规则仍 640 上限）
 )
 
-var cosWBRightTabDefs = []struct{ id, label string }{
-	{cosWBRightTabTodo, "待办"},
-	{cosWBRightTabBoard, "看板"},
-	{cosWBRightTabOrders, "订单"},
-	{cosWBRightTabRules, "规则"},
+type cosWBRightTabDef struct {
+	id, label string
+	sec       string // 非空 = 由 section 派生的模块 tab；空 = 待办 / 规则摘要单例
+	icon      *ui.SVG
 }
 
-// cosWBRightTabOf 当前右栏 tab；未知/空值一律回默认「待办」。
-func cosWBRightTabOf(wb *cosWBState) string {
-	if wb != nil {
-		switch wb.rightTab {
-		case cosWBRightTabBoard, cosWBRightTabOrders, cosWBRightTabRules:
-			return wb.rightTab
+// cosWBRightTabDefs 右栏顶部模块（顺序=Orca 参考图：主页/待办在前，图标 tab 跟随，… 里可看全名）。
+var cosWBRightTabDefs = []cosWBRightTabDef{
+	{cosWBRightTabTodo, "待办", "", cosINavWorkbench},
+	{cosWBRightTabTasks, "全部任务", cosSecBoard, cosINavBoard},
+	{cosWBRightTabBoard, "看板", cosSecBrief, cosINavBrief},
+	{cosWBRightTabOrders, "订单", cosSecOrders, cosINavOrders},
+	{cosWBRightTabCustomers, "客户", cosSecCustomers, cosINavCustomersIcon},
+	{cosWBRightTabInventory, "库存", cosSecInventory, cosINavInventoryIcon},
+	{cosWBRightTabAnalysis, "分析", cosSecAnalysis, cosINavKPI},
+	{cosWBRightTabDocs, "资料", cosSecWorkspaceFiles, luFolder},
+	{cosWBRightTabRules, "规则", "", cosIShield},
+}
+
+func cosWBRightTabByID(id string) *cosWBRightTabDef {
+	for i := range cosWBRightTabDefs {
+		if cosWBRightTabDefs[i].id == id {
+			return &cosWBRightTabDefs[i]
 		}
 	}
+	return nil
+}
+
+// cosWBRightSectionTab：模块 section → 右栏 tab。空 = 不是右栏模块。
+func cosWBRightSectionTab(sec string) string {
+	switch sec {
+	case cosSecBoard:
+		return cosWBRightTabTasks
+	case cosSecBrief:
+		return cosWBRightTabBoard
+	case cosSecOrders:
+		return cosWBRightTabOrders
+	case cosSecCustomers:
+		return cosWBRightTabCustomers
+	case cosSecInventory:
+		return cosWBRightTabInventory
+	case cosSecAnalysis:
+		return cosWBRightTabAnalysis
+	case cosSecWorkspaceFiles:
+		return cosWBRightTabDocs
+	}
+	return ""
+}
+
+// cosWBRightIsModuleTab：完整模块（非待办、非规则摘要）；宽度/外层 padding 用。
+func cosWBRightIsModuleTab(id string) bool {
+	def := cosWBRightTabByID(id)
+	return def != nil && def.sec != ""
+}
+
+// cosWBRightActiveTab 当前右栏 tab：section 映射优先；cosSecInbox 下只有「规则」摘要走 rightTab。
+func cosWBRightActiveTab(s *cosPanel, wb *cosWBState) string {
+	if s != nil {
+		if id := cosWBRightSectionTab(s.section); id != "" {
+			return id
+		}
+	}
+	if wb != nil && wb.rightTab == cosWBRightTabRules {
+		return cosWBRightTabRules
+	}
 	return cosWBRightTabTodo
+}
+
+// cosWBRightSwitch 右栏 tab 点击：模块走既有 section 入口（加载/刷新/深链语义不变，主区由
+// cosMainShell 对模块 section 统一画会话）；待办回工作台并清规则摘要；规则摘要只切右栏。
+func (a *App) cosWBRightSwitch(s *cosPanel, wb *cosWBState, id string) {
+	if wb != nil {
+		wb.rightMenuOpen = false
+		wb.rightTab = ""
+	}
+	switch id {
+	case cosWBRightTabRules:
+		if wb != nil {
+			wb.rightTab = cosWBRightTabRules
+		}
+		if s != nil && s.section != cosSecInbox {
+			a.cosEnterSection(s, cosSecInbox)
+		}
+	case cosWBRightTabTodo:
+		if s != nil && s.section != cosSecInbox {
+			a.cosEnterSection(s, cosSecInbox)
+		}
+	default:
+		if def := cosWBRightTabByID(id); def != nil && def.sec != "" {
+			if s != nil && s.section != def.sec {
+				a.cosEnterSection(s, def.sec)
+			}
+		}
+	}
+}
+
+// cosWBRightOnSectionEnter：进入模块 section 时清掉「规则摘要」单例标记，保证 section 优先。
+func cosWBRightOnSectionEnter(s *cosPanel, sec string) {
+	if s == nil || cosTenantIsUnmanned(s) || cosWBRightSectionTab(sec) == "" {
+		return
+	}
+	if cosWBSt == nil {
+		return
+	}
+	cosWBSt.rightTab = ""
+	cosWBSt.rightMenuOpen = false
 }
 
 // cosWBRightCollapsed 右栏是否收起（仅非无人车生效；无人车安全退化=永远展开）。
@@ -61,7 +157,16 @@ func cosWBRightCollapsed(s *cosPanel, wb *cosWBState) bool {
 	return wb.rightCollapsed
 }
 
-// cosWBRightHeader 右栏头部：无人车保留原「待办」标题；非无人车=紧凑 tab 条 + 收起。
+// cosWBRightTabKey 空 id（待办）在组件 key 里用 todo，避免出现 "-" 结尾。
+func cosWBRightTabKey(id string) string {
+	if id == "" {
+		return "todo"
+	}
+	return id
+}
+
+// cosWBRightHeader 右栏头部：无人车保留原「待办」标题；非无人车=Orca 右栏 activity bar
+// （当前模块胶囊带名字；其余是图标 tab；… 列出全部功能模块；最右收起图标）。
 func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState) {
 	if cosTenantIsUnmanned(s) {
 		ui.Row(c).FillWidth().Padding(6, 6, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
@@ -69,52 +174,133 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 		})
 		return
 	}
-	tab := cosWBRightTabOf(wb)
-	ui.Row(c).FillWidth().Padding(4, 6, 4, 6).AlignItems(ui.Center).Gap(2).Children(func() {
+	tab := cosWBRightActiveTab(s, wb)
+	width := cosWBRightEffectiveWidth(c, s, wb)
+	// 估算：9 个 24px 图标 + 2px 间距 + … 24 + 收起 24 + 行内 padding 8 = 292。
+	// 激活 tab 带文字时再多出「字数*11 + 5」；短标签放得下就显示（参考图的主页胶囊）。
+	compact := width < 292
+	labelDelta := float32(0)
+	if def := cosWBRightTabByID(tab); def != nil {
+		labelDelta = float32(len([]rune(def.label))*11 + 5)
+	}
+	showLabel := !compact && width >= 292+labelDelta
+	ui.Row(c).FillWidth().Padding(4, 4, 4, 4).AlignItems(ui.Center).Gap(2).Children(func() {
 		for _, td := range cosWBRightTabDefs {
 			td := td
-			on := tab == td.id
-			b := ui.ButtonBase(c.Key(s.key("wb-rtab-"+td.id))).Shrink(0).Radius(999).
-				Padding(2.5, 7).AlignItems(ui.Center).Label(td.label)
+			on := td.id == tab
+			if compact && !on {
+				continue
+			}
+			key := s.key("wb-rtab-" + cosWBRightTabKey(td.id))
 			if on {
-				b.Background(p.Primary.Alpha(0.12))
-			} else if b.Hovered() {
+				b := ui.ButtonBase(c.Key(key)).Shrink(0).Height(26).Radius(6).Padding(0, 6).
+					AlignItems(ui.Center).Gap(4).Label(td.label).Tooltip(td.label).Background(p.Muted)
+				b.Children(func() {
+					if td.icon != nil {
+						ui.Icon(c, td.icon).Size(13, 13).TextColor(p.Foreground).Shrink(0)
+					}
+					if showLabel {
+						ui.Text(c, td.label).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
+					}
+				})
+				if b.Clicked() {
+					a.cosWBRightSwitch(s, wb, td.id)
+				}
+				continue
+			}
+			b := ui.ButtonBase(c.Key(key)).Shrink(0).Size(24, 24).Radius(6).
+				Justify(ui.Center).AlignItems(ui.Center).Label(td.label).Tooltip(td.label)
+			if b.Hovered() {
 				b.Background(rowHover(p))
 			}
 			b.Children(func() {
-				ink := p.MutedForeground
-				if on {
-					ink = p.Primary
-				}
-				w := ui.Text(c, td.label).FontSize(textXs).TextColor(ink).MaxLines(1)
-				if on {
-					w.FontWeight(600)
+				if td.icon != nil {
+					ui.Icon(c, td.icon).Size(14, 14).TextColor(p.MutedForeground)
 				}
 			})
-			if b.Clicked() && !on {
-				wb.rightTab = td.id
+			if b.Clicked() {
+				a.cosWBRightSwitch(s, wb, td.id)
 			}
 		}
 		ui.Box(c).Grow(1).Basis(0).MinWidth(0)
-		if mgBtn(c.Key(s.key("wb-rtab-collapse")), p, btnOpt{V: btnGhost, Sm: true, Label: "收起"}).Shrink(0).Clicked() {
+		// … 功能模块菜单（Orca 参考图的溢出菜单）：列出全部模块（图标+名字），点哪项右栏切哪项。
+		open := wb != nil && wb.rightMenuOpen
+		more := ui.ButtonBase(c.Key(s.key("wb-rtab-more"))).Shrink(0).Size(24, 24).Radius(6).
+			Justify(ui.Center).AlignItems(ui.Center).Label("更多模块").Tooltip("更多模块")
+		if open {
+			more.Background(p.Muted)
+		} else if more.Hovered() {
+			more.Background(rowHover(p))
+		}
+		more.Children(func() {
+			ui.Icon(c, luEllipsis).Size(14, 14).TextColor(p.MutedForeground)
+		})
+		if more.Clicked() {
+			open = !open
+			if wb != nil {
+				wb.rightMenuOpen = open
+			}
+		}
+		ui.PopoverBase(c, more, &open, func(panel ui.Element) {
+			panel.Margin(sgMenuGap, 0, 0, 0)
+			popShadow(panel.Width(212).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
+			panel.Children(func() {
+				ui.Column(c).Padding(4).Children(func() {
+					ui.Text(c, "功能模块").FontSize(textXs).TextColor(p.MutedForeground).Padding(2, 6, 3, 6)
+					for _, td := range cosWBRightTabDefs {
+						td := td
+						row := ui.ButtonBase(c.Key(s.key("wb-rtab-menu-"+cosWBRightTabKey(td.id)))).FillWidth().Shrink(0).
+							Height(28).Padding(0, 8).Radius(6).AlignItems(ui.Center).Gap(8).Label(td.label)
+						if td.id == tab {
+							row.Background(p.Muted)
+						} else if row.Hovered() {
+							row.Background(rowHover(p))
+						}
+						row.Children(func() {
+							if td.icon != nil {
+								ui.Icon(c, td.icon).Size(14, 14).TextColor(p.Foreground).Shrink(0)
+							}
+							ui.Text(c, td.label).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+							if td.id == tab {
+								ui.Text(c, "当前").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+							}
+						})
+						if row.Clicked() {
+							a.cosWBRightSwitch(s, wb, td.id)
+							open = false
+							if wb != nil {
+								wb.rightMenuOpen = false
+							}
+						}
+					}
+				})
+			})
+		})
+		if wb != nil {
+			wb.rightMenuOpen = open
+		}
+		// 收起（参考图最右的侧栏开关图标；中列收起后仍有「展开右栏」文字入口）。
+		cl := ui.ButtonBase(c.Key(s.key("wb-rtab-collapse"))).Shrink(0).Size(24, 24).Radius(6).
+			Justify(ui.Center).AlignItems(ui.Center).Label("收起右栏").Tooltip("收起右栏")
+		if cl.Hovered() {
+			cl.Background(rowHover(p))
+		}
+		cl.Children(func() {
+			ui.Icon(c, luPanelLeftDashed).Size(14, 14).TextColor(p.MutedForeground)
+		})
+		if cl.Clicked() && wb != nil {
 			wb.rightCollapsed = true
+			wb.rightMenuOpen = false
 		}
 	})
 }
 
-// cosWBRightWidth 右栏宽度（Orca right-sidebar：默认 342，可拖 260..640；窗口窄时给中间留 320）。
-func cosWBRightWidth(c *ui.Context, wb *cosWBState) float32 {
-	w := float32(342)
-	if wb != nil && wb.rightWidth > 0 {
-		w = wb.rightWidth
-	}
-	if w < 220 {
-		w = 220
-	}
-	maxW := float32(640)
+// cosWBRightMaxForWindow 右栏可占的最大宽度：窗口宽 - 非右栏最小保留 320 - 左 rail+岗位侧栏 360；
+// 窗口很窄时至少给 220；上限 900（模块视图需要宽度）。
+func cosWBRightMaxForWindow(c *ui.Context) float32 {
+	maxW := float32(cosWBRightMaxW)
 	if c != nil {
 		if winW, _ := c.Size(); winW > 0 {
-			// 窗口宽 - 非右栏最小保留（Orca 常量 320）- 左 rail+岗位侧栏占位。
 			m := winW - 320 - 360
 			if m < 220 {
 				m = 220
@@ -124,17 +310,64 @@ func cosWBRightWidth(c *ui.Context, wb *cosWBState) float32 {
 			}
 		}
 	}
+	return maxW
+}
+
+// cosWBRightWidth 待办/规则摘要的右栏宽度（原口径：默认 342、min 220、max 640；窗口窄时给中间留 320）。
+func cosWBRightWidth(c *ui.Context, wb *cosWBState) float32 {
+	w := float32(342)
+	if wb != nil && wb.rightWidth > 0 {
+		w = wb.rightWidth
+	}
+	if w < 220 {
+		w = 220
+	}
+	maxW := cosWBRightMaxForWindow(c)
+	if maxW > 640 {
+		maxW = 640
+	}
 	if w > maxW {
 		w = maxW
 	}
 	return w
 }
 
-// cosWBRightResizeHandle 右栏左缘拖动调宽（同 Orca RightSidebarResizeHandle：min 220、左拖变宽、双击复位）。
+// cosWBRightEffectiveWidth 当前实际右栏宽度：模块（看板/订单/客户/库存/分析/资料/全部任务）
+// 至少 720、可到 900（窗口不够时按窗口上限）；待办/规则摘要仍按 cosWBRightWidth。
+func cosWBRightEffectiveWidth(c *ui.Context, s *cosPanel, wb *cosWBState) float32 {
+	tab := cosWBRightActiveTab(s, wb)
+	if !cosWBRightIsModuleTab(tab) {
+		return cosWBRightWidth(c, wb)
+	}
+	w := float32(342)
+	if wb != nil && wb.rightWidth > 0 {
+		w = wb.rightWidth
+	}
+	if w < cosWBRightModuleMinW {
+		w = cosWBRightModuleMinW
+	}
+	maxW := cosWBRightMaxForWindow(c)
+	if w > maxW {
+		w = maxW
+	}
+	return w
+}
+
+// cosWBRightResizeHandle 右栏左缘拖动调宽（同 Orca RightSidebarResizeHandle：Left widens）。
+// 模块 tab 进右栏后 min 720 / max 900；待办/规则摘要仍 min 220 / max 640。
 // 松开时把宽度写回 settings.ui.cosWorkbenchRightWidth（同原生侧栏 sbSaveWidth 持久化）。
 func (a *App) cosWBRightResizeHandle(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState) {
 	if wb == nil {
 		return
+	}
+	tab := cosWBRightActiveTab(s, wb)
+	minW, maxCap := float32(220), float32(640)
+	if cosWBRightIsModuleTab(tab) {
+		minW, maxCap = cosWBRightModuleMinW, cosWBRightMaxW
+	}
+	maxW := cosWBRightMaxForWindow(c)
+	if maxW > maxCap {
+		maxW = maxCap
 	}
 	h := ui.Box(c.Key(s.key("wb-right-resize"))).Absolute().Left(0).Top(0).Bottom(0).Width(4).Cursor(ui.CursorResizeColumn)
 	if wb.rightResizing {
@@ -143,15 +376,18 @@ func (a *App) cosWBRightResizeHandle(c *ui.Context, s *cosPanel, p *theme.Palett
 	if dx, _, ok := h.Dragged(); ok {
 		if !wb.rightResizing {
 			wb.rightResizing = true
-			wb.rightDragFrom = cosWBRightWidth(c, wb)
+			wb.rightDragFrom = cosWBRightEffectiveWidth(c, s, wb)
 			wb.rightDragMoved = 0
 		}
 		wb.rightDragMoved -= dx // 左拖（dx<0）变宽，同 Orca：Left widens。
-		wb.rightWidth = wb.rightDragFrom + wb.rightDragMoved
-		if wb.rightWidth < 220 {
-			wb.rightWidth = 220
+		w := wb.rightDragFrom + wb.rightDragMoved
+		if w < minW {
+			w = minW
 		}
-		wb.rightWidth = cosWBRightWidth(c, wb)
+		if w > maxW {
+			w = maxW
+		}
+		wb.rightWidth = w
 	} else if wb.rightResizing {
 		wb.rightResizing = false
 		if wb.rightWidth != wb.rightDragFrom {
@@ -176,8 +412,8 @@ func cosWBSaveRightWidthUI(a *App, wb *cosWBState) {
 	if w < 220 {
 		w = 220
 	}
-	if w > 640 {
-		w = 640
+	if w > cosWBRightMaxW {
+		w = cosWBRightMaxW
 	}
 	a.sbSaveUI(map[string]any{"cosWorkbenchRightWidth": float64(w)})
 }
@@ -196,8 +432,8 @@ func cosWBLoadRightWidthFromUI(tree map[string]any) {
 	if w < 220 {
 		w = 220
 	}
-	if w > 640 {
-		w = 640
+	if w > cosWBRightMaxW {
+		w = cosWBRightMaxW
 	}
 	wb := cosWBGet()
 	if !wb.rightResizing {
@@ -206,18 +442,36 @@ func cosWBLoadRightWidthFromUI(tree map[string]any) {
 }
 
 // cosWBRightTabsPanel 非待办 tab 的右栏外框（与待办右栏同宽同分隔线）。
+// 模块 tab 画原页面（订单/看板/客户/库存/分析/资料/全部任务/规则摘要），主区仍是会话；
+// 模块视图自带 52px 标题带，所以模块态去掉外框左右 10px padding，让它的 24px gutter 生效。
 func (a *App) cosWBRightTabsPanel(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, tab string) {
-	ui.Column(c).Width(cosWBRightWidth(c, wb)).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
+	pad := float32(10)
+	if cosWBRightIsModuleTab(tab) {
+		pad = 0
+	}
+	ui.Column(c).Width(cosWBRightEffectiveWidth(c, s, wb)).Shrink(0).FillHeight().Padding(0, pad, 8, pad).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
 		a.cosWBRightHeader(c, s, p, wb)
-		switch tab {
-		case cosWBRightTabBoard:
-			a.cosWBRightBoardTab(c, s, p)
-		case cosWBRightTabOrders:
-			a.cosWBRightOrdersTab(c, s, p)
-		case cosWBRightTabRules:
-			a.cosWBRightRulesTab(c, s, p)
-		}
+		ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			switch tab {
+			case cosWBRightTabTasks:
+				a.cosIATasksContent(c, s, p)
+			case cosWBRightTabBoard:
+				a.cosWorkbenchBoardView(c, s, p)
+			case cosWBRightTabOrders:
+				a.cosWorkbenchOrdersView(c, s, p)
+			case cosWBRightTabCustomers:
+				a.cosWorkbenchCustomersView(c, s, p)
+			case cosWBRightTabInventory:
+				a.cosWorkbenchInventoryView(c, s, p)
+			case cosWBRightTabAnalysis:
+				a.cosWorkbenchAnalysisView(c, s, p)
+			case cosWBRightTabDocs:
+				a.cosWorkbenchDocsView(c, s, p)
+			case cosWBRightTabRules:
+				a.cosWBRightRulesTab(c, s, p)
+			}
+		})
 		// 最后画：覆盖在右栏左缘之上，保证能抓到拖动（同原生侧栏 sbResizeHandle）。
 		a.cosWBRightResizeHandle(c, s, p, wb)
 	})
@@ -471,9 +725,11 @@ func (a *App) cosWBRightRulesTab(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Text(c, "业务规则").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 			Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		if mgBtn(c.Key(s.key("wb-rt-rules-open")), p, btnOpt{V: btnGhost, Sm: true, Label: "打开规则"}).Shrink(0).Clicked() {
-			// 统一壳内：进「资料 · 规则口径」只读页，不跳回旧业务规则页（旧壳）。
+			// 统一壳内：进「资料 · 规则口径」只读页（右栏模块），不跳回旧业务规则页（旧壳）。
 			a.cosEnterSection(s, cosSecWorkspaceFiles)
-			cosIAGetState().docsTab = "rules" // enter 后再设（enter 会重置 docsTab=files）
+			// enter 会重置 docsTab=files；资料视图首帧还会 cosIASyncTenant 重置一次——先同步再设目标 tab。
+			cosIASyncTenant(cosIAGetState(), s)
+			cosIAGetState().docsTab = "rules"
 		}
 	})
 	if st.tenant == cur && st.err != "" {

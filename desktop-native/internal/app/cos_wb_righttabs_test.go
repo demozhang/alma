@@ -27,15 +27,23 @@ func cosWBRightTestGlobals(t *testing.T) {
 	t.Helper()
 	oldWorkbench, oldOC, oldRules := cosWorkbenchSt, cosOCSt, cosrulesSt
 	oldOrders, oldIA, oldMain := cosordersSt, cosIASt, cosMainSt
+	oldCustomers, oldInventory, oldWF := cosCustomersSt, cosInventorySt, cosWorkspaceFilesSt
+	oldBoardSel := cosWBBoardSel
 	t.Cleanup(func() {
 		cosWorkbenchSt, cosOCSt, cosrulesSt = oldWorkbench, oldOC, oldRules
 		cosordersSt, cosIASt, cosMainSt = oldOrders, oldIA, oldMain
+		cosCustomersSt, cosInventorySt, cosWorkspaceFilesSt = oldCustomers, oldInventory, oldWF
+		cosWBBoardSel = oldBoardSel
 	})
 	cosWorkbenchSt = &cosWorkbenchState{}
 	cosOCSt = nil
 	cosrulesSt = nil
 	cosIASt = nil
 	cosMainSt = nil
+	cosCustomersSt = nil
+	cosInventorySt = nil
+	cosWorkspaceFilesSt = nil
+	cosWBBoardSel = cosWBBoardSelState{}
 	cosordersSt = &cosordersState{board: &cosOrdersBoard{TenantID: "TEN-WI"}}
 }
 
@@ -139,9 +147,13 @@ func TestCosWBRightTabsDefaultTodoAndApprovalNeverFold(t *testing.T) {
 	if wb.rightTab != "" {
 		t.Fatalf("默认右栏 tab = %q，want 空=待办", wb.rightTab)
 	}
-	for _, label := range []string{"待办", "看板", "订单", "规则"} {
+	if got := cosWBRightActiveTab(panel, wb); got != cosWBRightTabTodo {
+		t.Fatalf("默认右栏 active tab = %q，want todo", got)
+	}
+	// Orca 右栏顶部 activity bar：待办 + 全部任务/看板/订单/客户/库存/分析/资料/规则 + … 模块菜单。
+	for _, label := range []string{"待办", "全部任务", "看板", "订单", "客户", "库存", "分析", "资料", "规则", "更多模块"} {
 		if !cosWBRightExactTexts(tt.Texts(), label) {
-			t.Errorf("右栏 tab 条缺 %q\n%s", label, texts)
+			t.Errorf("右栏模块条缺 %q\n%s", label, texts)
 		}
 	}
 	for _, want := range []string{
@@ -155,16 +167,86 @@ func TestCosWBRightTabsDefaultTodoAndApprovalNeverFold(t *testing.T) {
 	if strings.Contains(texts, "第8件待确认") {
 		t.Errorf("待办 tab 默认不应展开第 8 项\n%s", texts)
 	}
-	if !cosWBRightExactTexts(tt.Texts(), "收起") {
-		t.Errorf("右栏头部应有「收起」\n%s", texts)
+	if !cosWBRightExactTexts(tt.Texts(), "收起右栏") {
+		t.Errorf("右栏头部应有「收起右栏」图标入口\n%s", texts)
+	}
+	// … 模块菜单：打开后列出全部功能模块全名（Orca 参考图的 … 溢出菜单）。
+	if err := tt.Click("更多模块"); err != nil {
+		t.Fatalf("点更多模块失败: %v", err)
+	}
+	tt.Frame()
+	menu := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(menu, "功能模块") || !cosWBRightExactTexts(tt.Texts(), "全部任务") || !cosWBRightExactTexts(tt.Texts(), "资料") {
+		t.Errorf("… 菜单没有列出功能模块\n%s", menu)
+	}
+	if !wb.rightMenuOpen {
+		t.Errorf("更多模块点击后 rightMenuOpen = %v，want true", wb.rightMenuOpen)
 	}
 }
 
-func TestCosWBRightTabsBoardRealValueStream(t *testing.T) {
+// 模块 tab 由 section 派生：进入看板/订单/客户/库存/分析/资料/全部任务 section 时右栏对应，
+// 主区渲染统一工作台（会话不动）。不再用 wb.rightTab 存这些模块；rightTab 只留给「规则」摘要单例。
+func TestCosWBRightModuleTabsComeFromSections(t *testing.T) {
+	want := map[string]string{
+		cosSecBoard:          cosWBRightTabTasks,
+		cosSecBrief:          cosWBRightTabBoard,
+		cosSecOrders:         cosWBRightTabOrders,
+		cosSecCustomers:      cosWBRightTabCustomers,
+		cosSecInventory:      cosWBRightTabInventory,
+		cosSecAnalysis:       cosWBRightTabAnalysis,
+		cosSecWorkspaceFiles: cosWBRightTabDocs,
+	}
+	for sec, id := range want {
+		if got := cosWBRightSectionTab(sec); got != id {
+			t.Errorf("section %q → tab %q，want %q", sec, got, id)
+		}
+		if got := cosWBRightActiveTab(&cosPanel{section: sec}, &cosWBState{}); got != id {
+			t.Errorf("section %q active tab = %q，want %q", sec, got, id)
+		}
+		if !cosWBRightIsModuleTab(id) {
+			t.Errorf("%q 应是完整模块 tab", id)
+		}
+	}
+	labels := map[string]bool{}
+	for _, d := range cosWBRightTabDefs {
+		labels[d.label] = true
+	}
+	for _, wantLabel := range []string{"待办", "全部任务", "看板", "订单", "客户", "库存", "分析", "资料", "规则"} {
+		if !labels[wantLabel] {
+			t.Errorf("右栏模块定义缺 %q", wantLabel)
+		}
+	}
+	if got := cosWBRightActiveTab(&cosPanel{section: cosSecInbox}, &cosWBState{rightTab: cosWBRightTabRules}); got != cosWBRightTabRules {
+		t.Errorf("cosSecInbox + rightTab=rules → %q，want rules", got)
+	}
+	if got := cosWBRightActiveTab(&cosPanel{section: cosSecInbox}, &cosWBState{}); got != cosWBRightTabTodo {
+		t.Errorf("默认 active tab = %q，want todo", got)
+	}
+	if cosWBRightIsModuleTab(cosWBRightTabTodo) || cosWBRightIsModuleTab(cosWBRightTabRules) {
+		t.Errorf("待办/规则摘要不应算模块宽度 tab")
+	}
+	// 模块右栏至少 720（可到 900）；待办/规则仍走 342/640 原约束（c=nil 无窗口限制）。
+	if got := cosWBRightEffectiveWidth(nil, &cosPanel{section: cosSecOrders}, &cosWBState{}); got != cosWBRightModuleMinW {
+		t.Errorf("订单模块右栏宽 = %v，want %d", got, cosWBRightModuleMinW)
+	}
+	if got := cosWBRightEffectiveWidth(nil, &cosPanel{section: cosSecOrders}, &cosWBState{rightWidth: 900}); got != 900 {
+		t.Errorf("订单模块可拖到 900，got %v", got)
+	}
+	if got := cosWBRightEffectiveWidth(nil, &cosPanel{section: cosSecInbox}, &cosWBState{}); got != 342 {
+		t.Errorf("待办右栏默认宽 = %v，want 342", got)
+	}
+	if got := cosWBRightEffectiveWidth(nil, &cosPanel{section: cosSecInbox}, &cosWBState{rightWidth: 900}); got != 640 {
+		t.Errorf("待办右栏最大宽 = %v，want 640", got)
+	}
+}
+
+// 看板 tab：点击后 section=cosSecBrief，右栏显示完整 value stream 看板（原页面），
+// 中栏仍是当前会话（不跳走）。看板的环下钻/动作由 cos_workbench_board_view_test.go 覆盖。
+func TestCosWBRightBoardFullViewInRightPanel(t *testing.T) {
 	cosWBRightTestGlobals(t)
 	panel := cosWBRightTestPanel()
-	panel.brief = &cosBrief{} // 点「打开看板」只验证跳转，不触发今日运营拉取
-	cosWBTestGlobals(t, panel, cosWBTestData(3))
+	panel.brief = &cosBrief{} // 进 section 不拉今日运营
+	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(3))
 	cosWorkbenchSt = cosWBRightSeedBoard()
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
@@ -172,100 +254,64 @@ func TestCosWBRightTabsBoardRealValueStream(t *testing.T) {
 		t.Fatalf("点看板 tab 失败: %v", err)
 	}
 	tt.Frame()
+	if panel.section != cosSecBrief {
+		t.Fatalf("看板 tab 后 section = %q，want %q", panel.section, cosSecBrief)
+	}
+	if wb.rightTab != "" {
+		t.Fatalf("模块 tab 不应写 wb.rightTab：%q", wb.rightTab)
+	}
 	texts := strings.Join(tt.Texts(), "\n")
-	vs := cosWorkbenchSt.data.ValueStream
 	for _, want := range []string{
-		"数据截至 16:40",
-		"红 1 · 黄 1 · 绿 1 · 未接入 8",
-		cosValueStreamHeadline(vs),
-		"R4", "SO-9001", "签收超时",
-		"R1", "SO-9002", "同步延迟",
-		"R4 签收", "红", "R1 数据同步", "黄", "样本单：SO-9001",
+		"数据截至 16:40 · 红 1 · 黄 1 · 绿 1 · 未接入 1",
+		cosValueStreamHeadline(cosWorkbenchSt.data.ValueStream),
+		"全部 4", "R4", "签收", "SO-9001", "R1", "数据同步", "SO-9002",
+		"R5", "备货", "SO-9003", "F-01",
+		"发送", "现在有 3 件需要你处理",
 	} {
 		if !strings.Contains(texts, want) {
-			t.Errorf("看板 tab 缺真实数据 %q\n%s", want, texts)
+			t.Errorf("右栏完整看板缺 %q\n%s", want, texts)
 		}
 	}
-	if strings.Contains(texts, "SO-9003") {
-		t.Errorf("绿环样本不应出现在红/黄环列表\n%s", texts)
-	}
-	for _, bad := range []string{"标记本步完成", "催办", "批准", "驳回"} {
-		if strings.Contains(texts, bad) {
-			t.Errorf("看板 tab 不应出现写动作 %q\n%s", bad, texts)
+	// 旧右栏摘要里的跳转按钮不应再出现在看板里（现在直接就是完整看板）。
+	for _, bad := range []string{"打开看板", "看单"} {
+		if cosWBRightExactTexts(tt.Texts(), bad) {
+			t.Errorf("右栏看板不应再出现旧摘要入口 %q\n%s", bad, texts)
 		}
-	}
-	if !cosWBRightExactTexts(tt.Texts(), "看单") {
-		t.Errorf("建议条缺「看单」按钮\n%s", texts)
-	}
-	// 从建议条「看单」跳到订单中心并带单号（只读跳转）。
-	if err := tt.Click("看单"); err != nil {
-		t.Fatalf("点看单失败: %v", err)
-	}
-	if panel.section != cosSecOrders {
-		t.Fatalf("看单后 section = %q，want %q", panel.section, cosSecOrders)
-	}
-	if st := cosOCGetState(); st.list == nil || st.list.q != "EXT-9001" {
-		t.Fatalf("看单未带单号进订单中心：list=%+v", st.list)
-	}
-	// 打开看板 → cosSecBrief。
-	tt.Frame()
-	if err := tt.Click("打开看板"); err != nil {
-		t.Fatalf("点打开看板失败: %v", err)
-	}
-	if panel.section != cosSecBrief {
-		t.Fatalf("打开看板后 section = %q，want %q", panel.section, cosSecBrief)
-	}
-	// 切回待办 tab：原右栏内容回来。
-	if err := tt.Click("待办"); err != nil {
-		t.Fatalf("点待办 tab 失败: %v", err)
-	}
-	tt.Frame()
-	back := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(back, "当前事项") || !strings.Contains(back, "现在有 3 件需要你处理") {
-		t.Errorf("切回待办应恢复原右栏\n%s", back)
 	}
 }
 
-func TestCosWBRightTabsBoardStatesTruthful(t *testing.T) {
+func TestCosWBRightBoardStatesTruthful(t *testing.T) {
 	cosWBRightTestGlobals(t)
 	panel := cosWBRightTestPanel()
-	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(3))
-	wb.rightTab = cosWBRightTabBoard
+	panel.brief = &cosBrief{}
+	cosWBTestGlobals(t, panel, cosWBTestData(3))
+	panel.section = cosSecBrief
 	a := &App{}
 	// 加载中：不补 0、不造 headline。
 	cosWorkbenchSt = &cosWorkbenchState{loading: true}
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "看板加载中…") {
-		t.Errorf("加载中应如实提示\n%s", texts)
+	for _, bad := range []string{"红 0", "未接入 0", "今日在单"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("加载中不应补 0/编数 %q\n%s", bad, texts)
+		}
 	}
-	if strings.Contains(texts, "红 0") || strings.Contains(texts, "今日在单") {
-		t.Errorf("加载中不应补 0/编 headline\n%s", texts)
-	}
-	// 未接入：不展示假计数。
+	// 未接入：如实提示，不展示假计数。
 	cosWorkbenchSt = &cosWorkbenchState{
 		tenant: "TEN-WI",
 		data: &cosWorkbenchSnapshot{AsOfLabel: "16:40", ValueStream: &cosValueStream{
-			Available: false, AsOfLabel: "16:40", Summary: cosValueStreamSummary{Unavailable: 0},
+			Available: false, AsOfLabel: "16:40", Summary: cosValueStreamSummary{Unavailable: 11},
 		}},
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "数据截至 16:40") || !strings.Contains(texts, "11 环全部未接入（不造假数）") {
+	if !strings.Contains(texts, "11 环全部未接入") {
 		t.Errorf("未接入应如实提示\n%s", texts)
 	}
-	if strings.Contains(texts, "红 0 · 黄 0 · 绿 0") {
-		t.Errorf("未接入不应展示假计数\n%s", texts)
-	}
-	// 无 value_stream：如实说暂无数据，不补 0。
-	cosWorkbenchSt = &cosWorkbenchState{
-		tenant: "TEN-WI",
-		data:   &cosWorkbenchSnapshot{AsOfLabel: "16:40"},
-	}
-	tt.Frame()
-	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "价值流看板暂无数据（快照未返回 value_stream，不补 0）") {
-		t.Errorf("无数据应如实提示\n%s", texts)
+	for _, bad := range []string{"红 1", "在单 0"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("未接入不应展示假计数 %q\n%s", bad, texts)
+		}
 	}
 	// 错误：如实提示读取失败。
 	cosWorkbenchSt = &cosWorkbenchState{tenant: "TEN-WI", err: "工作台快照拉取失败（HTTP 503）"}
@@ -276,77 +322,8 @@ func TestCosWBRightTabsBoardStatesTruthful(t *testing.T) {
 	}
 }
 
-func TestCosWBRightTabsOrdersSeedAndStates(t *testing.T) {
-	cosWBRightTestGlobals(t)
-	panel := cosWBRightTestPanel()
-	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(3))
-	cosOCSt = cosWBRightSeedOrders(10)
-	a := &App{}
-	tt := cosWBRenderTester(t, a, panel)
-	if err := tt.Click("订单"); err != nil {
-		t.Fatalf("点订单 tab 失败: %v", err)
-	}
-	tt.Frame()
-	if wb.rightTab != cosWBRightTabOrders {
-		t.Fatalf("rightTab = %q，want orders", wb.rightTab)
-	}
-	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{
-		"订单摘要", "共 10 个订单", "SO-8001", "客户1", "待处理", "账龄 1 天",
-		"SO-8008", "其余 2 单未显示",
-	} {
-		if !strings.Contains(texts, want) {
-			t.Errorf("订单 tab 缺 %q\n%s", want, texts)
-		}
-	}
-	if strings.Contains(texts, "SO-8009") {
-		t.Errorf("订单 tab 最多显示 8 行，不应出现第 9 行\n%s", texts)
-	}
-	if err := tt.Click("打开订单"); err != nil {
-		t.Fatalf("点打开订单失败: %v", err)
-	}
-	if panel.section != cosSecOrders {
-		t.Fatalf("打开订单后 section = %q，want %q", panel.section, cosSecOrders)
-	}
-	// 加载态：不造假订单/不补 0。
-	st := cosOCGetState()
-	st.list = &cosOrderListState{limit: 20, busy: true}
-	tt.Frame()
-	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "订单加载中…") {
-		t.Errorf("订单加载中应如实提示\n%s", texts)
-	}
-	if strings.Contains(texts, "共 0 个订单") || strings.Contains(texts, "没有找到订单") {
-		t.Errorf("加载中不应显示假空态/假 0\n%s", texts)
-	}
-	// 错误态：如实提示，不假数。
-	st.list = &cosOrderListState{limit: 20, err: "订单进度拉取失败（HTTP 503）"}
-	tt.Frame()
-	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "订单读取失败") || !strings.Contains(texts, "服务暂时不可用") {
-		t.Errorf("订单错误应如实提示\n%s", texts)
-	}
-	if strings.Contains(texts, "SO-8001") {
-		t.Errorf("错误态不应显示订单行\n%s", texts)
-	}
-	if !cosWBRightExactTexts(tt.Texts(), "重试") {
-		t.Errorf("订单错误态应有只读重试\n%s", texts)
-	}
-	// 空态：如实提示当前筛选无结果。
-	st.list = &cosOrderListState{limit: 20, total: 0, filteredTotal: 0}
-	tt.Frame()
-	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "没有找到订单") {
-		t.Errorf("空态应如实提示\n%s", texts)
-	}
-	if strings.Contains(texts, "SO-800") {
-		t.Errorf("空态不应出现假订单\n%s", texts)
-	}
-}
-
-// 订单 tab 惰性 loader：进入 tab 拉一次既有 order-progress，加载完成后多帧渲染不再重复请求；
-// 点行可进入订单中心并选中该单。
-func TestCosWBRightTabsOrdersLazyLoaderOnceAndRowJump(t *testing.T) {
+// 订单 tab：右栏直接渲染完整订单中心（既有惰性 loader 只拉一次）；点行选中/进详情，中栏会话保留。
+func TestCosWBRightOrdersFullViewLoaderAndRowClick(t *testing.T) {
 	cosWBRightTestGlobals(t)
 	var mu sync.Mutex
 	orderReqs := 0
@@ -365,11 +342,9 @@ func TestCosWBRightTabsOrdersLazyLoaderOnceAndRowJump(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
-	panel := &cosPanel{client: c, prefix: "wbrt-"}
+	panel := &cosPanel{client: c, prefix: "wbrt-", section: cosSecOrders}
 	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(3))
-	cosWorkbenchSt = &cosWorkbenchState{tenant: "TEN-WI"}
 	a := &App{}
-	wb.rightTab = cosWBRightTabOrders
 	tt := cosWBRenderTester(t, a, panel)
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -390,29 +365,23 @@ func TestCosWBRightTabsOrdersLazyLoaderOnceAndRowJump(t *testing.T) {
 	gotReqs := orderReqs
 	mu.Unlock()
 	if gotReqs != 1 {
-		t.Errorf("订单 tab 惰性 loader 请求数 = %d，want 1（多帧不重复请求）", gotReqs)
+		t.Errorf("右栏订单模块惰性 loader 请求数 = %d，want 1（多帧不重复请求）", gotReqs)
 	}
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"共 2 个订单", "SO-7001", "客户甲", "待处理", "SO-7002", "已签收"} {
+	for _, want := range []string{"订单中心", "阶段总览", "SO-7001", "客户甲", "待处理", "SO-7002", "已签收", "发送", "现在有 3 件需要你处理"} {
 		if !strings.Contains(texts, want) {
-			t.Errorf("订单 tab 真实 loader 数据缺 %q\n%s", want, texts)
+			t.Errorf("右栏完整订单缺 %q\n%s", want, texts)
 		}
 	}
 	if err := tt.Click("SO-7001"); err != nil {
 		t.Fatalf("点订单行失败: %v", err)
 	}
-	if panel.section != cosSecOrders {
-		t.Fatalf("点行后 section = %q，want %q", panel.section, cosSecOrders)
-	}
+	tt.Frame()
 	if st.selectedID != "EXT-7001" {
 		t.Fatalf("点行后 selectedID = %q，want EXT-7001", st.selectedID)
 	}
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if st.lc != nil && !st.lcLoading && !st.objLoading && !st.tasksLoading {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	if panel.section != cosSecOrders || wb.rightTab != "" {
+		t.Fatalf("点订单行后 section=%q rightTab=%q，want orders/空（主区仍会话）", panel.section, wb.rightTab)
 	}
 }
 
@@ -453,11 +422,17 @@ func TestCosWBRightTabsRulesSeedAndStates(t *testing.T) {
 		t.Fatalf("点打开规则失败: %v", err)
 	}
 	if panel.section != cosSecWorkspaceFiles || cosIAGetState().docsTab != "rules" {
-		t.Fatalf("打开规则后应进统一壳「资料 · 规则口径」：section=%q docsTab=%q", panel.section, cosIAGetState().docsTab)
+		t.Fatalf("打开规则后应进「资料 · 规则口径」（右栏）：section=%q docsTab=%q", panel.section, cosIAGetState().docsTab)
 	}
-
-	// 加载中：如实提示，不造假规则。
+	// 回到规则摘要 tab，继续验证加载/错误/空态。
+	if err := tt.Click("规则"); err != nil {
+		t.Fatalf("回规则 tab 失败: %v", err)
+	}
 	tt.Frame()
+	if wb.rightTab != cosWBRightTabRules || panel.section != cosSecInbox {
+		t.Fatalf("回规则摘要后 rightTab=%q section=%q，want rules/inbox", wb.rightTab, panel.section)
+	}
+	// 加载中：如实提示，不造假规则。
 	cosrulesSt = &cosrulesState{tenant: "TEN-WI", fetching: true, loading: true}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
@@ -489,6 +464,7 @@ func TestCosWBRightTabsRulesSeedAndStates(t *testing.T) {
 func TestCosWBRightTabsCollapseExpandAndTenantReset(t *testing.T) {
 	cosWBRightTestGlobals(t)
 	panel := cosWBRightTestPanel()
+	panel.brief = &cosBrief{}
 	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(8))
 	cosWorkbenchSt = &cosWorkbenchState{
 		tenant: "TEN-WI",
@@ -502,8 +478,8 @@ func TestCosWBRightTabsCollapseExpandAndTenantReset(t *testing.T) {
 	if !strings.Contains(texts, "当前事项") || !strings.Contains(texts, "显示其余 2 项") {
 		t.Fatalf("默认应展开右栏\n%s", texts)
 	}
-	if err := tt.Click("收起"); err != nil {
-		t.Fatalf("点收起失败: %v", err)
+	if err := tt.Click("收起右栏"); err != nil {
+		t.Fatalf("点收起右栏失败: %v", err)
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
@@ -534,15 +510,15 @@ func TestCosWBRightTabsCollapseExpandAndTenantReset(t *testing.T) {
 	if cosWBRightExactTexts(tt.Texts(), "展开右栏") {
 		t.Errorf("展开后不应再显示「展开右栏」\n%s", texts)
 	}
-	// tab 选择跨收起/展开保留。
+	// 模块选择跨收起/展开保留：看板由 section 派生，收起再展开仍回看板。
 	if err := tt.Click("看板"); err != nil {
 		t.Fatalf("点看板 tab 失败: %v", err)
 	}
 	tt.Frame()
-	if wb.rightTab != cosWBRightTabBoard {
-		t.Fatalf("rightTab = %q, want board", wb.rightTab)
+	if panel.section != cosSecBrief {
+		t.Fatalf("看板 tab 后 section = %q，want brief", panel.section)
 	}
-	if err := tt.Click("收起"); err != nil {
+	if err := tt.Click("收起右栏"); err != nil {
 		t.Fatalf("看板 tab 点收起失败: %v", err)
 	}
 	tt.Frame()
@@ -555,15 +531,16 @@ func TestCosWBRightTabsCollapseExpandAndTenantReset(t *testing.T) {
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if wb.rightTab != cosWBRightTabBoard || !strings.Contains(texts, "11 环全部未接入") {
-		t.Errorf("展开后应保留看板 tab 与真实内容\n%s", texts)
+	if panel.section != cosSecBrief || !strings.Contains(texts, "11 环全部未接入") {
+		t.Errorf("展开后应保留看板 section 与真实内容\n%s", texts)
 	}
-	// 换租户：tab / 收起状态重置为默认（待办、展开）。
+	// 换租户：单例 tab / 收起 / … 菜单状态重置为默认（待办、展开）。
 	wb.rightTab = cosWBRightTabRules
 	wb.rightCollapsed = true
+	wb.rightMenuOpen = true
 	a.cosWBSyncTenant(&cosPanel{client: &cosClient{tenant: "TEN-OTHER"}})
-	if wb.rightTab != "" || wb.rightCollapsed || wb.tenant != "TEN-OTHER" {
-		t.Fatalf("换租户后右栏状态未重置：tab=%q collapsed=%v tenant=%q", wb.rightTab, wb.rightCollapsed, wb.tenant)
+	if wb.rightTab != "" || wb.rightCollapsed || wb.rightMenuOpen || wb.tenant != "TEN-OTHER" {
+		t.Fatalf("换租户后右栏状态未重置：tab=%q collapsed=%v menu=%v tenant=%q", wb.rightTab, wb.rightCollapsed, wb.rightMenuOpen, wb.tenant)
 	}
 }
 

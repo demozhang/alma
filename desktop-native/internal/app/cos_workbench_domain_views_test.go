@@ -637,12 +637,21 @@ func TestCosWorkbenchDomainViewsUnmannedKeepLegacyDispatch(t *testing.T) {
 		"case cosSecAnalysis: if cosTenantIsUnmanned(s) { a.cosIAAnalysisContent(c, s, p) } else {",
 		"case cosSecCustomers: if cosTenantIsUnmanned(s) { a.cosCustomersContent(c, s, p) } else {",
 		"case cosSecWorkspaceFiles: if cosTenantIsUnmanned(s) { a.cosWorkspaceFilesContent(c, s, p) } else {",
+		"a.cosUnifiedWorkbenchContent(c, s, p)",
+	} {
+		if !strings.Contains(norm, want) {
+			t.Errorf("cos_sections.go dispatch missing %q", want)
+		}
+	}
+	// 非无人车：分析/客户/资料在右栏模块区里渲染（主区统一工作台）；视图调用移到右栏 dispatch。
+	right := strings.Join(strings.Fields(cosWBTestReadFile(t, "cos_workbench_right_tabs.go")), " ")
+	for _, want := range []string{
 		"a.cosWorkbenchAnalysisView(c, s, p)",
 		"a.cosWorkbenchCustomersView(c, s, p)",
 		"a.cosWorkbenchDocsView(c, s, p)",
 	} {
-		if !strings.Contains(norm, want) {
-			t.Errorf("cos_sections.go dispatch missing %q", want)
+		if !strings.Contains(right, want) {
+			t.Errorf("右栏模块 dispatch 缺 %q", want)
 		}
 	}
 	// 旧内容函数仍在（保留给无人车/其它调用者，未改名/删除）。

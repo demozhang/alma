@@ -108,8 +108,9 @@ type cosWBState struct {
 	// 切租户/切账号时先按旧身份存盘再清空，避免把旧线程写给新身份。
 	threadTenant   string
 	threadUser     string
-	rightTab       string // 右栏当前 tab：todo（默认）/ board / orders / rules
+	rightTab       string // 右栏单例 tab（仅 rules 摘要；其余模块 tab 由 section 派生，见 cosWBRightActiveTab）
 	rightCollapsed bool   // 右栏收起态（中列保留，标题带给「展开右栏」）
+	rightMenuOpen  bool   // 右栏顶部 … 功能模块菜单是否展开
 	// 右栏宽度（Orca 三栏可拖：左=原生侧栏，右=本栏；默认 342，范围 260..640，随窗口收窄）。
 	rightWidth     float32
 	rightResizing  bool
@@ -214,6 +215,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.scrollToEnd = false
 		wb.rightTab = ""
 		wb.rightCollapsed = false
+		wb.rightMenuOpen = false
 		wb.cardDecisions = map[string]string{}
 		wb.cardNotes = map[string]*string{}
 		wb.toolOpen = map[string]bool{}
@@ -1107,11 +1109,12 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	}()
 }
 
-// cosWorkbenchRight 右侧：待办（5 条+折叠）+ 当前事项详情与真实动作。
+// cosWorkbenchRight 右侧：待办（主页）+ 功能模块区（Orca 右栏 activity bar）。
+// 非无人车：当前 tab 由 section 派生（看板/订单/客户/库存/分析/资料/全部任务）或 rules 摘要；
+// 非待办 tab 由 cosWBRightTabsPanel 渲染，待办沿用原待办实现。
 func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState, wb *cosWBState, d *cosWorkInboxResp) {
-	// 非无人车：右栏是 4 tab（待办/看板/订单/规则）；非待办 tab 由新文件渲染，待办沿用原实现。
 	if !cosTenantIsUnmanned(s) {
-		if tab := cosWBRightTabOf(wb); tab != cosWBRightTabTodo {
+		if tab := cosWBRightActiveTab(s, wb); tab != cosWBRightTabTodo {
 			a.cosWBRightTabsPanel(c, s, p, wb, tab)
 			return
 		}
@@ -1131,7 +1134,7 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 			others = append(others, it)
 		}
 	}
-	ui.Column(c).Width(cosWBRightWidth(c, wb)).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
+	ui.Column(c).Width(cosWBRightEffectiveWidth(c, s, wb)).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
 		a.cosWBRightHeader(c, s, p, wb)
 		ui.Row(c).FillWidth().Padding(4, 6, 2, 6).AlignItems(ui.Baseline).Gap(6).Children(func() {

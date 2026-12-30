@@ -2,7 +2,8 @@ package app
 
 // 统一工作台 · 极窄全局功能 rail（2026-12-30 / Orca A1）。
 //
-// 非无人车统一壳：最左 54px rail 承载全局页面（工作台/看板/订单/客户/库存/分析/资料/设置），
+// 非无人车统一壳：最左 54px rail 只承载 工作台 / 设置；其余功能模块（看板/订单/客户/库存/分析/
+// 资料/全部任务）移入右栏顶部模块 tab（2026-12-30 创始人「功能模块点击都在右边栏里展示」）。
 // 右侧紧挨岗位 Agent 侧栏。点 rail 只调用 cosEnterSection 切主工作区，壳/侧栏/会话状态
 // （cosWBSt 包级状态）都不重挂。无人车租户保持原侧栏，不加 rail。
 
@@ -22,12 +23,6 @@ type cosWorkbenchRailEntry struct {
 // cosWorkbenchRailEntries 顺序即界面顺序；全部是既有真实分区，不新增假入口/角标。
 var cosWorkbenchRailEntries = []cosWorkbenchRailEntry{
 	{cosSecInbox, "工作台"},
-	{cosSecBrief, "看板"},
-	{cosSecOrders, "订单"},
-	{cosSecCustomers, "客户"},
-	{cosSecInventory, "库存"},
-	{cosSecAnalysis, "分析"},
-	{cosSecWorkspaceFiles, "资料"},
 	{cosSecSettings, "设置"},
 }
 
@@ -82,6 +77,10 @@ func (a *App) cosWorkbenchRail(c *ui.Context, p *theme.Palette) {
 // 激活项深底白字，未激活 hover 用浅灰底。点击只切主工作区（cosEnterSection）。
 func (a *App) cosWorkbenchRailItem(c *ui.Context, s *cosPanel, p *theme.Palette, it cosWorkbenchRailEntry) {
 	active := s.section == it.sec
+	// 模块全部在右栏展示（section 仍是看板/订单/... 等模块 section），此时左 rail 的「工作台」保持高亮。
+	if it.sec == cosSecInbox && s.section != "" && s.section != cosSecInbox && cosWBRightSectionTab(s.section) != "" {
+		active = true
+	}
 	v := btnGhost
 	if active {
 		// btnPrimary 的图标/文字是反色前景；底色再压成原型那种深色块。
@@ -96,6 +95,13 @@ func (a *App) cosWorkbenchRailItem(c *ui.Context, s *cosPanel, p *theme.Palette,
 		b.Background(p.Accent)
 	}
 	if b.Clicked() {
+		if it.sec == cosSecInbox {
+			// 工作台=主页：清掉右栏「规则」单例摘要，回到待办（右栏当前模块 tab 由 section 派生，落 inbox 即待办）。
+			if wb := cosWBGet(); wb != nil {
+				wb.rightTab = ""
+				wb.rightMenuOpen = false
+			}
+		}
 		a.cosEnterSection(s, it.sec)
 	}
 }
