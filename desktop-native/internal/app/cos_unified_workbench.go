@@ -119,6 +119,11 @@ func cosWorkbenchSidebarActive() bool {
 	if cosConsoleMode(cosMainSt) {
 		return false
 	}
+	if cosTenantIsUnmanned(cosMainSt) {
+		// 无人车不出盛包的 6 岗位/自动调度（没有真实收件箱，显示全是 0 会误导）；
+		// 用真实功能列作统一侧栏。
+		return cosUVDWorkbenchSidebarActive(cosMainSt.section)
+	}
 	if cosMainSt.section == cosSecInbox {
 		return true
 	}
@@ -286,6 +291,20 @@ func cosWBRoleAvatar(role string) string {
 
 // cosWorkbenchSidebarHeader 工作台侧栏头：租户 · 工作台 + 当前角色；不再出现个人/工作区切换。
 func (a *App) cosWorkbenchSidebarHeader(c *ui.Context, p *theme.Palette) {
+	if cosMainSt != nil && cosTenantIsUnmanned(cosMainSt) {
+		ui.Column(c).FillWidth().Shrink(0).Padding(2, 10, 8, 10).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Column(c).Width(24).Height(24).Radius(7).AlignItems(ui.Center).Justify(ui.Center).
+					Background(p.Foreground).Shrink(0).Children(func() {
+					ui.Text(c, "车").FontSize(textXs).FontWeight(600).TextColor(p.Background)
+				})
+				ui.Text(c, "无人车运营").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				ui.Text(c, "真实功能").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			})
+		})
+		return
+	}
 	ui.Column(c).FillWidth().Shrink(0).Padding(2, 10, 8, 10).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Column(c).Width(24).Height(24).Radius(7).AlignItems(ui.Center).Justify(ui.Center).
@@ -303,6 +322,10 @@ func (a *App) cosWorkbenchSidebarHeader(c *ui.Context, p *theme.Palette) {
 func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 	s := cosMainSt
 	if s == nil || s.client == nil {
+		return
+	}
+	if cosTenantIsUnmanned(s) {
+		a.cosUVDWorkbenchSidebarNav(c, s, p)
 		return
 	}
 	a.cosWIEnsure(s)

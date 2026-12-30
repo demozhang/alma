@@ -292,3 +292,48 @@ func TestCosChatStreamParsesStructuredWorkbenchEvents(t *testing.T) {
 		t.Fatalf("card event = %+v", got[2])
 	}
 }
+
+func TestCosUnifiedWorkbenchUVDNavUsesRealFunctions(t *testing.T) {
+	oldMain := cosMainSt
+	t.Cleanup(func() { cosMainSt = oldMain })
+	c := &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "owner", roleLabel: "所有者", userID: "USR-UVD"}
+	panel := &cosPanel{client: c, prefix: "uvd-", section: cosSecBrief}
+	cosMainSt = panel
+	for _, sec := range []string{
+		cosSecWorkbench, cosSecBrief, cosSecOpsAlerts, cosSecNotify, cosSecOrders,
+		cosSecReconcile, cosSecVehicles, cosSecPlan, cosSecBilling, cosSecVehicleOps,
+		cosSecWorkLedger, cosSecWorkspaceFiles,
+	} {
+		cosMainSt.section = sec
+		if !cosWorkbenchSidebarActive() {
+			t.Errorf("无人车 section %q 应保留统一侧栏", sec)
+		}
+	}
+	cosMainSt.section = cosSecSettings
+	if cosWorkbenchSidebarActive() {
+		t.Fatal("设置页不应由无人车统一侧栏接管")
+	}
+	cosMainSt.section = cosSecBrief
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(320).Height(900).Children(func() {
+			a.cosWorkbenchSidebarHeader(ctx, themeLightForTest())
+			a.cosWorkbenchSidebarNav(ctx, themeLightForTest())
+		})
+	}, 340, 920)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"无人车运营", "今日运营 · 任务与车辆", "报警 / 待卸确认", "订单 / 任务",
+		"财务对账", "车辆", "排布", "计费", "线路车效", "工作账本", "工作区文件",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("无人车侧栏缺真实功能 %q\n%s", want, texts)
+		}
+	}
+	for _, bad := range []string{"运营经理", "供应经理", "财务经理", "自动调度", "需要你 0", "流程看板", "客户", "库存", "分析"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("无人车侧栏不应出现盛包专属/假零入口 %q\n%s", bad, texts)
+		}
+	}
+}
