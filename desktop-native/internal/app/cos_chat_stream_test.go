@@ -60,12 +60,12 @@ func TestCosChatStreamNormalFlow(t *testing.T) {
 		_, _ = fmt.Fprint(w, "event: message\n\n")
 		cosStreamTestWriteEvent(w, `{"type":"future_card","title":"忽略我"}`)
 		cosStreamTestWriteEvent(w, `{"type":"status","text":"正在查台账…"}`)
-		cosStreamTestWriteEvent(w, `{"type":"tool","tool":"query_orders","args":{"order_no":"2223726526325834","limit":5},"chars":321}`)
+		cosStreamTestWriteEvent(w, `{"type":"tool","tool":"query_orders","args":{"order_no":"2223726526325834","limit":5},"chars":321,"result":"{\"orders\":[{\"order_no\":\"2223726526325834\"}]}"}`)
 		cosStreamTestWriteEvent(w, `{"type":"tool","tool":"ping","args":null,"chars":0}`)
 		cosStreamTestWriteEvent(w, `{"type":"delta","text":"流式片段A"}`)
 		cosStreamTestWriteEvent(w, `{"type":"delta","text":"片段B"}`)
 		// done.response 才是权威返回（故意与累积 delta 不同，验证「以 done.response 为准」）
-		cosStreamTestWriteEvent(w, `{"type":"done","response":{"answer":"done 权威答案：流式片段A片段B","model":"deepseek-chat","trace_id":"tr-stream-1","tool_trace":[{"tool":"query_orders","result_chars":321,"turn":1}],"suggestions":["下一步查什么"],"domain":"运维"}}`)
+		cosStreamTestWriteEvent(w, `{"type":"done","response":{"answer":"done 权威答案：流式片段A片段B","model":"deepseek-chat","trace_id":"tr-stream-1","tool_trace":[{"tool":"query_orders","result_chars":321,"turn":1,"result":"{\"orders\":[{\"order_no\":\"2223726526325834\"}]}"}],"suggestions":["下一步查什么"],"domain":"运维"}}`)
 		// done 之后的内容不应再读/回调
 		cosStreamTestWriteEvent(w, `{"type":"delta","text":"done 之后不应出现"}`)
 	})
@@ -129,6 +129,9 @@ func TestCosChatStreamNormalFlow(t *testing.T) {
 	if tool.Tool != "query_orders" || tool.Chars != 321 || tool.Args == nil {
 		t.Fatalf("tool event=%#v", tool)
 	}
+	if !strings.Contains(tool.Result, "2223726526325834") {
+		t.Fatalf("tool result 未解析: %#v", tool)
+	}
 	if tool.Args["order_no"] != "2223726526325834" || tool.Args["limit"] != float64(5) {
 		t.Fatalf("tool args=%#v", tool.Args)
 	}
@@ -155,7 +158,8 @@ func TestCosChatStreamNormalFlow(t *testing.T) {
 	if resp.Model != "deepseek-chat" || resp.TraceID != "tr-stream-1" || resp.Domain != "运维" {
 		t.Fatalf("resp=%#v", resp)
 	}
-	if len(resp.ToolTrace) != 1 || resp.ToolTrace[0].Tool != "query_orders" || resp.ToolTrace[0].ResultChars != 321 {
+	if len(resp.ToolTrace) != 1 || resp.ToolTrace[0].Tool != "query_orders" || resp.ToolTrace[0].ResultChars != 321 ||
+		!strings.Contains(resp.ToolTrace[0].Result, "2223726526325834") {
 		t.Fatalf("tool_trace=%#v", resp.ToolTrace)
 	}
 	if len(resp.Suggestions) != 1 || resp.Suggestions[0] != "下一步查什么" {

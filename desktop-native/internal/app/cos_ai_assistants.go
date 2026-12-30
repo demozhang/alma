@@ -57,6 +57,7 @@ type cosAIToolTrace struct {
 	Tool        string `json:"tool"`
 	ResultChars int    `json:"result_chars"`
 	Turn        int    `json:"turn"`
+	Result      string `json:"result,omitempty"` // 后端 SSE/chat 带回的真实工具返回（截断 8000 字）
 }
 
 type cosAIChatResp struct {

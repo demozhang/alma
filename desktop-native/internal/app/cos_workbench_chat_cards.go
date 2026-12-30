@@ -481,9 +481,10 @@ func (a *App) cosWBCardDecide(s *cosPanel, card cosWorkStructuredCard, act strin
 // ---- D1：工具轨迹折叠 ----
 
 type cosWBToolEntry struct {
-	Tool  string
-	Args  map[string]any
-	Chars int
+	Tool   string
+	Args   map[string]any
+	Chars  int
+	Result string
 }
 
 func cosWBToolEntries(m cosWorkChatMsg) []cosWBToolEntry {
@@ -498,11 +499,15 @@ func cosWBToolEntries(m cosWorkChatMsg) []cosWBToolEntry {
 			e.Tool = strings.TrimSpace(m.ToolCalls[i].Tool)
 			e.Args = m.ToolCalls[i].Args
 			e.Chars = m.ToolCalls[i].Chars
+			e.Result = m.ToolCalls[i].Result
 		}
 		if e.Tool == "" && i < len(m.Tools) {
 			// done 的 tool_trace 没有 args：只补工具名与字符数，不补造参数。
 			e.Tool = strings.TrimSpace(m.Tools[i].Tool)
 			e.Chars = m.Tools[i].ResultChars
+			if e.Result == "" {
+				e.Result = m.Tools[i].Result
+			}
 		}
 		if e.Tool == "" {
 			continue
@@ -519,7 +524,8 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	bodySize := float32(cosWBChatFontSize(wb))
 	// Orca NativeChatBotUpdateFold 的更新行：图标栈 + 中等字重计数 + 最新一行摘要 + 展开箭头；
 	// 整个折叠头是一颗按钮（含 chevron 都可点）。展开后按 Orca NativeChatToolRunMembers：
-	// 左侧竖线 + 紧凑单行工具行（人话动作 + 目标/字符数）；单行再展开才看原始工具名与格式化参数。
+	// 左侧竖线 + 紧凑单行工具行（人话动作 + 目标/字符数）；单行再展开才看原始工具名、
+	// 格式化参数与真实工具返回（Orca ToolLineDetail；读/搜/写/命令按类别换图标）。
 	last := strings.TrimSpace(entries[len(entries)-1].Tool)
 	row := ui.ButtonBase(c.Key(s.key("wb-tools-"+msgKey))).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(5).
 		Margin(3, 0, 0, 0).Padding(2, 0).Radius(6).Label(label).Tooltip("查看数据核对详情")
@@ -527,7 +533,7 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		row.Background(rowHover(p))
 	}
 	row.Children(func() {
-		ui.Icon(c, luWrench).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
+		ui.Icon(c, cosWBToolRunIcon(entries)).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
 		ui.Text(c, label).FontSize(meta).TextColor(p.MutedForeground).Shrink(0)
 		// 最新一条真实工具转成中文动作摘要（给运营看人话）；原始工具名只在展开后显示。
 		if !open && last != "" {
@@ -556,17 +562,19 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			itemOpen := wb != nil && wb.toolItemOpen[itemKey]
 			verb := cosWBToolLabel(e.Tool)
 			target := cosWBToolTarget(e.Args)
+			resultText := cosWBToolPrettyResult(e.Result)
+			hasDetail := len(e.Args) > 0 || strings.TrimSpace(e.Result) != ""
 			aria := verb
 			if target != "" {
 				aria += " " + target
 			}
 			item := ui.ButtonBase(c.Key(s.key("wb-tool-"+itemKey))).FillWidth().Shrink(0).Height(26).
-				Padding(2, 0).Radius(6).AlignItems(ui.Center).Gap(6).Label(aria).Tooltip("查看参数")
+				Padding(2, 0).Radius(6).AlignItems(ui.Center).Gap(6).Label(aria).Tooltip("查看参数与返回")
 			if item.Hovered() {
 				item.Background(rowHover(p))
 			}
 			item.Children(func() {
-				ui.Icon(c, luWrench).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
+				ui.Icon(c, cosWBToolIcon(e.Tool)).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
 				ui.Text(c, verb).FontSize(bodySize).TextColor(p.MutedForeground).Shrink(0)
 				if target != "" {
 					ui.Text(c, target).FontSize(bodySize).TextColor(p.Foreground).Grow(1).MinWidth(0).
@@ -577,7 +585,7 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				if e.Chars > 0 {
 					ui.Text(c, fmt.Sprintf("%d 字符", e.Chars)).FontSize(meta).TextColor(p.MutedForeground).Shrink(0)
 				}
-				if len(e.Args) > 0 {
+				if hasDetail {
 					chev := "›"
 					if itemOpen {
 						chev = "⌄"
@@ -585,7 +593,7 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					ui.Text(c, chev).FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
 				}
 			})
-			if item.Clicked() && len(e.Args) > 0 && wb != nil {
+			if item.Clicked() && hasDetail && wb != nil {
 				if wb.toolItemOpen == nil {
 					wb.toolItemOpen = map[string]bool{}
 				}
@@ -595,29 +603,138 @@ func (a *App) cosWBToolTraceBlock(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					wb.toolItemOpen[itemKey] = true
 				}
 			}
-			if !itemOpen || len(e.Args) == 0 {
+			if !itemOpen || !hasDetail {
 				continue
 			}
 			// 第二层详情：Orca ToolLineDetail（ml-5、max-h-64、圆角代码块、复制按钮）。
-			argText := cosWBJSONPretty(e.Args, 2000)
-			ui.Column(c).FillWidth().Margin(2, 22, 6, 0).Children(func() {
+			ui.Column(c).FillWidth().Margin(2, 22, 6, 0).Gap(3).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+					ui.Icon(c, cosWBToolIcon(e.Tool)).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
 					ui.Text(c, e.Tool).Font(theme.FontMono).FontSize(meta).TextColor(p.MutedForeground).
 						Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-					a.ux58Copy(c, p, "wbtoolarg:"+itemKey, argText)
 				})
-				card := ui.Column(c).FillWidth().Radius(8).Border(1, p.CodeBlockEdge).Background(p.CodeBlockBg).Clip()
-				card.Children(func() {
-					ui.Scroll(c.Key(s.key("wb-tool-args-" + itemKey))).FillWidth().MaxHeight(256).Children(func() {
-						ui.Column(c).FillWidth().Padding(6, 8).Children(func() {
-							ui.Text(c, argText).Font(theme.FontMono).FontSize(12).LineHeight(1.625).
-								TextColor(p.Foreground).Wrap()
-						})
+				if len(e.Args) > 0 {
+					argText := cosWBJSONPretty(e.Args, 2000)
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+						ui.Text(c, "参数").FontSize(meta).TextColor(p.MutedForeground).Grow(1)
+						a.ux58Copy(c, p, "wbtoolarg:"+itemKey, argText)
 					})
-				})
+					cosWBToolCodeCard(c, s, p, "wb-tool-args-"+itemKey, argText)
+				}
+				if resultText != "" {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+						ui.Text(c, "返回内容").FontSize(meta).TextColor(p.MutedForeground).Grow(1)
+						a.ux58Copy(c, p, "wbtoolres:"+itemKey, resultText)
+					})
+					cosWBToolCodeCard(c, s, p, "wb-tool-res-"+itemKey, resultText)
+				} else if e.Chars > 0 {
+					ui.Text(c, "本次未记录返回内容（旧消息或后端未上报）").
+						FontSize(meta).TextColor(p.MutedForeground).Wrap()
+				}
 			})
 		}
 	})
+}
+
+// cosWBToolCodeCard 第二层详情的圆角代码块：等宽 12px、行高 1.625、限高 256 内部滚动。
+func cosWBToolCodeCard(c *ui.Context, s *cosPanel, p *theme.Palette, key, text string) {
+	card := ui.Column(c).FillWidth().Radius(8).Border(1, p.CodeBlockEdge).Background(p.CodeBlockBg).Clip()
+	card.Children(func() {
+		ui.Scroll(c.Key(s.key(key))).FillWidth().MaxHeight(256).Children(func() {
+			ui.Column(c).FillWidth().Padding(6, 8).Children(func() {
+				ui.Text(c, text).Font(theme.FontMono).FontSize(12).LineHeight(1.625).
+					TextColor(p.Foreground).Wrap()
+			})
+		})
+	})
+}
+
+// cosWBToolPrettyResult 工具返回尽量格式化为可读文本：JSON 对象/数组缩进展示，
+// 其它（markdown/纯文本/错误）原样展示，不编造、不丢内容。
+func cosWBToolPrettyResult(result string) string {
+	raw := strings.TrimSpace(result)
+	if raw == "" {
+		return ""
+	}
+	var v any
+	if json.Unmarshal([]byte(raw), &v) == nil {
+		switch v.(type) {
+		case map[string]any, []any:
+			if b, err := json.MarshalIndent(v, "", "  "); err == nil {
+				return string(b)
+			}
+		}
+	}
+	return raw
+}
+
+// cosWBToolCategory 按 Orca native-chat-tool-icon 的分类给 COS 只读工具分图标类别。
+func cosWBToolCategory(tool string) string {
+	t := strings.ToLower(strings.TrimSpace(tool))
+	switch {
+	case t == "":
+		return "other"
+	case t == "query_work_inbox", t == "query_pending_approvals", t == "query_open_tasks",
+		t == "todowrite", t == "update_plan":
+		return "todo"
+	case t == "query_team", t == "query_workspace_members", strings.HasPrefix(t, "list_"):
+		return "list"
+	case strings.HasPrefix(t, "propose_"), strings.HasPrefix(t, "create_"), strings.HasPrefix(t, "update_"),
+		strings.HasPrefix(t, "delete_"), strings.HasPrefix(t, "set_"), strings.HasPrefix(t, "write_"):
+		return "write"
+	case strings.HasPrefix(t, "search"), strings.HasPrefix(t, "find"), strings.HasPrefix(t, "grep"),
+		strings.HasPrefix(t, "match"):
+		return "search"
+	case strings.HasPrefix(t, "exec"), strings.HasPrefix(t, "shell"), strings.HasPrefix(t, "bash"),
+		strings.HasPrefix(t, "run_"), strings.Contains(t, "command"):
+		return "command"
+	case strings.HasPrefix(t, "web"), strings.Contains(t, "browser"), strings.Contains(t, "url"):
+		return "web"
+	case strings.HasPrefix(t, "query_"), strings.HasPrefix(t, "read_"), strings.HasPrefix(t, "get_"):
+		return "read"
+	default:
+		return "other"
+	}
+}
+
+func cosWBToolIconForCategory(cat string) *ui.SVG {
+	switch cat {
+	case "read":
+		return luEye
+	case "search":
+		return luSearch
+	case "list":
+		return luList
+	case "write":
+		return luPencil
+	case "command":
+		return luTerminal
+	case "web":
+		return luGlobe
+	case "todo":
+		return luSquareCheckBig
+	default:
+		return luWrench
+	}
+}
+
+func cosWBToolIcon(tool string) *ui.SVG {
+	return cosWBToolIconForCategory(cosWBToolCategory(tool))
+}
+
+// cosWBToolRunIcon 一次 run 内所有工具同类别才用该类别图标（Orca nativeChatToolRunCategory），
+// 混合类别用通用扳手。
+func cosWBToolRunIcon(entries []cosWBToolEntry) *ui.SVG {
+	if len(entries) == 0 {
+		return luWrench
+	}
+	cat := cosWBToolCategory(entries[0].Tool)
+	for _, e := range entries[1:] {
+		if cosWBToolCategory(e.Tool) != cat {
+			return luWrench
+		}
+	}
+	return cosWBToolIconForCategory(cat)
 }
 
 // cosWBToolTarget 把真实查询参数翻成运营能看懂的一小段目标（不编造）：

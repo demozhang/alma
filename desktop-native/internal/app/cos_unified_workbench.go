@@ -49,9 +49,10 @@ type cosWorkChatMsg struct {
 
 // cosWBToolCall 是 SSE tool 事件的最小落盘形态（args 来自协议，不补造）。
 type cosWBToolCall struct {
-	Tool  string         `json:"tool"`
-	Args  map[string]any `json:"args,omitempty"`
-	Chars int            `json:"chars,omitempty"`
+	Tool   string         `json:"tool"`
+	Args   map[string]any `json:"args,omitempty"`
+	Chars  int            `json:"chars,omitempty"`
+	Result string         `json:"result,omitempty"` // 工具真实返回（后端截断到 8000 字，供第二层详情）
 }
 
 type cosWorkStructuredObject struct {
@@ -1143,8 +1144,8 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 			case "tool":
 				if strings.TrimSpace(ev.Tool) != "" {
 					wb.status = "已查：" + ev.Tool
-					msgs[idx].Tools = append(msgs[idx].Tools, cosAIToolTrace{Tool: ev.Tool, ResultChars: ev.Chars})
-					msgs[idx].ToolCalls = append(msgs[idx].ToolCalls, cosWBToolCall{Tool: ev.Tool, Args: ev.Args, Chars: ev.Chars})
+					msgs[idx].Tools = append(msgs[idx].Tools, cosAIToolTrace{Tool: ev.Tool, ResultChars: ev.Chars, Result: ev.Result})
+					msgs[idx].ToolCalls = append(msgs[idx].ToolCalls, cosWBToolCall{Tool: ev.Tool, Args: ev.Args, Chars: ev.Chars, Result: ev.Result})
 					wb.chat[roleKey] = msgs
 				}
 			case "delta":

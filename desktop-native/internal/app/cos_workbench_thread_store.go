@@ -43,6 +43,8 @@ const (
 	cosWBThreadsMaxFileBytes = 1 << 20
 	// cosWBThreadsMaxMsgTextBytes 单条消息正文上限（64 KiB）；超出截断并标注，避免单条大报文撑爆文件。
 	cosWBThreadsMaxMsgTextBytes = 64 << 10
+	// 单条工具返回入库上限：后端已截到 8000 字并带截断标记，这里再兜底 8200 字。
+	cosWBThreadsMaxToolResultRunes = 8200
 	// cosWBThreadsFileName 本地线程文件名（位于用户 home 下；不存 cookie/token）。
 	cosWBThreadsFileName = ".alma-cos-workbench-threads.json"
 )
@@ -69,6 +71,7 @@ type cosWBStoredMsg struct {
 	Model         string                  `json:"model,omitempty"`
 	TraceID       string                  `json:"trace_id,omitempty"`
 	Tools         []cosAIToolTrace        `json:"tools,omitempty"`
+	ToolCalls     []cosWBToolCall         `json:"tool_calls,omitempty"`
 	Items         []cosWorkStructuredItem `json:"items,omitempty"`
 	Cards         []cosWorkStructuredCard `json:"cards,omitempty"`
 	StartedAt     int64                   `json:"started_at,omitempty"`
@@ -284,6 +287,16 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 	if len(m.Tools) > 0 {
 		out.Tools = append([]cosAIToolTrace(nil), m.Tools...)
 	}
+	if len(m.ToolCalls) > 0 {
+		calls := make([]cosWBToolCall, len(m.ToolCalls))
+		for i, c := range m.ToolCalls {
+			calls[i] = c
+			if c.Result != "" {
+				calls[i].Result = cosChatStreamClip(c.Result, cosWBThreadsMaxToolResultRunes)
+			}
+		}
+		out.ToolCalls = calls
+	}
 	if len(m.Items) > 0 {
 		out.Items = append([]cosWorkStructuredItem(nil), m.Items...)
 	}
@@ -328,6 +341,9 @@ func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
 		}
 		if len(m.Tools) > 0 {
 			cm.Tools = append([]cosAIToolTrace(nil), m.Tools...)
+		}
+		if len(m.ToolCalls) > 0 {
+			cm.ToolCalls = append([]cosWBToolCall(nil), m.ToolCalls...)
 		}
 		if len(m.Items) > 0 {
 			cm.Items = append([]cosWorkStructuredItem(nil), m.Items...)

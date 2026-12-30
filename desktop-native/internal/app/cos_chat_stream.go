@@ -31,6 +31,7 @@ type cosChatStreamEvent struct {
 	Tool     string
 	Args     map[string]any
 	Chars    int
+	Result   string // 工具真实返回（Orca ToolLineDetail 第二层展示）
 	Response *cosAIChatResp
 	Code     string
 	Title    string
@@ -80,6 +81,7 @@ type cosChatStreamEnvelope struct {
 	Tool     string          `json:"tool"`
 	Args     json.RawMessage `json:"args"`
 	Chars    json.RawMessage `json:"chars"`
+	Result   json.RawMessage `json:"result"`
 	Response json.RawMessage `json:"response"`
 	Code     string          `json:"code"`
 	Title    string          `json:"title"`
@@ -166,10 +168,11 @@ func (c *cosClient) aiChatStreamContextImages(agentID, domain, question string, 
 			emit(cosChatStreamEvent{Type: "status", Text: env.Text})
 		case "tool":
 			emit(cosChatStreamEvent{
-				Type:  "tool",
-				Tool:  env.Tool,
-				Args:  cosChatStreamArgs(env.Args),
-				Chars: cosChatStreamInt(env.Chars),
+				Type:   "tool",
+				Tool:   env.Tool,
+				Args:   cosChatStreamArgs(env.Args),
+				Chars:  cosChatStreamInt(env.Chars),
+				Result: cosChatStreamString(env.Result),
 			})
 		case "delta":
 			acc.WriteString(env.Text)
@@ -286,6 +289,22 @@ func cosChatStreamInt(raw json.RawMessage) int {
 		}
 	}
 	return 0
+}
+
+// cosChatStreamString 接字符串字段：null/缺省/非字符串都退化为空串，避免整条事件解坏。
+func cosChatStreamString(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s
+	}
+	return trimmed
 }
 
 // cosChatStreamErrText 把 error 事件的 code/title/detail 转成清晰中文：

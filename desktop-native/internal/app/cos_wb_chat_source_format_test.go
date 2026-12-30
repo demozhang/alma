@@ -224,3 +224,80 @@ func TestCosWIRowDisplay(t *testing.T) {
 		})
 	}
 }
+
+// 工具第二层详情带真实返回内容：第一层/参数层不提前泄露，点单条工具行后出现“返回内容”+ pretty JSON。
+func TestCosWBToolDetailShowsResult(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "toolres-", section: cosSecInbox}
+	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	result := `{"items":[{"order_no":"SO-10001","title":"协议待办"}],"total":1}`
+	msg := cosWorkChatMsg{
+		RoleKey: wi.role, Role: "assistant", Text: "结论：有一条待办。",
+		StartedAt: time.Now().UnixMilli(), WorkedSeconds: 2,
+		Tools:     []cosAIToolTrace{{Tool: "query_work_inbox", ResultChars: 77, Result: result}},
+		ToolCalls: []cosWBToolCall{{Tool: "query_work_inbox", Args: map[string]any{"role_label": "运营经理", "limit": 5}, Chars: 77, Result: result}},
+	}
+	wb.chat[wi.role] = []cosWorkChatMsg{msg}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(900).Children(func() {
+			(&App{}).cosWorkbenchMsg(ctx, panel, themeLightForTest(), wb, wi, &cosWorkInboxResp{}, msg, wi.role, 0, "")
+		})
+	}, 900, 700)
+	tt.Frame()
+	if strings.Contains(strings.Join(tt.Texts(), "\n"), "SO-10001") {
+		t.Fatal("折叠态不应提前显示工具返回内容")
+	}
+	if err := tt.Click("已核对 1 项数据"); err != nil {
+		t.Fatalf("展开工具 run 失败: %v", err)
+	}
+	tt.Frame()
+	first := strings.Join(tt.Texts(), "\n")
+	if strings.Contains(first, "返回内容") || strings.Contains(first, "SO-10001") || strings.Contains(first, "query_work_inbox") {
+		t.Fatalf("第一层不应暴露返回内容/原始工具名：\n%s", first)
+	}
+	if err := tt.Click("查岗位待办"); err != nil {
+		t.Fatalf("展开单条工具失败: %v", err)
+	}
+	tt.Frame()
+	detail := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"query_work_inbox", "参数", "返回内容", `"order_no": "SO-10001"`, `"title": "协议待办"`} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("工具详情缺 %q\n%s", want, detail)
+		}
+	}
+}
+
+// 工具行/工具 run 图标按 Orca 类别：读/搜/写/命令/列表/待办/网页/未知。
+func TestCosWBToolCategoryIcons(t *testing.T) {
+	cases := map[string]string{
+		"query_work_inbox":             "todo",
+		"query_pending_approvals":      "todo",
+		"query_team":                   "list",
+		"query_shengbao_followups":     "read",
+		"query_shengbao_delivery_plan": "read",
+		"read_image_plate":             "read",
+		"propose_shengbao_rule_change": "write",
+		"create_workspace_channel":     "write",
+		"search_orders":                "search",
+		"exec_shell":                   "command",
+		"web_fetch":                    "web",
+		"unknown_tool":                 "other",
+	}
+	for tool, want := range cases {
+		if got := cosWBToolCategory(tool); got != want {
+			t.Errorf("cosWBToolCategory(%q) = %q，want %q", tool, got, want)
+		}
+	}
+	if cosWBToolIcon("query_shengbao_followups") != luEye {
+		t.Errorf("读类工具应使用 eye 图标")
+	}
+	if cosWBToolIcon("propose_shengbao_rule_change") != luPencil {
+		t.Errorf("写类工具应使用 pencil 图标")
+	}
+	if cosWBToolRunIcon([]cosWBToolEntry{{Tool: "query_shengbao_orders"}, {Tool: "query_shengbao_followups"}}) != luEye {
+		t.Errorf("同类别 run 应使用 eye 图标")
+	}
+	if cosWBToolRunIcon([]cosWBToolEntry{{Tool: "query_work_inbox"}, {Tool: "query_shengbao_orders"}}) != luWrench {
+		t.Errorf("混合类别 run 应回退通用扳手")
+	}
+}

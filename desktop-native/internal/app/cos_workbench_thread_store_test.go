@@ -57,6 +57,10 @@ func TestCosWBThreadsSaveLoadRoundTrip(t *testing.T) {
 			RoleKey: "运营经理", Role: "assistant", Text: "R10 还有 117 件待确认。",
 			Model: "deepseek-flash", TraceID: "TRACE-1",
 			Tools: []cosAIToolTrace{{Tool: "query_work_inbox", ResultChars: 128}},
+			ToolCalls: []cosWBToolCall{{
+				Tool: "query_work_inbox", Args: map[string]any{"limit": float64(5)},
+				Chars: 128, Result: `{"items":[{"id":"flow:1"}]}`,
+			}},
 			Items: []cosWorkStructuredItem{{
 				ID: "flow:1", Type: "flow", State: "todo", RoleKey: "运营经理",
 				Title: "协议待办：SO-10001", RuleID: "R10", Actions: []string{"advance"},
@@ -115,6 +119,10 @@ func TestCosWBThreadsSaveLoadRoundTrip(t *testing.T) {
 	}
 	if len(loaded[1].Tools) != 1 || len(loaded[1].Items) != 1 || len(loaded[1].Cards) != 1 {
 		t.Fatalf("tools/items/cards 应完整恢复: %+v", loaded[1])
+	}
+	if len(loaded[1].ToolCalls) != 1 || loaded[1].ToolCalls[0].Result != `{"items":[{"id":"flow:1"}]}` ||
+		loaded[1].ToolCalls[0].Args["limit"] != float64(5) {
+		t.Fatalf("tool_calls（参数+返回内容）应完整恢复: %+v", loaded[1].ToolCalls)
 	}
 	if err := cosWBThreadsLastError(); err != nil {
 		t.Fatalf("正常读写不应有 lastErr: %v", err)
