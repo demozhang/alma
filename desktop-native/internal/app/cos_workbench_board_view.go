@@ -219,12 +219,12 @@ func (a *App) cosWorkbenchBoardView(c *ui.Context, s *cosPanel, p *theme.Palette
 		}, nil)
 		cosOrcaNotice(c, p, cosValueStreamHeadline(vs))
 		cosOrcaListHead(c, p, func() {
-			ui.Text(c, "环").Width(56).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-			ui.Text(c, "名称").Width(160).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-			ui.Text(c, "状态").Width(64).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-			ui.Text(c, "在单 / 信号").Grow(1).MinWidth(0).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-			ui.Text(c, "SLA").Width(150).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-			ui.Text(c, "样本单").Width(170).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, "环").Width(48).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, "名称").Width(140).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, "状态").Width(56).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, "在单 / 信号").Grow(1).MinWidth(140).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, "SLA").Width(110).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, "样本单").Width(130).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
 		})
 		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
@@ -408,24 +408,24 @@ func (a *App) cosWorkbenchBoardRingRow(c *ui.Context, s *cosPanel, p *theme.Pale
 	})
 	b.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, r.Ring).Width(56).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
-			ui.Text(c, r.Name).Width(160).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+			ui.Text(c, r.Ring).Width(48).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
+			ui.Text(c, r.Name).Width(140).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…")
-			ui.Column(c).Width(64).AlignItems(ui.Start).Children(func() {
+			ui.Column(c).Width(56).AlignItems(ui.Start).Children(func() {
 				cosOrcaPill(c, p, status, cosValueRingStatusTone(status))
 			})
-			ui.Text(c, cosValueRingConnectedText(r)).Grow(1).MinWidth(0).FontSize(textXs).TextColor(p.Foreground).
+			ui.Text(c, cosValueRingConnectedText(r)).Grow(1).MinWidth(140).FontSize(textXs).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…")
 			sla := cosValueRingSLAText(r)
 			if sla == "" {
 				sla = "—"
 			}
-			ui.Text(c, sla).Width(150).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			ui.Text(c, sla).Width(110).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 			sample := cosValueRingSampleText(r)
 			if sample == "" {
 				sample = "—"
 			}
-			ui.Text(c, sample).Width(170).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			ui.Text(c, sample).Width(130).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 			ui.Text(c, "›").FontSize(textBody).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
 		})
 	})
