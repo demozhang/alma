@@ -110,6 +110,7 @@ type cosProfileNavSpec struct {
 func cosRoleNavEntries() []cosProfileNavEntry {
 	return []cosProfileNavEntry{
 		{cosSecWorkbench, "我的工作"},
+		{cosSecInbox, "岗位收件箱"},
 		{cosSecBoard, "全部任务"},
 		{cosSecOrders, "订单"},
 		{cosSecCustomers, "客户"},
@@ -133,7 +134,7 @@ var cosProfileNavSpecs = map[cosRoleProfile]cosProfileNavSpec{
 // cosProfileAllSections 导航/命令面板会碰到的全部 section（含不在左栏但参与「隐藏」判定
 // 的审批/待办/提及/平台管理）。ProfileHides = 本集合 − (Top ∪ More)。
 var cosProfileAllSections = []string{
-	cosSecWorkbench, cosSecWork, cosSecBrief,
+	cosSecWorkbench, cosSecInbox, cosSecWork, cosSecBrief,
 	cosSecAlerts, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecWorkLedger, cosSecAI, cosSecWorkspaceFiles,
 	cosSecFollow, cosSecOrderMonitor, cosSecBoard, cosSecKPI, cosSecLearning, cosSecLedger, cosSecProprietary,
 	cosSecAnalysis, // 2026-12-30 新 IA 的「分析」单入口（内部 tabs 复用 KPI/账本/学习/决策/专有）

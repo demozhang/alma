@@ -1103,6 +1103,8 @@ func cosAskSectionLabel(section string) string {
 		return "通知归档"
 	case cosSecBoard:
 		return "全部任务"
+	case cosSecInbox:
+		return "岗位收件箱"
 	case cosSecAnalysis:
 		return "分析"
 	case cosSecWorkspaceFiles:

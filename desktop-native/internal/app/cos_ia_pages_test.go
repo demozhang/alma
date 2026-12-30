@@ -13,9 +13,9 @@ import (
 )
 
 func TestCosIANavPerProfileAndOwnerPlatform(t *testing.T) {
-	newLabels := []string{"我的工作", "全部任务", "订单", "客户", "库存", "总览", "分析", "资料与规则", "通知归档", "AI 助手"}
-	newSecs := []string{cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI}
-	newGroups := []string{cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupAnalysis, cosIANavGroupDocs, cosIANavGroupDocs, cosIANavGroupDocs}
+	newLabels := []string{"我的工作", "岗位收件箱", "全部任务", "订单", "客户", "库存", "总览", "分析", "资料与规则", "通知归档", "AI 助手"}
+	newSecs := []string{cosSecWorkbench, cosSecInbox, cosSecBoard, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI}
+	newGroups := []string{cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupAnalysis, cosIANavGroupDocs, cosIANavGroupDocs, cosIANavGroupDocs}
 
 	profiles := []struct {
 		name        string
@@ -57,11 +57,11 @@ func TestCosIANavPerProfileAndOwnerPlatform(t *testing.T) {
 		}
 	}
 
-	// owner：不裁剪但按新结构全量（同样 10 项）；platform：+ 系统管理（无分组）。
+	// owner：不裁剪但按新结构全量（同样 11 项）；platform：+ 系统管理（无分组）。
 	owner := &cosPanel{client: &cosClient{role: "owner", tenant: "TEN-SB", tenantName: "盛包"}}
 	onav := cosNavList(owner)
-	if len(onav) != 10 {
-		t.Fatalf("owner nav = %d, want 10", len(onav))
+	if len(onav) != 11 {
+		t.Fatalf("owner nav = %d, want 11", len(onav))
 	}
 	for i, e := range onav {
 		if e.sec != newSecs[i] || e.label != newLabels[i] {
@@ -70,8 +70,8 @@ func TestCosIANavPerProfileAndOwnerPlatform(t *testing.T) {
 	}
 	plat := &cosPanel{client: &cosClient{role: "owner", platform: true, tenant: "TEN-SB", tenantName: "盛包"}}
 	pnav := cosNavList(plat)
-	if len(pnav) != 11 {
-		t.Fatalf("platform nav = %d, want 11 (10 + 系统管理)", len(pnav))
+	if len(pnav) != 12 {
+		t.Fatalf("platform nav = %d, want 12 (11 + 系统管理)", len(pnav))
 	}
 	last := pnav[len(pnav)-1]
 	if last.sec != cosSecPlatformAdmin || last.label != "系统管理" || last.group != "" {

@@ -365,6 +365,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						} else {
 							a.cosIAOverviewContent(c, s, p)
 						}
+					case cosSecInbox:
+						a.cosWorkInboxContent(c, s, p)
 					case cosSecAnalysis:
 						a.cosIAAnalysisContent(c, s, p)
 					case cosSecKPI:
@@ -1048,6 +1050,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cosOpsAlertsEnsure(s, false)
 	case cosSecNotify:
 		a.cosNotifyEnsure(s)
+	case cosSecInbox:
+		a.cosWIEnsure(s)
 	case cosSecRules:
 		a.cosrulesEnsure(s)
 	case cosSecApprovalCenter:
@@ -1227,6 +1231,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cosOpsAlertsEnsure(s, true)
 	case cosSecNotify:
 		a.cosNotifyFetch(s)
+	case cosSecInbox:
+		a.cosWIFetch(s)
 	case cosSecRules:
 		a.cosrulesFetch(s)
 	case cosSecApprovalCenter:

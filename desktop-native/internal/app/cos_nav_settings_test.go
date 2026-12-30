@@ -11,9 +11,9 @@ import (
 func TestCosNavSettingsCoverage(t *testing.T) {
 	panel := &cosPanel{client: &cosClient{role: "owner", tenant: "TEN-SB", tenantName: "盛包"}}
 	nav := cosNavList(panel)
-	// 2026-12-30 订单任务闭环台原型 v1 + 客户/库存：盛包新导航 10 项（工作6 + 分析1 + 资料3）。
-	if len(nav) != 10 {
-		t.Fatalf("nav entries = %d, want 10", len(nav))
+	// 2026-12-30 订单任务闭环台原型 v1 + 客户/库存：盛包新导航 11 项（工作7 + 分析1 + 资料3）。
+	if len(nav) != 11 {
+		t.Fatalf("nav entries = %d, want 11", len(nav))
 	}
 	top := []string{}
 	seen := map[string]int{}
@@ -26,12 +26,12 @@ func TestCosNavSettingsCoverage(t *testing.T) {
 			t.Errorf("unexpected group %q for %s", e.group, e.sec)
 		}
 	}
-	wantTop := []string{cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI}
+	wantTop := []string{cosSecWorkbench, cosSecInbox, cosSecBoard, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI}
 	if strings.Join(top, ",") != strings.Join(wantTop, ",") {
 		t.Errorf("top order = %v, want %v", top, wantTop)
 	}
 	wantGroup := map[string]string{
-		cosSecWorkbench: cosIANavGroupWork, cosSecBoard: cosIANavGroupWork, cosSecOrders: cosIANavGroupWork, cosSecCustomers: cosIANavGroupWork, cosSecInventory: cosIANavGroupWork, cosSecBrief: cosIANavGroupWork,
+		cosSecWorkbench: cosIANavGroupWork, cosSecInbox: cosIANavGroupWork, cosSecBoard: cosIANavGroupWork, cosSecOrders: cosIANavGroupWork, cosSecCustomers: cosIANavGroupWork, cosSecInventory: cosIANavGroupWork, cosSecBrief: cosIANavGroupWork,
 		cosSecAnalysis:       cosIANavGroupAnalysis,
 		cosSecWorkspaceFiles: cosIANavGroupDocs, cosSecMentions: cosIANavGroupDocs, cosSecAI: cosIANavGroupDocs,
 	}
@@ -60,9 +60,9 @@ func TestCosNavSettingsCoverage(t *testing.T) {
 	if nsettings != 18 || cosSettingsCount() != 18 {
 		t.Fatalf("settings items = %d, want 18", nsettings)
 	}
-	// 新导航 10 + 设置 18 = 28 个分区各出现一次；通知归档（原提及页）现在在导航里。
-	if len(seen) != 28 {
-		t.Errorf("distinct sections = %d, want 28", len(seen))
+	// 新导航 11 + 设置 18 = 29 个分区各出现一次；通知归档（原提及页）现在在导航里。
+	if len(seen) != 29 {
+		t.Errorf("distinct sections = %d, want 29", len(seen))
 	}
 	for sec, n := range seen {
 		if n != 1 {

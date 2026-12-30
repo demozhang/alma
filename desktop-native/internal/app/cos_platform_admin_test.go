@@ -340,8 +340,8 @@ func TestCosPlatformAdminGateAndNav(t *testing.T) {
 			t.Fatalf("non-platform nav must not contain platform-admin: %+v", e)
 		}
 	}
-	if len(cosNavList(nonPanel)) != 10 {
-		t.Fatalf("non-platform nav count = %d, want 10 (新 IA 结构)", len(cosNavList(nonPanel)))
+	if len(cosNavList(nonPanel)) != 11 {
+		t.Fatalf("non-platform nav count = %d, want 11 (新 IA 结构)", len(cosNavList(nonPanel)))
 	}
 	a := &App{}
 	for _, it := range a.cosPaletteItems(nonPanel) {
@@ -374,8 +374,8 @@ func TestCosPlatformAdminGateAndNav(t *testing.T) {
 	// 平台管理员：导航尾部/命令面板追加平台管理；页面拉 /v1/tenants 并渲染租户与治理 tab。
 	platPanel := &cosPanel{client: &cosClient{role: "owner", platform: true, base: srv.URL, hc: srv.Client(), tenant: "TEN-CUR"}, prefix: "cosm-"}
 	nav := cosNavList(platPanel)
-	if len(nav) != 11 {
-		t.Fatalf("platform nav count = %d, want 11 (新 IA 10 项 + 系统管理)", len(nav))
+	if len(nav) != 12 {
+		t.Fatalf("platform nav count = %d, want 12 (新 IA 11 项 + 系统管理)", len(nav))
 	}
 	navFound := false
 	for _, e := range nav {

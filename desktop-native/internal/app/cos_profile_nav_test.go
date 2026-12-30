@@ -31,6 +31,7 @@ func TestCosProfileNavOpsSidebar(t *testing.T) {
 	// 2026-12-30 原型 v1 新导航：工作 4 项 + 分析 1 项 + 资料 3 项（AI 助手在资料组）。
 	want := []cosNavEntry{
 		{sec: cosSecWorkbench, label: "我的工作", group: cosIANavGroupWork},
+		{sec: cosSecInbox, label: "岗位收件箱", group: cosIANavGroupWork},
 		{sec: cosSecBoard, label: "全部任务", group: cosIANavGroupWork},
 		{sec: cosSecOrders, label: "订单", group: cosIANavGroupWork},
 		{sec: cosSecCustomers, label: "客户", group: cosIANavGroupWork},
@@ -91,13 +92,13 @@ func TestCosProfileOwnerNavNewStructure(t *testing.T) {
 	// 2026-12-30：owner/platform 不再裁剪但同样按新结构（非无人车租户）。
 	owner := &cosPanel{client: &cosClient{role: "owner", tenant: "TEN-SB", tenantName: "盛包"}}
 	nav := cosNavList(owner)
-	if len(nav) != 10 {
-		t.Fatalf("owner nav count = %d, want 10 (新结构全量)", len(nav))
+	if len(nav) != 11 {
+		t.Fatalf("owner nav count = %d, want 11 (新结构全量)", len(nav))
 	}
 	if nav[0].sec != cosSecWorkbench || nav[0].label != "我的工作" {
 		t.Fatalf("owner first nav = %+v, want 我的工作", nav[0])
 	}
-	wantOrder := []string{cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI}
+	wantOrder := []string{cosSecWorkbench, cosSecInbox, cosSecBoard, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI}
 	var got []string
 	for _, e := range nav {
 		got = append(got, e.sec)
@@ -105,7 +106,7 @@ func TestCosProfileOwnerNavNewStructure(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(wantOrder, ",") {
 		t.Errorf("owner nav order = %v, want %v", got, wantOrder)
 	}
-	wantGroups := []string{cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupAnalysis, cosIANavGroupDocs, cosIANavGroupDocs, cosIANavGroupDocs}
+	wantGroups := []string{cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupAnalysis, cosIANavGroupDocs, cosIANavGroupDocs, cosIANavGroupDocs}
 	for i, e := range nav {
 		if e.group != wantGroups[i] {
 			t.Errorf("owner nav[%d] group = %q, want %q", i, e.group, wantGroups[i])
@@ -114,8 +115,8 @@ func TestCosProfileOwnerNavNewStructure(t *testing.T) {
 
 	plat := &cosPanel{client: &cosClient{role: "owner", platform: true}}
 	platNav := cosNavList(plat)
-	if len(platNav) != 11 {
-		t.Fatalf("platform nav count = %d, want 11", len(platNav))
+	if len(platNav) != 12 {
+		t.Fatalf("platform nav count = %d, want 12", len(platNav))
 	}
 	foundAdmin := false
 	for _, e := range platNav {
