@@ -74,6 +74,10 @@ func cosWBAgoLabel(raw string) string {
 func (a *App) cosWBPlanRow(c *ui.Context, s *cosPanel, p *theme.Palette, ev cosWBPlannedEvent, idx int) {
 	primary, secondary := cosWIRowDisplay(ev.Item)
 	line := primary
+	if ev.Item.Kind == "delegation" && strings.TrimSpace(ev.Item.ObjectID) != "" &&
+		!strings.Contains(line, ev.Item.ObjectID) {
+		line += " #" + ev.Item.ObjectID
+	}
 	if secondary != "" && !strings.Contains(primary, secondary) {
 		line += " · " + secondary
 	}
@@ -119,7 +123,7 @@ func (a *App) cosWBAutomationRows(c *ui.Context, p *theme.Palette, st *cosWBExec
 		return
 	}
 	if st.rulesErr != "" && st.rulesDone {
-		cosWBMutedLine(c, p, "自动化规则暂不可用")
+		// 自动化规则接口不可用时只保留真实的自动调度状态，不把 500 原文/错误刷到右栏。
 		return
 	}
 	if !st.rulesDone {
