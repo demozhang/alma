@@ -939,7 +939,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		if len(entries) > 0 {
 			// Orca NativeChatWorkingStatus：耗时行本身就是展开本轮明细的入口。
 			head := ui.ButtonBase(c.Key(s.key("wb-status-" + msgKey))).Shrink(0).Radius(6).
-				AlignItems(ui.Center).Gap(7).Label("查看本轮明细").Tooltip("查看本轮明细")
+				AlignItems(ui.Center).Gap(8).Label("查看本轮明细").Tooltip("查看本轮明细").AlignSelf(ui.Start)
 			if head.Hovered() {
 				head.Background(rowHover(p))
 			}
@@ -948,7 +948,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 				cosWBSetToolOpen(wb, msgKey, wb == nil || !wb.toolOpen[msgKey])
 			}
 		} else {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(drawHead)
+			ui.Row(c).AlignItems(ui.Center).Gap(8).AlignSelf(ui.Start).Children(drawHead)
 		}
 		// 正文：复用 Alma 既有 Markdown 渲染（表格/代码块/列表/粗体等），流式用 Stream、终态用 View。
 		// 长回答默认只显示换行边界内的精简预览，可一键展开全文（旧线程里的长回答也不会一屏字）。
@@ -972,7 +972,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 					if expanded {
 						label = "收起"
 					}
-					if mgBtn(c.Key(s.key("wb-ans-"+msgKey)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() && wb != nil {
+					if mgBtn(c.Key(s.key("wb-ans-"+msgKey)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).AlignSelf(ui.Start).Clicked() && wb != nil {
 						if wb.answerOpen == nil {
 							wb.answerOpen = map[string]bool{}
 						}

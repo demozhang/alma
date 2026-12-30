@@ -129,3 +129,29 @@ func TestCosWBUserBubbleMaxWidthFollows80Percent(t *testing.T) {
 		})
 	}
 }
+
+// Orca NativeChatWorkingStatus 在转录列里左对齐（不是居中）；正文也从同一边开始。
+func TestCosWBStatusLineLeftAligned(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "stleft-", section: cosSecInbox}
+	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	msg := cosWorkChatMsg{RoleKey: wi.role, Role: "assistant", Text: "回答正文", StartedAt: 1, WorkedSeconds: 3}
+	wb.chat[wi.role] = []cosWorkChatMsg{msg}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(900).Children(func() {
+			(&App{}).cosWorkbenchMsg(ctx, panel, themeLightForTest(), wb, wi, &cosWorkInboxResp{}, msg, wi.role, 0, "")
+		})
+	}, 900, 300)
+	tt.Frame()
+	status, ok := tt.Find("工作了 3 秒")
+	if !ok {
+		t.Fatal("缺工作状态行")
+	}
+	body, ok := tt.Find("回答正文")
+	if !ok {
+		t.Fatal("缺助手正文")
+	}
+	if status.X > body.X+80 {
+		t.Fatalf("状态行被居中：status.X=%.1f body.X=%.1f", status.X, body.X)
+	}
+}
