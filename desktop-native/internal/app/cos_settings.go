@@ -138,11 +138,9 @@ func (a *App) cosSettingsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 // cosSettingsBreadcrumb 设置成员页顶部细面包屑：← 设置 / <当前页面名>（仅设置成员页显示）。
-// 控制台模式不显示：平台控制台没有「设置」导航，点回去会跳出控制台（2026-12-30 走查）。
+// 控制台模式把「← 设置」换成「← 系统管理」：平台控制台没有「设置」导航，点「← 设置」
+// 会跳出控制台（app-mgmt 提供控制台内导航、mapping 禁掉跳出路径的合并口径，2026-12-30）。
 func (a *App) cosSettingsBreadcrumb(c *ui.Context, s *cosPanel, p *theme.Palette) {
-	if cosConsoleMode(s) {
-		return
-	}
 	if !cosSettingsContains(s.section) {
 		return
 	}
@@ -151,7 +149,7 @@ func (a *App) cosSettingsBreadcrumb(c *ui.Context, s *cosPanel, p *theme.Palette
 		return
 	}
 	// 控制台模式下「← 设置」会跳出控制台（平台管理员没有租户上下文，设置页无数据）：
-	// 改回「← 系统管理」，停留在控制台内。
+	// 改「← 系统管理」，停留在控制台内（mapping 线的诉求：控制台不提供跳出路径）。
 	backLabel, backSec := "← 设置", cosSecSettings
 	if cosConsoleMode(s) {
 		backLabel, backSec = "← 系统管理", cosSecPlatformAdmin
