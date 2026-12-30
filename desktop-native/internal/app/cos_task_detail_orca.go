@@ -696,6 +696,9 @@ func (a *App) cosRoleHomeR5DetailOrca(c *ui.Context, s *cosPanel, p *theme.Palet
 				cosHumanErrorBlock(c, p, "rh-od-r5-err", st.r5Err)
 			}
 			// 样例订单（真实命中样本，可点开单详情）。
+			if len(r.Samples) > 0 {
+				cosODSectionTitle(c, p, "样例订单")
+			}
 			shown := 0
 			for _, sp := range r.Samples {
 				if shown >= 5 {
@@ -704,7 +707,7 @@ func (a *App) cosRoleHomeR5DetailOrca(c *ui.Context, s *cosPanel, p *theme.Palet
 				if line := cosRoleHomeSampleLine(sp); line != "" {
 					if cosRoleHomeSampleClickable(sp) {
 						sb := ui.ButtonBase(c.Key(s.key("rh-od-r5-order-" + itoa(shown)))).FillWidth().
-							AlignItems(ui.Center).Label(line)
+							AlignItems(ui.Center).Justify(ui.Start).Label(line)
 						sb.Children(func() {
 							ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 						})
