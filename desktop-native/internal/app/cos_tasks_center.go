@@ -1731,7 +1731,7 @@ func (a *App) cosTasksStartTab(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 		ui.Button(c.Key(s.key("tasks-start-session")), lbl).Shrink(0).OnClick(func() {
 			if !started {
 				// 只记在本页：不写后端、不通知或启动 Agent，也不推进任务。
-				st.appendLog(in.ID, "你", "你点了「开始团队会话」。仅在本页记录，不会通知或启动 Agent，也不会推进任务。")
+				st.appendLog(in.ID, "你", "点了「开始团队会话」。仅在本页记录，不会通知或启动 Agent，也不会推进任务。")
 				s.note = "已在本页记录开始团队会话（不会通知 Agent、不会推进任务）"
 			} else {
 				s.note = "本页已有开始团队会话的记录（不会通知 Agent、不会推进任务）"

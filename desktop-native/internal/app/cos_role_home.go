@@ -1785,7 +1785,7 @@ func (a *App) cosRoleHomeStartTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	ui.Row(c).FillWidth().Margin(8, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Button(c.Key(s.key("rh-start-session")), "开始团队会话").Shrink(0).OnClick(func() {
 			// 只记在本页：不写后端、不通知或启动 Agent，也不推进任务。
-			cosRoleHomeLog(st, "flow:"+in.ID, "你", "你点了「开始团队会话」。仅在本页记录，不会通知或启动 Agent，也不会推进任务。")
+			cosRoleHomeLog(st, "flow:"+in.ID, "你", "点了「开始团队会话」。仅在本页记录，不会通知或启动 Agent，也不会推进任务。")
 			st.teamTab = "session"
 		})
 		ui.Text(c, "仅在本页留一条记录，不会通知或启动 Agent").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")

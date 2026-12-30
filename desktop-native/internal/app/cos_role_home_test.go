@@ -819,7 +819,7 @@ func TestCosRoleHomeStartSessionRecord(t *testing.T) {
 		t.Errorf("sessionLog = %+v，want 开始团队会话记录", st.sessionLog["flow:W-1"])
 	}
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "你点了「开始团队会话」。仅在本页记录") {
+	if !strings.Contains(texts, "点了「开始团队会话」。仅在本页记录") {
 		t.Errorf("会话时间线缺开始记录：\n%s", texts)
 	}
 	cosRoleHomeSt = old

@@ -562,7 +562,7 @@ func TestCosTasksDetailEvidenceTeamAndStartSession(t *testing.T) {
 		t.Fatalf("sessionLog = %+v，期望记录开始团队会话", logs)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "你点了「开始团队会话」。仅在本页记录") {
+	if !strings.Contains(texts, "点了「开始团队会话」。仅在本页记录") {
 		t.Errorf("会话时间线缺开始团队会话记录：\n%s", texts)
 	}
 	// 再切回开始：按钮变「继续团队会话」，不重复追加记录。
