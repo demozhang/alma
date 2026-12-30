@@ -375,30 +375,32 @@ type cosAgentImproveFeedbackResp struct {
 }
 
 type cosAgentImproveState struct {
-	tenant       string
-	kind         string // ""=全部 / inventory_reconcile / source_doc_missing
-	status       string // ""=全部 / open / closed
-	openID       string // 当前打开详情的工作项 ID（列表态为空）
-	data         *cosAgentImproveResp
-	rows         []cosAgentImproveRow
-	loading      bool
-	moreLoading  bool
-	running      bool
-	analyzing    bool
-	memoryBusy   bool
-	memoryOpen   bool
-	feedbackBusy bool
-	feedbackFor  string
-	feedbackMsg  string
-	feedbackErr  string
-	aiOpen       int
-	aiCovered    int
-	err          string
-	moreErr      string
-	runErr       string
-	analyzeErr   string
-	memoryErr    string
-	gen          int
+	tenant         string
+	kind           string // ""=全部 / inventory_reconcile / source_doc_missing
+	status         string // ""=全部 / open / closed
+	openID         string // 当前打开详情的工作项 ID（列表态为空）
+	data           *cosAgentImproveResp
+	rows           []cosAgentImproveRow
+	loading        bool
+	moreLoading    bool
+	running        bool
+	analyzing      bool
+	memoryBusy     bool
+	memoryOpen     bool
+	feedbackBusy   bool
+	feedbackFor    string
+	feedbackMsg    string
+	feedbackErr    string
+	feedbackEditID string // 正在填写「人工修改」说明的工作项 ID
+	feedbackNote   string // 人工修改说明（edited 必填）
+	aiOpen         int
+	aiCovered      int
+	err            string
+	moreErr        string
+	runErr         string
+	analyzeErr     string
+	memoryErr      string
+	gen            int
 }
 
 var cosAgentImproveSt *cosAgentImproveState
@@ -826,11 +828,20 @@ func (a *App) cosAgentImproveFeedbackSend(s *cosPanel, workItemID, decision stri
 	if cur == "" {
 		return
 	}
+	note := ""
+	if decision == "edited" {
+		note = strings.TrimSpace(st.feedbackNote)
+		if note == "" {
+			st.feedbackFor, st.feedbackEditID = workItemID, workItemID
+			st.feedbackMsg, st.feedbackErr = "", "人工修改必须填写说明：改了什么（例如核对哪段流水/期初、把建议改成什么）"
+			return
+		}
+	}
 	st.feedbackBusy, st.feedbackFor = true, workItemID
 	st.feedbackMsg, st.feedbackErr = "", ""
 	client := s.client
 	go func() {
-		resp, err := client.cosAgentImproveFeedback(workItemID, decision, "")
+		resp, err := client.cosAgentImproveFeedback(workItemID, decision, note)
 		a.cosMutateState(s, func() {
 			if cur2, _ := client.tenantInfo(); cur2 != cur {
 				return
@@ -844,6 +855,9 @@ func (a *App) cosAgentImproveFeedbackSend(s *cosPanel, workItemID, decision stri
 				st.feedbackMsg = strings.TrimSpace(resp.Feedback.Message)
 				if st.feedbackMsg == "" {
 					st.feedbackMsg = "已记录反馈。"
+				}
+				if decision == "edited" && st.feedbackEditID == workItemID {
+					st.feedbackEditID, st.feedbackNote = "", ""
 				}
 			}
 		})
@@ -1384,7 +1398,40 @@ func (a *App) cosAgentImproveDetail(c *ui.Context, s *cosPanel, p *theme.Palette
 					}).Shrink(0).Clicked() {
 						a.cosAgentImproveFeedbackSend(s, r.ID, "rejected")
 					}
+					if mgBtn(c.Key(s.key("agent-ai-feedback-edit-"+r.ID)), p, btnOpt{
+						V: btnOutline, Sm: true, Label: "人工修改", Disabled: st.feedbackBusy,
+					}).Shrink(0).Clicked() {
+						if st.feedbackEditID != r.ID {
+							st.feedbackNote = ""
+						}
+						st.feedbackFor, st.feedbackEditID = r.ID, r.ID
+						st.feedbackMsg, st.feedbackErr = "", ""
+					}
 				})
+				if st.feedbackEditID == r.ID {
+					ui.Column(c).FillWidth().Margin(6, 0, 0, 0).Gap(4).Children(func() {
+						ui.Text(c, "改了什么（必填）").FontSize(textXs).FontWeight(600).
+							TextColor(p.Foreground)
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.TextInput(c.Key(s.key("agent-ai-feedback-note-"+r.ID)), &st.feedbackNote).
+								Grow(1).MinWidth(0).Placeholder("写清怎么改：核对哪些流水/期初/单据，或把建议改成什么")
+							if mgBtn(c.Key(s.key("agent-ai-feedback-edit-submit-"+r.ID)), p, btnOpt{
+								V: btnPrimary, Sm: true, Label: "提交人工修改",
+								Disabled: st.feedbackBusy || strings.TrimSpace(st.feedbackNote) == "",
+							}).Shrink(0).Clicked() {
+								a.cosAgentImproveFeedbackSend(s, r.ID, "edited")
+							}
+							if mgBtn(c.Key(s.key("agent-ai-feedback-edit-cancel-"+r.ID)), p, btnOpt{
+								V: btnGhost, Sm: true, Label: "取消",
+							}).Shrink(0).Clicked() {
+								st.feedbackEditID, st.feedbackNote = "", ""
+								st.feedbackErr = ""
+							}
+						})
+						ui.Text(c, "人工修改会作为人工判断记入学习案例（不改 AI 原文、不改库存或来源单号）；后续仍按源端回读判断是否闭单。").
+							FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+					})
+				}
 				if st.feedbackFor == r.ID && st.feedbackMsg != "" {
 					ui.Text(c, st.feedbackMsg).FontSize(textXs).TextColor(p.MutedForeground).
 						Margin(4, 0, 0, 0).Wrap()
@@ -1597,6 +1644,7 @@ func (a *App) cosAgentImproveRow(c *ui.Context, s *cosPanel, p *theme.Palette, r
 	if b.Clicked() {
 		if st.openID != r.ID {
 			st.feedbackFor, st.feedbackMsg, st.feedbackErr = "", "", ""
+			st.feedbackEditID, st.feedbackNote = "", ""
 		}
 		st.openID = r.ID
 	}

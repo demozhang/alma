@@ -652,6 +652,14 @@ func TestCosAgentImproveMemoryAndFeedbackClient(t *testing.T) {
 	if !strings.Contains(feedbackBody, `"decision":"accepted"`) {
 		t.Errorf("feedback body = %q", feedbackBody)
 	}
+	// 人工修改：同一条反馈接口，decision=edited 且 note 原样提交。
+	note := "先核对 2026-12-30 前的期初/采购入库，再判断是否超卖"
+	if fb2, err := c.cosAgentImproveFeedback("WI-1", "edited", note); err != nil || fb2 == nil {
+		t.Fatalf("edited feedback = %+v err=%v", fb2, err)
+	}
+	if !strings.Contains(feedbackBody, `"decision":"edited"`) || !strings.Contains(feedbackBody, `"note":"`+note+`"`) {
+		t.Errorf("edited feedback body = %q", feedbackBody)
+	}
 }
 
 func pathAt(paths []string, i int) string {
@@ -718,5 +726,91 @@ func TestCosAgentImproveGroupRowsOrcaOrder(t *testing.T) {
 		if strings.Join(ids, ",") != strings.Join(w.ids, ",") {
 			t.Errorf("分组 %q 组内顺序 = %v，希望 %v（不重排不丢行）", g.Label, ids, w.ids)
 		}
+	}
+}
+
+func TestCosAgentImproveEditedFeedbackUI(t *testing.T) {
+	old := cosAgentImproveSt
+	t.Cleanup(func() { cosAgentImproveSt = old })
+	rows := cosAgentImproveTestAIRows()
+	st := cosAgentImproveAIState(rows)
+	st.openID = rows[0].ID
+	cosAgentImproveSt = st
+	bodies := make(chan string, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/feedback") {
+			b, _ := io.ReadAll(r.Body)
+			select {
+			case bodies <- string(b):
+			default:
+			}
+			fmt.Fprint(w, `{"ok":true,"feedback":{"created":true,"work_item_id":"WI-1","decision":"edited","decision_label":"人工修改","case_id":"COC-EDIT","message":"已记录人工修改，并写入学习案例。"}}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	panel := &cosPanel{
+		client: &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-X", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"},
+		prefix: "agent-edit-",
+	}
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1500).Height(2400).Children(func() {
+			a.cosAgentImproveContent(c, panel, themeLightForTest())
+		})
+	}, 1520, 2420)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"采纳 AI 研判", "驳回", "人工修改"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("AI 研判反馈区缺 %q\n%s", want, texts)
+		}
+	}
+	if err := tt.Click("人工修改"); err != nil {
+		t.Fatalf("click 人工修改: %v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"改了什么（必填）", "提交人工修改", "取消",
+		"人工修改会作为人工判断记入学习案例", "不改 AI 原文、不改库存或来源单号",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("人工修改表单缺 %q\n%s", want, texts)
+		}
+	}
+	// 空说明提交被前端拦住（不请求后端）；填好说明后可提交 edited。
+	note := "先核对 2026-12-30 前的期初/采购入库，再判断是否超卖"
+	cosAgentImproveSt.feedbackNote = note
+	tt.Frame()
+	if err := tt.Click("提交人工修改"); err != nil {
+		t.Fatalf("click 提交人工修改: %v", err)
+	}
+	cosWaitFor(t, "人工修改反馈提交完成", func() bool {
+		tt.Frame()
+		st := cosAgentImproveGet()
+		return !st.feedbackBusy && st.feedbackMsg != ""
+	})
+	var body string
+	select {
+	case body = <-bodies:
+	default:
+		t.Fatal("应向后端提交一次 edited 反馈")
+	}
+	if !strings.Contains(body, `"decision":"edited"`) || !strings.Contains(body, `"note":"`+note+`"`) {
+		t.Fatalf("edited 反馈 body = %s", body)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "已记录人工修改，并写入学习案例。") {
+		t.Errorf("提交后应显示后端学习案例结果\n%s", texts)
+	}
+	if strings.Contains(texts, "改了什么（必填）") {
+		t.Errorf("提交成功后应关闭人工修改表单\n%s", texts)
+	}
+	if cosAgentImproveSt.feedbackNote != "" || cosAgentImproveSt.feedbackEditID != "" {
+		t.Errorf("提交成功后应清空修改说明/编辑态：%+v", cosAgentImproveSt)
 	}
 }
