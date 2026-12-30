@@ -656,9 +656,11 @@ type cosPanel struct {
 	note      string // 最近一次操作的结果提示
 
 	// —— 主栏功能区的分区状态（cos_sections.go；独立窗不用这些）——
-	section  string // "approvals"（默认）| "todo" | "brief"
-	inbox    *cosInbox
-	inboxErr string
+	section string // "approvals"（默认）| "todo" | "brief"
+	// settingsFrom 进入设置中心前的 COS 分区：设置页走旧壳时按返回，回这里而不是退到旧 Alma 页面。
+	settingsFrom string
+	inbox        *cosInbox
+	inboxErr     string
 	// 无人车「通知」独立页（旧控制台同款：/inbox?limit=200 过滤 待回复/接力闸/待复核）。
 	notify        *cosInbox
 	notifyErr     string

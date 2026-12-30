@@ -78,6 +78,14 @@ func (a *App) canGoForward() bool {
 }
 
 func (a *App) goBack() {
+	if a.cvRoute() == cosRoute {
+		// /cos 内（设置等仍走旧壳的页面）：返回只回 COS 工作台，不退出到旧 Alma 页面。
+		// 设置中心回到进入前的分区；其余分区回岗位工作台。
+		if s := cosMainSt; s != nil {
+			a.cosEnterSection(s, cosBackTarget(s))
+			return
+		}
+	}
 	a.rcRoot().updRestoreUserNav()
 	for len(a.navBack) > 0 {
 		id := a.navBack[len(a.navBack)-1]

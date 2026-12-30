@@ -1004,7 +1004,31 @@ func (a *App) cosTopbarTenantMenu(c *ui.Context, s *cosPanel) {
 }
 
 // cosEnterSection 切分区；进了没拉过的分区就拉一次。
+// cosBackTarget /cos 内按返回时的落点：设置中心回进入前的分区（没有则工作台）；
+// 其它 COS 分区统一回岗位工作台，绝不退出到旧 Alma 页面。
+func cosBackTarget(s *cosPanel) string {
+	if s == nil {
+		return ""
+	}
+	if s.section == cosSecSettings || cosSettingsContains(s.section) {
+		if s.settingsFrom != "" && s.settingsFrom != cosSecSettings && !cosSettingsContains(s.settingsFrom) {
+			return s.settingsFrom
+		}
+	}
+	return cosSecInbox
+}
+
 func (a *App) cosEnterSection(s *cosPanel, sec string) {
+	// 设置入口记下来源分区：设置页仍走旧壳，侧栏的 Alma 返回箭头会调用全局 goBack；
+	// 有了来源分区，返回才能回到设置前的工作台/模块，而不是退到进 /cos 之前的旧页面。
+	if s != nil {
+		if sec == cosSecSettings && s.section != "" && s.section != cosSecSettings && !cosSettingsContains(s.section) {
+			s.settingsFrom = s.section
+		} else if sec != cosSecSettings && !cosSettingsContains(sec) {
+			// 离开设置域（去了普通 COS 分区）就忘掉旧来源，避免下次从其它入口进设置成员页时用错返回落点。
+			s.settingsFrom = ""
+		}
+	}
 	// 新 IA 归位页：进入分区时回到该页默认 tab（深链 cosEnterSection(cosSecBoard) 仍进任务看板，
 	// cosboardOpenRule 仍跳看板带 rule 过滤）。
 	cosIAOnSectionEnter(sec)
