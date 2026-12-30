@@ -84,6 +84,14 @@ func TestCosTreatFlowShowsGuidanceDetailsAndAdvances(t *testing.T) {
 			t.Errorf("推进后缺 %q\n%s", want, after)
 		}
 	}
+	// 「处理下一件」在同一窗口切换，不把用户丢回列表。
+	if err := tt.Click("处理下一件"); err != nil {
+		t.Fatalf("点击处理下一件失败: %v", err)
+	}
+	tt.Frame()
+	if st := cosTreatGet(); !st.open || st.item.ID == "flow:SWF-2" {
+		t.Fatalf("下一件应留在窗口并切换事项，got open=%v item=%q", st.open, st.item.ID)
+	}
 }
 
 func TestCosTreatDelegationShowsContextAndNudge(t *testing.T) {
