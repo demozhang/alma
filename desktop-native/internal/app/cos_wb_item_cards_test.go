@@ -15,7 +15,7 @@ func cosWBAdviceTestData() *cosWorkInboxResp {
 	d.Items = append(d.Items, cosWorkInboxItem{
 		ID: "delegation:D-1", Kind: "delegation", State: "todo", RoleKey: "运营经理",
 		RoleLabel: "运营经理", Title: "核查 SO-10002 的 R3「积压」，给出催拆建议",
-		Customer: "客户乙", ObjectID: "SO-10002", RuleID: "R3",
+		Customer: "客户乙", ObjectID: "8116", RuleID: "R3",
 		ActionKind: "delegation_nudge", Actions: []string{"nudge"}, RefID: "D-1",
 		WaitedMinutes: 75,
 	})
@@ -57,7 +57,7 @@ func TestCosWBItemAdviceCardActions(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"SO-10001", "协议待办 · R10",
-		"SO-10002", "R3 积压 · 客户乙",
+		"SO-10002", "#8116", "R3 积压 · 客户乙",
 		"需要你处理", "标记本步完成", "催一下", "看订单", "在右栏查看 ↗",
 	} {
 		if !strings.Contains(texts, want) {

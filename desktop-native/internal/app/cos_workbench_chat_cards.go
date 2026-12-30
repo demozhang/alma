@@ -456,6 +456,11 @@ func (a *App) cosWBItemRow(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cos
 			}
 			ui.Text(c, primary).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).
 				MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
+			// 同一订单可能挂着多条委托（对象号 8116/8117/8118）；对象号放主行才能分清是哪一条。
+			if disp.Kind == "delegation" && strings.TrimSpace(disp.ObjectID) != "" &&
+				!strings.Contains(primary, disp.ObjectID) {
+				ui.Text(c, "#"+disp.ObjectID).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			}
 			if w := cosWIWaitedText(disp.WaitedMinutes); w != "" {
 				ui.Text(c, w).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			}
