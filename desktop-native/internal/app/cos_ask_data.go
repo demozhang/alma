@@ -180,6 +180,11 @@ func (a *App) cosDataAskSend(s *cosPanel, section, text string, gen int) {
 		"screen":      section,
 		"screen_name": cosAskSectionLabel(section),
 	}
+	if extra := cosWorkspaceAskContext(section, cur); extra != nil {
+		for k, v := range extra {
+			ctxMap[k] = v
+		}
+	}
 	go func() {
 		resp, err := client.aiChatContext("", "", question, history, ctxMap)
 		a.cosMutateState(s, func() {

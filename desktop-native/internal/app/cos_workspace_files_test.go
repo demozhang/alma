@@ -87,3 +87,30 @@ func TestCosWorkspaceDocHelpers(t *testing.T) {
 		t.Fatalf("canvas label = %q", cosWorkspaceDocLabel(d2))
 	}
 }
+
+func TestCosWorkspaceAskContext(t *testing.T) {
+	old := cosWorkspaceFilesSt
+	t.Cleanup(func() { cosWorkspaceFilesSt = old })
+	cosWorkspaceFilesSt = &cosWorkspaceFilesState{
+		tenant: "TEN-X", selected: "AT-1",
+		docs: []cosWorkspaceDoc{{
+			ID: "AT-1", TaskType: "slack.file",
+			Payload: map[string]any{"name": "盛包运营梳理规则1.0.md", "content": "正文"},
+		}},
+	}
+	ctx := cosWorkspaceAskContext(cosSecWorkspaceFiles, "TEN-X")
+	if ctx == nil || ctx["entity_type"] != "workspace_file" || ctx["entity_id"] != "AT-1" ||
+		ctx["title"] != "盛包运营梳理规则1.0.md" {
+		t.Fatalf("ctx = %v", ctx)
+	}
+	if got := cosWorkspaceAskContext("other", "TEN-X"); got != nil {
+		t.Errorf("other section should have no file context: %v", got)
+	}
+	if got := cosWorkspaceAskContext(cosSecWorkspaceFiles, "TEN-Y"); got != nil {
+		t.Errorf("other tenant should have no file context: %v", got)
+	}
+	cosWorkspaceFilesSt.selected = ""
+	if got := cosWorkspaceAskContext(cosSecWorkspaceFiles, "TEN-X"); got != nil {
+		t.Errorf("no selected doc should have no file context: %v", got)
+	}
+}

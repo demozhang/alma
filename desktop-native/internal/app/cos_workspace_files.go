@@ -90,6 +90,28 @@ func cosWorkspaceDocsFilterReverse(all []cosWorkspaceDoc) []cosWorkspaceDoc {
 	return out
 }
 
+// cosWorkspaceAskContext 当前打开的工作区文件上下文（给分区数据助手用）。
+// 助手据此知道「这个文档」是哪个 id/名字，再调 query_workspace_docs 读正文；不把全文塞进 prompt。
+func cosWorkspaceAskContext(section, cur string) map[string]any {
+	if section != cosSecWorkspaceFiles || strings.TrimSpace(cur) == "" {
+		return nil
+	}
+	st := cosWorkspaceFilesGetState()
+	if st == nil || st.tenant != cur || strings.TrimSpace(st.selected) == "" {
+		return nil
+	}
+	for _, d := range st.docs {
+		if d.ID == st.selected {
+			return map[string]any{
+				"entity_type": "workspace_file",
+				"entity_id":   d.ID,
+				"title":       d.name(),
+			}
+		}
+	}
+	return nil
+}
+
 func cosWorkspaceDocCreateBody(kind, name, content string) (map[string]any, error) {
 	k := strings.TrimSpace(kind)
 	if k != "file" && k != "canvas" {
