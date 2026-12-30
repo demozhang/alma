@@ -386,7 +386,7 @@ func (a *App) cosWorkbenchSidebarHeader(c *ui.Context, p *theme.Palette) {
 }
 
 // cosWorkbenchSidebarNav 工作台侧栏：只留岗位 Agent 列表 + 自动调度 + 全部岗位。
-// 全局功能入口（看板/订单/客户/库存/分析/资料/设置）已收进最左极窄 rail（cos_wb_rail.go）。
+// 全局功能模块已全部收进右栏顶部（cos_workbench_right_tabs.go）；左最外 rail 已删除，设置入口在顶栏。
 func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 	s := cosMainSt
 	if s == nil || s.client == nil {

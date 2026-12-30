@@ -94,8 +94,9 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 				a.sbFooter(c, p)
 			}
 		}
-		// 非无人车统一工作台：极窄全局功能 rail 在最左，岗位 Agent 侧栏在其右（cos_wb_rail.go）。
-		a.cosSidebarWithWorkbenchRail(c, p, workbench, collapsed, sidebarBody)
+		// 2026-12-30 后续（创始人）：功能模块已全部进右栏，顶栏已有「设置」；左最外那列
+		// 「工作台/设置」rail 只剩两个入口、白占 54px，直接删除。岗位 Agent 侧栏贴最左。
+		sidebarBody()
 		a.sbResizeHandle(c, p)
 	})
 }

@@ -3,7 +3,7 @@ package app
 // 统一工作台右栏功能模块区（Orca 右栏顶部 activity bar 形态；2026-12-30 创始人确认「全移右栏」）。
 //
 // 口径（创始人截图：主页 + 图标 tab + … 模块列表，点哪个都在右栏里展示）：
-//   - 左 rail 只留 工作台 / 设置；看板、订单、客户、库存、分析、资料、全部任务全部搬到右栏。
+//   - 左 rail 已删除（功能模块全部在右栏，设置入口保留顶栏）；看板、订单、客户、库存、分析、资料、全部任务全部在右栏。
 //   - 主区只留会话：这些模块对应的 section 仍保留（深链/测试/无人车旧路径不变），但非无人车租户
 //     的 cosMainShell 对这些 section 统一渲染统一工作台；模块内容只画在右栏（见 cosWBRightTabsPanel）。
 //   - 右栏当前模块由 section 派生（cosWBRightActiveTab）：进入 cosSecOrders 等 section 时右栏显示
