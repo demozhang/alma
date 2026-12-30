@@ -82,11 +82,11 @@ func TestCosUnifiedWorkbenchRenderAndFold(t *testing.T) {
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"运营经理", "需要你 8 · 等待中 1 · 今日完成 2",
-		"现在有 8 件需要你处理，另有 1 件等待中；今日已完成 2 件。",
+		"运营经理", "需要你选择 1 · 进行中 7 · 等待中 1 · 已关闭 2",
+		"现在需要你选择 1 件、进行中 7 件，等待中 1 件；今日已关闭 2 件。",
 		"10720 申请改期到 12-31", "第2件待确认：SO-10001", "第3件待确认：SO-10002",
-		"其余 5 件按分组折叠在右侧「待办」",
-		"6 / 8 已显示", "显示其余 2 项", "当前事项", "批准", "驳回", "看订单",
+		"其余 5 件在右侧按状态分组；点一条直接打开处理窗口。",
+		"再显示 2 项", "需要你选择", "进行中", "等待中", "已计划", "已关闭", "自动化",
 		"发送",
 	} {
 		if !strings.Contains(texts, want) {
@@ -99,7 +99,7 @@ func TestCosUnifiedWorkbenchRenderAndFold(t *testing.T) {
 			t.Errorf("新工作台不应出现 %q\n%s", bad, texts)
 		}
 	}
-	if err := tt.Click("显示其余 2 项"); err != nil {
+	if err := tt.Click("再显示 2 项"); err != nil {
 		t.Fatalf("点击显示其余失败: %v", err)
 	}
 	tt.Frame()
@@ -134,7 +134,7 @@ func TestCosUnifiedWorkbenchApprovalsNeverFoldAndRowsHaveKindGlyph(t *testing.T)
 	if !strings.Contains(texts, "10720 申请改期到 12-31") {
 		t.Errorf("待确认卡（审批）不应被折叠到 5 条之外\n%s", texts)
 	}
-	if !strings.Contains(texts, "显示其余 2 项") {
+	if !strings.Contains(texts, "再显示 2 项") {
 		t.Errorf("非卡片待办 7 条，默认显示 5 条后应显示其余 2 项\n%s", texts)
 	}
 	if strings.Contains(texts, "第8件待确认") {
@@ -149,19 +149,31 @@ func TestCosUnifiedWorkbenchFlowBoardJump(t *testing.T) {
 	oldBoard := cosboardSt
 	t.Cleanup(func() { cosboardSt = oldBoard })
 	cosboardSt = &cosboardState{fetching: true}
+	cosTreatTestReset(t)
 	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
 	panel := &cosPanel{client: c, prefix: "wbt-"}
 	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(3))
-	wb.selectedID = "flow:SWF-2" // 选一个流程项
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
-	texts := strings.Join(tt.Texts(), "\n")
+	// Orca 式右栏：点条目直接开处理窗口（不再顶部挂当前事项详情）。
+	if err := tt.Click("SO-10001"); err != nil {
+		t.Fatalf("点击右栏流程行失败: %v", err)
+	}
+	tt.Frame()
+	if st := cosTreatGet(); !st.open || st.item.ID != "flow:SWF-2" || st.origin != "right" {
+		t.Fatalf("右栏流程行应打开 flow:SWF-2 处理窗口，got open=%v id=%q origin=%q", st.open, st.item.ID, st.origin)
+	}
+	if wb.selectedID != "flow:SWF-2" {
+		t.Fatalf("selectedID = %q, want flow:SWF-2", wb.selectedID)
+	}
+	mt := cosTreatRender(t, a, panel)
+	texts := strings.Join(mt.Texts(), "\n")
 	for _, want := range []string{"第2件待确认：SO-10001", "标记本步完成", "去流程看板", "看订单"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("流程事项详情缺 %q\n%s", want, texts)
 		}
 	}
-	if err := tt.Click("去流程看板"); err != nil {
+	if err := mt.Click("去流程看板"); err != nil {
 		t.Fatalf("点击去流程看板失败: %v", err)
 	}
 	if got := cosboardGetState().rule; got != "R10" {
@@ -173,19 +185,31 @@ func TestCosUnifiedWorkbenchFlowBoardJump(t *testing.T) {
 }
 
 func TestCosUnifiedWorkbenchViewerReadOnly(t *testing.T) {
+	cosTreatTestReset(t)
 	c := &cosClient{tenant: "TEN-WI", role: "viewer", roleLabel: "销售经理", userID: "USR-V"}
 	panel := &cosPanel{client: c, prefix: "wbt-"}
-	cosWBTestGlobals(t, panel, cosWBTestData(3))
+	wi, _ := cosWBTestGlobals(t, panel, cosWBTestData(3))
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "只读账号：等待审批人/负责人处理") {
-		t.Errorf("viewer 应提示只读\n%s", texts)
-	}
 	for _, bad := range []string{"标记本步完成"} {
 		if strings.Contains(texts, bad) {
 			t.Errorf("viewer 不应出现写动作 %q\n%s", bad, texts)
 		}
+	}
+	// 只读说明在统一处理窗口里（点条目不写数据）。
+	it, ok := cosWBFindInboxItem(wi.data, "flow:SWF-2")
+	if !ok {
+		t.Fatal("fixture 缺 flow:SWF-2")
+	}
+	a.cosTreatOpen(panel, it, "workbench")
+	mt := cosTreatRender(t, a, panel)
+	modal := strings.Join(mt.Texts(), "\n")
+	if !strings.Contains(modal, "只读账号") {
+		t.Errorf("viewer 处理窗口应提示只读\n%s", modal)
+	}
+	if _, ok := mt.Find("标记本步完成"); ok {
+		t.Errorf("viewer 处理窗口不应出现写按钮\n%s", modal)
 	}
 }
 
@@ -196,6 +220,16 @@ func TestCosUnifiedWorkbenchSendUsesChatWithRole(t *testing.T) {
 		if r.URL.Path == "/v1/tenants/TEN-WI/slack/mentions" {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"items":[],"count":0}`)
+			return
+		}
+		if r.URL.Path == "/v1/tenants/TEN-WI/slack/automation-rules" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"items":[],"count":0}`)
+			return
+		}
+		if r.URL.Path == "/v1/tenants/TEN-WI/autopilot/status" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"last_run_at":"2026-12-30T03:20:00Z","open_auto_delegations":2,"throttle_seconds":600}`)
 			return
 		}
 		if r.URL.Path != "/v1/tenants/TEN-WI/chat/stream" {

@@ -357,21 +357,24 @@ func TestCosWorkbenchSummaryRowOpensTreatment(t *testing.T) {
 	}
 }
 
-func TestCosRightRailDetailOpensTreatment(t *testing.T) {
+func TestCosRightRailRowOpensTreatment(t *testing.T) {
 	cosTreatTestReset(t)
 	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
 	panel := &cosPanel{client: c, prefix: "wbt-"}
 	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(3))
-	wb.selectedID = "flow:SWF-2"
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
-	if err := tt.Click("处理"); err != nil {
-		t.Fatalf("点击右栏处理按钮失败: %v", err)
+	// Orca 式：点右栏条目（SO-10001）直接开处理窗口，不再顶部挂「当前事项」按钮。
+	if err := tt.Click("SO-10001"); err != nil {
+		t.Fatalf("点击右栏条目失败: %v", err)
 	}
 	tt.Frame()
 	st := cosTreatGet()
 	if !st.open || !st.hasItem || st.item.ID != "flow:SWF-2" || st.origin != "right" {
-		t.Fatalf("右栏处理应打开 flow:SWF-2 窗口，got open=%v id=%q origin=%q", st.open, st.item.ID, st.origin)
+		t.Fatalf("右栏条目应打开 flow:SWF-2 窗口，got open=%v id=%q origin=%q", st.open, st.item.ID, st.origin)
+	}
+	if wb.selectedID != "flow:SWF-2" {
+		t.Fatalf("selectedID = %q, want flow:SWF-2", wb.selectedID)
 	}
 }
 

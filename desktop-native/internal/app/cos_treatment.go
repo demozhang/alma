@@ -238,6 +238,11 @@ func (a *App) cosTreatLoadDetail(s *cosPanel, it cosWorkInboxItem) {
 				err = fmt.Errorf("未在流程看板找到该实例（可能已关闭或当前账号不可见）")
 			}
 		case "card":
+			// 已关闭卡不在待处理列表里；不从 /confirmation-cards?status=pending 编造它，
+			// 直接用收件箱 done_items 的真实 title/summary 展示。
+			if strings.TrimSpace(it.State) == "done" {
+				break
+			}
 			if strings.TrimSpace(it.RefID) == "" {
 				err = fmt.Errorf("缺少确认卡编号")
 			} else {
@@ -719,7 +724,7 @@ func (a *App) cosTreatCardDetail(c *ui.Context, p *theme.Palette, it cosWorkInbo
 	if cd == nil {
 		cosTreatDetailLine(c, p, "摘要", it.Summary)
 		if strings.TrimSpace(it.Summary) == "" {
-			ui.Text(c, "未取到确认卡详情；上面的摘要与按钮仍来自真实收件箱。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			ui.Text(c, "未取到确认卡详情；上面的状态与摘要仍来自真实收件箱。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
 		return
 	}

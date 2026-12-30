@@ -132,6 +132,16 @@ func newCosWBChatFixture(t *testing.T, base func() *cosWorkInboxResp) *cosWBChat
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"items":[],"count":0}`)
 			return
+		case r.Method == http.MethodGet && strings.HasSuffix(path, "/slack/automation-rules"):
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"items":[{"id":"ARL-1","name":"超期提醒","trigger_type":"schedule.cron","enabled":true},{"id":"ARL-2","name":"关键词催办","trigger_type":"keyword","enabled":true},{"id":"ARL-3","name":"停用规则","trigger_type":"mention","enabled":false}],"count":3}`)
+			return
+		case r.Method == http.MethodGet && strings.HasSuffix(path, "/autopilot/status"):
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"last_run_at":"2026-12-30T03:20:00Z","open_auto_delegations":2,"throttle_seconds":600}`)
+			return
 		case r.Method == http.MethodGet && strings.HasPrefix(path, "/v1/tenants/TEN-WI/delegations/"):
 			f.mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")

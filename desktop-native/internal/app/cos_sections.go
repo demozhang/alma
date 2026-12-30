@@ -1197,6 +1197,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 // 顶栏「刷新」是唯一刷新入口（分区内重复刷新按钮已删）：先按当前分区
 // 触发对应 fetch（渲染线程同步调，同各分区旧刷新按钮），再进原有 goroutine。
 func (a *App) cosRefreshMain(s *cosPanel) {
+	// 手动刷新也重取自动调度状态/自动化规则（工作台重新渲染时 cosWBExecEnsure 会再拉）。
+	cosWBExecInvalidate()
 	a.cosMutateState(s, func() { s.loading, s.err, s.note = true, "", "" })
 	a.cosRefreshSectionData(s)
 	go func() {

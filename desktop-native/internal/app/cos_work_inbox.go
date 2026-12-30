@@ -49,6 +49,11 @@ type cosWorkInboxItem struct {
 	CreatedAt     string   `json:"created_at"`
 	UpdatedAt     string   `json:"updated_at"`
 	WaitedMinutes int      `json:"waited_minutes"`
+	// 右栏状态分组用真值（2026-12-31 Orca 式）：未来提醒/到期/升级时间、已关闭时间。
+	RemindAt   string `json:"remind_at"`
+	DueAt      string `json:"due_at"`
+	EscalateAt string `json:"escalate_at"`
+	ClosedAt   string `json:"closed_at"`
 }
 
 type cosWorkInboxCounts struct {
@@ -62,6 +67,7 @@ type cosWorkInboxResp struct {
 	AsOfLabel   string             `json:"as_of_label"`
 	Roles       []cosWorkInboxRole `json:"roles"`
 	Items       []cosWorkInboxItem `json:"items"`
+	DoneItems   []cosWorkInboxItem `json:"done_items"`
 	Counts      cosWorkInboxCounts `json:"counts"`
 	Role        string             `json:"role"`
 	State       string             `json:"state"`

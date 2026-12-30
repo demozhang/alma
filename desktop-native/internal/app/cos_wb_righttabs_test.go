@@ -132,6 +132,7 @@ func cosWBRightSeedOrders(n int) *cosOrderCenterState {
 
 func TestCosWBRightTabsDefaultTodoAndApprovalNeverFold(t *testing.T) {
 	cosWBRightTestGlobals(t)
+	cosTreatTestReset(t)
 	panel := cosWBRightTestPanel()
 	data := cosWBTestData(8)
 	// 待确认卡放到列表最后：右栏必须仍先显示全部审批（永不折），其余最多 5 条。
@@ -140,7 +141,7 @@ func TestCosWBRightTabsDefaultTodoAndApprovalNeverFold(t *testing.T) {
 	data.Items = append(rest, card)
 	_, wb := cosWBTestGlobals(t, panel, data)
 	wb.showMore = false
-	wb.selectedID = "card:CC-1" // 当前事项=待确认卡，验证批准/驳回动作仍在待办 tab 渲染
+	wb.selectedID = "card:CC-1"
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
@@ -161,8 +162,8 @@ func TestCosWBRightTabsDefaultTodoAndApprovalNeverFold(t *testing.T) {
 		t.Errorf("342px 默认宽度不应同时塞下「分析」「资料」「规则」（应渐进折叠进更多模块）\n%s", texts)
 	}
 	for _, want := range []string{
-		"10720 申请改期到 12-31", "显示其余 2 项", "6 / 8 已显示",
-		"当前事项", "批准", "驳回", "看订单",
+		"10720 申请改期到 12-31", "再显示 2 项",
+		"需要你选择", "进行中", "等待中", "已计划", "已关闭", "自动化",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("待办 tab 缺 %q\n%s", want, texts)
@@ -174,6 +175,15 @@ func TestCosWBRightTabsDefaultTodoAndApprovalNeverFold(t *testing.T) {
 	if !cosWBRightExactTexts(tt.Texts(), "收起右栏") {
 		t.Errorf("右栏头部应有「收起右栏」图标入口\n%s", texts)
 	}
+	// 点待确认卡这一行 → 直接打开统一处理窗口（不再顶部挂当前事项动作面板）。
+	if err := tt.Click("10720 申请改期到 12-31"); err != nil {
+		t.Fatalf("点击右栏待确认卡行失败: %v", err)
+	}
+	tt.Frame()
+	if st := cosTreatGet(); !st.open || st.item.ID != "card:CC-1" || st.origin != "right" {
+		t.Fatalf("点右栏待确认卡应打开处理窗口，got open=%v id=%q origin=%q", st.open, st.item.ID, st.origin)
+	}
+	cosTreatClose()
 	// … 模块菜单：打开后列出全部功能模块全名（Orca 参考图的 … 溢出菜单）。
 	if err := tt.Click("更多模块"); err != nil {
 		t.Fatalf("点更多模块失败: %v", err)
@@ -285,7 +295,7 @@ func TestCosWBRightBoardFullViewInRightPanel(t *testing.T) {
 		cosValueStreamHeadline(cosWorkbenchSt.data.ValueStream),
 		"全部 4", "R4", "签收", "SO-9001", "R1", "数据同步", "SO-9002",
 		"R5", "备货", "SO-9003", "F-01",
-		"发送", "现在有 3 件需要你处理",
+		"发送", "现在需要你选择 1 件、进行中 2 件，等待中 1 件；今日已关闭 2 件。",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("右栏完整看板缺 %q\n%s", want, texts)
@@ -387,7 +397,7 @@ func TestCosWBRightOrdersFullViewLoaderAndRowClick(t *testing.T) {
 		t.Errorf("右栏订单模块惰性 loader 请求数 = %d，want 1（多帧不重复请求）", gotReqs)
 	}
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"订单中心", "阶段总览", "SO-7001", "客户甲", "待处理", "SO-7002", "已签收", "发送", "现在有 3 件需要你处理"} {
+	for _, want := range []string{"订单中心", "阶段总览", "SO-7001", "客户甲", "待处理", "SO-7002", "已签收", "发送", "现在需要你选择 1 件、进行中 2 件，等待中 1 件；今日已关闭 2 件。"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("右栏完整订单缺 %q\n%s", want, texts)
 		}
@@ -499,7 +509,7 @@ func TestCosWBRightTabsCollapseExpandAndTenantReset(t *testing.T) {
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "当前事项") || !strings.Contains(texts, "显示其余 2 项") {
+	if !strings.Contains(texts, "再显示 2 项") || !strings.Contains(texts, "自动化") {
 		t.Fatalf("默认应展开右栏\n%s", texts)
 	}
 	if err := tt.Click("收起右栏"); err != nil {
@@ -510,12 +520,12 @@ func TestCosWBRightTabsCollapseExpandAndTenantReset(t *testing.T) {
 	if !wb.rightCollapsed {
 		t.Fatal("点收起后 rightCollapsed 应为 true")
 	}
-	for _, gone := range []string{"当前事项", "显示其余 2 项", "6 / 8 已显示"} {
+	for _, gone := range []string{"再显示 2 项", "自动化", "暂无已计划事项（未来的提醒/升级）"} {
 		if strings.Contains(texts, gone) {
 			t.Errorf("收起后右栏内容 %q 不应再显示\n%s", gone, texts)
 		}
 	}
-	for _, want := range []string{"运营经理", "现在有 8 件需要你处理", "发送", "展开右栏"} {
+	for _, want := range []string{"运营经理", "现在需要你选择 1 件、进行中 7 件，等待中 1 件；今日已关闭 2 件。", "发送", "展开右栏"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("收起后中列应保留/且给展开入口 %q\n%s", want, texts)
 		}
@@ -528,7 +538,7 @@ func TestCosWBRightTabsCollapseExpandAndTenantReset(t *testing.T) {
 	if wb.rightCollapsed {
 		t.Fatal("点展开右栏后 rightCollapsed 应为 false")
 	}
-	if !strings.Contains(texts, "当前事项") || !strings.Contains(texts, "显示其余 2 项") {
+	if !strings.Contains(texts, "再显示 2 项") || !strings.Contains(texts, "自动化") {
 		t.Errorf("展开后右栏应恢复\n%s", texts)
 	}
 	if cosWBRightExactTexts(tt.Texts(), "展开右栏") {
@@ -585,7 +595,7 @@ func TestCosWBRightTabsUnmannedKeepsLegacyTodo(t *testing.T) {
 	}, 380, 920)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "当前事项") || !strings.Contains(texts, "待办") {
+	if !strings.Contains(texts, "需要你选择") || !strings.Contains(texts, "待办") {
 		t.Errorf("无人车应安全退化回原待办右栏（不受 tab/收起影响）\n%s", texts)
 	}
 	for _, bad := range []string{"看板", "规则", "展开右栏", "收起右栏", "待办 / 看板"} {

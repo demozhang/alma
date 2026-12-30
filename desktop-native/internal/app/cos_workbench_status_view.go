@@ -1,0 +1,152 @@
+package app
+
+// Orca 式右栏状态清单的渲染辅助：组头、已计划行、自动化行、已关闭时间。
+// 重点是顺序和折叠，不把工程字段直接上屏；所有点击都开统一处理窗口，不再跳页面。
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+func (a *App) cosWBGroupHead(c *ui.Context, s *cosPanel, p *theme.Palette, key, label string, count int,
+	foldable, open bool, toggleKey string, onToggle func(), actionLabel string, onAction func()) {
+	ui.Row(c).FillWidth().Padding(9, 6, 2, 3).AlignItems(ui.Center).Gap(6).Children(func() {
+		dot := p.MutedForeground.Alpha(0.6)
+		switch key {
+		case "need":
+			dot = cosWBOrangeInk(p)
+		case "active":
+			dot = p.Primary
+		case "closed":
+			dot = cosIndGreen(p)
+		}
+		ui.Box(c).Width(6).Height(6).Radius(3).Background(dot).Shrink(0)
+		ui.Text(c, label).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).Grow(1).MinWidth(0)
+		ui.Text(c, fmt.Sprintf("%d", count)).FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
+		if foldable {
+			lbl := "展开"
+			if open {
+				lbl = "收起"
+			}
+			if mgBtn(c.Key(s.key(toggleKey)), p, btnOpt{V: btnGhost, Sm: true, Label: lbl}).Shrink(0).Clicked() && onToggle != nil {
+				onToggle()
+			}
+		}
+		if actionLabel != "" {
+			if mgBtn(c.Key(s.key(toggleKey+"-act")), p, btnOpt{V: btnGhost, Sm: true, Label: actionLabel}).Shrink(0).Clicked() && onAction != nil {
+				onAction()
+			}
+		}
+	})
+}
+
+func cosWBMutedLine(c *ui.Context, p *theme.Palette, text string) {
+	ui.Text(c, text).FontSize(cosTextMeta).TextColor(p.MutedForeground).
+		Padding(0, 10, 5, 3).MaxLines(2).Wrap()
+}
+
+func cosWBAgoLabel(raw string) string {
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	d := time.Since(t)
+	if d < 0 {
+		return ""
+	}
+	if d < time.Minute {
+		return "刚刚"
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%d分钟前", int(d.Minutes()))
+	}
+	if d < 24*time.Hour {
+		return fmt.Sprintf("%d小时前", int(d.Hours()))
+	}
+	return t.In(time.Local).Format("01-02")
+}
+
+func (a *App) cosWBPlanRow(c *ui.Context, s *cosPanel, p *theme.Palette, ev cosWBPlannedEvent, idx int) {
+	primary, secondary := cosWIRowDisplay(ev.Item)
+	line := primary
+	if secondary != "" && !strings.Contains(primary, secondary) {
+		line += " · " + secondary
+	}
+	ui.Row(c).FillWidth().Padding(5, 8, 2, 4).AlignItems(ui.Center).Gap(6).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			ui.Text(c, ev.Kind+" · "+ev.TimeLabel).FontSize(cosTextMeta).FontWeight(600).
+				TextColor(p.Foreground).MaxLines(1)
+			ui.Text(c, line).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+		})
+		if mgBtn(c.Key(s.key("wb-plan-"+itoa(idx))), p, btnOpt{V: btnGhost, Sm: true, Label: "处理"}).Shrink(0).Clicked() {
+			cosWBGet().selectedID = ev.Item.ID
+			a.cosTreatOpen(s, ev.Item, "planned")
+		}
+	})
+}
+
+func (a *App) cosWBAutomationRows(c *ui.Context, p *theme.Palette, st *cosWBExecState) {
+	sub := "系统 · 自动派单 / 催办 / 回读"
+	if st != nil {
+		switch {
+		case st.ap != nil:
+			if raw := strings.TrimSpace(st.ap.LastRunAt); raw != "" {
+				if t, err := time.Parse(time.RFC3339, raw); err == nil {
+					sub = "上次运行 " + t.In(time.Local).Format("15:04") +
+						fmt.Sprintf(" · 未闭环自动委托 %d", st.ap.OpenAutoDelegations)
+				} else {
+					sub = "上次运行 " + raw + fmt.Sprintf(" · 未闭环自动委托 %d", st.ap.OpenAutoDelegations)
+				}
+			} else {
+				sub = fmt.Sprintf("尚未运行 · 未闭环自动委托 %d", st.ap.OpenAutoDelegations)
+			}
+		case st.apErr != "":
+			sub = "自动调度状态暂不可用"
+		case !st.apDone:
+			sub = "自动调度状态读取中…"
+		}
+	}
+	ui.Column(c).FillWidth().Padding(4, 8, 3, 4).Children(func() {
+		ui.Text(c, "自动调度").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
+		ui.Text(c, sub).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+	})
+	if st == nil {
+		return
+	}
+	if st.rulesErr != "" && st.rulesDone {
+		cosWBMutedLine(c, p, "自动化规则暂不可用")
+		return
+	}
+	if !st.rulesDone {
+		cosWBMutedLine(c, p, "自动化规则读取中…")
+		return
+	}
+	rules := cosWBEnabledRules(st)
+	if len(rules) == 0 {
+		cosWBMutedLine(c, p, "暂无启用中的自动化规则")
+		return
+	}
+	const limit = 5
+	for i, r := range rules {
+		if i >= limit {
+			break
+		}
+		name := strings.TrimSpace(r.Name)
+		if name == "" {
+			name = r.ID
+		}
+		ui.Column(c).FillWidth().Padding(4, 8, 3, 4).Children(func() {
+			ui.Text(c, name).FontSize(cosTextMeta).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+			ui.Text(c, cosWBTriggerLabel(r.TriggerType)+" · 已启用").FontSize(cosTextMeta).
+				TextColor(p.MutedForeground).MaxLines(1)
+		})
+	}
+	if len(rules) > limit {
+		cosWBMutedLine(c, p, fmt.Sprintf("还有 %d 条自动化规则，可在「自动化规则」页查看", len(rules)-limit))
+	}
+}
