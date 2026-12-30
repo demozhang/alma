@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func cosWBRightTestPanel() *cosPanel {
@@ -569,16 +571,23 @@ func TestCosWBRightTabsUnmannedKeepsLegacyTodo(t *testing.T) {
 	cosWBRightTestGlobals(t)
 	c := &cosClient{tenant: "TEN-WI", tenantName: "无人车运营台账", role: "owner", roleLabel: "所有者", userID: "USR-UVD"}
 	panel := &cosPanel{client: c, prefix: "uvd-"}
-	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(4))
+	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(4))
 	wb.rightTab = cosWBRightTabBoard
 	wb.rightCollapsed = true
 	a := &App{}
-	tt := cosWBRenderTester(t, a, panel)
+	// 无人车在整页入口就由 cosUnifiedWorkbenchContent 拦为说明页（见 TestCosUnifiedWorkbenchContentUnmannedNoWorkInbox）。
+	// 这里直接渲染右栏组件，守卫无人车仍退化回原「待办」右栏，不出现 tab 条/收起/其它 tab 内容。
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(360).Height(900).Children(func() {
+			a.cosWorkbenchRight(ctx, panel, themeLightForTest(), wi, wb, wi.data)
+		})
+	}, 380, 920)
+	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(texts, "当前事项") || !strings.Contains(texts, "待办") {
 		t.Errorf("无人车应安全退化回原待办右栏（不受 tab/收起影响）\n%s", texts)
 	}
-	for _, bad := range []string{"看板", "规则", "展开右栏"} {
+	for _, bad := range []string{"看板", "规则", "展开右栏", "收起右栏", "待办 / 看板"} {
 		if cosWBRightExactTexts(tt.Texts(), bad) {
 			t.Errorf("无人车不应出现新 tab/收起入口 %q\n%s", bad, texts)
 		}
