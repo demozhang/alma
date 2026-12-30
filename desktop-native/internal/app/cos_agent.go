@@ -1037,6 +1037,10 @@ func cosAskSectionLabel(section string) string {
 		return "运营 KPI"
 	case cosSecOrders:
 		return "订单"
+	case cosSecCustomers:
+		return "客户"
+	case cosSecInventory:
+		return "库存"
 	case cosSecWorkLedger:
 		return "工作账本"
 	case cosSecReconcile:

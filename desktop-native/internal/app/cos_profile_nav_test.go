@@ -33,6 +33,8 @@ func TestCosProfileNavOpsSidebar(t *testing.T) {
 		{sec: cosSecWorkbench, label: "我的工作", group: cosIANavGroupWork},
 		{sec: cosSecBoard, label: "全部任务", group: cosIANavGroupWork},
 		{sec: cosSecOrders, label: "订单", group: cosIANavGroupWork},
+		{sec: cosSecCustomers, label: "客户", group: cosIANavGroupWork},
+		{sec: cosSecInventory, label: "库存", group: cosIANavGroupWork},
 		{sec: cosSecBrief, label: "总览", group: cosIANavGroupWork},
 		{sec: cosSecAnalysis, label: "分析", group: cosIANavGroupAnalysis},
 		{sec: cosSecWorkspaceFiles, label: "资料与规则", group: cosIANavGroupDocs},
@@ -65,7 +67,7 @@ func TestCosProfileNavOpsSidebar(t *testing.T) {
 	}, 320, 900)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"工作", "分析", "资料", "我的工作", "全部任务", "订单", "总览", "分析", "资料与规则", "通知归档", "AI 助手"} {
+	for _, want := range []string{"工作", "分析", "资料", "我的工作", "全部任务", "订单", "客户", "库存", "总览", "分析", "资料与规则", "通知归档", "AI 助手"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("ops sidebar missing %q: %s", want, texts)
 		}
@@ -89,13 +91,13 @@ func TestCosProfileOwnerNavNewStructure(t *testing.T) {
 	// 2026-12-30：owner/platform 不再裁剪但同样按新结构（非无人车租户）。
 	owner := &cosPanel{client: &cosClient{role: "owner", tenant: "TEN-SB", tenantName: "盛包"}}
 	nav := cosNavList(owner)
-	if len(nav) != 8 {
-		t.Fatalf("owner nav count = %d, want 8 (新结构全量)", len(nav))
+	if len(nav) != 10 {
+		t.Fatalf("owner nav count = %d, want 10 (新结构全量)", len(nav))
 	}
 	if nav[0].sec != cosSecWorkbench || nav[0].label != "我的工作" {
 		t.Fatalf("owner first nav = %+v, want 我的工作", nav[0])
 	}
-	wantOrder := []string{cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI}
+	wantOrder := []string{cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecBrief, cosSecAnalysis, cosSecWorkspaceFiles, cosSecMentions, cosSecAI}
 	var got []string
 	for _, e := range nav {
 		got = append(got, e.sec)
@@ -103,7 +105,7 @@ func TestCosProfileOwnerNavNewStructure(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(wantOrder, ",") {
 		t.Errorf("owner nav order = %v, want %v", got, wantOrder)
 	}
-	wantGroups := []string{cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupAnalysis, cosIANavGroupDocs, cosIANavGroupDocs, cosIANavGroupDocs}
+	wantGroups := []string{cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupWork, cosIANavGroupAnalysis, cosIANavGroupDocs, cosIANavGroupDocs, cosIANavGroupDocs}
 	for i, e := range nav {
 		if e.group != wantGroups[i] {
 			t.Errorf("owner nav[%d] group = %q, want %q", i, e.group, wantGroups[i])
@@ -112,8 +114,8 @@ func TestCosProfileOwnerNavNewStructure(t *testing.T) {
 
 	plat := &cosPanel{client: &cosClient{role: "owner", platform: true}}
 	platNav := cosNavList(plat)
-	if len(platNav) != 9 {
-		t.Fatalf("platform nav count = %d, want 9", len(platNav))
+	if len(platNav) != 11 {
+		t.Fatalf("platform nav count = %d, want 11", len(platNav))
 	}
 	foundAdmin := false
 	for _, e := range platNav {

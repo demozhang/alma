@@ -181,6 +181,10 @@ func cosSectionIcon(sec string) *ui.SVG {
 		return cosIDuty
 	case cosSecOrders:
 		return cosINavOrders
+	case cosSecCustomers:
+		return cosINavCustomersIcon
+	case cosSecInventory:
+		return cosINavInventoryIcon
 	case cosSecKPI:
 		return cosINavKPI
 	case cosSecAnalysis:

@@ -122,7 +122,7 @@ func cosIAOnSectionEnter(sec string) {
 // cosIANavGroupFor 新导航项 → 分组标题（工作 / 分析 / 资料）。未知/平台管理返回空（无分组头）。
 func cosIANavGroupFor(sec string) string {
 	switch sec {
-	case cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecBrief:
+	case cosSecWorkbench, cosSecBoard, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecBrief:
 		return cosIANavGroupWork
 	case cosSecAnalysis:
 		return cosIANavGroupAnalysis
