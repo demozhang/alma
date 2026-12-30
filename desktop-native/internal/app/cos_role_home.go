@@ -973,8 +973,9 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 			if mgBtn(c.Key(s.key("rh-agent-improve")), p, btnOpt{
 				V: btnGhost, Sm: true, Label: "Agent 改进",
 			}).Shrink(0).Clicked() {
-				cosIAGetState().tasksTab = "agent"
 				a.cosEnterSection(s, cosSecBoard)
+				// cosEnterSection 会按分区默认把 tasksTab 重置为 tasks；必须在它之后切到 Agent 改进。
+				cosIAGetState().tasksTab = "agent"
 			}
 			ui.Button(c.Key(s.key("rh-refresh")), "刷新").Shrink(0).OnClick(func() { a.cosRoleHomeRefresh(s) })
 		})
