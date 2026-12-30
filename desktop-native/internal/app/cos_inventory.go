@@ -641,7 +641,11 @@ func (a *App) cosInventoryContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			cosLoadingLine(c, p)
 			return
 		}
-		sum := st.data.Summary
+		// 本帧快照：chip 的 mgBtn(...).Clicked() 在帧构建中途触发 onPick（如 cosInventorySetRisk
+		// 清空 st.data/st.rows），后续渲染若再读 st.data 会空指针 panic（WASM 下整窗宕机）。
+		// 2026-12-30 库存页点筛选 chip 整体卡死根因；此后本函数只认 data 快照。
+		data := st.data
+		sum := data.Summary
 		bal := sum.Balance
 		if st.view == "balance" {
 			ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(8).Padding(4, 12, 4, 12).Children(func() {
@@ -718,7 +722,7 @@ func (a *App) cosInventoryContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(4, 12, 10, 12).Children(func() {
-				ui.Text(c, fmt.Sprintf("已加载 %d / 共 %d 条（快照 %s）", len(st.rows), st.data.Total, bal.SnapshotMax)).
+				ui.Text(c, fmt.Sprintf("已加载 %d / 共 %d 条（快照 %s）", len(st.rows), data.Total, bal.SnapshotMax)).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 0)
 				if len(st.rows) == 0 {
 					cosEmptyLine(c, p, "当前筛选下没有数据")
@@ -734,17 +738,17 @@ func (a *App) cosInventoryContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 				if st.moreErr != "" {
 					cosErrLine(c, p, st.moreErr)
 				}
-				if len(st.rows) < st.data.Total {
+				if len(st.rows) < data.Total {
 					if st.moreLoading {
 						ui.Text(c, "加载中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 0)
 					} else {
-						ui.Button(c.Key(s.key("inv-more")), fmt.Sprintf("加载更多（%d / %d）", len(st.rows), st.data.Total)).
+						ui.Button(c.Key(s.key("inv-more")), fmt.Sprintf("加载更多（%d / %d）", len(st.rows), data.Total)).
 							Shrink(0).OnClick(func() { a.cosInventoryLoad(s, false) })
 					}
 				}
-				if len(st.data.Caveats) > 0 {
+				if len(data.Caveats) > 0 {
 					ui.Column(c).FillWidth().Margin(8, 0, 0, 0).Gap(2).Children(func() {
-						for i, cv := range st.data.Caveats {
+						for i, cv := range data.Caveats {
 							if i >= 3 {
 								break
 							}
