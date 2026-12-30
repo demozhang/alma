@@ -45,10 +45,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -153,6 +155,26 @@ type cosLearningEvalCase struct {
 	ScopeLabel     string         `json:"scope_label"`
 }
 
+// cosLearningCase 是一条待人工确认/忽略的学习案例（人工判断 → 测试案例前的暂存态）。
+type cosLearningCase struct {
+	ID                 string         `json:"id"`
+	Scope              string         `json:"scope"`
+	ScopeLabel         string         `json:"scope_label"`
+	SubjectRef         string         `json:"subject_ref"`
+	OrderNo            string         `json:"order_no"`
+	HumanDecision      string         `json:"human_decision"`
+	HumanDecisionLabel string         `json:"human_decision_label"`
+	HumanReason        string         `json:"human_reason"`
+	RequestReason      string         `json:"request_reason"`
+	Detail             string         `json:"detail"`
+	SourceRef          string         `json:"source_ref"`
+	DecidedBy          string         `json:"decided_by"`
+	DecidedAt          string         `json:"decided_at"`
+	Status             string         `json:"status"`
+	StatusLabel        string         `json:"status_label"`
+	Features           map[string]any `json:"features"`
+}
+
 type cosLearningSummary struct {
 	CasesTotal           int                    `json:"cases_total"`
 	CasesCaptured        int                    `json:"cases_captured"`
@@ -180,6 +202,7 @@ type cosLearningOverview struct {
 	Summary      cosLearningSummary      `json:"summary"`
 	Effect       cosLearningEffect       `json:"effect"`
 	Scopes       []cosLearningScope      `json:"scopes"`
+	Cases        []cosLearningCase       `json:"cases"`
 	EvalCases    []cosLearningEvalCase   `json:"eval_cases"`
 	Capabilities []cosLearningCapability `json:"capabilities"`
 	Caveats      []string                `json:"caveats"`
@@ -302,6 +325,38 @@ func (c *cosClient) cosLearningEvaluate(scope string, features map[string]any) (
 		return nil, err
 	}
 	return &out, nil
+}
+
+// cosLearningPost 学习闭环写动作（owner/ops 才能成功；rollout 仅 owner）。
+// 只调用既有后端端点，不改审批权限、不写源端；动作结果由页面提示 + 刷新 overview 回读。
+func (c *cosClient) cosLearningPost(action, path string, body any) (map[string]any, error) {
+	base, err := c.cosLearningBase()
+	if err != nil {
+		return nil, err
+	}
+	var raw []byte
+	if body != nil {
+		raw, err = json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+	}
+	resp, err := c.doLong(http.MethodPost, base+path, raw, 120*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if resp.StatusCode >= 400 {
+		return nil, cosLearningError(action, resp.StatusCode, b)
+	}
+	var out map[string]any
+	if len(b) > 0 {
+		if err := json.Unmarshal(b, &out); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // ---- 纯函数（视图口径 + 测试钉死）----
@@ -432,12 +487,17 @@ type cosLearningTrial struct {
 }
 
 type coslearningState struct {
-	tenant   string // 数据属于哪个租户（换租户/退出后据此重拉）
-	loading  bool
-	fetching bool // 渲染线程同步置位，防重复起 goroutine
-	err      string
-	data     *cosLearningOverview
-	trial    *cosLearningTrial // 最近一次只读试算（null=还没试算）
+	tenant     string // 数据属于哪个租户（换租户/退出后据此重拉）
+	loading    bool
+	fetching   bool // 渲染线程同步置位，防重复起 goroutine
+	err        string
+	data       *cosLearningOverview
+	trial      *cosLearningTrial // 最近一次只读试算（null=还没试算）
+	busy       bool
+	actionMsg  string
+	actionErr  string
+	note       string
+	confirmCap string // 二次确认上线的能力 id
 }
 
 var coslearningSt *coslearningState
@@ -518,6 +578,75 @@ func (a *App) coslearningTrialRun(s *cosPanel, sc cosLearningScope, evalCase *co
 	}()
 }
 
+// cosLearningAction 学习闭环操作统一入口：调既有后端端点，完成后刷新 overview 回读；
+// 仅 owner/ops 的按钮会画出来，owner-only 的 rollout 仍由后端 require_owner 兜底。
+func (a *App) cosLearningAction(s *cosPanel, actionName, path string, body any, successMsg string) {
+	st := coslearningGetState()
+	if st.busy || s == nil || s.client == nil || s.client.hc == nil {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if cur == "" {
+		return
+	}
+	st.busy, st.actionMsg, st.actionErr = true, "", ""
+	client := s.client
+	go func() {
+		_, err := client.cosLearningPost(actionName, path, body)
+		a.cosMutateState(s, func() {
+			if cur2, _ := client.tenantInfo(); cur2 != cur {
+				return
+			}
+			st.busy = false
+			st.confirmCap = ""
+			if err != nil {
+				st.actionErr = err.Error()
+				return
+			}
+			st.actionMsg = successMsg
+			st.note = ""
+		})
+		if err == nil {
+			a.coslearningFetch(s)
+		}
+	}()
+}
+
+func (a *App) cosLearningSync(s *cosPanel) {
+	a.cosLearningAction(s, "同步学习案例", "/cases/sync", nil,
+		"已同步：已决定审批已捕获为学习案例（同一审批幂等，不会重复）。")
+}
+
+func (a *App) cosLearningGenerate(s *cosPanel, scope string) {
+	if strings.TrimSpace(scope) == "" {
+		scope = coslearningGetState().data.Scope
+	}
+	a.cosLearningAction(s, "生成候选能力", "/capabilities/generate?scope="+url.QueryEscape(scope), nil,
+		"已从已确认测试案例生成候选能力（草案/历史回放不会自动上线）。")
+}
+
+func (a *App) cosLearningReview(s *cosPanel, caseID, action string) {
+	st := coslearningGetState()
+	msg := "案例已确认转测试案例；调度下次会自动生成首版候选并回放（不自动上线）。"
+	if action == "exclude" {
+		msg = "案例已忽略，不进入测试集。"
+	}
+	a.cosLearningAction(s, "审核学习案例", "/cases/"+url.PathEscape(caseID)+"/review",
+		map[string]any{"action": action, "note": strings.TrimSpace(st.note)},
+		msg)
+}
+
+func (a *App) cosLearningReplay(s *cosPanel, capID string) {
+	a.cosLearningAction(s, "历史回放", "/capabilities/"+url.PathEscape(capID)+"/replay", nil,
+		"已完成历史回放；门禁结果见能力卡，通过后仍需 owner 受控上线。")
+}
+
+func (a *App) cosLearningRollout(s *cosPanel, capID, decision string) {
+	a.cosLearningAction(s, "受控上线", "/capabilities/"+url.PathEscape(capID)+"/rollout",
+		map[string]any{"decision": decision, "note": strings.TrimSpace(coslearningGetState().note)},
+		"已提交受控操作；能力上线只产生影子判断，不改审批状态、不写源端。")
+}
+
 // ---- 视图 ----
 
 // coslearningContent 学习闭环分区：错误+重试 / 加载 / 空态 / hero+scope 列表+试算。
@@ -560,6 +689,9 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				len(ov.Scopes), ov.Summary.CasesTotal, cosalertsTime(ov.GeneratedAt))).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
+		_, _, role, _, platform := s.client.myIdentity()
+		canOperate := s.client.cosCanOperate()
+		isOwner := role == "owner" || platform
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Padding(12).Children(func() {
 				// 1. effect hero：影子一致率 + note（原始 JSON 默认收起）
@@ -575,6 +707,9 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					}
 					cosHumanTechFoldWithLabel(c, p, "learning-overview-raw", "查看技术详情", cosHumanJSON(ov))
 				})
+				if canOperate {
+					a.cosLearningActionsCard(c, s, p, ov)
+				}
 				// 2. scope 列表卡（点行试算）
 				a.cosLearningCard(c, p, func() {
 					ui.Text(c, "学习场景（点一行做只读试算）").FontSize(textSm).TextColor(p.Foreground)
@@ -584,6 +719,10 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					}
 					cosHumanTechFoldWithLabel(c, p, "learning-scopes-raw", "查看技术详情", cosHumanJSON(ov.Scopes))
 				})
+				if canOperate {
+					a.cosLearningCasesCard(c, s, p, ov)
+					a.cosLearningCapabilitiesCard(c, s, p, ov, isOwner)
+				}
 				// 3. 试算结果
 				if tr := st.trial; tr != nil {
 					a.cosLearningTrialCard(c, p, tr)
@@ -629,6 +768,156 @@ func (a *App) cosLearningScopeRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	if b.Clicked() {
 		a.coslearningTrialRun(s, sc, cosLearningTrialCase(coslearningGetState().data, sc.Key))
 	}
+}
+
+// cosLearningActionsCard 学习闭环的受控操作区（仅 owner/ops 渲染；后端仍有角色闸）。
+func (a *App) cosLearningActionsCard(c *ui.Context, s *cosPanel, p *theme.Palette, ov *cosLearningOverview) {
+	st := coslearningGetState()
+	a.cosLearningCard(c, p, func() {
+		ui.Text(c, "人工确认与受控上线（仅 owner/运营可操作；上线后仍只出影子判断）").
+			FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+		ui.Text(c, fmt.Sprintf("当前场景：%s", cosHumanLearningScopeTitle(ov.ScopeLabel))).
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Margin(6, 0, 0, 0).Children(func() {
+			if mgBtn(c.Key(s.key("learning-sync")), p, btnOpt{
+				V: btnOutline, Sm: true, Label: "同步学习案例", Disabled: st.busy,
+			}).Shrink(0).Clicked() {
+				a.cosLearningSync(s)
+			}
+			if mgBtn(c.Key(s.key("learning-generate")), p, btnOpt{
+				V: btnOutline, Sm: true, Label: "生成候选能力", Disabled: st.busy,
+			}).Shrink(0).Clicked() {
+				a.cosLearningGenerate(s, ov.Scope)
+			}
+			if st.busy {
+				ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			}
+		})
+		ui.TextInput(c.Key(s.key("learning-note")), &st.note).FillWidth().Margin(6, 0, 0, 0).
+			Placeholder("审核 / 上线备注（可选；仅随本次操作留审计，不外发）")
+		if st.actionMsg != "" {
+			ui.Text(c, st.actionMsg).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(6, 0, 0, 0).Wrap()
+		}
+		if st.actionErr != "" {
+			ui.Text(c, st.actionErr).FontSize(textXs).TextColor(p.Destructive).Margin(6, 0, 0, 0).Wrap()
+		}
+		ui.Text(c, "边界：确认/生成/回放/上线只写本地学习账与审计；确认测试案例后调度下次会自动生成首版候选并回放（已有候选不重复、不自动上线）；不自动执行写源端动作，不改变审批权限。").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
+	})
+}
+
+// cosLearningCasesCard 待审案例（captured）：确认→测试案例、忽略→不进测试集。
+func (a *App) cosLearningCasesCard(c *ui.Context, s *cosPanel, p *theme.Palette, ov *cosLearningOverview) {
+	st := coslearningGetState()
+	captured := make([]cosLearningCase, 0)
+	for _, cs := range ov.Cases {
+		if cs.Status == "captured" {
+			captured = append(captured, cs)
+		}
+	}
+	if len(captured) == 0 {
+		return
+	}
+	a.cosLearningCard(c, p, func() {
+		ui.Text(c, fmt.Sprintf("待审案例 %d 条（确认→测试案例；忽略→不进测试集）", len(captured))).
+			FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+		for i, cs := range captured {
+			if i >= 5 {
+				ui.Text(c, fmt.Sprintf("…另有 %d 条；本页只列前 5 条", len(captured)-5)).
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+				break
+			}
+			cs := cs
+			ui.Column(c).FillWidth().Margin(6, 0, 0, 0).Children(func() {
+				ui.Text(c, fmt.Sprintf("%s · 人工判断 %s",
+					cosHumanLearningScopeTitle(cs.ScopeLabel), orDash(cs.HumanDecisionLabel))).
+					FontSize(textSm).TextColor(p.Foreground).Wrap()
+				reason := strings.TrimSpace(cs.HumanReason)
+				if reason == "" {
+					reason = strings.TrimSpace(cs.RequestReason)
+				}
+				if reason != "" {
+					ui.Text(c, "依据："+cosHumanOrderMonitorText(reason)).
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
+				}
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(4, 0, 0, 0).Children(func() {
+					if mgBtn(c.Key(s.key("learning-case-confirm-"+cs.ID)), p, btnOpt{
+						V: btnOutline, Sm: true, Label: "确认转测试案例", Disabled: st.busy,
+					}).Shrink(0).Clicked() {
+						a.cosLearningReview(s, cs.ID, "confirm")
+					}
+					if mgBtn(c.Key(s.key("learning-case-exclude-"+cs.ID)), p, btnOpt{
+						V: btnOutline, Sm: true, Label: "忽略", Disabled: st.busy,
+					}).Shrink(0).Clicked() {
+						a.cosLearningReview(s, cs.ID, "exclude")
+					}
+				})
+			})
+		}
+	})
+}
+
+// cosLearningCapabilitiesCard 能力版本：回放（owner/ops）与受控上线（仅 owner，二次确认）。
+func (a *App) cosLearningCapabilitiesCard(c *ui.Context, s *cosPanel, p *theme.Palette, ov *cosLearningOverview, isOwner bool) {
+	st := coslearningGetState()
+	a.cosLearningCard(c, p, func() {
+		ui.Text(c, "能力版本（回放通过后由 owner 受控上线；上线后仍只出影子判断）").
+			FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+		if len(ov.Capabilities) == 0 {
+			ui.Text(c, "尚无能力候选；先确认测试案例，再生成候选/回放。").
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			return
+		}
+		for i, cap := range ov.Capabilities {
+			if i >= 5 {
+				break
+			}
+			cap := cap
+			ui.Column(c).FillWidth().Margin(6, 0, 0, 0).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					ui.Text(c, fmt.Sprintf("%s %s 版 · %s", cosHumanCapabilityName(cap.Name),
+						orDash(cap.Version), orDash(cap.StatusLabel))).
+						FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+					if cap.Replay != nil && cap.Replay.History != nil {
+						ui.Text(c, fmt.Sprintf("回放覆盖 %.1f%% · 一致 %.1f%%",
+							cap.Replay.History.AutoCoveragePct, cap.Replay.History.AccuracyPct)).
+							FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1).Ellipsis("…")
+					}
+				})
+				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Margin(4, 0, 0, 0).Children(func() {
+					if cap.Status == "draft" || cap.Status == "eval_failed" || cap.Status == "eval_passed" {
+						if mgBtn(c.Key(s.key("learning-replay-"+cap.ID)), p, btnOpt{
+							V: btnOutline, Sm: true, Label: "历史回放", Disabled: st.busy,
+						}).Shrink(0).Clicked() {
+							a.cosLearningReplay(s, cap.ID)
+						}
+					}
+					if isOwner && cap.Status == "eval_passed" {
+						label := "受控上线（owner）"
+						if st.confirmCap == cap.ID {
+							label = "确认上线（再点一次）"
+						}
+						if mgBtn(c.Key(s.key("learning-rollout-"+cap.ID)), p, btnOpt{
+							V: btnPrimary, Sm: true, Label: label, Disabled: st.busy,
+						}).Shrink(0).Clicked() {
+							if st.confirmCap != cap.ID {
+								st.confirmCap = cap.ID
+							} else {
+								a.cosLearningRollout(s, cap.ID, "approve")
+							}
+						}
+					}
+					if cap.Status == "active" {
+						ui.Text(c, "已受控上线（影子）").FontSize(textXs).TextColor(cosIndGreen(p)).Shrink(0)
+					}
+				})
+				if st.confirmCap == cap.ID && isOwner {
+					ui.Text(c, "再次点击“确认上线”才会提交；上线后仍不自动改业务。").
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+				}
+			})
+		}
+	})
 }
 
 func (a *App) cosLearningTrialCard(c *ui.Context, p *theme.Palette, tr *cosLearningTrial) ui.Element {
