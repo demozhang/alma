@@ -20,3 +20,16 @@ func TestCosNavMentionsBadge(t *testing.T) {
 		t.Fatalf("换租户后不得显示旧租户角标，got %d", got)
 	}
 }
+
+// TestCosReadsMarkReadWorksWithoutFilePath 已读必须能在内存生效（WASM 无 $HOME、path 为空）：
+// 原 markRead 在 path=="" 时早退，通知归档打开后角标永远清不掉。
+func TestCosReadsMarkReadWorksWithoutFilePath(t *testing.T) {
+	s := &cosReadsStore{reads: map[string][]string{}}
+	s.markRead("TEN-X", []string{"M1", "M2"})
+	if got := cosUnreadCount(s.readsFor("TEN-X"), []string{"M1", "M2", "M3"}); got != 1 {
+		t.Fatalf("已读内存生效后未读 = %d，want 1", got)
+	}
+	if got := len(s.readsFor("TEN-X")); got != 2 {
+		t.Fatalf("已读条数 = %d，want 2", got)
+	}
+}

@@ -49,12 +49,23 @@ func cosReadsGet() *cosReadsStore {
 }
 
 func (s *cosReadsStore) load() {
-	if s.path == "" {
-		return
+	var b []byte
+	if webBuild {
+		// Web 版没有可写的 $HOME（WASM 里 os.UserHomeDir 为空）：已读记忆改存 localStorage，
+		// 否则 markRead 早退、未读角标永远清不掉（2026-12-30 prod 实测通知归档打开后仍显示 6）。
+		b, _ = webPrefRead("cos-reads.json")
+	} else {
+		if s.path == "" {
+			return
+		}
+		var err error
+		b, err = os.ReadFile(s.path)
+		if err != nil {
+			return // 读不到就当没读过：角标多显示一次，不编
+		}
 	}
-	b, err := os.ReadFile(s.path)
-	if err != nil {
-		return // 读不到就当没读过：角标多显示一次，不编
+	if len(b) == 0 {
+		return
 	}
 	var out struct {
 		Tenants map[string][]string `json:"tenants"`
@@ -65,13 +76,17 @@ func (s *cosReadsStore) load() {
 }
 
 func (s *cosReadsStore) save() {
-	if s.path == "" {
-		return
-	}
 	b, err := json.Marshal(struct {
 		Tenants map[string][]string `json:"tenants"`
 	}{Tenants: s.reads})
 	if err != nil {
+		return
+	}
+	if webBuild {
+		webPrefWrite("cos-reads.json", b)
+		return
+	}
+	if s.path == "" {
 		return
 	}
 	_ = os.WriteFile(s.path, b, 0o600)
@@ -86,7 +101,7 @@ func (s *cosReadsStore) readsFor(tenant string) []string {
 
 // markRead 把当前提及 ids 记为已读（打开分区后调；有变化才写盘）。
 func (s *cosReadsStore) markRead(tenant string, ids []string) {
-	if s.path == "" || tenant == "" || len(ids) == 0 {
+	if tenant == "" || len(ids) == 0 {
 		return
 	}
 	s.mu.Lock()
