@@ -1064,7 +1064,11 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 			}
 		}
 		delegPending, delegWaiting, delegClosed := cosDelegationGroups(delegItems)
-		nAction += len(delegPending)
+		var pendingCards []cosConfirmationCard
+		if wb.data != nil {
+			pendingCards = wb.data.Cards
+		}
+		nAction += len(delegPending) + len(pendingCards)
 		nWaiting += len(delegWaiting)
 		nClosed += len(delegClosed)
 		truncNote := ""
@@ -1074,7 +1078,7 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 		}
 		board := func() {
 			a.cosRoleHomeCol(c, s, p, fmt.Sprintf("待你处理·拍板（%d）", nAction), func() {
-				a.cosRoleHomeActionColumn(c, s, p, st, mine, others, alertRows, view, now, delegPending, delegErr)
+				a.cosRoleHomeActionColumn(c, s, p, st, mine, others, alertRows, view, now, delegPending, delegErr, pendingCards, wb.cardErr)
 			})
 			a.cosRoleHomeCol(c, s, p, fmt.Sprintf("Agent 跟进中（%d）", nWaiting), func() {
 				a.cosRoleHomeWaitingColumn(c, s, p, st, view, d.Alerts, r5, now, delegWaiting)
@@ -1155,7 +1159,7 @@ func (a *App) cosRoleHomeCardHead(c *ui.Context, s *cosPanel, p *theme.Palette, 
 // cosRoleHomeActionColumn ① 待你处理·拍板。
 func (a *App) cosRoleHomeActionColumn(c *ui.Context, s *cosPanel, p *theme.Palette,
 	st *cosRoleHomeState, mine, others []cosApproval, alertRows []cosAlertRule, view cosRoleHomeFlowView, now time.Time,
-	delegs []cosDelegation, delegErr string) {
+	delegs []cosDelegation, delegErr string, cards []cosConfirmationCard, cardErr string) {
 	shown := 0
 	if st.apprErr != "" {
 		cosErrLine(c, p, st.apprErr)
@@ -1217,6 +1221,8 @@ func (a *App) cosRoleHomeActionColumn(c *ui.Context, s *cosPanel, p *theme.Palet
 		cosErrLine(c, p, st.alertsErr)
 		ui.Button(c.Key(s.key("rh-alert-retry")), "重试").Shrink(0).OnClick(func() { a.cosRoleHomeRefresh(s) })
 	}
+	a.cosRoleHomeCardSection(c, s, p, cards, cardErr)
+	shown += len(cards)
 	a.cosRoleHomeDelegationSection(c, s, p, "委托 · 待你处理", delegs, now, delegErr)
 	shown += len(delegs)
 	if shown == 0 && st.apprErr == "" && st.alertsErr == "" && st.flowsErr == "" {

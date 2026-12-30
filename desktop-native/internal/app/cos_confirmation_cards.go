@@ -1,0 +1,202 @@
+package app
+
+// 待确认卡（P0-3 前端接入）：我的工作「待你处理·拍板」栏展示 pending 卡；批准/驳回调用后端，
+// 成功后重拉工作台快照（卡列表/缓存由后端失效）。只读角色只看不点；渠道 D-02 未接只落页面。
+//   POST /v1/tenants/{t}/confirmation-cards/{id}/approve  {}            → 写请求走 business-action-requests 或 not_wired
+//   POST /v1/tenants/{t}/confirmation-cards/{id}/reject   {"note": "…"} → 记学习事件，不写业务
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+type cosConfirmationCard struct {
+	ID              string         `json:"id"`
+	Status          string         `json:"status"`
+	Channel         string         `json:"channel"`
+	ObjectType      string         `json:"object_type"`
+	ObjectID        string         `json:"object_id"`
+	OrderNo         string         `json:"order_no"`
+	RuleID          string         `json:"rule_id"`
+	Ring            string         `json:"ring"`
+	ActionType      string         `json:"action_type"`
+	Title           string         `json:"title"`
+	Summary         string         `json:"summary"`
+	Params          map[string]any `json:"params"`
+	EffectiveAt     string         `json:"effective_at"`
+	Draft           map[string]any `json:"draft"`
+	Reason          string         `json:"reason"`
+	ApproverRole    string         `json:"approver_role"`
+	RemindAt        string         `json:"remind_at"`
+	EscalateAt      string         `json:"escalate_at"`
+	RemindedAt      string         `json:"reminded_at"`
+	EscalatedAt     string         `json:"escalated_at"`
+	EscalationLevel int            `json:"escalation_level"`
+	EscalateTo      string         `json:"escalate_to"`
+	DecidedBy       string         `json:"decided_by"`
+	WriteStatus     string         `json:"write_status"`
+	LearningRef     string         `json:"learning_ref"`
+	CreatedAt       string         `json:"created_at"`
+}
+
+func (c *cosClient) cosCardApprove(id string) error {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return fmt.Errorf("未登录")
+	}
+	resp, err := c.do("POST", fmt.Sprintf("/v1/tenants/%s/confirmation-cards/%s/approve", tenant, id), []byte("{}"))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return cosErrf(resp.StatusCode, "批准失败（HTTP %d）", resp.StatusCode)
+	}
+	return nil
+}
+
+func (c *cosClient) cosCardReject(id, note string) error {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return fmt.Errorf("未登录")
+	}
+	body, _ := json.Marshal(map[string]string{"note": note})
+	resp, err := c.do("POST", fmt.Sprintf("/v1/tenants/%s/confirmation-cards/%s/reject", tenant, id), body)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return cosErrf(resp.StatusCode, "驳回失败（HTTP %d）", resp.StatusCode)
+	}
+	return nil
+}
+
+// cosCardDecide 点批准/驳回（owner/ops）；成功后重拉快照（后端已让缓存失效）。
+func (a *App) cosCardDecide(s *cosPanel, id string, approve bool, note string) {
+	st := cosWorkbenchGet()
+	if id == "" || st.cardBusy[id] || s == nil || s.client == nil || s.client.hc == nil {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if cur == "" {
+		return
+	}
+	st.cardBusy[id] = true
+	st.cardErr = ""
+	client := s.client
+	go func() {
+		var err error
+		if approve {
+			err = client.cosCardApprove(id)
+		} else {
+			err = client.cosCardReject(id, note)
+		}
+		a.cosMutateState(s, func() {
+			delete(st.cardBusy, id)
+			if cur2, _ := client.tenantInfo(); cur2 != cur {
+				return
+			}
+			if err != nil {
+				st.cardErr = err.Error()
+				return
+			}
+			st.tenant, st.data = "", nil
+			a.cosWorkbenchEnsure(s)
+		})
+	}()
+}
+
+func cosCardChannelLabel(ch string) string {
+	switch strings.TrimSpace(ch) {
+	case "page", "":
+		return "页面（D-02 未接，仅落页面；不假装已推企微/飞书）"
+	default:
+		return ch
+	}
+}
+
+// cosRoleHomeCardSection 「待你处理·拍板」栏的待确认卡小节（只读展示 + 批准/驳回；无假按钮）。
+func (a *App) cosRoleHomeCardSection(c *ui.Context, s *cosPanel, p *theme.Palette,
+	cards []cosConfirmationCard, errText string) {
+	if len(cards) == 0 && errText == "" {
+		return
+	}
+	if errText != "" {
+		ui.Text(c, "待确认卡："+errText).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+	}
+	if len(cards) == 0 {
+		return
+	}
+	wb := cosWorkbenchGet()
+	ui.Text(c, fmt.Sprintf("待确认卡（%d）", len(cards))).FontSize(textXs).FontWeight(600).
+		TextColor(p.MutedForeground).Margin(2, 0, 2, 2)
+	for i := range cards {
+		card := cards[i]
+		ui.Column(c.Key("rh-card-"+card.ID)).FillWidth().Padding(8, 10).Margin(0, 0, 6, 0).
+			Radius(radiusSm).Border(1, p.Border).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, "待确认").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
+				ui.Text(c, orDash(card.Title)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(2).Wrap()
+			})
+			obj := card.OrderNo
+			if strings.TrimSpace(obj) == "" {
+				obj = card.ObjectID
+			}
+			ui.Text(c, fmt.Sprintf("对象 %s（%s）· 动作 %s · 规则 %s", orDash(obj), orDash(card.ObjectType),
+				orDash(card.ActionType), orDash(card.RuleID))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "草稿：参数 "+cosDelegationJSONText(card.Params)+" · 生效 "+orDash(card.EffectiveAt)+
+				" · 审批人 "+orDash(card.ApproverRole)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "渠道："+cosCardChannelLabel(card.Channel)).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+			if strings.TrimSpace(card.Summary) != "" {
+				ui.Text(c, "说明："+card.Summary).FontSize(textXs).TextColor(p.Foreground).Margin(1, 0, 0, 0).Wrap()
+			}
+			esc := "确认人 " + orDash(card.ApproverRole)
+			if card.RemindAt != "" {
+				esc += " · 提醒 " + cosalertsTime(card.RemindAt)
+			}
+			if card.EscalatedAt != "" || card.EscalationLevel > 0 {
+				esc += fmt.Sprintf(" · 已升维（L%d → %s）", card.EscalationLevel, orDash(card.EscalateTo))
+			} else if card.RemindedAt != "" {
+				esc += " · 已提醒"
+			}
+			esc += " · 超时不自动批准"
+			ui.Text(c, esc).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+				if s != nil && s.client != nil && s.client.cosCanOperate() {
+					label := "批准"
+					if wb.cardBusy[card.ID] {
+						label = "处理中…"
+					}
+					if mgBtn(c.Key(s.key("rh-card-approve-"+card.ID)), p, btnOpt{
+						V: btnPrimary, Sm: true, Label: label, Disabled: wb.cardBusy[card.ID],
+					}).Shrink(0).Clicked() {
+						a.cosCardDecide(s, card.ID, true, "")
+					}
+					if mgBtn(c.Key(s.key("rh-card-reject-"+card.ID)), p, btnOpt{
+						V: btnGhost, Sm: true, Label: "驳回", Disabled: wb.cardBusy[card.ID],
+					}).Shrink(0).Clicked() {
+						a.cosCardDecide(s, card.ID, false, "在「我的工作」驳回")
+					}
+				} else {
+					ui.Text(c, "只读账号：等待审批人确认").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+				}
+				if strings.TrimSpace(card.ObjectID) != "" {
+					ui.Button(c.Key(s.key("rh-card-order-"+card.ID)), "看订单").Shrink(0).OnClick(func() {
+						a.cosOpenOrderByNo(s, card.ObjectID)
+					})
+				}
+			})
+		})
+	}
+}

@@ -22,17 +22,19 @@ type cosWorkbenchSync struct {
 }
 
 type cosWorkbenchSnapshot struct {
-	SnapshotID        string           `json:"snapshot_id"`
-	AsOf              string           `json:"as_of"`
-	AsOfLabel         string           `json:"as_of_label"`
-	RefreshSeconds    int              `json:"refresh_seconds"`
-	StaleAfterSeconds int              `json:"stale_after_seconds"`
-	Counts            map[string]int   `json:"counts"`
-	Total             int              `json:"total"`
-	Delegations       []cosDelegation  `json:"delegations"`
-	Sync              cosWorkbenchSync `json:"sync"`
-	ValueStream       *cosValueStream  `json:"value_stream"`
-	Note              string           `json:"note"`
+	SnapshotID        string                `json:"snapshot_id"`
+	AsOf              string                `json:"as_of"`
+	AsOfLabel         string                `json:"as_of_label"`
+	RefreshSeconds    int                   `json:"refresh_seconds"`
+	StaleAfterSeconds int                   `json:"stale_after_seconds"`
+	Counts            map[string]int        `json:"counts"`
+	Total             int                   `json:"total"`
+	Delegations       []cosDelegation       `json:"delegations"`
+	Cards             []cosConfirmationCard `json:"cards"`
+	PendingCards      int                   `json:"pending_cards"`
+	Sync              cosWorkbenchSync      `json:"sync"`
+	ValueStream       *cosValueStream       `json:"value_stream"`
+	Note              string                `json:"note"`
 }
 
 type cosWorkbenchState struct {
@@ -53,6 +55,9 @@ type cosWorkbenchState struct {
 	// P0-2 价值流看板（V-01）：include=value_stream 时由快照一并返回；wantStream 由总览置位。
 	wantStream bool
 	streamOpen map[string]bool
+	// P0-3 前端接入：待确认卡批准/驳回进行中 + 错误文本。
+	cardBusy map[string]bool
+	cardErr  string
 }
 
 var cosWorkbenchSt *cosWorkbenchState
@@ -78,6 +83,9 @@ func (st *cosWorkbenchState) ensureMaps() {
 	}
 	if st.streamOpen == nil {
 		st.streamOpen = map[string]bool{}
+	}
+	if st.cardBusy == nil {
+		st.cardBusy = map[string]bool{}
 	}
 }
 
