@@ -248,7 +248,7 @@ func (c *cosClient) cosRoleHomePull() (d *cosRoleHomeData, apprErr, alertsErr, f
 // selected/sessionLog/r5Notified/advBusy/decBusy，导致详情页点推进/批准后跳回三栏、
 // 在途审批防重入失效。dirty 只重拉数据、保留本页身份与选中态。
 func (a *App) cosRoleHomeRefresh(s *cosPanel) {
-	a.cosDelegationsRefresh(s)
+	a.cosWorkbenchRefresh(s)
 	st := cosRoleHomeGet()
 	st.dirty = true
 	a.cosRoleHomeEnsure(s)
@@ -961,9 +961,10 @@ func cosRoleHomeTeamOf(in cosBoardInstance, rule cosAlertRule, roleLabel string)
 // cosMyWorkHomeContent 岗位「我的工作」页：订单任务闭环台三栏 + 点卡详情。
 func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	a.cosRoleHomeEnsure(s)
-	a.cosDelegationsEnsure(s)
+	a.cosWorkbenchEnsure(s)
+	a.cosWorkbenchAutoRefresh(s)
 	st := cosRoleHomeGet()
-	delegSt := cosDelegationsGet()
+	wb := cosWorkbenchGet()
 	ui.Column(c.Key("cos-role-home")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 			title := "我的工作"
@@ -973,6 +974,13 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 				}
 			}
 			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			if txt, stale := cosWorkbenchHeader(wb); txt != "" {
+				ink := p.MutedForeground
+				if stale {
+					ink = cvIndAmber(p)
+				}
+				ui.Text(c, txt).FontSize(textXs).TextColor(ink).Shrink(0).MaxLines(1)
+			}
 			if mgBtn(c.Key(s.key("rh-agent-improve")), p, btnOpt{
 				V: btnGhost, Sm: true, Label: "Agent 改进",
 			}).Shrink(0).Clicked() {
@@ -1044,8 +1052,16 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 		}
 		nClosed := len(view.Closed)
 		var delegItems []cosDelegation
-		if delegSt.data != nil {
-			delegItems = delegSt.data.Items
+		if wb.data != nil {
+			delegItems = wb.data.Delegations
+		}
+		delegErr := wb.err
+		if wb.nudgeErr != "" {
+			if delegErr == "" {
+				delegErr = wb.nudgeErr
+			} else {
+				delegErr += " · " + wb.nudgeErr
+			}
 		}
 		delegPending, delegWaiting, delegClosed := cosDelegationGroups(delegItems)
 		nAction += len(delegPending)
@@ -1058,7 +1074,7 @@ func (a *App) cosMyWorkHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 		}
 		board := func() {
 			a.cosRoleHomeCol(c, s, p, fmt.Sprintf("待你处理·拍板（%d）", nAction), func() {
-				a.cosRoleHomeActionColumn(c, s, p, st, mine, others, alertRows, view, now, delegPending, delegSt.err)
+				a.cosRoleHomeActionColumn(c, s, p, st, mine, others, alertRows, view, now, delegPending, delegErr)
 			})
 			a.cosRoleHomeCol(c, s, p, fmt.Sprintf("Agent 跟进中（%d）", nWaiting), func() {
 				a.cosRoleHomeWaitingColumn(c, s, p, st, view, d.Alerts, r5, now, delegWaiting)

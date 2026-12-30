@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCosDelegationsClient(t *testing.T) {
@@ -61,6 +62,12 @@ func TestCosDelegationProgressAndGroups(t *testing.T) {
 			"R10·10720·已催办 3/3·已升维"},
 		{cosDelegation{RuleID: "R10", ObjectID: "10817", Status: "awaiting_readback", NudgeCount: 2},
 			"R10·10817·已催办 2/3·等回读"},
+		{cosDelegation{RuleID: "R10", ObjectID: "10720", Status: "awaiting_readback", NudgeCount: 2, WaitingReason: "等仓"},
+			"R10·10720·已催办 2/3·等仓管回读"},
+		{cosDelegation{RuleID: "R7", ObjectID: "99001", Status: "awaiting_readback", NudgeCount: 1, WaitingReason: "等工厂"},
+			"R7·99001·已催办 1/3·等工厂回读"},
+		{cosDelegation{RuleID: "R2", ObjectID: "9785", Status: "awaiting_readback", NudgeCount: 0, WaitingReason: "等签收单"},
+			"R2·9785·已催办 0/3·等签收单回读"},
 		{cosDelegation{RuleID: "R10", ObjectID: "10720", Status: "closed"},
 			"R10·10720·已催办 0/3·已回读闭单"},
 		{cosDelegation{Ring: "F-06", Status: "suspended", NudgeCount: 0, MaxNudge: 3},
@@ -99,23 +106,27 @@ func TestCosRoleHomeRendersDelegationsInThreeColumns(t *testing.T) {
 		Pending: []cosApproval{}, Alerts: []cosAlertRule{},
 		Flows: &cosBoardResp{Instances: []cosBoardInstance{}, Total: 0},
 	}
-	oldDeleg := cosDelegationsSt
-	cosDelegationsSt = &cosDelegationsState{tenant: "TEN-X", data: &cosDelegationsResp{
-		Items: []cosDelegation{
-			{ID: "D-20261230-0001", Goal: "确认 10720 差 1 件是拆批还是少拣", ObjectID: "10720",
-				RuleID: "R10", Customer: "石器时代", Status: "pending", NudgeCount: 1, MaxNudge: 3,
-				CreatedAt: "2026-12-30T05:00:00Z"},
-			{ID: "D-20261230-0002", Goal: "10720 已催 3 次未回读，升维处理", ObjectID: "10720",
-				RuleID: "R10", Status: "escalated", NudgeCount: 3, MaxNudge: 3, EscalateTo: "运营经理"},
-			{ID: "D-20261230-0003", Goal: "核实 10817 已拣未发", ObjectID: "10817",
-				RuleID: "R10", Customer: "石器时代", Status: "awaiting_readback", NudgeCount: 2,
-				ReadbackNote: "等仓管回读"},
-			{ID: "D-20261230-0004", Goal: "10720 剩余发货已回读", ObjectID: "10720",
-				RuleID: "R10", Status: "closed", NudgeCount: 0, CloseReason: "源端 order-lifecycle 已发 1/1"},
+	oldWB := cosWorkbenchSt
+	cosWorkbenchSt = &cosWorkbenchState{
+		tenant: "TEN-X", fetchedAt: time.Now(),
+		data: &cosWorkbenchSnapshot{
+			SnapshotID: "WB-20261230143000-TEN-X", AsOfLabel: "14:30",
+			RefreshSeconds: 60, StaleAfterSeconds: 120, Total: 4,
+			Delegations: []cosDelegation{
+				{ID: "D-20261230-0001", Goal: "确认 10720 差 1 件是拆批还是少拣", ObjectID: "10720",
+					RuleID: "R10", Customer: "石器时代", Status: "pending", NudgeCount: 1, MaxNudge: 3,
+					CreatedAt: "2026-12-30T05:00:00Z"},
+				{ID: "D-20261230-0002", Goal: "10720 已催 3 次未回读，升维处理", ObjectID: "10720",
+					RuleID: "R10", Status: "escalated", NudgeCount: 3, MaxNudge: 3, EscalateTo: "运营经理"},
+				{ID: "D-20261230-0003", Goal: "核实 10817 已拣未发", ObjectID: "10817",
+					RuleID: "R10", Customer: "石器时代", Status: "awaiting_readback", NudgeCount: 2,
+					WaitingReason: "等仓", ReadbackNote: "等仓管回读"},
+				{ID: "D-20261230-0004", Goal: "10720 剩余发货已回读", ObjectID: "10720",
+					RuleID: "R10", Status: "closed", NudgeCount: 0, CloseReason: "源端 order-lifecycle 已发 1/1"},
+			},
 		},
-		Total: 4,
-	}}
-	t.Cleanup(func() { cosDelegationsSt = oldDeleg })
+	}
+	t.Cleanup(func() { cosWorkbenchSt = oldWB })
 	panel := cosRoleHomeTestPanel(c)
 	st := cosRoleHomeTestState("TEN-X", "USR-OPS", "ops", data)
 	texts := cosRoleHomeRenderTexts(t, panel, st)
@@ -124,16 +135,43 @@ func TestCosRoleHomeRendersDelegationsInThreeColumns(t *testing.T) {
 		"待你处理·拍板（2）", "Agent 跟进中（1）", "已回读闭单（1）",
 		"R10·10720·已催办 1/3·待受托",
 		"R10·10720·已催办 3/3·已升维",
-		"R10·10817·已催办 2/3·等回读",
+		"R10·10817·已催办 2/3·等仓管回读",
 		"R10·10720·已催办 0/3·已回读闭单",
 		"确认 10720 差 1 件是拆批还是少拣",
 		"升维到 运营经理",
 		"回读：等仓管回读",
 		"关单：源端 order-lifecycle 已发 1/1",
-		"看订单",
+		"看详情",
+		"催办",
+		"快照截至 14:30",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("我的工作三栏缺 %q\n%s", want, texts)
 		}
+	}
+}
+
+func TestCosDelegationNudgeClient(t *testing.T) {
+	var gotMethod, gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath = r.Method, r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"ok":true,"escalated":false,"capped":false,"note":"已催办。"}`)
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client()}
+	c.tenant = "TEN-DG"
+	if err := c.cosDelegationNudge("D-20261230-0001"); err != nil {
+		t.Fatalf("nudge err = %v", err)
+	}
+	if gotMethod != "POST" || gotPath != "/v1/tenants/TEN-DG/delegations/D-20261230-0001/nudge" {
+		t.Fatalf("request = %s %s", gotMethod, gotPath)
+	}
+	srv2 := httptest.NewServer(http.NotFoundHandler())
+	defer srv2.Close()
+	c2 := &cosClient{base: srv2.URL, hc: srv2.Client()}
+	c2.tenant = "TEN-DG"
+	if err := c2.cosDelegationNudge("D-X"); err == nil {
+		t.Fatal("expected nudge error on 404")
 	}
 }

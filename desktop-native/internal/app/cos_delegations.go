@@ -31,6 +31,8 @@ type cosDelegation struct {
 	Ring             string `json:"ring"`
 	RuleID           string `json:"rule_id"`
 	Customer         string `json:"customer"`
+	WaitingReason    string `json:"waiting_reason"`
+	WaitingInferred  bool   `json:"waiting_reason_inferred"`
 	CapabilityID     string `json:"capability_id"`
 	Status           string `json:"status"`
 	NudgeCount       int    `json:"nudge_count"`
@@ -51,65 +53,6 @@ type cosDelegationsResp struct {
 	Items  []cosDelegation `json:"items"`
 	Total  int             `json:"total"`
 	Counts map[string]int  `json:"counts"`
-}
-
-type cosDelegationsState struct {
-	tenant  string
-	loading bool
-	err     string
-	data    *cosDelegationsResp
-	gen     int
-}
-
-var cosDelegationsSt *cosDelegationsState
-
-func cosDelegationsGet() *cosDelegationsState {
-	if cosDelegationsSt == nil {
-		cosDelegationsSt = &cosDelegationsState{}
-	}
-	return cosDelegationsSt
-}
-
-// cosDelegationsEnsure 我的工作首屏按租户懒加载委托（独立于三块主数据：失败只影响委托小节）。
-// 登录门未开的测试/旧通道（无 http client）不发起请求，由测试直接注入状态。
-func (a *App) cosDelegationsEnsure(s *cosPanel) {
-	st := cosDelegationsGet()
-	if s == nil || s.client == nil || s.client.hc == nil || st.loading {
-		return
-	}
-	cur, _ := s.client.tenantInfo()
-	if cur == "" {
-		return
-	}
-	if st.tenant == cur && (st.data != nil || st.err != "") {
-		return
-	}
-	st.gen++
-	gen := st.gen
-	st.tenant, st.loading, st.err = cur, true, ""
-	client := s.client
-	go func() {
-		dg, err := client.cosDelegations(200)
-		a.cosMutateState(s, func() {
-			if cur2, _ := client.tenantInfo(); cur2 != cur || st.gen != gen {
-				return
-			}
-			st.loading = false
-			if err != nil {
-				st.err, st.data = err.Error(), nil
-				return
-			}
-			st.data, st.err = dg, ""
-		})
-	}()
-}
-
-// cosDelegationsRefresh 刷新/换租户作废重拉（由 cosRoleHomeRefresh 调用）。
-func (a *App) cosDelegationsRefresh(s *cosPanel) {
-	st := cosDelegationsGet()
-	st.tenant, st.data, st.err, st.loading = "", nil, "", false
-	st.gen++
-	a.cosDelegationsEnsure(s)
 }
 
 // cosDelegations 拉当前租户委托列表（只读；limit 上限 200）。
@@ -161,7 +104,24 @@ func cosDelegationStatusLabel(status string) string {
 	}
 }
 
-// cosDelegationProgress 统一进度行：R10·10720·已催办 n/3·等回读（R-01/R-14）。
+// cosDelegationReadbackLabel 等回读后缀（R-01 逐字格式「等{岗位}回读」）：
+// 等仓/等拣配/等验收 → 等仓管回读；其它受控 waiting_reason → 等{X}回读；
+// 没有 waiting_reason 时回退「等回读」（不编岗位）。
+func cosDelegationReadbackLabel(dg cosDelegation) string {
+	switch strings.TrimSpace(dg.WaitingReason) {
+	case "等仓", "等拣配", "等验收":
+		return "等仓管回读"
+	case "等源端回读":
+		return "等源端回读"
+	case "":
+		return "等回读"
+	default:
+		return strings.TrimSpace(dg.WaitingReason) + "回读"
+	}
+}
+
+// cosDelegationProgress 统一进度行：R10·10720·已催办 n/3·等仓管回读（R-01/R-14）。
+// 计数只取 delegation.nudge_count；仅 awaiting_readback 用「等…回读」后缀，其它状态用状态词。
 func cosDelegationProgress(dg cosDelegation) string {
 	rule := strings.TrimSpace(dg.RuleID)
 	if rule == "" {
@@ -178,7 +138,61 @@ func cosDelegationProgress(dg cosDelegation) string {
 	if maxN <= 0 {
 		maxN = 3
 	}
-	return fmt.Sprintf("%s·%s·已催办 %d/%d·%s", rule, obj, dg.NudgeCount, maxN, cosDelegationStatusLabel(dg.Status))
+	suffix := cosDelegationStatusLabel(dg.Status)
+	if dg.Status == "awaiting_readback" {
+		suffix = cosDelegationReadbackLabel(dg)
+	}
+	return fmt.Sprintf("%s·%s·已催办 %d/%d·%s", rule, obj, dg.NudgeCount, maxN, suffix)
+}
+
+// cosDelegationNudge 主按钮「催办」：POST /delegations/{id}/nudge，计数 +1；
+// 第 3 次由后端自动升维（前端不自己算升维，重拉快照取真值）。
+func (c *cosClient) cosDelegationNudge(id string) error {
+	c.mu.Lock()
+	tenant := c.tenant
+	c.mu.Unlock()
+	if tenant == "" {
+		return fmt.Errorf("未登录")
+	}
+	resp, err := c.do("POST", fmt.Sprintf("/v1/tenants/%s/delegations/%s/nudge", tenant, id), []byte("{}"))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return cosErrf(resp.StatusCode, "催办失败（HTTP %d）", resp.StatusCode)
+	}
+	return nil
+}
+
+// cosDelegationNudgeNow 点「催办」：仅 owner/ops（按钮本身也只给他们）；成功后重拉快照。
+func (a *App) cosDelegationNudgeNow(s *cosPanel, id string) {
+	st := cosWorkbenchGet()
+	if id == "" || st.nudging[id] || s == nil || s.client == nil || s.client.hc == nil {
+		return
+	}
+	cur, _ := s.client.tenantInfo()
+	if cur == "" {
+		return
+	}
+	st.nudging[id] = true
+	st.nudgeErr = ""
+	client := s.client
+	go func() {
+		err := client.cosDelegationNudge(id)
+		a.cosMutateState(s, func() {
+			delete(st.nudging, id)
+			if cur2, _ := client.tenantInfo(); cur2 != cur {
+				return
+			}
+			if err != nil {
+				st.nudgeErr = err.Error()
+				return
+			}
+			st.tenant, st.data = "", nil
+			a.cosWorkbenchEnsure(s)
+		})
+	}()
 }
 
 // cosDelegationGroups 三栏分组：待你处理（pending/escalated）· Agent 跟进中（已受托/等回读/挂起）·
@@ -256,11 +270,31 @@ func (a *App) cosRoleHomeDelegationRow(c *ui.Context, s *cosPanel, p *theme.Pale
 			ui.Text(c, "关单："+dg.CloseReason).FontSize(textXs).TextColor(cosIndGreen(p)).
 				Margin(2, 0, 0, 0).Wrap()
 		}
-		if strings.TrimSpace(dg.ObjectID) != "" {
+		maxN := dg.MaxNudge
+		if maxN <= 0 {
+			maxN = 3
+		}
+		canNudge := s != nil && s.client != nil && s.client.cosCanOperate() &&
+			dg.Status != "closed" && dg.Status != "escalated" && dg.NudgeCount < maxN
+		if canNudge || strings.TrimSpace(dg.ObjectID) != "" {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				ui.Button(c.Key(s.key("rh-deleg-order-"+dg.ID)), "看订单").Shrink(0).OnClick(func() {
-					a.cosOpenOrderByNo(s, dg.ObjectID)
-				})
+				if canNudge {
+					wb := cosWorkbenchGet()
+					label := "催办"
+					if wb.nudging[dg.ID] {
+						label = "催办中…"
+					}
+					if mgBtn(c.Key(s.key("rh-deleg-nudge-"+dg.ID)), p, btnOpt{
+						V: btnPrimary, Sm: true, Label: label, Disabled: wb.nudging[dg.ID],
+					}).Shrink(0).Clicked() {
+						a.cosDelegationNudgeNow(s, dg.ID)
+					}
+				}
+				if strings.TrimSpace(dg.ObjectID) != "" {
+					ui.Button(c.Key(s.key("rh-deleg-order-"+dg.ID)), "看详情").Shrink(0).OnClick(func() {
+						a.cosOpenOrderByNo(s, dg.ObjectID)
+					})
+				}
 			})
 		}
 	})
