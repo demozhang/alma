@@ -777,10 +777,10 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 				// 正在想…：生成中且还没有新的助手 text 消息才显示（已有回复不叠）；
 				// 生成结束 isGenerating 落下，轮询下一拍自动消失。
-				genHint := st.generating
-				if genHint && len(all) > 0 && all[len(all)-1].Message.Role == "assistant" {
-					genHint = false
-				}
+				// 生成中但助手消息只有 reasoning / tool-* 分片、还没有正文时，
+				// 也必须显示「正在查数据/思考…」；否则用户只看到自己的气泡，
+				// 以为对话没反应（2026-12-30 真机报障）。
+				genHint := st.generating && !cosAskHasAssistantTextAfterLastUser(all)
 				if genHint {
 					ui.Text(c, "COS 助手正在查数据/思考…").FontSize(textXs).LineHeight(lhXs).
 						TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
@@ -959,9 +959,35 @@ func cosAskTextOf(m api.Message) string {
 	return strings.Join(out, "\n")
 }
 
+// cosAskHasAssistantTextAfterLastUser 最后一条用户消息之后是否已有助手正文。
+// 只带 reasoning / tool-* 分片的助手消息不算「已有回复」，生成提示不能因此被藏掉。
+func cosAskHasAssistantTextAfterLastUser(msgs []api.Message) bool {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		switch msgs[i].Message.Role {
+		case "user":
+			return false
+		case "assistant":
+			if strings.TrimSpace(cosAskTextOf(msgs[i])) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // cosAskSectionLabel 分区显示名（抽屉标题与线程标题用）。
 func cosAskSectionLabel(section string) string {
 	switch section {
+	case cosSecWorkbench, cosSecWork:
+		return "我的工作"
+	case cosSecFollow:
+		return "跟单"
+	case cosSecRules:
+		return "资料与规则"
+	case cosSecOrderMonitor:
+		return "订单监控"
+	case cosSecAI:
+		return "AI 助手"
 	case cosSecApprovals:
 		return "审批"
 	case cosSecTodo:
