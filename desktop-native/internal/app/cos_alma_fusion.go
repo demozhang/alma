@@ -97,16 +97,12 @@ func (a *App) cosOpenAlmaBotThread(s *cosPanel, slug, label string) {
 	}()
 }
 
-// cosOpenCurrentAskInAlma 打开本分区 COS 助手对话：
-// 已有页内线程 → 直接跳该 Alma 线程；没有 → 打开 COS 助手 bot DM（不新造线程）。
+// cosOpenCurrentAskInAlma 打开本分区 COS 助手对话。
+// 2026-12-30：原实现跳 Alma 的 cos 机器人线程（没有 COS 台账访问权，只能给指路）；
+// 现统一打开底部的 COS 数据助手（POST /chat，只读真值），与底部输入框同一入口。
+// 函数名/命令键（ask-alma）保留以兼容既有调用与测试。
 func (a *App) cosOpenCurrentAskInAlma(s *cosPanel) {
-	if st := cosAskSt; st != nil {
-		if tid := st.thr[s.section]; tid != "" {
-			a.navigate(tid)
-			return
-		}
-	}
-	a.cosOpenAlmaBotThread(s, "cos", "COS 助手")
+	a.cosAskOpenData(s, s.section, "")
 }
 
 // cosOpenDutyInAlma 打开 COS 值班 bot 的 Alma DM 线程。

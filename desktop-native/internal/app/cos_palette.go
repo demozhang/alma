@@ -143,7 +143,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 			a.cosEnterSection(s, cosSecWorkbench)
 		}},
 		{"digest", "深挖今天（开协作房间）", func() { a.cosDigestStart(s) }},
-		{"ask-alma", "COS 助手（在小诺打开对话）", func() { a.cosOpenCurrentAskInAlma(s) }},
+		{"ask-alma", "COS 助手（查 COS 台账）", func() { a.cosOpenCurrentAskInAlma(s) }},
 		{"duty", "COS 值班（在小诺打开）", func() { a.cosOpenDutyInAlma(s) }},
 		{"alma", "返回小诺对话", func() { a.navigate("") }},
 		{"board", "看板（交给 Agent 长期跟踪）", func() { a.cosOpenBoardPage() }},

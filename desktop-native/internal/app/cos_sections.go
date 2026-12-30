@@ -820,7 +820,7 @@ func (a *App) cosNavBottomRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		cosNavGroupOpen[cosNavGroupAlma] = !almaOpen
 	}
 	if almaOpen {
-		a.cosAlmaLinkRow(c, s, p, "ask", "COS 助手", "打开本分区 COS 助手对话（小诺线程）", cosIAsk, func() {
+		a.cosAlmaLinkRow(c, s, p, "ask", "COS 助手", "查 COS 台账（只读真值）", cosIAsk, func() {
 			a.cosOpenCurrentAskInAlma(s)
 		})
 		a.cosAlmaLinkRow(c, s, p, "duty", "COS 值班", "打开 COS 值班机器人（小诺会话）", cosIDuty, func() {
