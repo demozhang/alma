@@ -394,22 +394,51 @@ func cosWBPickSelected(todo, waiting []cosWorkInboxItem, id string) (cosWorkInbo
 	return cosWorkInboxItem{}, false
 }
 
-func cosWBRoleAvatar(role string) string {
+// 岗位图标对齐 Orca Bot 侧栏：不用 emoji，统一 Lucide 线条图标 + 轻底头像块。
+// 路径与 Orca 使用的 lucide 图标一致；全部岗位/自动调度复用共享图标。
+var (
+	cosWBIconOps     = lucide(`<rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/>`)
+	cosWBIconSupply  = lucide(`<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>`)
+	cosWBIconFinance = lucide(`<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>`)
+	cosWBIconSales   = lucide(`<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>`)
+	cosWBIconOwner   = lucide(`<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>`)
+)
+
+func cosWBRoleIcon(role string) *ui.SVG {
 	switch role {
 	case "运营经理":
-		return "👷"
+		return cosWBIconOps
 	case "供应经理":
-		return "🚚"
+		return cosWBIconSupply
 	case "财务经理":
-		return "💰"
+		return cosWBIconFinance
 	case "销售经理":
-		return "📈"
+		return cosWBIconSales
 	case "数据运维":
-		return "🛠️"
+		return luWrench
 	case "所有者":
-		return "🧭"
+		return cosWBIconOwner
 	}
-	return "⚙️"
+	return luUsers
+}
+
+// cosWBRolePurpose 侧栏第二行的兜底文案（对齐 Orca：没有动态时显示 Bot purpose，不堆 0）。
+func cosWBRolePurpose(role string) string {
+	switch role {
+	case "运营经理":
+		return "值班 · 订单与流程异常跟进"
+	case "供应经理":
+		return "供应 · 来源单与采购核对"
+	case "财务经理":
+		return "财务 · 对账与应收核验"
+	case "销售经理":
+		return "销售 · 客户与交付跟进"
+	case "数据运维":
+		return "数据 · 同步与运行巡检"
+	case "所有者":
+		return "总览 · 拍板与升级"
+	}
+	return "岗位 Agent"
 }
 
 // cosWorkbenchSidebarHeader 工作台侧栏头：租户 · 工作台 + 当前角色；不再出现个人/工作区切换。
@@ -478,7 +507,7 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 			cosWBInitRole(s, wi.data)
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(2, 6, 4, 6).Children(func() {
 				ui.Text(c, "岗位 Agent").FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1)
-				ui.Text(c, fmt.Sprintf("%d 个岗位 · 自动调度", len(wi.data.Roles))).FontSize(cosTextMeta).
+				ui.Text(c, fmt.Sprintf("%d 个岗位", len(wi.data.Roles))).FontSize(cosTextMeta).
 					TextColor(p.MutedForeground).Shrink(0)
 			})
 			for _, r := range wi.data.Roles {
@@ -498,18 +527,22 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 				}
 			}
 			allRow.Children(func() {
-				ui.Column(c).Width(30).Height(30).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-					Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, "全").FontSize(cosTextRow).FontWeight(600).TextColor(p.MutedForeground) })
+				ui.Column(c).Width(32).Height(32).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+					Background(p.Muted.Alpha(0.65)).Children(func() {
+					ui.Icon(c, luUsers).Size(16, 16).TextColor(p.Foreground.Alpha(0.75))
+				})
 				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 					ui.Text(c, "全部岗位").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
-					ui.Text(c, fmt.Sprintf("全部岗位 · %d 件需要你", wi.data.Counts.Todo)).FontSize(cosTextMeta).
+					sub := "当前没有需要你处理的事"
+					if wi.data.Counts.Todo > 0 {
+						sub = fmt.Sprintf("共 %d 件需要你", wi.data.Counts.Todo)
+					}
+					ui.Text(c, sub).FontSize(cosTextMeta).
 						TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 				})
 				if wi.data.Counts.Todo > 0 {
 					ui.Text(c, fmt.Sprintf("%d", wi.data.Counts.Todo)).FontSize(cosTextMeta).FontWeight(600).
 						TextColor(cosWBOrangeInk(p)).Padding(2, 6).Radius(6).Background(cosWBOrangeBg(p)).Shrink(0)
-				} else {
-					ui.Text(c, "0").FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 				}
 			})
 			if allRow.Clicked() {
@@ -535,30 +568,29 @@ func (a *App) cosWorkbenchAgentRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 		}
 	}
 	b.Children(func() {
-		ui.Column(c).Width(30).Height(30).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+		ui.Column(c).Width(32).Height(32).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 			Background(p.Muted.Alpha(0.65)).Children(func() {
-			ui.Text(c, cosWBRoleAvatar(r.Key)).FontSize(15)
+			ui.Icon(c, cosWBRoleIcon(r.Key)).Size(16, 16).TextColor(p.Foreground.Alpha(0.75))
 		})
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			ui.Text(c, r.Label).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…")
-			// Orca 行内只有一个待办数（右侧徽标）；第二行放等待/今日完成，避免同一数字重复 2–3 次。
-			sub := fmt.Sprintf("等待 %d · 今日完成 %d", r.Waiting, r.DoneToday)
-			ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-				dot := p.MutedForeground.Alpha(0.5)
-				if r.Todo > 0 {
-					dot = cosWBOrangeInk(p)
-				}
-				ui.Text(c, "●").FontSize(8).TextColor(dot).Shrink(0)
-				ui.Text(c, sub).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
-			})
+			// Orca：只有有动态时才显示 activity 行；没有等待/完成就显示岗位 purpose，不堆 0。
+			sub := cosWBRolePurpose(r.Key)
+			if r.Waiting > 0 && r.DoneToday > 0 {
+				sub = fmt.Sprintf("等待 %d · 今日完成 %d", r.Waiting, r.DoneToday)
+			} else if r.Waiting > 0 {
+				sub = fmt.Sprintf("等待 %d", r.Waiting)
+			} else if r.DoneToday > 0 {
+				sub = fmt.Sprintf("今日完成 %d", r.DoneToday)
+			}
+			ui.Text(c, sub).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 		})
 		if r.Todo > 0 {
+			// 对齐 Orca BotNeedsYouBadge：有需要人处理才画数字胶囊；0 不画（不显示“0”噪音）。
 			ui.Text(c, fmt.Sprintf("%d", r.Todo)).FontSize(cosTextMeta).FontWeight(600).
 				TextColor(cosWBOrangeInk(p)).Padding(2, 6).Radius(6).
 				Background(cosWBOrangeBg(p)).Shrink(0)
-		} else {
-			ui.Text(c, "0").FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 		}
 	})
 	if b.Clicked() {
@@ -598,8 +630,8 @@ func (a *App) cosWorkbenchAgentRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 func (a *App) cosWorkbenchAutoRow(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState) {
 	ui.Column(c).FillWidth().Shrink(0).Padding(4, 8, 5, 8).Margin(0, 0, 2, 0).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Column(c).Width(30).Height(30).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, "⚙️").FontSize(15) })
+			ui.Column(c).Width(32).Height(32).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Icon(c, luCog).Size(16, 16).TextColor(p.Foreground.Alpha(0.75)) })
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, "自动调度").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
 				ui.Text(c, "系统 · 自动派单 / 催办 / 回读").FontSize(cosTextMeta).TextColor(p.MutedForeground).
@@ -885,7 +917,9 @@ func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	ui.Column(c).FillWidth().Margin(2, 0, 16, 0).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(0, 0, 3, 0).Children(func() {
 			ui.Column(c).Width(26).Height(26).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, cosWBRoleAvatar(cosWBRoleKey(wi))).FontSize(14) })
+				Background(p.Muted.Alpha(0.65)).Children(func() {
+				ui.Icon(c, cosWBRoleIcon(cosWBRoleKey(wi))).Size(14, 14).TextColor(p.Foreground.Alpha(0.75))
+			})
 			ui.Text(c, roleLabel+" Agent").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
 			ui.Text(c, "值班摘要 · 当前收件箱").FontSize(cosTextMeta).TextColor(p.MutedForeground)
 		})
@@ -1066,10 +1100,6 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 	// Orca NativeChatAssistantMessageRow：无气泡、无「Agent/台账问答」标题；
 	// 小头像（当前岗位） + 「工作了 X 分 Y 秒」状态行（真实本地耗时），正文从消息左缘开始。
 	role := cosWBRoleKey(wi)
-	avatar := cosWBRoleAvatar(role)
-	if strings.TrimSpace(avatar) == "" {
-		avatar = "🤖"
-	}
 	entries := cosWBToolEntries(m)
 	now := c.Now()
 	status, liveClock := cosWBWorkStatus(wb, m, now)
@@ -1093,7 +1123,9 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 	row.Children(func() {
 		drawHead := func() {
 			ui.Column(c).Width(24).Height(24).Radius(7).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, avatar).FontSize(13) })
+				Background(p.Muted.Alpha(0.65)).Children(func() {
+				ui.Icon(c, cosWBRoleIcon(role)).Size(13, 13).TextColor(p.Foreground.Alpha(0.75))
+			})
 			// Orca NativeChatWorkingStatus：状态行走 text-sm（正文字号），不是 text-xs。
 			ui.Text(c, status).FontSize(float32(cosWBChatFontSize(wb))).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			if len(entries) > 0 {
