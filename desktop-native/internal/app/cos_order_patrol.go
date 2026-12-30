@@ -9,6 +9,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -192,7 +193,9 @@ func (c *cosClient) cosOrderPatrolRun() (*cosOrderPatrolRun, error) {
 	if tenant == "" {
 		return nil, fmt.Errorf("未登录")
 	}
-	resp, err := c.do("POST", fmt.Sprintf("/v1/tenants/%s/order-patrol/run", tenant), []byte("{}"))
+	// 巡检后要先跑值班 Agent/自动调度，可能超过普通 API 的 20 秒客户端超时；
+	// 走长超时（与 /chat 一致），否则后端还在处理、前端已报 context deadline exceeded。
+	resp, err := c.doLong(http.MethodPost, fmt.Sprintf("/v1/tenants/%s/order-patrol/run", tenant), []byte("{}"), 300*time.Second)
 	if err != nil {
 		return nil, err
 	}
