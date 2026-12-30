@@ -502,7 +502,7 @@ func TestCosTasksDetailEvidenceTeamAndStartSession(t *testing.T) {
 		"单号 SO-101", "R10 部分发货未发齐闭环", "待你处理",
 		"计划 4 件", "已拣 4 件", "已发 3 件", "尚差 1 件", "业务日 2026-12-28",
 		"下一步 · 运营经理（你）", "确认剩余发出时间",
-		"确认并推进", "@盛包仓管 催办（发到 #订单·履约）", "复制单号", "去流程看板",
+		"确认并推进", "@盛包运营 催办（发到 #订单·履约）", "复制单号", "去流程看板",
 		"查看原因、步骤、断点与历史",
 		"智能体团队", "会话", "开始", "团队",
 		"催办", "已拟草稿",
@@ -615,18 +615,18 @@ func TestCosTasksDetailEvidenceTeamAndStartSession(t *testing.T) {
 	}
 
 	// 催办：展开草稿（复用真实频道草稿），取消不发请求。
-	if err := tt.Click("@盛包仓管 催办（发到 #订单·履约）"); err != nil {
+	if err := tt.Click("@盛包运营 催办（发到 #订单·履约）"); err != nil {
 		t.Fatalf("click 催办: %v", err)
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"发送", "发到 #订单·履约 · 提及：盛包仓管 · 发布人=你（人点才发）"} {
+	for _, want := range []string{"发送", "发到 #订单·履约 · 提及：盛包运营 · 发布人=你（人点才发）"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("催办草稿缺 %q\n%s", want, texts)
 		}
 	}
 	mt := st.mention["W-101"]
-	if mt == nil || !mt.open || mt.text != "@盛包仓管 请跟进：R10 部分发货未发齐闭环 · 单号 SO-101（当前步骤：待确认剩余发货） —— 承诺 OS 流程看板" {
+	if mt == nil || !mt.open || mt.text != "@盛包运营 请跟进：R10 部分发货未发齐闭环 · 单号 SO-101（当前步骤：待确认剩余发货） —— 承诺 OS 流程看板" {
 		t.Errorf("催办草稿文本不对：%+v", mt)
 	}
 	if err := tt.Click("取消"); err != nil {

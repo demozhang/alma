@@ -120,16 +120,24 @@ func cosWorkbenchBadgeTotal(s *cosPanel) int {
 	if s.inbox != nil {
 		todoBadge = cosTodoBadgeCount(s.inbox.Levels, s.inbox.Items)
 	}
-	mt, _ := s.client.tenantInfo()
-	unread := 0
-	if mst := cosmentionsGetState(); mst.data != nil && mst.tenant == mt {
-		ids := make([]string, 0, len(mst.data.Items))
-		for _, it := range mst.data.Items {
-			ids = append(ids, it.ID)
-		}
-		unread = cosUnreadCount(cosReadsGet().readsFor(mt), ids)
+	return cosWbVisibleApprovalCount(s, time.Now()) + todoBadge + cosMentionsUnread(s)
+}
+
+// cosMentionsUnread 当前账号未读提及数（打开通知归档即全部记为已读）。
+func cosMentionsUnread(s *cosPanel) int {
+	if s == nil || s.client == nil {
+		return 0
 	}
-	return cosWbVisibleApprovalCount(s, time.Now()) + todoBadge + unread
+	mt, _ := s.client.tenantInfo()
+	mst := cosmentionsSt
+	if mst == nil || mst.data == nil || mst.tenant != mt {
+		return 0
+	}
+	ids := make([]string, 0, len(mst.data.Items))
+	for _, it := range mst.data.Items {
+		ids = append(ids, it.ID)
+	}
+	return cosUnreadCount(cosReadsGet().readsFor(mt), ids)
 }
 
 // ---- 融合导航图标（与 Alma 侧栏图标同描边粗细）----

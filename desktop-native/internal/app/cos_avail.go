@@ -19,7 +19,53 @@ package app
 import (
 	"errors"
 	"sync"
+	"time"
 )
+
+const (
+	// 2026-12-30 性能：探针只用于「裁掉不可用分区」，不该抢首屏的 6 个同域连接。
+	// 进页面先延迟 1.5s 再发，并发限制 2 路；结果按「租户|账号|角色」跨刷新缓存 6 小时，
+	// 二次打开不再发 9 个探针（原来 operations-kpi/mentions 等要 6~9s，把工作台请求排到 13s+）。
+	cosAvailProbeDelay   = 1500 * time.Millisecond
+	cosAvailProbeWorkers = 2
+	cosAvailPrefTTL      = 6 * time.Hour
+	cosAvailPrefKey      = "cos.avail.v1"
+)
+
+type cosAvailPrefEntry struct {
+	Hidden []string `json:"hidden"`
+	At     int64    `json:"at"`
+}
+
+func cosAvailPrefID(id, uid, role string) string { return id + "|" + uid + "|" + role }
+
+// cosAvailLoadSaved 读跨刷新缓存：命中且未过期 → 直接回填隐藏集合，不再探。
+func cosAvailLoadSaved(id, uid, role string) (map[string]bool, bool) {
+	var all map[string]cosAvailPrefEntry
+	if !artPrefGet(cosAvailPrefKey, &all) {
+		return nil, false
+	}
+	e, ok := all[cosAvailPrefID(id, uid, role)]
+	if !ok || e.At == 0 || time.Since(time.Unix(e.At, 0)) > cosAvailPrefTTL {
+		return nil, false
+	}
+	hidden := make(map[string]bool, len(e.Hidden))
+	for _, k := range e.Hidden {
+		hidden[k] = true
+	}
+	return hidden, true
+}
+
+func cosAvailSave(id, uid, role string, hidden map[string]bool) {
+	all := map[string]cosAvailPrefEntry{}
+	_ = artPrefGet(cosAvailPrefKey, &all) // 未设置时保持空草稿
+	keys := make([]string, 0, len(hidden))
+	for k := range hidden {
+		keys = append(keys, k)
+	}
+	all[cosAvailPrefID(id, uid, role)] = cosAvailPrefEntry{Hidden: keys, At: time.Now().Unix()}
+	artPrefSet(cosAvailPrefKey, all)
+}
 
 // cosAvailMu 缓存并发保护（探针 goroutine 回主线程写走 cosMutateState；读在主线程渲染）。
 var cosAvailMu sync.Mutex
@@ -108,22 +154,40 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 	if id == "" {
 		return
 	}
+	uid, _, role, _, _ := s.client.myIdentity()
 	cosAvailMu.Lock()
 	_, done := cosAvailByTenant[id]
 	probing := cosAvailProbing[id]
 	if !done && !probing {
-		cosAvailProbing[id] = true
+		if hidden, ok := cosAvailLoadSaved(id, uid, role); ok {
+			cosAvailByTenant[id] = &cosAvailEntry{hidden: hidden}
+			done = true
+		} else {
+			cosAvailProbing[id] = true
+		}
 	}
 	cosAvailMu.Unlock()
 	if done || probing {
 		return
 	}
 	go func() {
-		// 并发探测（9 组并行；原串行 12~17s → 缩短到最慢单请求级别），
-		// 每组返回需要隐藏的 key，主 goroutine 汇总后处理依赖关系。
+		time.Sleep(cosAvailProbeDelay) // 让我的工作的首屏取数先发
+		if cur, _ := s.client.tenantInfo(); cur != id {
+			// 延迟期间切了租户：旧租户的探针不发了，结果不能记到旧租户键上。
+			cosAvailMu.Lock()
+			delete(cosAvailProbing, id)
+			cosAvailMu.Unlock()
+			return
+		}
+		// 探测 9 组，最多 2 路并发：每组返回需要隐藏的 key，主 goroutine 汇总后处理依赖关系。
 		ch := make(chan []string, 9)
+		sem := make(chan struct{}, cosAvailProbeWorkers)
 		probe := func(fn func() []string) {
-			go func() { ch <- fn() }()
+			go func() {
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				ch <- fn()
+			}()
 		}
 		probe(func() []string {
 			out := []string{}
@@ -154,7 +218,7 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 			return nil
 		})
 		probe(func() []string {
-			if _, err := s.client.mentions(100); cosAvailHiddenByErr(err) {
+			if _, err := s.client.mentions(1); cosAvailHiddenByErr(err) { // 只判 200/403/404，不拉 100 条
 				return []string{cosSecMentions}
 			}
 			return nil
@@ -207,6 +271,14 @@ func (a *App) cosAvailEnsure(s *cosPanel) {
 		} else if err := s.client.cosVehicleOpsAvailableProbe(); cosAvailHiddenByErr(err) {
 			hidden[cosSecVehicleOps] = true
 		}
+		if cur, _ := s.client.tenantInfo(); cur != id {
+			// 探测期间切走：丢弃结果（切回时重新探）。
+			cosAvailMu.Lock()
+			delete(cosAvailProbing, id)
+			cosAvailMu.Unlock()
+			return
+		}
+		cosAvailSave(id, uid, role, hidden)
 		a.cosMutateState(s, func() {
 			cosAvailMu.Lock()
 			cosAvailByTenant[id] = &cosAvailEntry{hidden: hidden}

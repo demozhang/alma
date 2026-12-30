@@ -36,6 +36,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -196,25 +197,42 @@ func (a *App) cosRoleHomeEnsure(s *cosPanel) {
 	}()
 }
 
-// cosRoleHomePull 顺序拉本页三块数据（设置先行，审批分工过滤依赖它）。
+// cosRoleHomePull 并发拉本页数据（2026-12-30 性能：原顺序链 settings→pending→alerts→
+// workflows，首屏 ~13.5s；四块互不依赖——审批设置只在渲染过滤时读，数据齐了才用——
+// 并发后首屏 = 最慢单请求（实测 1.5~3s）。各 goroutine 只写自己的字段，WaitGroup 汇合。
 func (c *cosClient) cosRoleHomePull() (d *cosRoleHomeData, apprErr, alertsErr, flowsErr error) {
-	c.fetchApprovalSettings()
 	d = &cosRoleHomeData{}
-	if p, err := c.pending(); err == nil {
-		d.Pending = p
-	} else {
-		apprErr = err
-	}
-	if al, err := c.cosAlerts(); err == nil && al != nil {
-		d.Alerts = al.Alerts
-	} else if err != nil {
-		alertsErr = err
-	}
-	if mine, err := c.cosWorkflowsMine(200); err == nil {
-		d.Flows = mine
-	} else {
-		flowsErr = err
-	}
+	var wg sync.WaitGroup
+	wg.Add(4)
+	go func() {
+		defer wg.Done()
+		c.fetchApprovalSettings()
+	}()
+	go func() {
+		defer wg.Done()
+		if p, err := c.pending(); err == nil {
+			d.Pending = p
+		} else {
+			apprErr = err
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		if al, err := c.cosAlerts(); err == nil && al != nil {
+			d.Alerts = al.Alerts
+		} else if err != nil {
+			alertsErr = err
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		if mine, err := c.cosWorkflowsMine(200); err == nil {
+			d.Flows = mine
+		} else {
+			flowsErr = err
+		}
+	}()
+	wg.Wait()
 	return d, apprErr, alertsErr, flowsErr
 }
 

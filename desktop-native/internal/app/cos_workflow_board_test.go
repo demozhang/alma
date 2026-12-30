@@ -4,6 +4,7 @@ package app
 // 「其他」不编；账龄变色口径钉死）。
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -148,6 +149,46 @@ func TestCosBoardMentionDraft(t *testing.T) {
 	in2 := cosBoardInstance{RuleID: "R4", ObjectID: "X1"}
 	if got := cosBoardMentionDraft(in2); got != "@盛包仓管 请跟进：R4 · 单号 X1 —— 承诺 OS 流程看板" {
 		t.Fatalf("fallback draft=%q", got)
+	}
+}
+
+// TestCosBoardMentionTargetUsesOwnerAndSkipsSelf 催办 @ 的是任务责任岗位，而不是写死的仓管；
+// 责任岗位是自己时不给自己发催办（返回空 → 不画按钮）。
+func TestCosBoardMentionTargetUsesOwnerAndSkipsSelf(t *testing.T) {
+	r10 := cosBoardInstance{RuleID: "R10", Owner: "运营履约", WorkflowName: "R10 部分发货未发齐闭环"}
+	if got := cosBoardMentionTargetFor(r10, "盛包仓管"); got != "盛包运营履约" {
+		t.Fatalf("R10 owner=运营履约 self=仓管 → %q，want 盛包运营履约", got)
+	}
+	if got := cosBoardMentionTargetFor(r10, "盛包运营履约"); got != "" {
+		t.Fatalf("运营自己的 R10 不应再 @仓管，got %q", got)
+	}
+	// owner_account 优先于文字 owner
+	r3 := cosBoardInstance{RuleID: "R3", Owner: "仓管/运营", OwnerAccount: &cosBoardOwnerAcct{DisplayName: "盛包仓管"}}
+	if got := cosBoardMentionTargetFor(r3, "盛包仓管"); got != "" {
+		t.Fatalf("仓管自己的 R3 不应催自己，got %q", got)
+	}
+	if got := cosBoardMentionTargetFor(r3, "盛包运营履约"); got != "盛包仓管" {
+		t.Fatalf("运营看仓管的 R3 → %q，want 盛包仓管", got)
+	}
+	// 多岗位串：去掉自己后选另一个
+	r9 := cosBoardInstance{RuleID: "R9", Owner: "仓管/运营履约"}
+	if got := cosBoardMentionTargetFor(r9, "盛包运营履约"); got != "盛包仓管" {
+		t.Fatalf("R9 仓管/运营履约，运营自己看 → %q，want 盛包仓管", got)
+	}
+	// R5 仍找数据运维补名（但数据运维自己不发）
+	r5 := cosBoardInstance{RuleID: "R5", Owner: "运营履约"}
+	if got := cosBoardMentionTargetFor(r5, "盛包运营履约"); got != "盛包数据运维" {
+		t.Fatalf("R5 → %q，want 盛包数据运维", got)
+	}
+	if got := cosBoardMentionTargetFor(r5, "盛包数据运维"); got != "" {
+		t.Fatalf("数据运维自己的 R5 不应催自己，got %q", got)
+	}
+	// 旧数据/夹具无负责人信息：保留原兜底
+	if got := cosBoardMentionTargetFor(cosBoardInstance{RuleID: "R10"}, ""); got != "盛包仓管" {
+		t.Fatalf("无 owner 兜底 = %q，want 盛包仓管", got)
+	}
+	if got := cosBoardMentionDraftTo(r10, "盛包运营履约"); !strings.HasPrefix(got, "@盛包运营履约 请跟进：R10 部分发货未发齐闭环 · 单号 ") {
+		t.Fatalf("draftTo = %q", got)
 	}
 }
 

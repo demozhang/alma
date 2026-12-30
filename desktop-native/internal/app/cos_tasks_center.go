@@ -1534,7 +1534,10 @@ func (a *App) cosTasksMentionBox(c *ui.Context, s *cosPanel, p *theme.Palette, s
 		mt = &cosboardMention{}
 		st.mention[in.ID] = mt
 	}
-	target := cosBoardMentionTarget(in)
+	target := cosBoardMentionTargetFor(in, cosAlertMentionSelfName(s))
+	if target == "" {
+		return // 责任岗位是自己/无人可催：不画催办
+	}
 	action := "催办"
 	if isBoardR5(in) {
 		action = "催补名"
@@ -1548,7 +1551,7 @@ func (a *App) cosTasksMentionBox(c *ui.Context, s *cosPanel, p *theme.Palette, s
 		if b.Clicked() {
 			mt.open, mt.err = true, ""
 			if !mt.inited {
-				mt.text, mt.inited = cosBoardMentionDraft(in), true
+				mt.text, mt.inited = cosBoardMentionDraftTo(in, target), true
 			}
 		}
 		return

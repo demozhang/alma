@@ -511,6 +511,10 @@ func cosNavItemBadge(s *cosPanel, sec string) int {
 	switch sec {
 	case cosSecWorkbench:
 		return cosWorkbenchBadgeTotal(s)
+	case cosSecMentions:
+		// 2026-12-30：下个角色被 @ 后，通知归档要看得到未读角标（原来新 IA 没角标，
+		// 催办消息只躺在列表里、不打开就发现不了）。打开分区即已读清零。
+		return cosMentionsUnread(s)
 	case cosSecAlerts:
 		ab := 0
 		if st := cosalertsSt; st != nil && st.data != nil {
@@ -993,9 +997,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 				})
 			}()
 		}
-		if mst := cosmentionsGetState(); mst.data == nil {
-			go a.cosmentionsFetch(s)
-		}
+		// 用 Ensure（同步置 fetching）：财务日报短卡同一帧也会 Ensure，避免两个请求并发重复拉。
+		a.cosmentionsEnsure(s)
 	case cosSecTodo:
 		if s.inbox == nil && s.inboxErr == "" {
 			go func() {

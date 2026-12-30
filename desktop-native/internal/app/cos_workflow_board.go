@@ -69,10 +69,53 @@ func cosBoardSubject(in cosBoardInstance) string {
 }
 
 func cosBoardMentionTarget(in cosBoardInstance) string {
+	return cosBoardMentionTargetFor(in, "")
+}
+
+// cosBoardMentionTargetFor 「催办」要 @ 谁（2026-12-30 真机测试修）：
+// 原实现非 R5 一律 @盛包仓管，不管任务实际责任岗位——运营的 R8 父子单核对、
+// R4 签收催办都 @仓管，仓管的 R3 反而 @自己。现在按实例责任人：
+//   - R5 缺客户名：源端补名只有数据运维能做 → @盛包数据运维（创始人既有口径）；
+//   - 其余：OwnerAccount 显示名 或 Owner 岗位映射（cosAlertMentionRole，支持
+//     「仓管/运营」多岗位串）→ 去掉当前登录账号自己；只剩自己 = 无人可催 → ""；
+//   - 实例没带负责人信息（旧数据/测试夹具）→ 仍兜底 @盛包仓管，保持原行为。
+//
+// self 传当前账号显示名（cosAlertMentionSelfName）；传 "" 时不做自身排除（草稿/测试）。
+func cosBoardMentionTargetFor(in cosBoardInstance, self string) string {
+	var cands []string
 	if isBoardR5(in) {
-		return cosBoardMentionDataOps
+		cands = []string{cosBoardMentionDataOps}
+	} else {
+		owner := strings.TrimSpace(in.Owner)
+		if in.OwnerAccount != nil {
+			if dn := strings.TrimSpace(in.OwnerAccount.DisplayName); dn != "" {
+				owner = dn
+			}
+		}
+		if owner != "" {
+			cands = cosAlertMentionRole(owner)
+			if len(cands) == 0 {
+				cands = []string{owner} // 已是账号显示名（如「盛包运营履约」）
+			}
+		}
+		if len(cands) == 0 {
+			cands = []string{cosBoardMentionWarehouse}
+		}
 	}
-	return cosBoardMentionWarehouse
+	if len(cands) == 0 {
+		return ""
+	}
+	if self == "" {
+		return cands[0]
+	}
+	selfBase := cosAlertMentionBaseName(self)
+	for _, c := range cands {
+		if c == self || cosAlertMentionBaseName(c) == selfBase {
+			continue
+		}
+		return c
+	}
+	return "" // 责任岗位就是当前账号自己：不催自己
 }
 
 // ---- 数据模型（只声明视图用到的字段，其余交给 json 忽略）----
@@ -1035,11 +1078,16 @@ func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in co
 // cosBoardMentionDraft @催办草稿（纯函数，测试靶）：按流程选对口账号 + 统一源单号 +
 // 当前步骤。R5 找数据运维补源端客户名，其余沿用 @盛包仓管 催办。
 func cosBoardMentionDraft(in cosBoardInstance) string {
+	return cosBoardMentionDraftTo(in, cosBoardMentionTarget(in))
+}
+
+// cosBoardMentionDraftTo 按已确定的 @ 对象生成催办草稿（调用方已排除自己）。
+func cosBoardMentionDraftTo(in cosBoardInstance, target string) string {
 	name := strings.TrimSpace(in.WorkflowName)
 	if name == "" {
 		name = strings.TrimSpace(in.RuleID)
 	}
-	s := "@" + cosBoardMentionTarget(in) + " 请跟进：" + name + " · 单号 " + cosBoardSubject(in)
+	s := "@" + target + " 请跟进：" + name + " · 单号 " + cosBoardSubject(in)
 	if isBoardR5(in) {
 		return s + "（请在源端 WayLink 补齐客户名；平台无补录接口） —— 承诺 OS 流程看板"
 	}
@@ -1081,7 +1129,10 @@ func (a *App) cosboardMentionBox(c *ui.Context, s *cosPanel, p *theme.Palette, i
 	}
 	st := cosboardGetState()
 	mt := st.mentionFor(in.ID)
-	target := cosBoardMentionTarget(in)
+	target := cosBoardMentionTargetFor(in, cosAlertMentionSelfName(s))
+	if target == "" {
+		return // 责任岗位是自己/无人可催：不画催办（原来会 @错人，如运营的任务 @仓管）
+	}
 	action := "催办"
 	if isBoardR5(in) {
 		action = "催补名"
@@ -1094,7 +1145,7 @@ func (a *App) cosboardMentionBox(c *ui.Context, s *cosPanel, p *theme.Palette, i
 		if b.Clicked() {
 			mt.open, mt.err = true, ""
 			if !mt.inited {
-				mt.text, mt.inited = cosBoardMentionDraft(in), true
+				mt.text, mt.inited = cosBoardMentionDraftTo(in, target), true
 			}
 		}
 		return
