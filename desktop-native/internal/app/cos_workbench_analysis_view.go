@@ -204,7 +204,7 @@ func (a *App) cosWorkbenchAnalysisView(c *ui.Context, s *cosPanel, p *theme.Pale
 				if st.analysisTab == "kpi" {
 					if mgBtn(c.Key(s.key("wba-goto-rules")), p, btnOpt{V: btnGhost, Sm: true, Label: "看全部任务 · 按规则"}).Shrink(0).Clicked() {
 						a.cosEnterSection(s, cosSecBoard)
-						st.tasksTab = "rules"
+						cosIAGetState().tasksTab = "rules" // enter 后再设（enter 会重置 tasksTab）
 					}
 				}
 				if mgBtn(c.Key(s.key("wba-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {

@@ -205,6 +205,9 @@ func (a *App) cosWorkspaceFilesEnsure(s *cosPanel) {
 
 func (a *App) cosWorkspaceFilesFetch(s *cosPanel) {
 	st := cosWorkspaceFilesGetState()
+	if s == nil || s.client == nil || s.client.hc == nil {
+		return // 无 HTTP 客户端（未就绪/本地夹具）不发请求，避免空指针
+	}
 	if st.fetching {
 		return
 	}

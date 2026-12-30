@@ -471,7 +471,9 @@ func (a *App) cosWBRightRulesTab(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Text(c, "业务规则").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 			Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		if mgBtn(c.Key(s.key("wb-rt-rules-open")), p, btnOpt{V: btnGhost, Sm: true, Label: "打开规则"}).Shrink(0).Clicked() {
-			a.cosEnterRules(s, "")
+			// 统一壳内：进「资料 · 规则口径」只读页，不跳回旧业务规则页（旧壳）。
+			a.cosEnterSection(s, cosSecWorkspaceFiles)
+			cosIAGetState().docsTab = "rules" // enter 后再设（enter 会重置 docsTab=files）
 		}
 	})
 	if st.tenant == cur && st.err != "" {

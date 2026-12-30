@@ -452,8 +452,8 @@ func TestCosWBRightTabsRulesSeedAndStates(t *testing.T) {
 	if err := tt.Click("打开规则"); err != nil {
 		t.Fatalf("点打开规则失败: %v", err)
 	}
-	if panel.section != cosSecRules {
-		t.Fatalf("打开规则后 section = %q，want %q", panel.section, cosSecRules)
+	if panel.section != cosSecWorkspaceFiles || cosIAGetState().docsTab != "rules" {
+		t.Fatalf("打开规则后应进统一壳「资料 · 规则口径」：section=%q docsTab=%q", panel.section, cosIAGetState().docsTab)
 	}
 
 	// 加载中：如实提示，不造假规则。

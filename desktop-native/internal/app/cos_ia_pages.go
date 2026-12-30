@@ -265,33 +265,39 @@ func cosIATabBar(c *ui.Context, s *cosPanel, p *theme.Palette, key, active strin
 func (a *App) cosIATasksContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosIAGetState()
 	cosIASyncTenant(st, s)
-	cosIAPageHead(c, p, "全部任务",
-		"一条任务 = 一个对象 × 一个问题：订单问题、Agent 自动改进项都在这里；规则口径只查阅，步骤与日志折叠在任务详情。")
 	canOperate := s != nil && s.client != nil && s.client.cosCanOperate()
 	if st.tasksTab == "follow" && !canOperate {
 		st.tasksTab = "tasks"
 	}
-	cosIATabBar(c, s, p, "ia-alltasks", st.tasksTab, cosIATaskTabs(canOperate), func(id string) {
-		switch id {
-		case "tasks":
-			cosTasksAdoptBoardRule()
-		case "board":
-			cosTasksPushRuleToBoard()
-		}
-		st.tasksTab = id
+	// Orca RailPage 对齐：标题带 + 分段 tabs + 内容；旧「全部任务」大标题/说明不再渲染。
+	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(p.Background).Children(func() {
+		cosOrcaHeader(c, s, p, "iat", "全部任务", "", "", nil, cosIATaskTabs(canOperate), st.tasksTab,
+			func(id string) {
+				switch id {
+				case "tasks":
+					cosTasksAdoptBoardRule()
+				case "board":
+					cosTasksPushRuleToBoard()
+				}
+				st.tasksTab = id
+			}, nil)
+		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
+				switch st.tasksTab {
+				case "board":
+					a.cosboardContent(c, s, p)
+				case "rules":
+					a.cosalertsContent(c, s, p)
+				case "agent":
+					a.cosAgentImproveContent(c, s, p)
+				case "follow":
+					a.cosFollowContent(c, s, p)
+				default:
+					a.cosTasksCenterContent(c, s, p)
+				}
+			})
+		})
 	})
-	switch st.tasksTab {
-	case "board":
-		a.cosboardContent(c, s, p)
-	case "rules":
-		a.cosalertsContent(c, s, p)
-	case "agent":
-		a.cosAgentImproveContent(c, s, p)
-	case "follow":
-		a.cosFollowContent(c, s, p)
-	default:
-		a.cosTasksCenterContent(c, s, p)
-	}
 }
 
 // cosIATaskTabs 全部任务的页签：任务(任务中心新建) + 流程看板(旧看板保留) + 按规则；

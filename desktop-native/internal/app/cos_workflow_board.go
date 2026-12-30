@@ -1277,6 +1277,8 @@ func (a *App) cosboardOpenRule(s *cosPanel, rule string) {
 	st := cosboardGetState()
 	st.rule = strings.TrimSpace(rule)
 	st.data = nil
+	// 既有口径：进入「全部任务」默认页签（任务中心），规则过滤由 cosIAOnSectionEnter
+	// 经 cosTasksAdoptBoardRule 带入（TestCosTasksDeepLinkOpenRuleAdoptsFilter 守卫）。
 	a.cosEnterSection(s, cosSecBoard)
 }
 

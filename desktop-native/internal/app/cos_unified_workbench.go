@@ -172,7 +172,8 @@ func cosWorkbenchSidebarActive() bool {
 	// 六个领域视图也留在统一工作台壳内：左侧仍是岗位 Agent + 全部功能，
 	// 不再一跳去看板/订单就切回旧「分区导航」。设置等工具页仍走原壳。
 	switch cosMainSt.section {
-	case cosSecBrief, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecAnalysis, cosSecWorkspaceFiles:
+	case cosSecBrief, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecAnalysis, cosSecWorkspaceFiles,
+		cosSecBoard: // 「全部任务」/流程看板/按规则等从分析·去流程看板入口可达：也留在统一壳内
 		return true
 	}
 	return false
