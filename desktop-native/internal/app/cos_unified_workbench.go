@@ -241,34 +241,16 @@ func cosWBRoleAvatar(role string) string {
 
 // cosWorkbenchSidebarHeader 工作台侧栏头：租户 · 工作台 + 当前角色；不再出现个人/工作区切换。
 func (a *App) cosWorkbenchSidebarHeader(c *ui.Context, p *theme.Palette) {
-	tname, who, rl := "", "", ""
-	if s := cosMainSt; s != nil && s.client != nil {
-		_, tname = s.client.tenantInfo()
-		who, _, _ = s.client.cosWhoAmI()
-		rl = s.client.cosRoleDisplay()
-	}
-	if strings.TrimSpace(tname) == "" {
-		tname = "当前租户"
-	}
 	ui.Column(c).FillWidth().Shrink(0).Padding(2, 10, 8, 10).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Column(c).Width(24).Height(24).Radius(7).AlignItems(ui.Center).Justify(ui.Center).
 				Background(p.Foreground).Shrink(0).Children(func() {
 				ui.Text(c, "盛").FontSize(textXs).FontWeight(600).TextColor(p.Background)
 			})
-			ui.Text(c, tname+" · 工作台").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+			ui.Text(c, "工作台").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			if strings.TrimSpace(rl) != "" {
-				ui.Text(c, rl).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).
-					Padding(2, 6).Radius(999).Background(p.Muted.Alpha(0.6))
-			}
+			ui.Text(c, "岗位 Agent").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		})
-		line := "岗位 Agent"
-		if strings.TrimSpace(who) != "" {
-			line += " · " + who
-		}
-		ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).
-			MaxLines(1).Ellipsis("…")
 	})
 }
 
@@ -296,7 +278,8 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 			cosWBInitRole(s, wi.data)
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(2, 6, 4, 6).Children(func() {
 				ui.Text(c, "岗位 Agent").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
-				ui.Text(c, "6 个岗位 · 自动调度").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+				ui.Text(c, fmt.Sprintf("%d 个岗位 · 自动调度", len(wi.data.Roles))).FontSize(textXs).
+					TextColor(p.MutedForeground).Shrink(0)
 			})
 			for _, r := range wi.data.Roles {
 				a.cosWorkbenchAgentRow(c, s, p, wi, r)
@@ -424,14 +407,11 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 			ui.Text(c, roleLabel).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Row(c).AlignItems(ui.Center).Gap(5).Shrink(0).Children(func() {
 				ui.Box(c).Width(6).Height(6).Radius(3).Background(ui.Hex("#2f8f5b"))
-				ui.Text(c, "在线 · 已同步 "+orDash(d.AsOfLabel)).FontSize(textXs).TextColor(p.MutedForeground)
+				ui.Text(c, "数据截至 "+orDash(d.AsOfLabel)).FontSize(textXs).TextColor(p.MutedForeground)
 			})
 			ui.Text(c, fmt.Sprintf("需要你 %d · 等待中 %d · 今日完成 %d", todo, waiting, done)).
 				FontSize(textXs).TextColor(p.MutedForeground).Padding(0, 0, 0, 0).Grow(1).MinWidth(0).
 				MaxLines(1).Ellipsis("…")
-			if mgBtn(c.Key(s.key("wb-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-				a.cosWIFetch(s)
-			}
 		})
 		// 会话流：摘要 + 消息
 		if wb.scroll == nil {
@@ -443,7 +423,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		}
 		ui.Scroll(c).Grow(1).FillWidth().TrackScroll(wb.scroll).Children(func() {
 			ui.Column(c).FillWidth().Padding(4, 18, 8, 18).Children(func() {
-				ui.Column(c).Width(860).Grow(1).Children(func() {
+				ui.Column(c).FillWidth().MaxWidth(860).AlignSelf(ui.Center).Children(func() {
 					a.cosWorkbenchSummary(c, s, p, wi, wb, roleLabel, todo, waiting, done, roleTodos, roleWaiting)
 					msgs := wb.chat[roleKeyForChat(role)]
 					for i := range msgs {
@@ -504,7 +484,7 @@ func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			ui.Column(c).Width(26).Height(26).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, cosWBRoleAvatar(cosWBRoleKey(wi))).FontSize(14) })
 			ui.Text(c, roleLabel+" Agent").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
-			ui.Text(c, "值班摘要 · "+orDash(wb.tenant)).FontSize(textXs).TextColor(p.MutedForeground)
+			ui.Text(c, "值班摘要 · 当前收件箱").FontSize(textXs).TextColor(p.MutedForeground)
 		})
 		body := fmt.Sprintf("现在有 %d 件需要你处理，另有 %d 件等待中；今日已完成 %d 件。", todo, waiting, done)
 		ui.Text(c, body).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
@@ -538,7 +518,7 @@ func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		ui.Row(c).Gap(5).Margin(2, 0, 0, 0).Children(func() {
 			ui.Text(c, "数据截至 "+orDash(wbAsOf(wi))).FontSize(textXs).TextColor(p.MutedForeground).
 				Padding(2, 6).Radius(5).Background(p.Muted.Alpha(0.35))
-			ui.Text(c, "真实 work-inbox 聚合 · 未调用模型编数").FontSize(textXs).TextColor(p.MutedForeground).
+			ui.Text(c, "收件箱实时数据 · 未让模型编数").FontSize(textXs).TextColor(p.MutedForeground).
 				Padding(2, 6).Radius(5).Background(p.Muted.Alpha(0.35))
 		})
 	})
@@ -591,7 +571,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			ui.Column(c).Width(22).Height(22).Radius(7).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, "🤖").FontSize(12) })
 			ui.Text(c, "Agent").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
-			ui.Text(c, "已查台账").FontSize(textXs).TextColor(p.MutedForeground)
+			ui.Text(c, "台账问答").FontSize(textXs).TextColor(p.MutedForeground)
 		})
 		ui.Column(c).FillWidth().Padding(0, 30, 0, 0).Children(func() {
 			ui.Text(c, m.Text).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
@@ -774,7 +754,6 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
 		ui.Row(c).FillWidth().Padding(6, 6, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, "待办").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
-			ui.Text(c, "看板 · 订单 · 规则").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
 		})
 		ui.Row(c).FillWidth().Padding(4, 6, 2, 6).AlignItems(ui.Baseline).Gap(6).Children(func() {
 			ui.Text(c, fmt.Sprintf("%d", todo)).FontSize(22).FontWeight(600).TextColor(p.Foreground)

@@ -87,7 +87,7 @@ func TestCosUnifiedWorkbenchRenderAndFold(t *testing.T) {
 		"10720 申请改期到 12-31", "第2件待确认：SO-10001", "第3件待确认：SO-10002",
 		"其余 5 件按分组折叠在右侧「待办」",
 		"5 / 8 已显示", "显示其余 3 项", "当前事项", "批准", "驳回", "看订单",
-		"发送", "真实 work-inbox 聚合 · 未调用模型编数",
+		"发送", "收件箱实时数据 · 未让模型编数",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("新工作台缺 %q\n%s", want, texts)

@@ -23,4 +23,7 @@ func TestCosAskDockVisibleOnAIAssistant(t *testing.T) {
 	if !cosAskDockVisible(cosSecOrders, chatting) {
 		t.Fatal("其它分区不应受 AI 助手选中状态影响")
 	}
+	if cosAskDockVisible(cosSecInbox, nil) {
+		t.Fatal("统一工作台自带输入区，不应再显示底部 COS 助手输入框（会出现两个输入框）")
+	}
 }
