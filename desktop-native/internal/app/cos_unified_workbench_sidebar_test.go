@@ -73,8 +73,8 @@ func TestCosWorkbenchSidebarOrcaCopyAndBadges(t *testing.T) {
 	for _, want := range []string{
 		"岗位 Agent", "6 个岗位", "运营经理", "自动调度", "全部岗位",
 		"共 3 件需要你", "等待 1 · 今日完成 2", "等待 2", "今日完成 4",
-		"系统 · 自动派单 / 催办 / 回读",
-		"供应 · 来源单与采购核对", "数据 · 同步与运行巡检", "总览 · 拍板与升级",
+		"系统 · 派单 / 催办 / 回读",
+		"供应 · 采购核对", "数据 · 同步巡检", "总览 · 拍板升级",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("侧栏缺 %q\n%s", want, texts)
@@ -105,8 +105,8 @@ func TestCosWorkbenchSidebarZeroCountsShowPurpose(t *testing.T) {
 	texts, list := cosWBSidebarRender(t, data)
 	for _, want := range []string{
 		"6 个岗位", "当前没有需要你处理的事",
-		"值班 · 订单与流程异常跟进", "供应 · 来源单与采购核对", "财务 · 对账与应收核验",
-		"销售 · 客户与交付跟进", "数据 · 同步与运行巡检", "总览 · 拍板与升级",
+		"值班 · 订单跟进", "供应 · 采购核对", "财务 · 对账核验",
+		"销售 · 客户交付", "数据 · 同步巡检", "总览 · 拍板升级",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("空数侧栏缺 %q\n%s", want, texts)
@@ -119,6 +119,33 @@ func TestCosWorkbenchSidebarZeroCountsShowPurpose(t *testing.T) {
 	}
 	if cosWBHasExactText(list, "0") {
 		t.Errorf("空数侧栏不应出现数字 0 文本节点\n%s", texts)
+	}
+}
+
+func TestCosWorkbenchSidebarBadgeCapsAt999(t *testing.T) {
+	roles := cosWBSidebarRoles()
+	roles[0].Todo = 1234
+	data := &cosWorkInboxResp{
+		AsOfLabel: "16:40",
+		Counts:    cosWorkInboxCounts{Todo: 1234},
+		Roles:     roles,
+	}
+	texts, list := cosWBSidebarRender(t, data)
+	// 行内说明保留完整数量；胶囊对齐 Orca BotNeedsYouBadge，超过 999 显示 999+。
+	if !strings.Contains(texts, "共 1234 件需要你") {
+		t.Errorf("全部岗位第二行应保留完整数量 1234\n%s", texts)
+	}
+	n := 0
+	for _, s := range list {
+		if strings.TrimSpace(s) == "999+" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("运营经理与全部岗位各应显示 999+ 胶囊，实际 %d 个\n%s", n, texts)
+	}
+	if cosWBHasExactText(list, "1234") {
+		t.Errorf("胶囊不应直接显示四位数 1234\n%s", texts)
 	}
 }
 

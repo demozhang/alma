@@ -423,22 +423,32 @@ func cosWBRoleIcon(role string) *ui.SVG {
 }
 
 // cosWBRolePurpose 侧栏第二行的兜底文案（对齐 Orca：没有动态时显示 Bot purpose，不堆 0）。
+// 像 Orca 的短 purpose 一样控制在 4 字，给右端数字胶囊让位，避免 3 位数待办时被省略号截断。
 func cosWBRolePurpose(role string) string {
 	switch role {
 	case "运营经理":
-		return "值班 · 订单与流程异常跟进"
+		return "值班 · 订单跟进"
 	case "供应经理":
-		return "供应 · 来源单与采购核对"
+		return "供应 · 采购核对"
 	case "财务经理":
-		return "财务 · 对账与应收核验"
+		return "财务 · 对账核验"
 	case "销售经理":
-		return "销售 · 客户与交付跟进"
+		return "销售 · 客户交付"
 	case "数据运维":
-		return "数据 · 同步与运行巡检"
+		return "数据 · 同步巡检"
 	case "所有者":
-		return "总览 · 拍板与升级"
+		return "总览 · 拍板升级"
 	}
 	return "岗位 Agent"
+}
+
+// cosWBNeedsYouText 对齐 Orca BotNeedsYouBadge：超过三位数显示 999+，避免胶囊撑宽挤掉文案；
+// 行内说明/无障碍语义仍保留完整数量。
+func cosWBNeedsYouText(n int) string {
+	if n > 999 {
+		return "999+"
+	}
+	return fmt.Sprintf("%d", n)
 }
 
 // cosWorkbenchSidebarHeader 工作台侧栏头：租户 · 工作台 + 当前角色；不再出现个人/工作区切换。
@@ -541,7 +551,7 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 						TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 				})
 				if wi.data.Counts.Todo > 0 {
-					ui.Text(c, fmt.Sprintf("%d", wi.data.Counts.Todo)).FontSize(cosTextMeta).FontWeight(600).
+					ui.Text(c, cosWBNeedsYouText(wi.data.Counts.Todo)).FontSize(cosTextMeta).FontWeight(600).
 						TextColor(cosWBOrangeInk(p)).Padding(2, 6).Radius(6).Background(cosWBOrangeBg(p)).Shrink(0)
 				}
 			})
@@ -588,7 +598,7 @@ func (a *App) cosWorkbenchAgentRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 		})
 		if r.Todo > 0 {
 			// 对齐 Orca BotNeedsYouBadge：有需要人处理才画数字胶囊；0 不画（不显示“0”噪音）。
-			ui.Text(c, fmt.Sprintf("%d", r.Todo)).FontSize(cosTextMeta).FontWeight(600).
+			ui.Text(c, cosWBNeedsYouText(r.Todo)).FontSize(cosTextMeta).FontWeight(600).
 				TextColor(cosWBOrangeInk(p)).Padding(2, 6).Radius(6).
 				Background(cosWBOrangeBg(p)).Shrink(0)
 		}
@@ -634,7 +644,7 @@ func (a *App) cosWorkbenchAutoRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Icon(c, luCog).Size(16, 16).TextColor(p.Foreground.Alpha(0.75)) })
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, "自动调度").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
-				ui.Text(c, "系统 · 自动派单 / 催办 / 回读").FontSize(cosTextMeta).TextColor(p.MutedForeground).
+				ui.Text(c, "系统 · 派单 / 催办 / 回读").FontSize(cosTextMeta).TextColor(p.MutedForeground).
 					MaxLines(1).Ellipsis("…")
 			})
 		})
