@@ -488,8 +488,10 @@ type cosLearningTrial struct {
 
 type coslearningState struct {
 	tenant     string // 数据属于哪个租户（换租户/退出后据此重拉）
+	scope      string // 选中的学习场景（空=后端默认；Agent 改进跳转带 agent_improvement）
 	loading    bool
 	fetching   bool // 渲染线程同步置位，防重复起 goroutine
+	gen        int  // 请求代数：切场景/切租户时旧响应不回写
 	err        string
 	data       *cosLearningOverview
 	trial      *cosLearningTrial // 最近一次只读试算（null=还没试算）
@@ -525,18 +527,25 @@ func (a *App) coslearningEnsure(s *cosPanel) {
 // coslearningFetch 拉 overview 写进单例（分区内「刷新」与换租户重拉共用）。
 func (a *App) coslearningFetch(s *cosPanel) {
 	st := coslearningGetState()
-	if st.fetching {
-		return
-	}
 	cur, _ := s.client.tenantInfo()
-	// fetching 在渲染线程同步置位（content 渲染中调用本函数），清除走 cosMutateState。
+	if st.tenant != "" && st.tenant != cur {
+		st.scope = ""
+	}
+	scope := st.scope
+	st.gen++
+	gen := st.gen
+	// fetching 在渲染线程同步置位（content 渲染中调用本函数），清除走 cosMutateState；
+	// gen 保证旧请求（例如刚切 scope）回来时不覆盖新场景的数据。
 	st.fetching, st.loading, st.err = true, true, ""
 	go func() {
-		ov, err := cosFetchRetry2(func() (*cosLearningOverview, error) { return s.client.cosLearningOverview("") })
+		ov, err := cosFetchRetry2(func() (*cosLearningOverview, error) { return s.client.cosLearningOverview(scope) })
 		if err != nil && a.cosAuthGone(s, err) {
 			return // 阶段三：401 自愈回登录页
 		}
 		a.cosMutateState(s, func() {
+			if st.gen != gen {
+				return // 已被更新的场景/租户请求取代
+			}
 			st.fetching, st.loading, st.tenant = false, false, cur
 			if err != nil {
 				st.err, st.data = err.Error(), nil
@@ -545,6 +554,41 @@ func (a *App) coslearningFetch(s *cosPanel) {
 			st.data, st.err, st.trial = ov, "", nil // 换租户/刷新后旧试算不作数
 		})
 	}()
+}
+
+// cosLearningSetScope 切换学习场景：只读 overview 重新拉该场景的案例/能力/影子，
+// 旧试算与二次确认状态一并作废；不发任何写请求。
+func (a *App) cosLearningSetScope(s *cosPanel, scope string) {
+	st := coslearningGetState()
+	scope = strings.TrimSpace(scope)
+	if st.scope == scope && st.data != nil && st.err == "" && !st.fetching {
+		return
+	}
+	st.scope = scope
+	st.trial = nil
+	st.confirmCap = ""
+	st.actionMsg, st.actionErr = "", ""
+	st.data, st.err = nil, ""
+	a.coslearningFetch(s)
+}
+
+// cosLearningOpenScope 从 Agent 改进等页面直达「分析 → 学习闭环」，并选中指定场景，
+// 让 owner 能继续看案例、确认测试集、生成/回放/受控上线（仍走学习闭环页原有角色闸）。
+func (a *App) cosLearningOpenScope(s *cosPanel, scope string) {
+	st := coslearningGetState()
+	scope = strings.TrimSpace(scope)
+	cur, _ := s.client.tenantInfo()
+	st.scope = scope
+	st.tenant = cur
+	st.trial = nil
+	st.confirmCap = ""
+	st.actionMsg, st.actionErr = "", ""
+	st.data, st.err = nil, ""
+	a.cosEnterSection(s, cosSecAnalysis)
+	ia := cosIAGetState()
+	cosIASyncTenant(ia, s)
+	ia.analysisTab = "learning"
+	a.coslearningFetch(s)
 }
 
 // coslearningTrialRun 对某场景发只读试算：输入固定取该场景 eval_cases[0].features。
@@ -688,6 +732,19 @@ func (a *App) coslearningContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, fmt.Sprintf("学习场景 %d 个 · 案例 %d · 更新于 %s",
 				len(ov.Scopes), ov.Summary.CasesTotal, cosalertsTime(ov.GeneratedAt))).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		})
+		// 场景切换：只改 overview 的 scope 选择（看该场景案例/候选/能力），不发写请求。
+		ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Padding(0, 12, 4, 12).Children(func() {
+			for i := range ov.Scopes {
+				sc := ov.Scopes[i]
+				label := cosHumanLearningScopeTitle(sc.Label)
+				if sc.CasesTotal > 0 {
+					label += " · " + itoa(sc.CasesTotal)
+				}
+				cosOrcaChip(c, s, p, s.key("learning-scope-chip-"+sc.Key), label, sc.Key == ov.Scope, func() {
+					a.cosLearningSetScope(s, sc.Key)
+				})
+			}
 		})
 		_, _, role, _, platform := s.client.myIdentity()
 		canOperate := s.client.cosCanOperate()

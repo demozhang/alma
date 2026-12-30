@@ -984,7 +984,7 @@ func cosAgentImproveNoticeText(st *cosAgentImproveState) string {
 }
 
 // cosAgentImproveScorecard AI 研判实效记分卡：只用真实人工反馈与回读事件，无反馈不画假比率。
-func (a *App) cosAgentImproveScorecard(c *ui.Context, p *theme.Palette, sc cosAgentImproveScorecard) {
+func (a *App) cosAgentImproveScorecard(c *ui.Context, s *cosPanel, p *theme.Palette, sc cosAgentImproveScorecard) {
 	ui.Column(c).FillWidth().Shrink(0).Margin(2, 24, 4, 24).Padding(8, 10).Radius(radiusSm).
 		Border(1, p.Border).Background(p.Muted.Alpha(0.22)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
@@ -993,6 +993,14 @@ func (a *App) cosAgentImproveScorecard(c *ui.Context, p *theme.Palette, sc cosAg
 			if sc.FeedbackTotal > 0 && strings.TrimSpace(sc.LastFeedbackAt) != "" {
 				ui.Text(c, "最近反馈 "+cosalertsTime(sc.LastFeedbackAt)).FontSize(textXs).
 					TextColor(p.MutedForeground).Shrink(0)
+			}
+			ui.Box(c).Grow(1)
+			if s != nil {
+				if mgBtn(c.Key(s.key("agent-scorecard-learning")), p, btnOpt{
+					V: btnGhost, Sm: true, Label: "学习案例与能力",
+				}).Shrink(0).Tooltip("打开「分析 → 学习闭环」，查看人工反馈案例、候选能力、回放与受控上线").Clicked() {
+					a.cosLearningOpenScope(s, "shengbao-waylink:agent_improvement")
+				}
 			}
 		})
 		if sc.FeedbackTotal == 0 {
@@ -1188,7 +1196,7 @@ func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palett
 			ui.Row(c).FillWidth().Shrink(0).Padding(6, 24).Children(func() { cosErrLine(c, p, st.analyzeErr) })
 		}
 		cosOrcaNotice(c, p, cosAgentImproveNoticeText(st))
-		a.cosAgentImproveScorecard(c, p, sm.Scorecard)
+		a.cosAgentImproveScorecard(c, s, p, sm.Scorecard)
 		if sm.Memory.Available || sm.Memory.ActiveCount > 0 || sm.Memory.LastRun != nil || strings.TrimSpace(sm.Memory.Message) != "" {
 			a.cosAgentImproveMemoryPanel(c, s, p, sm.Memory, canOperate)
 		}

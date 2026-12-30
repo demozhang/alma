@@ -654,15 +654,19 @@ func pathAt(paths []string, i int) string {
 
 func TestCosAgentImproveScorecardZeroNoFakeRate(t *testing.T) {
 	a := &App{}
+	panel := &cosPanel{client: &cosClient{tenant: "TEN-X", role: "ops", roleLabel: "运营经理"}, prefix: "score-"}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(900).Height(240).Background(themeLightForTest().Background).Children(func() {
-			a.cosAgentImproveScorecard(c, themeLightForTest(), cosAgentImproveScorecard{})
+			a.cosAgentImproveScorecard(c, panel, themeLightForTest(), cosAgentImproveScorecard{})
 		})
 	}, 920, 260)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(texts, "AI 研判记分卡") || !strings.Contains(texts, "暂无人工反馈：采纳率不显示") {
 		t.Fatalf("无反馈记分卡应如实说明不显示采纳率\n%s", texts)
+	}
+	if !strings.Contains(texts, "学习案例与能力") {
+		t.Fatalf("记分卡应给 owner/运营查看学习闭环的入口\n%s", texts)
 	}
 	if strings.Contains(texts, "人工采纳率") || strings.Contains(texts, "采纳后回读闭单") {
 		t.Fatalf("无反馈不应出现假 0%% 或闭单统计\n%s", texts)
