@@ -707,30 +707,25 @@ func cosTasksChipsOf(in cosBoardInstance, now time.Time) []cosIssueParam {
 // cosTasksSessionOf 会话时间线（真实 History + 状态派生等待/闭单；不加伪造的巡检记录）。
 func cosTasksSessionOf(in cosBoardInstance) []cosTasksSessionEntry {
 	out := make([]cosTasksSessionEntry, 0, len(in.History)+2)
-	for _, h := range in.History {
-		actor := strings.TrimSpace(h.Actor)
-		if actor == "" {
-			actor = "系统"
+	for i := 0; i < len(in.History); i++ {
+		h := in.History[i]
+		// 连续的每日催办（累计第 1/2/3/4 次）合并成一行，避免时间线被重复记录刷屏。
+		if strings.EqualFold(strings.TrimSpace(h.Action), "agent_chased") {
+			j := cosTasksHistoryChasedSpan(in.History, i)
+			latest := in.History[j]
+			who := cosTasksHistoryActorName(latest.Actor)
+			out = append(out, cosTasksSessionEntry{
+				At: cosalertsTime(latest.At), Who: who,
+				Text: cosTasksHistoryChasedText(latest.Note, j-i+1),
+				Tone: cosTasksHistoryTone(latest, in, who),
+			})
+			i = j
+			continue
 		}
-		text := strings.TrimSpace(h.Action)
-		if text == "" && strings.TrimSpace(h.ToStep) != "" {
-			text = "推进到 " + strings.TrimSpace(h.ToStep)
-		}
-		if note := strings.TrimSpace(h.Note); note != "" && note != text {
-			if text != "" {
-				text += "：" + note
-			} else {
-				text = note
-			}
-		}
-		if text == "" {
-			text = "流程更新"
-		}
-		tone := "agent"
-		if in.Status != "in_progress" {
-			tone = "done"
-		}
-		out = append(out, cosTasksSessionEntry{At: cosalertsTime(h.At), Who: actor, Text: text, Tone: tone})
+		who := cosTasksHistoryActorName(h.Actor)
+		text := cosTasksHistoryEntryText(h, in)
+		tone := cosTasksHistoryTone(h, in, who)
+		out = append(out, cosTasksSessionEntry{At: cosalertsTime(h.At), Who: who, Text: text, Tone: tone})
 	}
 	if in.Status == "in_progress" && !in.CanAdvance {
 		step, _ := cosTasksCurrentStep(in)
@@ -1658,10 +1653,12 @@ func (a *App) cosTasksSessionTab(c *ui.Context, s *cosPanel, p *theme.Palette, s
 		entries = append(entries, logs...)
 	}
 	if len(entries) == 0 {
-		ui.Text(c, "暂无会话记录（流程 History 为空；本页动作会记录在这里）").FontSize(textXs).
+		ui.Text(c, "暂无任务动态（流程还没生成记录；你在本页的操作会记在这里）").FontSize(textXs).
 			TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		return
 	}
+	ui.Text(c, "任务动态（系统自动记录）。本页点的「开始团队会话」只记在这里，不会通知或启动 Agent。").
+		FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 2, 0).Wrap()
 	ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
 		for _, e := range entries {
 			ink := p.MutedForeground
@@ -1716,7 +1713,7 @@ func (a *App) cosTasksStartTab(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 	}
 	started := false
 	for _, e := range st.sessionLog[in.ID] {
-		if strings.Contains(e.Text, "已开始团队会话") {
+		if strings.Contains(e.Text, "开始团队会话") {
 			started = true
 			break
 		}
@@ -1733,21 +1730,15 @@ func (a *App) cosTasksStartTab(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 		}
 		ui.Button(c.Key(s.key("tasks-start-session")), lbl).Shrink(0).OnClick(func() {
 			if !started {
-				rule := strings.TrimSpace(in.RuleID)
-				if rule == "" {
-					rule = "流程"
-				}
-				title := cosTasksTitle(in)
-				subject := cosTasksSubject(in)
-				st.appendLog(in.ID, "你", "已开始团队会话（仅记录在本页）：按 "+rule+" 手册处理 · "+title+"（单号 "+subject+"），先核对关键参数与源端回读条件。")
-				st.appendLog(in.ID, "你", "已把源单号、关键参数、当前步骤与对口人带入手册；需要你确认/拍板的动作会停在你这里（仅记录在本页）。")
-				s.note = "团队会话已开始（仅记录在本页，不写后端）"
+				// 只记在本页：不写后端、不通知或启动 Agent，也不推进任务。
+				st.appendLog(in.ID, "你", "你点了「开始团队会话」。仅在本页记录，不会通知或启动 Agent，也不会推进任务。")
+				s.note = "已在本页记录开始团队会话（不会通知 Agent、不会推进任务）"
 			} else {
-				s.note = "团队会话已在进行中（仅记录在本页）"
+				s.note = "本页已有开始团队会话的记录（不会通知 Agent、不会推进任务）"
 			}
 			st.teamTab = "session"
 		})
-		ui.Text(c, "仅记录到本页会话（不写后端、不启动外部 Agent）；关键动作停在你确认。").
+		ui.Text(c, "仅在本页留一条记录，不会通知或启动 Agent；要推进任务，请用「确认并推进」或「催办」。").
 			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 	})
 }

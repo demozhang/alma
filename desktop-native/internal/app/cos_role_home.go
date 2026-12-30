@@ -758,30 +758,24 @@ func cosRoleHomeSessionOf(in cosBoardInstance, rule cosAlertRule) []cosRoleHomeS
 		text := fmt.Sprintf("巡检命中 %s %s（%d 条），生成订单任务。", rule.Rule, rule.Title, rule.Count)
 		out = append(out, cosRoleHomeSessionEntry{At: cosalertsTime(in.CreatedAt), Who: "履约值班 Agent", Text: text, Tone: "agent"})
 	}
-	for _, h := range in.History {
-		actor := strings.TrimSpace(h.Actor)
-		if actor == "" {
-			actor = "系统"
-		}
-		text := strings.TrimSpace(h.Action)
-		if step := strings.TrimSpace(h.ToStep); step != "" {
-			if text != "" {
-				text += " → " + step
-			} else {
-				text = "推进到 " + step
-			}
-		}
-		if note := strings.TrimSpace(h.Note); note != "" && note != text {
-			text += "：" + note
-		}
-		if text == "" {
+	for i := 0; i < len(in.History); i++ {
+		h := in.History[i]
+		if strings.EqualFold(strings.TrimSpace(h.Action), "agent_chased") {
+			j := cosTasksHistoryChasedSpan(in.History, i)
+			latest := in.History[j]
+			who := cosTasksHistoryActorName(latest.Actor)
+			out = append(out, cosRoleHomeSessionEntry{
+				At: cosalertsTime(latest.At), Who: who,
+				Text: cosTasksHistoryChasedText(latest.Note, j-i+1),
+				Tone: cosTasksHistoryTone(latest, in, who),
+			})
+			i = j
 			continue
 		}
-		tone := "agent"
-		if in.Status != "in_progress" {
-			tone = "done"
-		}
-		out = append(out, cosRoleHomeSessionEntry{At: cosalertsTime(h.At), Who: actor, Text: text, Tone: tone})
+		who := cosTasksHistoryActorName(h.Actor)
+		text := cosTasksHistoryEntryText(h, in)
+		tone := cosTasksHistoryTone(h, in, who)
+		out = append(out, cosRoleHomeSessionEntry{At: cosalertsTime(h.At), Who: who, Text: text, Tone: tone})
 	}
 	if in.Status == "in_progress" && !in.CanAdvance {
 		step := strings.TrimSpace(cosHumanWorkbenchText(in.CurrentStepName))
@@ -1737,9 +1731,11 @@ func (a *App) cosRoleHomeSessionTab(c *ui.Context, s *cosPanel, p *theme.Palette
 		entries = append(entries, st.sessionLog["flow:"+in.ID]...)
 	}
 	if len(entries) == 0 {
-		ui.Text(c, "暂无会话记录（Agent 巡检记录在详情折叠里）").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		ui.Text(c, "暂无任务动态（Agent 巡检记录在详情折叠里；你在本页的操作会记在这里）").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 		return
 	}
+	ui.Text(c, "任务动态（系统自动记录）。本页点的「开始团队会话」只记在这里，不会通知或启动 Agent。").
+		FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 2, 0).Wrap()
 	ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
 		for _, e := range entries {
 			ink := p.MutedForeground
@@ -1788,10 +1784,11 @@ func (a *App) cosRoleHomeStartTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	}
 	ui.Row(c).FillWidth().Margin(8, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Button(c.Key(s.key("rh-start-session")), "开始团队会话").Shrink(0).OnClick(func() {
-			cosRoleHomeLog(st, "flow:"+in.ID, "你", "开始团队会话：按规则手册跟进「"+strings.TrimSpace(rule.Rule+" "+rule.Title)+"」。")
+			// 只记在本页：不写后端、不通知或启动 Agent，也不推进任务。
+			cosRoleHomeLog(st, "flow:"+in.ID, "你", "你点了「开始团队会话」。仅在本页记录，不会通知或启动 Agent，也不会推进任务。")
 			st.teamTab = "session"
 		})
-		ui.Text(c, "开始后落到会话时间线并留下记录").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		ui.Text(c, "仅在本页留一条记录，不会通知或启动 Agent").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 	})
 }
 

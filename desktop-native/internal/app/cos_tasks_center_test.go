@@ -545,7 +545,7 @@ func TestCosTasksDetailEvidenceTeamAndStartSession(t *testing.T) {
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"巡检命中", "确认剩余发货", "等源端回读", "轮到你", "开始团队会话", "仅记录到本页会话（不写后端、不启动外部 Agent）"} {
+	for _, want := range []string{"巡检命中", "确认剩余发货", "等源端回读", "轮到你", "开始团队会话", "仅在本页留一条记录，不会通知或启动 Agent"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("开始 tab 缺 %q\n%s", want, texts)
 		}
@@ -558,11 +558,11 @@ func TestCosTasksDetailEvidenceTeamAndStartSession(t *testing.T) {
 		t.Fatalf("开始团队会话后 teamTab = %q，want session", st.teamTab)
 	}
 	logs := st.sessionLog["W-101"]
-	if len(logs) != 2 || !strings.Contains(logs[0].Text, "已开始团队会话") {
+	if len(logs) != 1 || !strings.Contains(logs[0].Text, "开始团队会话") {
 		t.Fatalf("sessionLog = %+v，期望记录开始团队会话", logs)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "已开始团队会话（仅记录在本页）") {
+	if !strings.Contains(texts, "你点了「开始团队会话」。仅在本页记录") {
 		t.Errorf("会话时间线缺开始团队会话记录：\n%s", texts)
 	}
 	// 再切回开始：按钮变「继续团队会话」，不重复追加记录。
