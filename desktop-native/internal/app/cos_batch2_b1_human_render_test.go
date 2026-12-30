@@ -468,7 +468,7 @@ func TestCosConfigCenterB1HumanizedRender(t *testing.T) {
 			"映射与权限 · 字段映射 / 权限约束（保存后写入审计；所有者或运营可改，只读成员仅查看）",
 			"字段映射（当前插件 盛包数据源；保存时仅替换所选对象的字段映射，其余对象原样保留）",
 			"对象类型：订单",
-			"字段映射表（客户字段 → 平台标准字段；金额、余额、电量百分比等数值字段必须填写单位）",
+			"字段映射表（客户字段 → 平台标准字段；可点 ▾ 从该对象类型的标准字段词典里选，也可手输；金额、余额、电量等数值字段必须填单位）",
 			"保存映射失败：服务暂时不可用，请稍后重试",
 		})
 		cosBatch2NoLeak(t, "config mapping", texts, []string{
@@ -502,7 +502,7 @@ func TestCosConfigCenterB1HumanizedRender(t *testing.T) {
 		cosBatch2Want(t, "config perm", texts, []string{
 			"权限约束（谁能看这些数据 / 敏感字段）· 插件 盛包数据源",
 			"运营", "低风险", "订单", "仅负责人可见", "映射 1 个字段 · 查询订单",
-			"旧格式：当前只配置了字段映射，还没有权限约束；保存时会自动升级为新的权限约束格式。",
+			"旧格式：当前只配置了字段映射，还没有权限约束；保存时会自动升级为新的权限约束格式（字段映射会并入能力声明，不会丢）。",
 		})
 		cosBatch2NoLeak(t, "config perm", texts, []string{
 			"config.capabilities", "objects:null", "owner_only", "tenant/owner_only",

@@ -138,7 +138,11 @@ func (a *App) cosSettingsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 // cosSettingsBreadcrumb 设置成员页顶部细面包屑：← 设置 / <当前页面名>（仅设置成员页显示）。
+// 控制台模式不显示：平台控制台没有「设置」导航，点回去会跳出控制台（2026-12-30 走查）。
 func (a *App) cosSettingsBreadcrumb(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if cosConsoleMode(s) {
+		return
+	}
 	if !cosSettingsContains(s.section) {
 		return
 	}

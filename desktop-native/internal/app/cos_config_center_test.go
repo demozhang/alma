@@ -443,9 +443,8 @@ func TestCosConfigCenterMappingSavePreservesObjects(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(mock.hit))
 	defer srv.Close()
 	cosResetConsoleDrillState(t)
-	defer withConsoleURL("platform-admin", true)()
-	cosConsoleDrillSelect(cosPlatformTenant{ID: "TEN-1", Name: "盛包"})
-	s := cosDrillConsolePanel(cosSecConfigCenter, srv.URL, srv.Client())
+	// 保存流程测试用普通租户 owner 面板（控制台模式如实只读，见 TestCosConfigTabsNoNumberingAndConsoleReadOnly）。
+	s := &cosPanel{client: &cosClient{role: "owner", base: srv.URL, hc: srv.Client(), tenant: "TEN-1", tenantName: "盛包"}, section: cosSecConfigCenter, prefix: "cosm-"}
 	old := cosConfigCenterSt
 	cosConfigCenterSt = nil
 	t.Cleanup(func() { cosConfigCenterSt = old })
@@ -520,9 +519,8 @@ func TestCosConfigCenterMappingSaveFailureChineseError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(mock.hit))
 	defer srv.Close()
 	cosResetConsoleDrillState(t)
-	defer withConsoleURL("platform-admin", true)()
-	cosConsoleDrillSelect(cosPlatformTenant{ID: "TEN-1", Name: "盛包"})
-	s := cosDrillConsolePanel(cosSecConfigCenter, srv.URL, srv.Client())
+	// 保存流程测试用普通租户 owner 面板（控制台模式如实只读，见 TestCosConfigTabsNoNumberingAndConsoleReadOnly）。
+	s := &cosPanel{client: &cosClient{role: "owner", base: srv.URL, hc: srv.Client(), tenant: "TEN-1", tenantName: "盛包"}, section: cosSecConfigCenter, prefix: "cosm-"}
 	old := cosConfigCenterSt
 	cosConfigCenterSt = nil
 	t.Cleanup(func() { cosConfigCenterSt = old })
@@ -556,5 +554,468 @@ func TestCosConfigCenterMappingSaveFailureChineseError(t *testing.T) {
 	}
 	if st := cosConfigCenterSt; st != nil && st.note != "" {
 		t.Fatalf("failure must not leave success note: %q", st.note)
+	}
+}
+
+// ---- 2026-12-30 映射与权限彻底走查：权限保存 read-modify-write / derived 保 view /
+// ---- 标准字段候选词典与后端同源 / 数值字段预检对齐 / 控制台只读与面包屑 ----
+
+func TestCosPermApplyEditsAndVerify(t *testing.T) {
+	freshRows := []cosCapPermRow{
+		{ID: "p1.order.query", ReadScope: "tenant", Sensitive: "phone"},
+		{ID: "p1.customer.query", ReadScope: "owner_only", Sensitive: ""},
+		{ID: "p1.product.query", ReadScope: "tenant", Sensitive: ""},
+	}
+	edited := []cosCapPermRow{
+		{ID: "p1.order.query", ReadScope: "owner_only", Sensitive: "phone, address"},
+		{ID: "p1.customer.query", ReadScope: "tenant", Sensitive: ""},  // 与 fresh 不同 → 应用
+		{ID: "p1.gone.query", ReadScope: "owner_only", Sensitive: "x"}, // 服务端已消失 → 忽略不复活
+	}
+	out, applied := cosPermApplyEdits(freshRows, edited)
+	if len(applied) != 2 {
+		t.Fatalf("applied = %d (%+v)", len(applied), applied)
+	}
+	if out[0].ReadScope != "owner_only" || out[0].Sensitive != "phone, address" {
+		t.Fatalf("out[0] = %+v", out[0])
+	}
+	if out[1].ReadScope != "tenant" || out[2].ReadScope != "tenant" {
+		t.Fatalf("other rows must stay fresh: %+v", out)
+	}
+	cfg := map[string]any{"capabilities": []any{map[string]any{
+		"capability":     map[string]any{"id": "p1.order.query", "object_type": "order"},
+		"implementation": map[string]any{"driver": "http", "id_field": "id", "field_map": map[string]any{}},
+		"tenant_config":  map[string]any{"read_scope": "owner_only", "sensitive_fields": []any{"phone", "address"}},
+	}}}
+	if err := cosConfigVerifyPerm(cfg, "p1", applied[:1]); err != nil {
+		t.Fatalf("matching verify = %v", err)
+	}
+	if err := cosConfigVerifyPerm(cfg, "p1", []cosCapPermRow{{ID: "p1.order.query", ReadScope: "tenant", Sensitive: ""}}); err == nil || !strings.Contains(err.Error(), "回读") {
+		t.Fatalf("mismatch verify = %v", err)
+	}
+	if err := cosConfigVerifyPerm(map[string]any{}, "p1", []cosCapPermRow{{ID: "p1.order.query"}}); err == nil || !strings.Contains(err.Error(), "消失") {
+		t.Fatalf("gone verify = %v", err)
+	}
+}
+
+func TestCosCapabilitiesDerivedKeepsViewAndSourcePath(t *testing.T) {
+	// 实测盛包 10 对象全部带 view=raw；派生迁移丢 view 会改变后端取行行为（父单聚合等）。
+	cfg := map[string]any{"objects": []any{map[string]any{
+		"type": "parent_order", "id_field": "order_no", "view": "raw", "source_path": "data.parents",
+		"field_map": map[string]any{"a": "order_no"},
+	}}}
+	caps, rows, derived, had := cosCapabilitiesFromConfig(cfg, "p1")
+	if !derived || !had || len(caps) != 1 || rows[0].ID != "p1.parent_order.query" {
+		t.Fatalf("derived = %v rows=%+v der=%v had=%v", caps, rows, derived, had)
+	}
+	impl, _ := caps[0]["implementation"].(map[string]any)
+	if impl["view"] != "raw" || impl["source_path"] != "data.parents" {
+		t.Fatalf("derived implementation lost view/source_path: %v", impl)
+	}
+	patch, err := cosCapabilitiesPatch(caps, rows, derived, had)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, has := patch["objects"]; !has || v != nil {
+		t.Fatalf("derived patch must migrate via objects:null: %v", patch)
+	}
+	out, _ := patch["capabilities"].([]any)
+	first, _ := out[0].(map[string]any)
+	migrated, _ := first["implementation"].(map[string]any)
+	if migrated["view"] != "raw" || migrated["source_path"] != "data.parents" {
+		t.Fatalf("migrated implementation lost view/source_path: %v", migrated)
+	}
+}
+
+func TestCosMappingPatchKeepsNonMapEntries(t *testing.T) {
+	cfg := map[string]any{"objects": []any{
+		map[string]any{"type": "order", "id_field": "id", "field_map": map[string]any{"a": "order_no"}},
+		"legacy-scalar",
+		map[string]any{"type": "customer", "id_field": "id", "field_map": map[string]any{"b": "name"}},
+	}}
+	// 编辑第 2 个可编辑对象（customer，map 条目下标 1）：非 map 条目与其余对象原样保留。
+	patch, err := cosMappingPatchFor(cfg, 1, "customer", "cid", []cosMappingRow{{Source: "b", Target: "name"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	objs, _ := patch["objects"].([]any)
+	if len(objs) != 3 {
+		t.Fatalf("objects = %d", len(objs))
+	}
+	orig, _ := cfg["objects"].([]any)
+	if !reflect.DeepEqual(objs[0], cosCfgCanon(t, orig[0])) {
+		t.Fatalf("object 0 changed: %v", objs[0])
+	}
+	if objs[1] != "legacy-scalar" {
+		t.Fatalf("non-map entry lost: %v", objs[1])
+	}
+	obj2, _ := objs[2].(map[string]any)
+	if obj2["type"] != "customer" || obj2["id_field"] != "cid" {
+		t.Fatalf("edited object = %v", obj2)
+	}
+}
+
+func TestCosNumericStdFieldMatchesBackendSemantics(t *testing.T) {
+	// 与后端 ontology/field_semantics.json 同源：unit∈{分,%,元} 共 13 个。
+	// 此前前端只拦 3 个，credit_limit_cents 等 10 个漏拦——前端放行、后端 422 才报。
+	wantNumeric := []string{"after_sale_reduced_amount_cents", "amount_cents", "balance_cents",
+		"base_starting_price_cents", "battery_percent", "collected_amount_cents",
+		"credit_limit_cents", "credit_occupied_cents", "order_total_amount_cents",
+		"outstanding_amount_cents", "receivable_amount_cents", "total_amount_cents", "unit_price_cents"}
+	for _, f := range wantNumeric {
+		if !cosNumericStdField(f) {
+			t.Errorf("%s should be numeric", f)
+		}
+	}
+	for _, f := range []string{"name", "status", "quantity", "order_no", "note"} {
+		if cosNumericStdField(f) {
+			t.Errorf("%s should not be numeric", f)
+		}
+	}
+	if _, err := cosMappingBuildFieldMap([]cosMappingRow{{Source: "cl", Target: "credit_limit_cents"}}); err == nil || !strings.Contains(err.Error(), "单位") {
+		t.Fatalf("credit_limit_cents without unit should fail with unit hint: %v", err)
+	}
+	// 13 类对象类型全部有标准字段词典（候选下拉全覆盖）。
+	for _, tp := range cosMappingObjectTypes {
+		if _, ok := cosStdFieldsByType[tp]; !ok || len(cosStdFieldsByType[tp]) == 0 {
+			t.Errorf("object type %s missing std field dictionary", tp)
+		}
+	}
+}
+
+func TestCosConfigMappingStdFieldPicker(t *testing.T) {
+	cfg, _ := cosTenObjConfig(t)
+	mock := &cosCfgMockServer{config: cfg}
+	srv := httptest.NewServer(http.HandlerFunc(mock.hit))
+	defer srv.Close()
+	cosResetConsoleDrillState(t)
+	// 普通租户视图（owner 可写）才有 ▾ 候选按钮。
+	s := &cosPanel{client: &cosClient{role: "owner", base: srv.URL, hc: srv.Client(), tenant: "TEN-1", tenantName: "盛包"}, section: cosSecConfigCenter, prefix: "cosm-"}
+	old := cosConfigCenterSt
+	cosConfigCenterSt = nil
+	t.Cleanup(func() { cosConfigCenterSt = old })
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1000).Height(900).Children(func() {
+			a.cosConfigCenterContent(c, s, themeLightForTest())
+		})
+	}, 1020, 920)
+	tt.Frame()
+	cosWaitFor(t, "config center loaded", func() bool {
+		st := cosConfigCenterSt
+		return st != nil && !st.loading && st.tenant == "TEN-1" && st.plugins != nil
+	})
+	tt.Frame()
+	// 打开第一行「平台标准字段」候选词典（▾ 按钮）：PopoverMenu 绘制在窗口内，
+	// 菜单项直接作为元素可点击（不经过系统菜单 Tester.Menu）。
+	if err := tt.Click("▾"); err != nil {
+		t.Fatalf("click ▾: %v", err)
+	}
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "|")
+	if !strings.Contains(texts, "name · 名称") || !strings.Contains(texts, "credit_limit_cents · 信用额度（数值·需单位）") {
+		t.Fatalf("std field menu missing entries; texts=%q", texts)
+	}
+	if err := tt.Click("name · 名称"); err != nil {
+		t.Fatalf("click menu item: %v; texts=%q", err, strings.Join(tt.Texts(), "|"))
+	}
+	tt.Frame()
+	st := cosConfigCenterSt
+	if len(st.mapRows) == 0 || st.mapRows[0].Target != "name" {
+		t.Fatalf("picker must fill target: rows=%+v", st.mapRows)
+	}
+}
+
+func TestCosConfigTabsNoNumberingAndConsoleReadOnly(t *testing.T) {
+	cfg, _ := cosTenObjConfig(t)
+	run := func(console bool) *ui.Tester {
+		mock := &cosCfgMockServer{config: cfg}
+		srv := httptest.NewServer(http.HandlerFunc(mock.hit))
+		t.Cleanup(srv.Close)
+		cosResetConsoleDrillState(t)
+		var s *cosPanel
+		if console {
+			defer withConsoleURL("platform-admin", true)()
+			cosConsoleDrillSelect(cosPlatformTenant{ID: "TEN-1", Name: "盛包"})
+			s = cosDrillConsolePanel(cosSecConfigCenter, srv.URL, srv.Client())
+		} else {
+			s = &cosPanel{client: &cosClient{role: "owner", base: srv.URL, hc: srv.Client(), tenant: "TEN-1", tenantName: "盛包"}, section: cosSecConfigCenter, prefix: "cosm-"}
+		}
+		old := cosConfigCenterSt
+		cosConfigCenterSt = nil
+		t.Cleanup(func() { cosConfigCenterSt = old })
+		a := &App{}
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).Width(1000).Height(900).Children(func() {
+				a.cosConfigCenterContent(c, s, themeLightForTest())
+			})
+		}, 1020, 920)
+		tt.Frame()
+		cosWaitFor(t, "config center loaded", func() bool {
+			st := cosConfigCenterSt
+			return st != nil && !st.loading && st.tenant == "TEN-1" && st.plugins != nil
+		})
+		tt.Frame()
+		return tt
+	}
+	// 普通租户视图：owner 可写，tab 无 ②/③ 编号残留。
+	tt := run(false)
+	texts := strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "② 保存映射") || strings.Contains(texts, "③ 权限约束") {
+		t.Fatalf("numbered tab residue; texts=%q", texts)
+	}
+	if !strings.Contains(texts, "字段映射") || !strings.Contains(texts, "权限约束") {
+		t.Fatalf("tabs missing; texts=%q", texts)
+	}
+	if !tt.HasText("保存映射") {
+		t.Fatalf("owner must be able to save; texts=%q", texts)
+	}
+	// 控制台模式：如实只读（后端 require_card_writer 只认 owner/ops，平台管理员写必 403）。
+	tt2 := run(true)
+	if tt2.HasText("保存映射") || tt2.HasText("＋加一行映射") {
+		t.Fatalf("console mode must be read-only; texts=%q", strings.Join(tt2.Texts(), "\n"))
+	}
+	if !tt2.HasText("控制台模式为只读") {
+		t.Fatalf("console read-only hint missing; texts=%q", strings.Join(tt2.Texts(), "\n"))
+	}
+}
+
+func TestCosSettingsBreadcrumbHiddenInConsoleMode(t *testing.T) {
+	// 控制台模式下「映射与权限」不再显示「← 设置」面包屑（控制台无设置导航，点了跳出）。
+	defer withConsoleURL("platform-admin", true)()
+	s := cosDrillConsolePanel(cosSecConfigCenter, "http://x", &http.Client{})
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.cosSettingsBreadcrumb(c, s, themeLightForTest())
+	}, 800, 600)
+	tt.Frame()
+	if tt.HasText("← 设置") {
+		t.Fatalf("breadcrumb must be hidden in console mode: %q", strings.Join(tt.Texts(), "|"))
+	}
+	// 普通租户视图保留设置面包屑（映射与权限是设置成员页）。
+	s2 := &cosPanel{client: &cosClient{}, section: cosSecConfigCenter, prefix: "cosm-"}
+	tt2 := ui.NewTester(func(c *ui.Context) {
+		a.cosSettingsBreadcrumb(c, s2, themeLightForTest())
+	}, 800, 600)
+	tt2.Frame()
+	if !tt2.HasText("← 设置") || !tt2.HasText("映射与权限") {
+		t.Fatalf("tenant view should keep breadcrumb: %q", strings.Join(tt2.Texts(), "|"))
+	}
+}
+
+func TestCosConfigCenterPermSavePreservesOtherCapabilities(t *testing.T) {
+	cfg := map[string]any{"capabilities": []any{
+		map[string]any{
+			"capability":     map[string]any{"id": "p1.order.query", "version": "1.0.0", "domain": "general", "object_type": "order", "effects": []any{"read"}, "risk_level": "L1"},
+			"implementation": map[string]any{"driver": "http", "source_url": "/fetch", "id_field": "id", "field_map": map[string]any{"a": map[string]any{"target": "order_no", "meaning": "订单号", "unit": "", "transform": nil}}},
+			"tenant_config":  map[string]any{"read_scope": "tenant", "sensitive_fields": []any{"phone"}},
+		},
+		map[string]any{
+			"capability":     map[string]any{"id": "p1.customer.query", "version": "1.0.0", "domain": "general", "object_type": "customer", "effects": []any{"read"}, "risk_level": "L1"},
+			"implementation": map[string]any{"driver": "http", "id_field": "id", "field_map": map[string]any{}},
+			"tenant_config":  map[string]any{"read_scope": "owner_only", "extra": "keep"},
+		},
+	}}
+	mock := &cosCfgMockServer{config: cfg}
+	srv := httptest.NewServer(http.HandlerFunc(mock.hit))
+	defer srv.Close()
+	cosResetConsoleDrillState(t)
+	s := &cosPanel{client: &cosClient{role: "owner", base: srv.URL, hc: srv.Client(), tenant: "TEN-1", tenantName: "盛包"}, section: cosSecConfigCenter, prefix: "cosm-"}
+	old := cosConfigCenterSt
+	cosConfigCenterSt = nil
+	t.Cleanup(func() { cosConfigCenterSt = old })
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1000).Height(900).Children(func() {
+			a.cosConfigCenterContent(c, s, themeLightForTest())
+		})
+	}, 1020, 920)
+	tt.Frame()
+	cosWaitFor(t, "config center loaded", func() bool {
+		st := cosConfigCenterSt
+		return st != nil && !st.loading && st.tenant == "TEN-1" && st.plugins != nil
+	})
+	tt.Frame()
+	if err := tt.Click("权限约束"); err != nil {
+		t.Fatalf("click perm tab: %v", err)
+	}
+	tt.Frame()
+	// 模拟并发：UI 加载完成后，服务端新增第三个能力（别人在同一时间保存的）。
+	mock.mu.Lock()
+	mock.config["capabilities"] = append(mock.config["capabilities"].([]any), map[string]any{
+		"capability":     map[string]any{"id": "p1.product.query", "version": "1.0.0", "domain": "general", "object_type": "product", "effects": []any{"read"}, "risk_level": "L1"},
+		"implementation": map[string]any{"driver": "http", "id_field": "id", "field_map": map[string]any{}},
+		"tenant_config":  map[string]any{"read_scope": "tenant"},
+	})
+	mock.mu.Unlock()
+	// 编辑第一行（order.query）：租户内可见 → 仅负责人可见。
+	if err := tt.Click("租户内可见（默认）"); err != nil {
+		t.Fatalf("open scope menu: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("改为 仅负责人可见"); err != nil {
+		t.Fatalf("choose owner_only: %v; texts=%q", err, strings.Join(tt.Texts(), "|"))
+	}
+	tt.Frame()
+	if err := tt.Click("保存权限"); err != nil {
+		t.Fatalf("click 保存权限: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("确认保存"); err != nil {
+		t.Fatalf("click 确认保存: %v", err)
+	}
+	cosWaitFor(t, "perm saved", func() bool {
+		st := cosConfigCenterSt
+		return st != nil && st.busy == "" && st.note != ""
+	})
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "保存回读校验失败") || strings.Contains(texts, "保存权限失败") {
+		t.Fatalf("perm save must not fail; texts=%q", texts)
+	}
+	if !strings.Contains(texts, "仅更新所选能力") {
+		t.Fatalf("save note missing; texts=%q", texts)
+	}
+	mock.mu.Lock()
+	patch := mock.patch
+	mock.mu.Unlock()
+	capsOut, _ := patch["capabilities"].([]any)
+	if len(capsOut) != 3 {
+		t.Fatalf("PATCH capabilities = %d, must include concurrent new capability", len(capsOut))
+	}
+	c0, _ := capsOut[0].(map[string]any)
+	tc0, _ := c0["tenant_config"].(map[string]any)
+	if tc0["read_scope"] != "owner_only" {
+		t.Fatalf("edited capability not applied: %v", tc0)
+	}
+	c1, _ := capsOut[1].(map[string]any)
+	tc1, _ := c1["tenant_config"].(map[string]any)
+	if tc1["read_scope"] != "owner_only" || tc1["extra"] != "keep" {
+		t.Fatalf("unedited capability changed: %v", tc1)
+	}
+	c2, _ := capsOut[2].(map[string]any)
+	cap2, _ := c2["capability"].(map[string]any)
+	if cap2["id"] != "p1.product.query" {
+		t.Fatalf("concurrent capability lost: %v", cap2)
+	}
+	if _, has := patch["objects"]; has {
+		t.Fatalf("real caps must not migrate objects: %v", patch)
+	}
+}
+
+func TestCosMappingRoundTripLargeOrderObject(t *testing.T) {
+	// 真实盛包 order 对象 34 行（实测 207 字段/10 对象）规模：UI 读取→patch 生成不丢行、不丢 transform。
+	types := []string{"order", "parent_order", "sign_receipt", "inventory_balance", "inventory_movement",
+		"picking_order", "picking_item", "customer", "product", "receivable"}
+	objects := make([]any, 0, len(types))
+	for _, tp := range types {
+		fm := map[string]any{}
+		fields := cosStdFieldsByType[tp]
+		for j, f := range fields {
+			entry := map[string]any{"target": f, "meaning": "", "unit": "", "transform": nil}
+			if cosNumericStdField(f) {
+				entry["unit"] = "元"
+				if j%3 == 0 {
+					entry["transform"] = "yuan_to_cents"
+				}
+			}
+			fm[fmt.Sprintf("src_%d", j)] = entry
+		}
+		objects = append(objects, map[string]any{
+			"type": tp, "id_field": "id", "view": "raw", "field_map": fm,
+		})
+	}
+	cfg := map[string]any{"objects": objects}
+	// 编辑 order（下标 0，34 行）：改一行含义、加一行、删一行，其余全部原样。
+	_, _, rows := cosMappingFromConfig(cfg, 0)
+	if len(rows) != len(cosStdFieldsByType["order"]) {
+		t.Fatalf("order rows = %d, want %d", len(rows), len(cosStdFieldsByType["order"]))
+	}
+	for i := range rows {
+		if rows[i].Source == "src_1" {
+			rows[i].Meaning = "改过的含义"
+		}
+	}
+	// 新增行 target 用词典外字段：自由文本路径仍允许（后端不校验 target 是否在词典内）。
+	rows = append(rows, cosMappingRow{Source: "new_field", Target: "custom_target_x", Meaning: "新增", Unit: ""})
+	patch, err := cosMappingPatchFor(cfg, 0, "order", "detail_id", rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objs, _ := patch["objects"].([]any)
+	if len(objs) != 10 {
+		t.Fatalf("objects = %d", len(objs))
+	}
+	orig, _ := cfg["objects"].([]any)
+	for i := 1; i < 10; i++ {
+		if !reflect.DeepEqual(objs[i], cosCfgCanon(t, orig[i])) {
+			t.Errorf("object %d changed by editing large order object", i)
+		}
+	}
+	obj0, _ := objs[0].(map[string]any)
+	if obj0["view"] != "raw" {
+		t.Fatalf("object-level view lost: %v", obj0)
+	}
+	fm, _ := obj0["field_map"].(map[string]any)
+	if len(fm) != len(rows) {
+		t.Fatalf("field_map entries = %d, want %d", len(fm), len(rows))
+	}
+	// 数值字段的 transform（yuan_to_cents）在 UI 往返后保留（2026-12-25 金额事故防线）。
+	kept := 0
+	for _, v := range fm {
+		if m, ok := v.(map[string]any); ok && m["transform"] == "yuan_to_cents" {
+			kept++
+		}
+	}
+	if kept == 0 {
+		t.Fatal("all transforms lost in round trip")
+	}
+	if e, ok := fm["src_1"].(map[string]any); !ok || e["meaning"] != "改过的含义" {
+		t.Fatalf("edited row = %v", fm["src_1"])
+	}
+	if _, ok := fm["new_field"]; !ok {
+		t.Fatalf("new row missing: %v", fm)
+	}
+}
+
+func TestCosConfigMappingLargeObjectRenders(t *testing.T) {
+	// 真实盛包 order 对象 34 行渲染冒烟：不崩、34 个候选按钮、保存按钮可用。
+	fields := cosStdFieldsByType["order"]
+	fm := map[string]any{}
+	for i, f := range fields {
+		entry := map[string]any{"target": f, "meaning": "", "unit": "", "transform": nil}
+		if cosNumericStdField(f) {
+			entry["unit"] = "元"
+		}
+		fm[fmt.Sprintf("src_%02d", i)] = entry
+	}
+	cfg := map[string]any{"objects": []any{map[string]any{
+		"type": "order", "id_field": "detail_id", "view": "raw", "field_map": fm,
+	}}}
+	mock := &cosCfgMockServer{config: cfg}
+	srv := httptest.NewServer(http.HandlerFunc(mock.hit))
+	defer srv.Close()
+	cosResetConsoleDrillState(t)
+	s := &cosPanel{client: &cosClient{role: "owner", base: srv.URL, hc: srv.Client(), tenant: "TEN-1", tenantName: "盛包"}, section: cosSecConfigCenter, prefix: "cosm-"}
+	old := cosConfigCenterSt
+	cosConfigCenterSt = nil
+	t.Cleanup(func() { cosConfigCenterSt = old })
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1000).Height(3600).Children(func() {
+			a.cosConfigCenterContent(c, s, themeLightForTest())
+		})
+	}, 1020, 3620)
+	tt.Frame()
+	cosWaitFor(t, "config center loaded", func() bool {
+		st := cosConfigCenterSt
+		return st != nil && !st.loading && st.tenant == "TEN-1" && st.plugins != nil
+	})
+	tt.Frame()
+	st := cosConfigCenterSt
+	if len(st.mapRows) != len(fields) {
+		t.Fatalf("rows = %d, want %d", len(st.mapRows), len(fields))
+	}
+	if !tt.HasText("保存映射") || !tt.HasText("编辑对象：对象 1 · 订单（order）· 主键 detail_id") {
+		t.Fatalf("large object view missing controls; texts=%q", strings.Join(tt.Texts(), "|"))
 	}
 }
