@@ -888,9 +888,9 @@ func TestCosMainEnsureOpenPlatformAdminFlow(t *testing.T) {
 	lastMe = `{"authenticated":true,"user":{"id":"U1","tenant_id":"TEN-B1-OPEN","email":"owner@x.com","display_name":"老板","role":"owner","role_label":"所有者"}}`
 	s2 := a.cosMainEnsure()
 	cosWaitFor(t, "tenant main panel authed", func() bool { return s2.authed })
-	// 非平台账号忽略 open=platform-admin，登录后按 ProfileHome 落默认分区（owner = 工作台分区）。
-	cosWaitFor(t, "tenant landing = ProfileHome(owner)", func() bool { return s2.section == cosSecWorkbench })
-	if s2.section != ProfileHome(cosRoleProfileOf(s2)) {
-		t.Fatalf("non-platform login must land on ProfileHome, section = %q", s2.section)
+	// 非平台账号忽略 open=platform-admin，登录后落统一工作台（Orca 对齐；2026-12-30 起默认对话主场）。
+	cosWaitFor(t, "tenant landing = 统一工作台", func() bool { return s2.section == cosSecInbox })
+	if s2.section != cosSecInbox {
+		t.Fatalf("non-platform login must land on 统一工作台, section = %q", s2.section)
 	}
 }

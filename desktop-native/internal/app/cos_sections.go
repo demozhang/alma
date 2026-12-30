@@ -270,6 +270,16 @@ func cosApplyProfileLanding(s *cosPanel) bool {
 	if s == nil || strings.TrimSpace(s.section) != "" {
 		return false
 	}
+	// 2026-12-30 Orca 对齐：盛包等非无人车租户默认落统一「工作台」（对话主场），
+	// 不再先落旧「我的工作」页；无人车保留 ProfileHome（其「工作台」是盛包专属，不可落）。
+	if !cosTenantIsUnmanned(s) {
+		if cosRoleProfileOf(s) == cosProfilePlatform {
+			s.section = cosSecPlatformAdmin
+		} else {
+			s.section = cosSecInbox
+		}
+		return true
+	}
 	s.section = ProfileHome(cosRoleProfileOf(s))
 	return true
 }

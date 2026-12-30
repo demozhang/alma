@@ -177,10 +177,15 @@ func TestCosProfileTenantSwitchOnlyPlatform(t *testing.T) {
 }
 
 func TestCosProfileLanding(t *testing.T) {
-	// 空分区按 ProfileHome 落点；已选分区不被重置（刷新/重渲不强制回默认）。
+	// 空分区落点：盛包/非无人车（Orca 对齐）默认统一工作台；已选分区不被重置（刷新/重渲不强制回默认）。
 	ops := &cosPanel{client: &cosClient{role: "ops", roleLabel: "运营经理"}}
-	if !cosApplyProfileLanding(ops) || ops.section != ProfileHome(cosProfileOps) || ops.section != cosSecWorkbench {
-		t.Fatalf("ops landing = %q, want ProfileHome(ops)=%q", ops.section, ProfileHome(cosProfileOps))
+	if !cosApplyProfileLanding(ops) || ops.section != cosSecInbox {
+		t.Fatalf("ops landing = %q, want 统一工作台 %q", ops.section, cosSecInbox)
+	}
+	// 无人车仍落 ProfileHome（旧我的工作/今日运营），不落盛包专属的岗位 Agent 工作台。
+	uvd := &cosPanel{client: &cosClient{role: "ops", roleLabel: "运营经理", tenantName: "无人车运营台账"}}
+	if !cosApplyProfileLanding(uvd) || uvd.section != ProfileHome(cosProfileOps) || uvd.section != cosSecWorkbench {
+		t.Fatalf("uvd ops landing = %q, want ProfileHome(ops)=%q", uvd.section, ProfileHome(cosProfileOps))
 	}
 	ops.section = cosSecOrders
 	if cosApplyProfileLanding(ops) {
@@ -190,8 +195,8 @@ func TestCosProfileLanding(t *testing.T) {
 		t.Fatalf("user section reset to %q, want orders", ops.section)
 	}
 	owner := &cosPanel{client: &cosClient{role: "owner"}}
-	if !cosApplyProfileLanding(owner) || owner.section != ProfileHome(cosProfileOwner) {
-		t.Fatalf("owner landing = %q, want %q", owner.section, ProfileHome(cosProfileOwner))
+	if !cosApplyProfileLanding(owner) || owner.section != cosSecInbox {
+		t.Fatalf("owner landing = %q, want 统一工作台 %q", owner.section, cosSecInbox)
 	}
 	plat := &cosPanel{client: &cosClient{role: "owner", platform: true}}
 	if !cosApplyProfileLanding(plat) || plat.section != ProfileHome(cosProfilePlatform) || plat.section != cosSecPlatformAdmin {
