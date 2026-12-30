@@ -62,10 +62,10 @@ func TestCosAutomationClients(t *testing.T) {
 }
 
 func TestCosAutomationValidationAndLabels(t *testing.T) {
-	if got := cosAutomationTriggers("app"); len(got) != 4 || got[0] != "app.action" {
+	if got := cosAutomationTriggers("app"); len(got) != 2 || got[0] != "app.action" {
 		t.Errorf("app triggers=%v", got)
 	}
-	if got := cosAutomationTriggers("channel"); len(got) != 3 {
+	if got := cosAutomationTriggers("channel"); len(got) != 2 {
 		t.Errorf("channel triggers=%v", got)
 	}
 	if got := cosAutomationTriggerLabel("schedule.cron"); !strings.Contains(got, "定时") {

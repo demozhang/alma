@@ -176,11 +176,14 @@ func (c *cosClient) cosJSONDoFor(tenant, method, path string, body []byte, out a
 
 // ---- 纯函数 ----
 
+// cosAutomationTriggers 只列已接线、有真实消费入口的触发器。
+// schedule.cron / app.webhook 目前无调度器/入口消费（后端已 fail-closed）；老规则仍按
+// label 显示为“未接线”，不能再新建/修改成它们。
 func cosAutomationTriggers(source string) []string {
 	if strings.TrimSpace(source) == "app" {
-		return []string{"app.action", "app.webhook", "app.intake", "schedule.cron"}
+		return []string{"app.action", "app.intake"}
 	}
-	return []string{"mention", "keyword", "schedule.cron"}
+	return []string{"mention", "keyword"}
 }
 
 func cosAutomationTriggerLabel(t string) string {
@@ -191,11 +194,11 @@ func cosAutomationTriggerLabel(t string) string {
 	case "keyword":
 		return "关键词"
 	case "schedule.cron":
-		return "定时触发"
+		return "定时触发（未接线）"
 	case "app.action":
 		return "应用动作"
 	case "app.webhook":
-		return "应用回调"
+		return "应用回调（未接线）"
 	case "app.intake":
 		return "应用收件"
 	case "":
