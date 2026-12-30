@@ -365,7 +365,9 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						if cosTenantIsUnmanned(s) {
 							a.cosBriefContent(c, s, p)
 						} else {
-							a.cosIAOverviewContent(c, s, p)
+							// 看板 P1 新 View 模板：真实价值流 + 一句话 + 建议≤3 + 11 环 + 样本单；
+							// 不再渲染旧「总览」长文（2026-12-30 创始人截图验收「差得比较远」）。
+							a.cosWorkbenchBoardView(c, s, p)
 						}
 					case cosSecInbox:
 						a.cosUnifiedWorkbenchContent(c, s, p)
@@ -467,7 +469,13 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				// 每个分区内容区底部固定，始终可见。
 				// 例外：AI 助手分区正在与某个小诺助手对话时，该页自带输入条，
 				// 再画全局「COS 助手」对话框就会出现两个输入框，故隐藏。
-				if cosAskDockVisible(s.section, cosAIGet()) {
+				showAskDock := cosAskDockVisible(s.section, cosAIGet())
+				// 统一工作台壳（非无人车）各视图属于同一会话工作区：不再在底部叠旧
+				// 「问 COS 助手…」输入框（工作台自带单一输入区）；无人车保留其真实底部助手。
+				if showAskDock && cosWorkbenchSidebarActive() && !cosTenantIsUnmanned(s) {
+					showAskDock = false
+				}
+				if showAskDock {
 					if cosAskGet().open {
 						a.cosAskDrawerView(c, s, p)
 					} else {
@@ -1200,15 +1208,15 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 			a.cosordersEnsure(s)
 		}
 	case cosSecBrief:
-		// 新 IA「总览」：除 cosRefreshMain 直拉的今日运营外，按当前 tab 刷新订单监控/今日工作。
-		// 无人车租户保持旧今日运营页，不套 tab。
+		// 非无人车「看板」= 统一工作台新 View 模板：刷新价值流快照（真实 workbench-snapshot）。
+		// 无人车保持旧今日运营页（cosRefreshMain 里另有 brief 刷新）。
 		if !cosTenantIsUnmanned(s) {
-			switch cosIAGetState().overviewTab {
-			case "monitor":
-				a.cosOrderMonitorFetch(s)
-			case "today":
-				a.cosMyWorkRefresh(s)
+			st := cosWorkbenchGet()
+			if !st.loading {
+				st.tenant, st.data, st.err = "", nil, ""
+				st.wantStream = true
 			}
+			a.cosWorkbenchEnsureStream(s)
 		}
 	case cosSecAnalysis:
 		// 新 IA「分析」单入口：按当前 tab 刷新对应数据（各 tab 复用既有 fetch 入口）。
