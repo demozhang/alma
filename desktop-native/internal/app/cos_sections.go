@@ -2140,11 +2140,17 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	bf := s.brief
+	// 资源池摘要行（P0-1：总览只放摘要；完整卡在我的工作 → 智能体团队 · 团队）。
+	a.cosResourcePoolEnsure(s)
 	// 分区头压短（创始人截图 6）：一句够。
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Children(func() {
 		ui.Text(c, "今日运营 · 数字与要盯的事").
 			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 	})
+	if rp := cosResourcePoolGet(); rp.data != nil {
+		ui.Text(c, cosResourcePoolSummaryText(rp.data)).FontSize(textXs).TextColor(p.MutedForeground).
+			Padding(0, 12, 0, 0).MaxLines(2).Wrap()
+	}
 	// 顶部指标带（三段等高，创始人截图 5）：今日新单+环比 / 金额 / 存量签收率 / 人工待办占比。
 	// 迷你趋势：today_orders.trend 真值在场（近 7 日逐日新单，PROBE 2026-12-28）——有就画。
 	{

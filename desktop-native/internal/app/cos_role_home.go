@@ -1890,29 +1890,11 @@ func (a *App) cosRoleHomeStartTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 
 // cosRoleHomeTeamTab 团队：专家在做什么/等什么/已完成/未涉及。
 func (a *App) cosRoleHomeTeamTab(c *ui.Context, s *cosPanel, p *theme.Palette, in cosBoardInstance, rule cosAlertRule) {
-	members := cosRoleHomeTeamOf(in, rule, roleLabelOf(s))
-	if len(members) == 0 {
-		ui.Text(c, "该任务没有团队信息").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
-		return
-	}
-	ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
-		for _, m := range members {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 3, 0).Children(func() {
-				ui.Text(c, m.Name).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-				ui.Text(c, m.Role).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				ink := p.MutedForeground
-				switch m.State {
-				case "运行中", "已通知":
-					ink = cvIndAmber(p)
-				case "待你确认", "待回读":
-					ink = p.Primary
-				case "已完成":
-					ink = cosIndGreen(p)
-				}
-				ui.Text(c, m.State).FontSize(textXs).TextColor(ink).Shrink(0).MaxLines(1)
-			})
-		}
-	})
+	// P0-1：原「成员名单」改为资源池五字段卡（A-agent §8.3）；不展示假的执行者形象。
+	_ = in
+	_ = rule
+	ui.Text(c, "资源池状态").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(4, 0, 0, 0)
+	a.cosResourcePoolCard(c, s, p)
 }
 
 // cosRoleHomeApprovalDetail 审批任务详情（单号+问题+chips+批准/驳回+依据折叠）。
