@@ -81,7 +81,8 @@ func (c *cosClient) cosWorkInbox() (*cosWorkInboxResp, error) {
 	if tenant == "" {
 		return nil, fmt.Errorf("未登录")
 	}
-	resp, err := c.do("GET", "/v1/tenants/"+tenant+"/work-inbox?limit=300", nil)
+	// 后台最多回 500：状态分组要同时拿到 todo 与 waiting；limit 太小会被 todo 挤掉 waiting。
+	resp, err := c.do("GET", "/v1/tenants/"+tenant+"/work-inbox?limit=500", nil)
 	if err != nil {
 		return nil, err
 	}

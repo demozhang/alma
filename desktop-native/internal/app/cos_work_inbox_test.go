@@ -29,7 +29,7 @@ func TestCosWorkInboxClient(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cosWorkInbox err = %v", err)
 	}
-	if gotURI != "/v1/tenants/TEN-WI/work-inbox?limit=300" {
+	if gotURI != "/v1/tenants/TEN-WI/work-inbox?limit=500" {
 		t.Fatalf("uri = %q", gotURI)
 	}
 	if out.AsOfLabel != "16:40" || out.Counts.Todo != 2 || out.Counts.Waiting != 1 || len(out.Roles) != 1 {
