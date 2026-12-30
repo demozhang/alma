@@ -1,0 +1,638 @@
+package app
+
+// 工作台聊天线程本地持久化（D9：Bot Home Chat 是持久线程，重启/切租户/切岗位可恢复）。
+//
+// 只落本地 JSON：~/.alma-cos-workbench-threads.json（0600），不存 cookie/token/密钥。
+// 文件结构：{version, threads: {"租户|账号|岗位|home": {updated_at, messages: [...]}}}
+// 说明：
+//   - 账号优先取 client.userID（/auth/me user.id），拿不到时用 email 兜底，再拿不到用 "anon"；
+//     兜底场景仍按「租户+岗位」隔离，但同租户同岗位的不同匿名账号无法互相区分（见限制）。
+//   - 运行时 wb.chat 仍保持 map[岗位 key][]消息；加载时按当前 tenant+user 把该身份下所有岗位线程
+//     填回去，切租户/切账号会先按旧身份存盘再清空，绝不把 A 租户/账号的消息写给 B。
+//   - 每线程最多保留最近 cosWBThreadsMaxMessages 条；线程总数上限 cosWBThreadsMaxThreads；
+//     文件总大小上限 cosWBThreadsMaxFileBytes；写入前裁剪，超出淘汰最久未更新的线程/最旧消息。
+//   - 仅持久化可渲染字段（role_key/role/text/model/trace_id/tools/items/cards）；
+//     显式剥离 SSE view 瞬时载荷、流式空占位、错误提示等临时状态。
+//   - 坏文件/权限失败不崩溃：接口返回空结果或错误并记录包级 lastErr，由调用方忽略。
+//   - 并发安全：所有读写经包级 mutex；写入用「临时文件+rename」原子替换，权限 0600。
+//   - go test 默认禁用落盘（检测 test.v flag），现有测试即使用临时租户/账号也不会写真实 home；
+//     新测试通过 cosWBThreadsPathOverride 或 cosWBThreadsHomeDir 注入临时目录。
+
+import (
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	// cosWBThreadsStoreVersion 当前文件格式版本；版本不匹配按损坏处理（不崩溃、不误读）。
+	cosWBThreadsStoreVersion = 1
+	// cosWBThreadsHomeThread 工作台首页线程的线程 key（预留以后多线程）。
+	cosWBThreadsHomeThread = "home"
+	// cosWBThreadsMaxMessages 单线程最多保留的最近消息条数（更早的淘汰）。
+	cosWBThreadsMaxMessages = 100
+	// cosWBThreadsMaxThreads 文件最多保留的线程数（超出按 updated_at 淘汰最旧）。
+	cosWBThreadsMaxThreads = 50
+	// cosWBThreadsMaxFileBytes 线程文件总大小上限（1 MiB）；写入前裁剪消息/淘汰旧线程。
+	cosWBThreadsMaxFileBytes = 1 << 20
+	// cosWBThreadsMaxMsgTextBytes 单条消息正文上限（64 KiB）；超出截断并标注，避免单条大报文撑爆文件。
+	cosWBThreadsMaxMsgTextBytes = 64 << 10
+	// cosWBThreadsFileName 本地线程文件名（位于用户 home 下；不存 cookie/token）。
+	cosWBThreadsFileName = ".alma-cos-workbench-threads.json"
+)
+
+var (
+	// cosWBThreadsPathOverride 测试注入的完整文件路径；非空时优先于默认 home 路径。
+	cosWBThreadsPathOverride string
+	// cosWBThreadsHomeDir 可注入的 home 解析（测试不依赖真实 home）；默认 os.UserHomeDir。
+	cosWBThreadsHomeDir = os.UserHomeDir
+	// cosWBThreadsNow 可注入时钟（测试线程淘汰顺序）；默认 time.Now。
+	cosWBThreadsNow = time.Now
+	// cosWBThreadsMu 保护文件读写与 lastErr（运行时消息 map 仍由 UI 线程访问）。
+	cosWBThreadsMu sync.Mutex
+	// cosWBThreadsLastErr 最近一次读写错误（坏文件/权限失败只记这里，不崩溃）。
+	cosWBThreadsLastErr error
+)
+
+// cosWBStoredMsg 持久化消息结构：只存可渲染/可恢复字段，带显式 JSON 字段名。
+// 不包含 cosWorkChatMsg.View（SSE 瞬时协议载荷，可能较大）及任何临时状态。
+type cosWBStoredMsg struct {
+	RoleKey string                  `json:"role_key,omitempty"`
+	Role    string                  `json:"role"`
+	Text    string                  `json:"text,omitempty"`
+	Model   string                  `json:"model,omitempty"`
+	TraceID string                  `json:"trace_id,omitempty"`
+	Tools   []cosAIToolTrace        `json:"tools,omitempty"`
+	Items   []cosWorkStructuredItem `json:"items,omitempty"`
+	Cards   []cosWorkStructuredCard `json:"cards,omitempty"`
+}
+
+// cosWBStoredThread 单个岗位线程（键已包含租户+账号+岗位+线程 key）。
+type cosWBStoredThread struct {
+	UpdatedAt int64            `json:"updated_at"` // UTC 毫秒时间戳，淘汰最旧线程用
+	Messages  []cosWBStoredMsg `json:"messages"`
+}
+
+// cosWBThreadsFile 线程文件根结构。
+type cosWBThreadsFile struct {
+	Version int                          `json:"version"`
+	Threads map[string]cosWBStoredThread `json:"threads"`
+}
+
+// ---- 路径与开关 ----
+
+// cosWBThreadsDefaultFilePath 默认文件路径（不检测测试环境；测试可直接验证 home 注入）。
+func cosWBThreadsDefaultFilePath() string {
+	home, err := cosWBThreadsHomeDir()
+	if err != nil {
+		return ""
+	}
+	home = strings.TrimSpace(home)
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, cosWBThreadsFileName)
+}
+
+// cosWBThreadsFilePath 实际使用的文件路径；返回空串表示禁用落盘：
+//   - 显式注入 cosWBThreadsPathOverride 优先；
+//   - go test 进程（注册了 test.v flag）默认禁用，避免现有测试污染用户真实 home；
+//     新测试需显式注入临时路径或 home；
+//   - 桌面应用运行时（无 test.v flag）走 ~/.alma-cos-workbench-threads.json。
+func cosWBThreadsFilePath() string {
+	if p := strings.TrimSpace(cosWBThreadsPathOverride); p != "" {
+		return p
+	}
+	if flag.Lookup("test.v") != nil {
+		return ""
+	}
+	return cosWBThreadsDefaultFilePath()
+}
+
+// ---- 键与上下文 ----
+
+// cosWBThreadKeyPart 转义键片段里的分隔符/转义符，中文保持可读；trim 去首尾空白。
+func cosWBThreadKeyPart(v string) string {
+	v = strings.TrimSpace(v)
+	v = strings.ReplaceAll(v, "%", "%25")
+	v = strings.ReplaceAll(v, "|", "%7C")
+	return v
+}
+
+// cosWBThreadKey 生成线程键：租户ID|账号ID|岗位 key|线程 key（默认 home）。
+func cosWBThreadKey(tenant, user, role, thread string) string {
+	return cosWBThreadKeyPart(tenant) + "|" + cosWBThreadKeyPart(user) + "|" +
+		cosWBThreadKeyPart(role) + "|" + cosWBThreadKeyPart(thread)
+}
+
+// cosWBThreadKeySplit 拆回键片段（与 cosWBThreadKeyPart 的转义逆序：先 %7C 再 %25）。
+func cosWBThreadKeySplit(key string) (tenant, user, role, thread string, ok bool) {
+	parts := strings.Split(key, "|")
+	if len(parts) != 4 {
+		return "", "", "", "", false
+	}
+	unescape := func(s string) string {
+		s = strings.ReplaceAll(s, "%7C", "|")
+		s = strings.ReplaceAll(s, "%25", "%")
+		return s
+	}
+	return unescape(parts[0]), unescape(parts[1]), unescape(parts[2]), unescape(parts[3]), true
+}
+
+// cosWBThreadsAccount 账号标识：优先 /auth/me user.id，其次 email，最后 "anon"。
+// 没有稳定 userID 时仍保留租户+岗位隔离，但同租户同岗位的匿名账号无法区分（限制如实记录）。
+func cosWBThreadsAccount(userID, email string) string {
+	if v := strings.TrimSpace(userID); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(email); v != "" {
+		return v
+	}
+	return "anon"
+}
+
+// cosWBThreadsEnsure 在首次知道/变化租户+账号时同步运行时线程：
+//   - 身份变化（切租户/切账号）：旧身份线程先按旧身份存盘，清空 wb.chat，再加载新身份线程；
+//   - 首次绑定且 wb.chat 已有内存消息（测试/历史行为）时不清空，只补空岗位线程。
+func cosWBThreadsEnsure(s *cosPanel, wb *cosWBState) {
+	if s == nil || s.client == nil || wb == nil {
+		return
+	}
+	tenant, _ := s.client.tenantInfo()
+	tenant = strings.TrimSpace(tenant)
+	if tenant == "" {
+		return
+	}
+	uid, email, _, _, _ := s.client.myIdentity()
+	user := cosWBThreadsAccount(uid, email)
+	if wb.threadTenant == tenant && wb.threadUser == user {
+		return
+	}
+	oldTenant, oldUser := wb.threadTenant, wb.threadUser
+	if oldTenant != "" || oldUser != "" {
+		// 切租户/账号：旧消息只能写回旧身份，绝不写到新身份下。
+		cosWBThreadsSaveFor(wb, oldTenant, oldUser)
+		wb.chat = map[string][]cosWorkChatMsg{}
+	}
+	wb.threadTenant, wb.threadUser = tenant, user
+	cosWBThreadsLoadInto(wb, tenant, user)
+}
+
+// cosWBThreadsLoadInto 把某身份下的所有岗位首页线程加载进运行时 map（只填空岗位，不覆盖已有内存）。
+func cosWBThreadsLoadInto(wb *cosWBState, tenant, user string) {
+	if wb == nil {
+		return
+	}
+	if wb.chat == nil {
+		wb.chat = map[string][]cosWorkChatMsg{}
+	}
+	loaded := cosWBThreadsStoreLoadHome(tenant, user)
+	for role, msgs := range loaded {
+		if len(wb.chat[role]) == 0 {
+			wb.chat[role] = msgs
+		}
+	}
+}
+
+// cosWBThreadsSavePanel 按当前 client 的租户+账号保存运行时所有岗位线程。
+func cosWBThreadsSavePanel(s *cosPanel, wb *cosWBState) {
+	if s == nil || s.client == nil || wb == nil {
+		return
+	}
+	tenant, _ := s.client.tenantInfo()
+	uid, email, _, _, _ := s.client.myIdentity()
+	cosWBThreadsSaveFor(wb, tenant, cosWBThreadsAccount(uid, email))
+}
+
+// cosWBThreadsSaveFor 按指定身份保存运行时所有岗位线程（旧身份存盘时用，避免误写新租户）。
+func cosWBThreadsSaveFor(wb *cosWBState, tenant, user string) {
+	if wb == nil {
+		return
+	}
+	tenant = strings.TrimSpace(tenant)
+	if tenant == "" {
+		return
+	}
+	byRole := make(map[string][]cosWorkChatMsg, len(wb.chat))
+	for role, msgs := range wb.chat {
+		if strings.TrimSpace(role) == "" {
+			continue
+		}
+		byRole[role] = msgs
+	}
+	if len(byRole) == 0 {
+		return
+	}
+	_ = cosWBThreadsStoreSaveMany(tenant, user, byRole)
+}
+
+// ---- 消息转换：白名单字段 + 裁剪瞬时/大 payload ----
+
+// cosWBTruncateUTF8 按字节上限截断字符串，保证不切坏 UTF-8 字符，并追加截断标记。
+func cosWBTruncateUTF8(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…（已截断）"
+}
+
+// cosWBMsgToStored 运行时消息 → 持久化消息；返回 false 表示瞬时/无效消息不落盘。
+func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
+	role := strings.TrimSpace(m.Role)
+	if role != "user" && role != "assistant" {
+		return cosWBStoredMsg{}, false
+	}
+	text := m.Text
+	if len(text) > cosWBThreadsMaxMsgTextBytes {
+		text = cosWBTruncateUTF8(text, cosWBThreadsMaxMsgTextBytes)
+	}
+	// 助手流式空占位（无正文、无结构化内容）是瞬时状态，不落盘。
+	if role == "assistant" && strings.TrimSpace(text) == "" && len(m.Items) == 0 && len(m.Cards) == 0 {
+		return cosWBStoredMsg{}, false
+	}
+	if role == "user" && strings.TrimSpace(text) == "" {
+		return cosWBStoredMsg{}, false
+	}
+	out := cosWBStoredMsg{
+		RoleKey: m.RoleKey,
+		Role:    role,
+		Text:    text,
+		Model:   m.Model,
+		TraceID: m.TraceID,
+	}
+	// 深拷贝切片，避免持久化数据与运行时状态共享底层数组。
+	if len(m.Tools) > 0 {
+		out.Tools = append([]cosAIToolTrace(nil), m.Tools...)
+	}
+	if len(m.Items) > 0 {
+		out.Items = append([]cosWorkStructuredItem(nil), m.Items...)
+	}
+	if len(m.Cards) > 0 {
+		out.Cards = append([]cosWorkStructuredCard(nil), m.Cards...)
+	}
+	// m.View 为 SSE 瞬时协议载荷，显式丢弃不落盘。
+	return out, true
+}
+
+// cosWBRuntimeToStored 转换一批消息，并只保留最近 N 条。
+func cosWBRuntimeToStored(msgs []cosWorkChatMsg) []cosWBStoredMsg {
+	out := make([]cosWBStoredMsg, 0, len(msgs))
+	for _, m := range msgs {
+		if sm, ok := cosWBMsgToStored(m); ok {
+			out = append(out, sm)
+		}
+	}
+	if len(out) > cosWBThreadsMaxMessages {
+		out = out[len(out)-cosWBThreadsMaxMessages:]
+	}
+	return out
+}
+
+// cosWBStoredToRuntime 持久化消息 → 运行时消息（View 不持久化，恢复后为空）。
+func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
+	out := make([]cosWorkChatMsg, 0, len(msgs))
+	for _, m := range msgs {
+		role := strings.TrimSpace(m.Role)
+		if role != "user" && role != "assistant" {
+			continue
+		}
+		cm := cosWorkChatMsg{
+			RoleKey: m.RoleKey,
+			Role:    role,
+			Text:    m.Text,
+			Model:   m.Model,
+			TraceID: m.TraceID,
+		}
+		if len(m.Tools) > 0 {
+			cm.Tools = append([]cosAIToolTrace(nil), m.Tools...)
+		}
+		if len(m.Items) > 0 {
+			cm.Items = append([]cosWorkStructuredItem(nil), m.Items...)
+		}
+		if len(m.Cards) > 0 {
+			cm.Cards = append([]cosWorkStructuredCard(nil), m.Cards...)
+		}
+		out = append(out, cm)
+	}
+	if len(out) > cosWBThreadsMaxMessages {
+		out = out[len(out)-cosWBThreadsMaxMessages:]
+	}
+	return out
+}
+
+// ---- 文件读写（内部，调用方需持有 cosWBThreadsMu） ----
+
+func cosWBThreadsEmptyFile() *cosWBThreadsFile {
+	return &cosWBThreadsFile{
+		Version: cosWBThreadsStoreVersion,
+		Threads: map[string]cosWBStoredThread{},
+	}
+}
+
+// cosWBThreadsReadLocked 读文件；不存在视为空；坏 JSON/版本不支持/读取失败返回错误。
+func cosWBThreadsReadLocked() (*cosWBThreadsFile, error) {
+	p := cosWBThreadsFilePath()
+	if p == "" {
+		return cosWBThreadsEmptyFile(), nil
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return cosWBThreadsEmptyFile(), nil
+		}
+		return nil, err
+	}
+	if strings.TrimSpace(string(b)) == "" {
+		return nil, errCosWBThreads("线程文件为空")
+	}
+	var f cosWBThreadsFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil, err
+	}
+	if f.Version != cosWBThreadsStoreVersion {
+		return nil, errCosWBThreads("不支持的线程文件版本")
+	}
+	if f.Threads == nil {
+		f.Threads = map[string]cosWBStoredThread{}
+	}
+	return &f, nil
+}
+
+// errCosWBThreads 简单错误包装（仅用于 lastErr 诊断，不暴露给 UI）。
+type cosWBThreadsError struct{ msg string }
+
+func (e *cosWBThreadsError) Error() string { return e.msg }
+
+func errCosWBThreads(msg string) error { return &cosWBThreadsError{msg: msg} }
+
+// ---- 对外存储 API（测试直接调用；工作台 hook 经过上方 Ensure/Save 包装） ----
+
+// cosWBThreadsStoreLoad 读取某租户+账号+岗位+线程的最近消息；坏文件/不存在返回 nil。
+func cosWBThreadsStoreLoad(tenant, user, role, thread string) []cosWorkChatMsg {
+	cosWBThreadsMu.Lock()
+	defer cosWBThreadsMu.Unlock()
+	f, err := cosWBThreadsReadLocked()
+	if err != nil {
+		cosWBThreadsLastErr = err
+		return nil
+	}
+	cosWBThreadsLastErr = nil
+	st, ok := f.Threads[cosWBThreadKey(tenant, user, role, thread)]
+	if !ok {
+		return nil
+	}
+	msgs := cosWBStoredToRuntime(st.Messages)
+	if len(msgs) == 0 {
+		return nil
+	}
+	return msgs
+}
+
+// cosWBThreadsStoreLoadHome 读取某租户+账号下所有岗位的首页线程（按岗位 key 返回）。
+func cosWBThreadsStoreLoadHome(tenant, user string) map[string][]cosWorkChatMsg {
+	cosWBThreadsMu.Lock()
+	defer cosWBThreadsMu.Unlock()
+	f, err := cosWBThreadsReadLocked()
+	if err != nil {
+		cosWBThreadsLastErr = err
+		return nil
+	}
+	cosWBThreadsLastErr = nil
+	tenant, user = strings.TrimSpace(tenant), strings.TrimSpace(user)
+	out := map[string][]cosWorkChatMsg{}
+	for key, st := range f.Threads {
+		t, u, role, thread, ok := cosWBThreadKeySplit(key)
+		if !ok || role == "" || thread != cosWBThreadsHomeThread {
+			continue
+		}
+		if strings.TrimSpace(t) != tenant || strings.TrimSpace(u) != user {
+			continue
+		}
+		msgs := cosWBStoredToRuntime(st.Messages)
+		if len(msgs) > 0 {
+			out[role] = msgs
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// cosWBThreadsStoreSaveMany 合并保存某租户+账号下多个岗位线程（读-改-写，其他身份线程保留）。
+// 返回错误时调用方一般忽略（lastErr 已记录）；坏文件按空表重建。
+func cosWBThreadsStoreSaveMany(tenant, user string, byRole map[string][]cosWorkChatMsg) error {
+	cosWBThreadsMu.Lock()
+	defer cosWBThreadsMu.Unlock()
+	p := cosWBThreadsFilePath()
+	if p == "" {
+		return nil
+	}
+	tenant = strings.TrimSpace(tenant)
+	if tenant == "" {
+		return nil
+	}
+	// 先转换，全部为空/纯瞬时占位时不动旧文件（避免把已有历史线程清掉）。
+	storedByRole := make(map[string][]cosWBStoredMsg, len(byRole))
+	for role, msgs := range byRole {
+		if strings.TrimSpace(role) == "" {
+			continue
+		}
+		stored := cosWBRuntimeToStored(msgs)
+		if len(stored) == 0 {
+			continue
+		}
+		storedByRole[role] = stored
+	}
+	if len(storedByRole) == 0 {
+		return nil
+	}
+	f, err := cosWBThreadsReadLocked()
+	if err != nil {
+		// 坏文件/不可读：不崩溃，按空表重建（本地缓存可重建，旧内容丢失可接受）。
+		cosWBThreadsLastErr = err
+		f = cosWBThreadsEmptyFile()
+	}
+	now := cosWBThreadsNow().UTC().UnixMilli()
+	for role, msgs := range storedByRole {
+		key := cosWBThreadKey(tenant, user, role, cosWBThreadsHomeThread)
+		f.Threads[key] = cosWBStoredThread{UpdatedAt: now, Messages: msgs}
+	}
+	if err := cosWBThreadsWriteBudgetLocked(f, p); err != nil {
+		cosWBThreadsLastErr = err
+		return err
+	}
+	cosWBThreadsLastErr = nil
+	return nil
+}
+
+// cosWBThreadsLastError 返回最近一次存储读写错误（测试/诊断用；成功读写后清空）。
+func cosWBThreadsLastError() error {
+	cosWBThreadsMu.Lock()
+	defer cosWBThreadsMu.Unlock()
+	return cosWBThreadsLastErr
+}
+
+// cosWBThreadsSortedKeys 按 updated_at 升序（最旧在前）返回线程键，时间相同用键字典序保证确定性。
+func cosWBThreadsSortedKeys(f *cosWBThreadsFile) []string {
+	keys := make([]string, 0, len(f.Threads))
+	for k := range f.Threads {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := f.Threads[keys[i]], f.Threads[keys[j]]
+		if a.UpdatedAt != b.UpdatedAt {
+			return a.UpdatedAt < b.UpdatedAt
+		}
+		return keys[i] < keys[j]
+	})
+	return keys
+}
+
+// cosWBThreadsEvictToCount 线程数超过上限时淘汰最旧线程。
+func cosWBThreadsEvictToCount(f *cosWBThreadsFile, max int) {
+	if max <= 0 {
+		return
+	}
+	for len(f.Threads) > max {
+		keys := cosWBThreadsSortedKeys(f)
+		if len(keys) == 0 {
+			return
+		}
+		delete(f.Threads, keys[0])
+	}
+}
+
+// cosWBThreadsTrimAndSortLocked 写入前先做每线程条数裁剪并淘汰空线程。
+func cosWBThreadsTrimAndSortLocked(f *cosWBThreadsFile) {
+	for key, st := range f.Threads {
+		if len(st.Messages) > cosWBThreadsMaxMessages {
+			st.Messages = st.Messages[len(st.Messages)-cosWBThreadsMaxMessages:]
+		}
+		if len(st.Messages) == 0 {
+			delete(f.Threads, key)
+			continue
+		}
+		f.Threads[key] = st
+	}
+}
+
+// cosWBThreadsShrinkOnce 文件超总大小时做一次裁剪：先淘汰最旧线程（多线程时），
+// 只剩一个线程时从最旧消息开始删，最后才裁剪单条消息的结构化字段/正文。
+// 返回 false 表示无可再删。
+func cosWBThreadsShrinkOnce(f *cosWBThreadsFile) bool {
+	keys := cosWBThreadsSortedKeys(f)
+	if len(keys) == 0 {
+		return false
+	}
+	if len(keys) > 1 {
+		delete(f.Threads, keys[0])
+		return true
+	}
+	key := keys[0]
+	st := f.Threads[key]
+	if len(st.Messages) > 1 {
+		st.Messages = st.Messages[1:]
+		f.Threads[key] = st
+		return true
+	}
+	if len(st.Messages) == 1 {
+		m := st.Messages[0]
+		switch {
+		case len(m.Cards) > 0:
+			m.Cards = m.Cards[1:]
+		case len(m.Items) > 0:
+			m.Items = m.Items[1:]
+		case len(m.Tools) > 0:
+			m.Tools = m.Tools[1:]
+		case m.Text != "":
+			r := []rune(m.Text)
+			keep := len(r) / 2
+			if keep <= 0 {
+				m.Text = ""
+			} else {
+				m.Text = string(r[:keep]) + "…"
+			}
+		default:
+			delete(f.Threads, key)
+			return true
+		}
+		st.Messages[0] = m
+		f.Threads[key] = st
+		return true
+	}
+	delete(f.Threads, key)
+	return true
+}
+
+// cosWBThreadsWriteBudgetLocked 裁剪到限额内并原子写入（临时文件+rename，0600）。
+func cosWBThreadsWriteBudgetLocked(f *cosWBThreadsFile, path string) error {
+	cosWBThreadsTrimAndSortLocked(f)
+	cosWBThreadsEvictToCount(f, cosWBThreadsMaxThreads)
+	data, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	// 总大小上限：超出继续淘汰最旧线程/最旧消息直至满足（每步数据严格减少，不会死循环）。
+	for len(data) > cosWBThreadsMaxFileBytes {
+		if !cosWBThreadsShrinkOnce(f) {
+			break
+		}
+		data, err = json.Marshal(f)
+		if err != nil {
+			return err
+		}
+	}
+	return cosWBThreadsWriteFileAtomic(path, data)
+}
+
+// cosWBThreadsWriteFileAtomic 同目录写临时文件→chmod 0600→fsync→rename 原子替换。
+func cosWBThreadsWriteFileAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".alma-cos-workbench-threads-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		cleanup()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return nil
+}
