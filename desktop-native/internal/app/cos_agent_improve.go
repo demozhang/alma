@@ -75,25 +75,53 @@ type cosAgentImproveAgent struct {
 }
 
 type cosAgentImproveAI struct {
-	RootCause          string   `json:"root_cause"`
-	Diagnosis          string   `json:"diagnosis"`
-	Evidence           []string `json:"evidence"`
-	NextStep           string   `json:"next_step"`
-	Owner              string   `json:"owner"`
-	OwnerLabel         string   `json:"owner_label"`
-	Confidence         string   `json:"confidence"`
-	ConfidenceLabel    string   `json:"confidence_label"`
-	Priority           int      `json:"priority"`
-	CandidateSourceNo  string   `json:"candidate_source_no"`
-	CandidateSource    string   `json:"candidate_source"`
-	CandidateSourceLbl string   `json:"candidate_source_label"`
-	CandidateBasis     string   `json:"candidate_basis"`
-	RequiresHuman      bool     `json:"requires_human"`
-	AnalyzedAt         string   `json:"analyzed_at"`
-	AnalyzedLabel      string   `json:"analyzed_label"`
-	Model              string   `json:"model"`
-	EvidenceHash       string   `json:"evidence_hash"`
-	RiskNote           string   `json:"risk_note"`
+	RootCause          string                   `json:"root_cause"`
+	Diagnosis          string                   `json:"diagnosis"`
+	Evidence           []string                 `json:"evidence"`
+	NextStep           string                   `json:"next_step"`
+	Owner              string                   `json:"owner"`
+	OwnerLabel         string                   `json:"owner_label"`
+	Confidence         string                   `json:"confidence"`
+	ConfidenceLabel    string                   `json:"confidence_label"`
+	Priority           int                      `json:"priority"`
+	CandidateSourceNo  string                   `json:"candidate_source_no"`
+	CandidateSource    string                   `json:"candidate_source"`
+	CandidateSourceLbl string                   `json:"candidate_source_label"`
+	CandidateBasis     string                   `json:"candidate_basis"`
+	RequiresHuman      bool                     `json:"requires_human"`
+	AnalyzedAt         string                   `json:"analyzed_at"`
+	AnalyzedLabel      string                   `json:"analyzed_label"`
+	Model              string                   `json:"model"`
+	EvidenceHash       string                   `json:"evidence_hash"`
+	RiskNote           string                   `json:"risk_note"`
+	Learning           *cosAgentImproveLearning `json:"learning"`
+}
+
+// AI 研判命中的已上线学习能力（只读后验校验）：命中驳回/人工修改模式时暂停自动调本优先级。
+type cosAgentImproveLearningCapability struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Scope       string `json:"scope"`
+	ScopeLabel  string `json:"scope_label"`
+	Status      string `json:"status"`
+	StatusLabel string `json:"status_label"`
+}
+
+type cosAgentImproveLearningRule struct {
+	SignatureLabel string `json:"signature_label"`
+	ThenLabel      string `json:"then_label"`
+	Support        int    `json:"support"`
+}
+
+type cosAgentImproveLearning struct {
+	Capability     *cosAgentImproveLearningCapability `json:"capability"`
+	SystemDecision string                             `json:"system_decision"`
+	DecisionLabel  string                             `json:"decision_label"`
+	MatchedRule    *cosAgentImproveLearningRule       `json:"matched_rule"`
+	Guard          string                             `json:"guard"`
+	GuardLabel     string                             `json:"guard_label"`
+	Note           string                             `json:"note"`
 }
 
 type cosAgentImproveAIRun struct {
@@ -1295,6 +1323,23 @@ func (a *App) cosAgentImproveDetail(c *ui.Context, s *cosPanel, p *theme.Palette
 						if basis := strings.TrimSpace(ai.CandidateBasis); basis != "" {
 							ui.Text(c, "候选依据："+basis).FontSize(textXs).
 								TextColor(p.MutedForeground).Wrap()
+						}
+					}
+					if lr := ai.Learning; lr != nil && lr.Capability != nil && strings.TrimSpace(lr.Capability.Version) != "" {
+						line := fmt.Sprintf("已上线学习能力 %s %s：本次输出判定「%s」",
+							orDash(lr.Capability.Name), lr.Capability.Version, orDash(lr.DecisionLabel))
+						if lr.MatchedRule != nil && strings.TrimSpace(lr.MatchedRule.SignatureLabel) != "" {
+							line += " · 命中「" + strings.TrimSpace(lr.MatchedRule.SignatureLabel) + "」"
+							if lr.MatchedRule.Support > 0 {
+								line += fmt.Sprintf("（历史人工判断 %d 条）", lr.MatchedRule.Support)
+							}
+						}
+						if strings.TrimSpace(lr.GuardLabel) != "" {
+							line += " · " + strings.TrimSpace(lr.GuardLabel)
+						}
+						ui.Text(c, line).FontSize(textXs).TextColor(p.Primary).Wrap()
+						if note := strings.TrimSpace(lr.Note); note != "" {
+							ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 						}
 					}
 					note := strings.TrimSpace(ai.RiskNote)

@@ -342,6 +342,18 @@ func cosAgentImproveTestAIRows() []cosAgentImproveRow {
 		AnalyzedLabel:   "2026-12-31 02:40",
 		Model:           "deepseek-flash",
 		RiskNote:        "AI 仅基于当前 COS 快照证据给出研判与建议；改库存/期初、回写来源单号/采购/批次仍需人工确认与审批。",
+		Learning: &cosAgentImproveLearning{
+			Capability: &cosAgentImproveLearningCapability{
+				ID: "LCP-TEST", Name: "shengbao.agent_improvement_decide", Version: "v-test",
+				Scope: "shengbao-waylink:agent_improvement", StatusLabel: "已上线",
+			},
+			SystemDecision: "reject", DecisionLabel: "驳回",
+			MatchedRule: &cosAgentImproveLearningRule{
+				SignatureLabel: "库存核账 · 高置信 · 仓管 · 优先级 1 · 无候选", Support: 2,
+			},
+			Guard: "no_auto_priority", GuardLabel: "已暂停自动调整本地优先级",
+			Note: "已上线学习能力的只读后验校验：命中驳回/人工修改模式时，本轮暂停自动调整本地优先级；不改研判文本、不自动采纳/驳回、不改库存或来源单号。",
+		},
 	}
 	rows[1].AI = &cosAgentImproveAI{
 		RootCause:          "缺采购来源单号，备注有疑似编号",
@@ -422,6 +434,10 @@ func TestCosAgentImproveAIRenderAndDetail(t *testing.T) {
 		"· 流水 M-IN 入库 +10 件",
 		"· 流水 M-PICK 拣货 -18 件",
 		"AI 建议负责人：仓管",
+		"已上线学习能力 shengbao.agent_improvement_decide v-test：本次输出判定「驳回」",
+		"命中「库存核账 · 高置信 · 仓管 · 优先级 1 · 无候选」（历史人工判断 2 条）",
+		"已暂停自动调整本地优先级",
+		"命中驳回/人工修改模式时，本轮暂停自动调整本地优先级",
 		"AI 仅基于当前 COS 快照证据给出研判与建议",
 		"采纳 AI 研判", "驳回",
 	} {
