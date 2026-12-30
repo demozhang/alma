@@ -23,6 +23,8 @@ type cosTreatmentState struct {
 	hasItem bool
 	mention *cosMention
 	related []cosWorkInboxItem
+	// 通知原文默认只显示摘要，避免长日报铺满窗口把可执行待办压到下面。
+	mentionOpen bool
 
 	loadID        string
 	detailLoading bool
@@ -56,6 +58,7 @@ func cosTreatClose() {
 		cosTreatSt.open = false
 		cosTreatSt.mention = nil
 		cosTreatSt.related = nil
+		cosTreatSt.mentionOpen = false
 	}
 }
 
@@ -69,6 +72,7 @@ func (a *App) cosTreatOpen(s *cosPanel, it cosWorkInboxItem, origin string) {
 	st.origin = origin
 	st.item, st.hasItem = it, true
 	st.mention, st.related = nil, nil
+	st.mentionOpen = false
 	st.clearDetail()
 	a.cosTreatLoadDetail(s, it)
 }
@@ -83,6 +87,7 @@ func (a *App) cosTreatOpenMention(s *cosPanel, m cosMention) {
 	st.mention = &mm
 	st.item, st.hasItem = cosWorkInboxItem{}, false
 	st.related = nil
+	st.mentionOpen = false
 	st.clearDetail()
 	a.cosWIEnsure(s)
 	a.cosTreatSyncMention(s)
@@ -479,7 +484,7 @@ func (a *App) cosTreatPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 		ui.Scroll(c).FillWidth().MaxHeight(scrollH).Children(func() {
 			ui.Column(c).FillWidth().Padding(12, 14, 18, 14).Children(func() {
 				if st.origin == "mention" && st.mention != nil {
-					a.cosTreatSourceMessage(c, p, *st.mention)
+					a.cosTreatSourceMessage(c, s, p, *st.mention, st.mentionOpen)
 				}
 				if st.hasItem {
 					a.cosTreatBody(c, s, p, wb, wi, st)
@@ -499,7 +504,7 @@ func cosTreatKindLabelOf(it cosWorkInboxItem) string {
 	return cosTreatKindLabel(it.Kind)
 }
 
-func (a *App) cosTreatSourceMessage(c *ui.Context, p *theme.Palette, m cosMention) {
+func (a *App) cosTreatSourceMessage(c *ui.Context, s *cosPanel, p *theme.Palette, m cosMention, expanded bool) {
 	ui.Column(c).FillWidth().Padding(8, 10).Margin(0, 0, 8, 0).Radius(8).
 		Border(1, p.Border).Background(p.Muted.Alpha(0.35)).Children(func() {
 		ui.Text(c, "来源消息").FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground)
@@ -508,9 +513,28 @@ func (a *App) cosTreatSourceMessage(c *ui.Context, p *theme.Palette, m cosMentio
 			ui.Text(c, orDash(m.Channel)+" · "+cosalertsTime(m.CreatedAt)).
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
-		if txt := strings.TrimSpace(m.Text); txt != "" {
-			ui.Text(c, txt).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).
-				Margin(4, 0, 0, 0).Wrap()
+		txt := strings.TrimSpace(m.Text)
+		if txt == "" {
+			return
+		}
+		runes := []rune(txt)
+		long := len(runes) > 240
+		show := txt
+		if long && !expanded {
+			show = string(runes[:240]) + "…"
+		}
+		ui.Text(c, show).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).
+			Margin(4, 0, 0, 0).Wrap()
+		if long {
+			label := "展开全文"
+			if expanded {
+				label = "收起"
+			}
+			if mgBtn(c.Key(s.key("treat-msg-toggle")), p, btnOpt{V: btnGhost, Sm: true, Label: label}).
+				Shrink(0).Margin(2, 0, 0, 0).Clicked() {
+				st := cosTreatGet()
+				st.mentionOpen = !st.mentionOpen
+			}
 		}
 	})
 }
@@ -813,7 +837,7 @@ func (a *App) cosTreatDelegationDetail(c *ui.Context, p *theme.Palette, it cosWo
 		return
 	}
 	det := d.Delegation
-	if strings.TrimSpace(det.Goal) != "" {
+	if goal := strings.TrimSpace(det.Goal); goal != "" && goal != strings.TrimSpace(it.Title) {
 		cosTreatDetailLine(c, p, "目标", det.Goal)
 	}
 	if strings.TrimSpace(det.SuccessCriteria) != "" {

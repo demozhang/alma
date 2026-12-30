@@ -135,7 +135,7 @@ func newCosWBChatFixture(t *testing.T, base func() *cosWorkInboxResp) *cosWBChat
 		case r.Method == http.MethodGet && strings.HasPrefix(path, "/v1/tenants/TEN-WI/delegations/"):
 			f.mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"delegation":{"id":"D-1","goal":"核查 SO-10002 的 R3「积压」，给出催拆建议","success_criteria":"给出可执行的催拆建议","waiting_reason":"等待负责人回执","rule_id":"R3","object_type":"order","object_id":"8116","customer":"客户乙","status":"pending","nudge_count":1,"max_nudge":3,"escalation_level":0,"escalate_to":"运营经理"},"receipt":null}`)
+			_, _ = io.WriteString(w, `{"delegation":{"id":"D-1","goal":"给出 R3 积压的催拆建议（含催拆对象）","success_criteria":"给出可执行的催拆建议","waiting_reason":"等待负责人回执","rule_id":"R3","object_type":"order","object_id":"8116","customer":"客户乙","status":"pending","nudge_count":1,"max_nudge":3,"escalation_level":0,"escalate_to":"运营经理"},"receipt":null}`)
 			return
 		default:
 			f.mu.Unlock()

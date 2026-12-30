@@ -106,7 +106,7 @@ func TestCosTreatDelegationShowsContextAndNudge(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"处理窗口", "委托跟进", "怎么处理", "催一下",
-		"目标", "核查 SO-10002 的 R3「积压」，给出催拆建议",
+		"目标", "给出 R3 积压的催拆建议（含催拆对象）", "核查 SO-10002 的 R3「积压」，给出催拆建议",
 		"成功判据", "给出可执行的催拆建议", "当前卡点", "等待负责人回执",
 		"催办记录", "已催 1 次 / 上限 3 次", "尚未交回执（催办不代替回执）",
 	} {
@@ -364,5 +364,34 @@ func TestCosRightRailDetailOpensTreatment(t *testing.T) {
 	st := cosTreatGet()
 	if !st.open || !st.hasItem || st.item.ID != "flow:SWF-2" || st.origin != "right" {
 		t.Fatalf("右栏处理应打开 flow:SWF-2 窗口，got open=%v id=%q origin=%q", st.open, st.item.ID, st.origin)
+	}
+}
+
+func TestCosTreatLongMentionCollapsesSourceMessage(t *testing.T) {
+	cosTreatTestReset(t)
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wbt-"}
+	_, _ = cosWBTestGlobals(t, panel, cosWBTestData(1))
+	long := "开头 " + strings.Repeat("这是很长的日报正文。", 40) + " 结尾"
+	a := &App{}
+	a.cosTreatOpenMention(panel, cosMention{
+		ID: "ML", Sender: "履约值班 Agent", Channel: "orders",
+		CreatedAt: "2026-12-30T03:40:00Z", Text: long,
+	})
+	tt := cosTreatRender(t, a, panel)
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "展开全文") || !strings.Contains(texts, "开头") {
+		t.Errorf("长消息默认应显示摘要和展开入口\n%s", texts)
+	}
+	if strings.Contains(texts, "结尾") {
+		t.Errorf("折叠态不应把长日报全文铺满窗口\n%s", texts)
+	}
+	if err := tt.Click("展开全文"); err != nil {
+		t.Fatalf("点击展开全文失败: %v", err)
+	}
+	tt.Frame()
+	after := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(after, "结尾") || !strings.Contains(after, "收起") {
+		t.Errorf("展开后应显示全文与收起入口\n%s", after)
 	}
 }
