@@ -660,8 +660,12 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 			})
 		}
 		ui.Scroll(c).Grow(1).FillWidth().TrackScroll(wb.scroll).Children(func() {
-			ui.Column(c).FillWidth().Padding(4, 18, 8, 18).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(cosWBChatMaxWidth(wb)).AlignSelf(ui.Center).Children(func() {
+			// Orca nativeChatTranscriptOuterClass / TRANSCRIPT_COLUMN_CLASS：
+			// 外层 pt-10 pb-8、左右 16px gutter；列 max-w 46rem（宽 60rem/全宽），列内 px-[5px]，
+			// 行与行 gap-4（16px，见各消息底部 16px 间距）。
+			ui.Column(c).FillWidth().Padding(40, 16, 32, 16).Children(func() {
+				ui.Column(c).FillWidth().MaxWidth(cosWBChatMaxWidth(wb)).AlignSelf(ui.Center).
+					Padding(0, 5, 0, 5).Children(func() {
 					sumEl := ui.Column(c).FillWidth().Children(func() {
 						a.cosWorkbenchSummary(c, s, p, wi, wb, roleLabel, todo, waiting, done, roleTodos, roleWaiting)
 					})
@@ -702,10 +706,11 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		// 底部操作条左 +、右 模型 / 圆形发送；宽度与正文一致 max-w 46rem=736。
 		// 模型/上下文只显示真实来源，不放假按钮。）
 		chatMsgs := wb.chat[roleKeyForChat(role)]
-		ui.Column(c).FillWidth().Shrink(0).Padding(0, 18, 14, 18).Children(func() {
+		// Orca composer gutter：pt-2 pb-4、左右 16px；卡片 p-1.5（6px）rounded-xl。
+		ui.Column(c).FillWidth().Shrink(0).Padding(8, 16, 16, 16).Children(func() {
 			ui.Column(c).FillWidth().MaxWidth(cosWBChatMaxWidth(wb)).AlignSelf(ui.Center).Children(func() {
 				if len(chatMsgs) == 0 {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 8, 0).Children(func() {
 						for _, q := range []string{"今天最急的几单？", "今天还有哪些需要我处理？", "R10 为什么卡住？"} {
 							qq := q
 							if mgBtn(c.Key(s.key("wb-sug-"+qq)), p, btnOpt{V: btnGhost, Sm: true, Label: qq}).Shrink(0).Clicked() {
@@ -729,12 +734,12 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				if sk, _ := a.settingAt("keybindings.sendMessage").(string); sk != "" {
 					submitKey = sk
 				}
-				ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Padding(6).Radius(12).
+				ui.Column(c).FillWidth().Padding(6).Radius(12).
 					Border(1, p.Border).Background(p.ComposerBg).Children(func() {
 					a.cosWBComposerImages(c, s, p, wb)
 					ta := ui.TextAreaBase(c.Key(s.key("wb-chat-in")), &wb.input)
 					ta.FillWidth().MinWidth(0).Lines(1, 8).MinHeight(48).Padding(4, 6, 2, 6).
-						FontSize(float32(cosWBChatFontSize(wb))).LineHeight(lhSm).TextColor(p.Foreground).
+						FontSize(float32(cosWBChatFontSize(wb))).LineHeight(cosWBChatLineHeight(wb)).TextColor(p.Foreground).
 						Background(ui.Transparent).BorderWidth(0).
 						Placeholder("有问题尽管问…").
 						OnTextKey(func(k ui.TextKey) bool {
@@ -803,7 +808,7 @@ func roleKeyForChat(role string) string {
 
 func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState, wb *cosWBState,
 	roleLabel string, todo, waiting, done int, roleTodos, roleWaiting []cosWorkInboxItem) {
-	ui.Column(c).FillWidth().Margin(2, 0, 12, 0).Children(func() {
+	ui.Column(c).FillWidth().Margin(2, 0, 16, 0).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(0, 0, 3, 0).Children(func() {
 			ui.Column(c).Width(26).Height(26).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, cosWBRoleAvatar(cosWBRoleKey(wi))).FontSize(14) })
@@ -882,10 +887,20 @@ func (a *App) cosWorkbenchNeedRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 
 func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, wi *cosWorkInboxState, d *cosWorkInboxResp, m cosWorkChatMsg, chatRole string, idx int, activeCardKey string) {
 	if m.Role == "user" {
-		// Orca NativeChatUserBubble：右对齐、max-w-80%、rounded-xl、chat-user-surface。
-		ui.Row(c).FillWidth().Justify(ui.End).Margin(2, 0, 12, 0).Children(func() {
-			ui.Text(c, m.Text).FontSize(float32(cosWBChatFontSize(wb))).LineHeight(lhSm).TextColor(p.ChatUserFg).
-				Padding(10, 14).Radius(12).Background(p.ChatUserBg).MaxWidth(560).Wrap()
+		// Orca NativeChatUserBubble：右对齐、max-w-[80%]、rounded-xl、px-3.5 py-2.5、chat-user-surface；
+		// 气泡内容也走 Markdown（text-sm，正文行高），不是纯文本。
+		ui.Row(c).FillWidth().Justify(ui.End).Margin(0, 0, 16, 0).Children(func() {
+			bubble := ui.Column(c).MaxWidthPercent(80).Shrink(0).Padding(10, 14).Radius(12).Background(p.ChatUserBg)
+			bubble.Children(func() {
+				a.applyMarkdownTheme(p)
+				md := a.cosWBMarkdownOptionsFor(wb, false)
+				if md.Theme != nil {
+					th := *md.Theme
+					th.Text, th.Strong = p.ChatUserFg, p.ChatUserFg // 用户气泡前景是 chat-foreground-strong
+					md.Theme = &th
+				}
+				markdown.View(c, m.Text, &md)
+			})
 		})
 		return
 	}
@@ -911,7 +926,8 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		drawHead := func() {
 			ui.Column(c).Width(24).Height(24).Radius(7).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Text(c, avatar).FontSize(13) })
-			ui.Text(c, status).FontSize(cosWBChatMetaSize(wb)).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			// Orca NativeChatWorkingStatus：状态行走 text-sm（正文字号），不是 text-xs。
+			ui.Text(c, status).FontSize(float32(cosWBChatFontSize(wb))).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			if len(entries) > 0 {
 				chev := "›"
 				if wb != nil && wb.toolOpen[msgKey] {
@@ -932,7 +948,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 				cosWBSetToolOpen(wb, msgKey, wb == nil || !wb.toolOpen[msgKey])
 			}
 		} else {
-			ui.Row(c).AlignItems(ui.Center).Gap(7).Children(drawHead)
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(drawHead)
 		}
 		// 正文：复用 Alma 既有 Markdown 渲染（表格/代码块/列表/粗体等），流式用 Stream、终态用 View。
 		// 长回答默认只显示换行边界内的精简预览，可一键展开全文（旧线程里的长回答也不会一屏字）。
@@ -1004,12 +1020,13 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		if !(m.StartedAt > 0 && m.WorkedSeconds == 0) {
 			hasCopy := strings.TrimSpace(m.Text) != ""
 			if hasCopy || m.StartedAt > 0 {
-				ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(1).Margin(6, 0, 0, 0).Children(func() {
+				// Orca NativeChatAgentControls：正文下 mt-3.5、图标间 gap-1（4px）。
+				ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(4).Margin(14, 0, 0, 0).Children(func() {
 					if hasCopy {
 						a.ux58Copy(c, p, "wbmsg:"+msgKey, m.Text)
 					}
 					if m.StartedAt > 0 {
-						ux58Time(c, p, time.UnixMilli(m.StartedAt))
+						cosWBChatTime(c, p, time.UnixMilli(m.StartedAt), cosWBChatMetaSize(wb))
 					}
 				})
 			}

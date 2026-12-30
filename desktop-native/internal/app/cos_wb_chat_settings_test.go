@@ -7,15 +7,15 @@ import (
 
 func TestCosWBChatAppearanceHelpers(t *testing.T) {
 	wb := &cosWBState{}
-	if got := cosWBChatFontSize(wb); got != 14 {
-		t.Fatalf("默认字号 = %d，want 14", got)
+	if got := cosWBChatFontSize(wb); got != 13 {
+		t.Fatalf("默认字号 = %d，want 13（Orca 源码默认）", got)
 	}
 	if got := cosWBChatMaxWidth(wb); got != 736 {
 		t.Fatalf("默认宽 = %v，want 736", got)
 	}
 	cosWBChatFontStep(wb, 1)
-	if got := cosWBChatFontSize(wb); got != 15 {
-		t.Fatalf("+1 字号 = %d，want 15", got)
+	if got := cosWBChatFontSize(wb); got != 14 {
+		t.Fatalf("+1 字号 = %d，want 14", got)
 	}
 	wb.chatFontSize = 99
 	if got := cosWBChatFontSize(wb); got != 28 {
@@ -26,8 +26,8 @@ func TestCosWBChatAppearanceHelpers(t *testing.T) {
 		t.Fatalf("字号下限 = %d，want 12", got)
 	}
 	cosWBChatFontReset(wb)
-	if got := cosWBChatFontSize(wb); got != 14 {
-		t.Fatalf("重置字号 = %d，want 14", got)
+	if got := cosWBChatFontSize(wb); got != 13 {
+		t.Fatalf("重置字号 = %d，want 13", got)
 	}
 	for width, want := range map[string]float32{
 		"":            736,
@@ -41,14 +41,22 @@ func TestCosWBChatAppearanceHelpers(t *testing.T) {
 			t.Errorf("width %q max = %v，want %v", width, got, want)
 		}
 	}
-	// 14px 时 meta ≈ 12px；字号越大 meta 跟着变大，但封顶 20。
+	// Orca --text-xs = min(正文, --chat-ui-size * 12/14)；默认 13 时 UI 14 → meta 12。
+	wb.chatFontSize = 13
+	if got := cosWBChatMetaSize(wb); got != 12 {
+		t.Fatalf("默认 13px meta = %v，want 12", got)
+	}
 	wb.chatFontSize = 14
 	if got := cosWBChatMetaSize(wb); got != 12 {
 		t.Fatalf("14px meta = %v，want 12", got)
 	}
 	wb.chatFontSize = 28
-	if got := cosWBChatMetaSize(wb); got != 20 {
-		t.Fatalf("28px meta = %v，want 20", got)
+	if got, want := cosWBChatMetaSize(wb), float32(20*12.0/14.0); got != want {
+		t.Fatalf("28px meta = %v，want %v", got, want)
+	}
+	wb.chatFontSize = 12
+	if got, want := cosWBChatMetaSize(wb), float32(12*12.0/14.0); got != want {
+		t.Fatalf("12px meta = %v，want %v", got, want)
 	}
 }
 
@@ -104,7 +112,7 @@ func TestCosWBChatSettingsMenuRendersAndApplies(t *testing.T) {
 	}
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"文字大小", "14 px", "增大字体大小", "减小字体大小", "重置", "仅影响聊天区字号", "宽度", "舒适", "宽", "全宽"} {
+	for _, want := range []string{"文字大小", "13 px", "增大字体大小", "减小字体大小", "重置", "仅影响聊天区字号", "宽度", "舒适", "宽", "全宽"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("聊天设置菜单缺 %q\n%s", want, texts)
 		}
@@ -113,15 +121,15 @@ func TestCosWBChatSettingsMenuRendersAndApplies(t *testing.T) {
 		t.Fatalf("点击增大字体大小失败: %v", err)
 	}
 	tt.Frame()
-	if got := cosWBChatFontSize(wb); got != 15 {
-		t.Fatalf("增大后字号 = %d，want 15", got)
+	if got := cosWBChatFontSize(wb); got != 14 {
+		t.Fatalf("增大后字号 = %d，want 14", got)
 	}
 	u, _ := a.settingsTree["ui"].(map[string]any)
-	if got, _ := u["cosWorkbenchChatFontSize"].(float64); got != 15 {
+	if got, _ := u["cosWorkbenchChatFontSize"].(float64); got != 14 {
 		t.Fatalf("字号未持久化: ui=%v", u)
 	}
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "15 px") {
-		t.Fatalf("菜单未刷新为 15 px\n%s", strings.Join(tt.Texts(), "\n"))
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "14 px") {
+		t.Fatalf("菜单未刷新为 14 px\n%s", strings.Join(tt.Texts(), "\n"))
 	}
 	// 宽度切换（若点字号后菜单仍开；若被 popover 关掉则重新打开）。
 	if err := tt.Click("宽"); err != nil {

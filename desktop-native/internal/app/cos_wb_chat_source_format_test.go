@@ -1,0 +1,131 @@
+package app
+
+import (
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+)
+
+// Orca 源码 native-chat-appearance-settings.ts / native-chat-appearance.css /
+// native-chat-markdown.css 的排版口径。
+func TestCosWBChatMarkdownSourceTypography(t *testing.T) {
+	p := themeLightForTest()
+	a := &App{md: markdown.Options{Theme: markdown.DefaultTheme(p.UI())}}
+	wb := &cosWBState{}
+	opt := a.cosWBMarkdownOptions(wb)
+	th := opt.Theme
+	if th == nil {
+		t.Fatal("会话 markdown Theme 为空")
+	}
+	fs := float32(13)
+	if th.FontSize != fs {
+		t.Fatalf("FontSize = %v，want 13", th.FontSize)
+	}
+	if math.Abs(float64(th.LineHeight-20.0/13.0)) > 1e-4 {
+		t.Fatalf("LineHeight = %v，want 20/13（Orca 默认 13px→20px）", th.LineHeight)
+	}
+	if th.CodeSize != 0.9 || th.CodeLineHeight != 1.625 {
+		t.Fatalf("代码排版 = %v/%v，want 0.9/1.625", th.CodeSize, th.CodeLineHeight)
+	}
+	if math.Abs(float64(th.TableFontSize-0.9285714)) > 1e-5 {
+		t.Fatalf("TableFontSize = %v，want 0.9285714", th.TableFontSize)
+	}
+	if th.Headings[0].Size != 1.2857142857 || th.Headings[1].Size != 1.1428571429 || th.Headings[2].Size != 1.0714285714 {
+		t.Fatalf("标题字号 = %v/%v/%v", th.Headings[0].Size, th.Headings[1].Size, th.Headings[2].Size)
+	}
+	if math.Abs(float64(th.Headings[0].Top-20.0/13.0)) > 1e-3 || math.Abs(float64(th.Headings[0].Bottom-10.0/13.0)) > 1e-3 {
+		t.Fatalf("标题间距 = %v/%v，want 20/13、10/13", th.Headings[0].Top, th.Headings[0].Bottom)
+	}
+	if th.StrongWeight != 700 {
+		t.Fatalf("助手回复 strong = %d，want 700", th.StrongWeight)
+	}
+	if user := a.cosWBMarkdownOptionsFor(wb, false).Theme; user == nil || user.StrongWeight != 600 {
+		t.Fatalf("用户气泡 strong 应为 600，got %+v", user)
+	}
+	wb.chatFontSize = 14
+	th14 := a.cosWBMarkdownOptions(wb).Theme
+	if math.Abs(float64(th14.LineHeight-22.0/14.0)) > 1e-4 {
+		t.Fatalf("14px LineHeight = %v，want 22/14", th14.LineHeight)
+	}
+}
+
+func TestCosWBChatTimeLabels(t *testing.T) {
+	now := time.Date(2026, 12, 30, 22, 5, 0, 0, time.Local)
+	cases := []struct {
+		at   time.Time
+		want string
+	}{
+		{time.Date(2026, 12, 30, 21, 45, 0, 0, time.Local), "21:45"},
+		{time.Date(2026, 12, 29, 20, 10, 0, 0, time.Local), "昨天 20:10"},
+		{time.Date(2026, 12, 28, 20, 10, 0, 0, time.Local), "12月28日 20:10"},
+		{time.Date(2025, 12, 28, 20, 10, 0, 0, time.Local), "2025年12月28日 20:10"},
+	}
+	for _, tc := range cases {
+		if got := cosWBChatTimeLabel(tc.at, now); got != tc.want {
+			t.Errorf("time label = %q，want %q", got, tc.want)
+		}
+	}
+	if got := cosWBChatTimeFull(cases[0].at); got != "2026年12月30日 21:45:00" {
+		t.Errorf("full time = %q", got)
+	}
+}
+
+// 用户气泡内容也走 Markdown（Orca NativeChatUserMessageBody），不是纯文本。
+func TestCosWBUserBubbleRendersMarkdown(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "ubmd-", section: cosSecInbox}
+	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	msg := cosWorkChatMsg{RoleKey: wi.role, Role: "user", Text: "请查 **加粗订单** 和 `R10`"}
+	wb.chat[wi.role] = []cosWorkChatMsg{msg}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(736).Children(func() {
+			(&App{}).cosWorkbenchMsg(ctx, panel, themeLightForTest(), wb, wi, &cosWorkInboxResp{}, msg, wi.role, 0, "")
+		})
+	}, 736, 300)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "**加粗订单**") || strings.Contains(texts, "`R10`") {
+		t.Fatalf("用户气泡仍是原始 Markdown：%s", texts)
+	}
+	if !tt.HasText("加粗订单") || !tt.HasText("R10") {
+		t.Fatalf("用户气泡 Markdown 渲染缺失：%s", texts)
+	}
+}
+
+// Orca NativeChatUserBubble：max-w-[80%] 且按内容收缩（不是固定 560px）。
+func TestCosWBUserBubbleMaxWidthFollows80Percent(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "ubw-", section: cosSecInbox}
+	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	long := strings.Repeat("长", 120)
+	for _, tc := range []struct {
+		name       string
+		text       string
+		minW, maxW float32
+	}{
+		{"long", long, 600, 720}, // 900*80% - 左右 padding 28 = 692
+		{"short", "短消息", 20, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			msg := cosWorkChatMsg{RoleKey: wi.role, Role: "user", Text: tc.text}
+			wb.chat[wi.role] = []cosWorkChatMsg{msg}
+			tt := ui.NewTester(func(ctx *ui.Context) {
+				ui.Column(ctx).Width(900).Children(func() {
+					(&App{}).cosWorkbenchMsg(ctx, panel, themeLightForTest(), wb, wi, &cosWorkInboxResp{}, msg, wi.role, 0, "")
+				})
+			}, 900, 300)
+			tt.Frame()
+			r, ok := tt.Find(tc.text)
+			if !ok {
+				t.Fatalf("未找到用户消息文本 %q", tc.text)
+			}
+			if r.W < tc.minW || r.W > tc.maxW {
+				t.Fatalf("气泡文本宽 = %.1f，want %.0f..%.0f（900px 栏 80%% 内）", r.W, tc.minW, tc.maxW)
+			}
+		})
+	}
+}

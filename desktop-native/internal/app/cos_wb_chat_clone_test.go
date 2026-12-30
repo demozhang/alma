@@ -85,7 +85,7 @@ func TestCosWBMessageActionsCopyAndTime(t *testing.T) {
 	if _, ok := tt.Find("Copy"); !ok {
 		t.Fatalf("助手消息缺复制按钮\n%s", texts)
 	}
-	wantTime := clockTime(at.UTC().Format(time.RFC3339Nano))
+	wantTime := cosWBChatTimeLabel(at, time.Now())
 	if wantTime == "" || !strings.Contains(texts, wantTime) {
 		t.Fatalf("助手消息缺时间 %q\n%s", wantTime, texts)
 	}

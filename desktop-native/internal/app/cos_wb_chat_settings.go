@@ -1,11 +1,12 @@
 package app
 
 // 统一工作台会话外观设置（Orca NativeChatSettingsButton 对齐）：
-// 文字大小（12–28，默认 14 px，与创始人截图中的 Orca 设置一致）、宽度（舒适/宽/全宽）。
+// 文字大小（12–28，源码默认 13px；截图中的 14px 是用户自己调过的值）、宽度（舒适/宽/全宽）。
 // 设置是应用级 UI 状态，落 settings.ui，随窗口/重启保留；只影响会话区与 composer。
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -13,7 +14,8 @@ import (
 )
 
 const (
-	cosWBChatFontDefault = 14
+	// Orca 源码 native-chat-appearance-settings.ts：默认 13px（不是截图中用户调过的 14px）。
+	cosWBChatFontDefault = 13
 	cosWBChatFontMin     = 12
 	cosWBChatFontMax     = 28
 
@@ -41,16 +43,42 @@ func cosWBChatFontSize(wb *cosWBState) int {
 	return fs
 }
 
-// cosWBChatMetaSize 会话里的状态行/工具行等 UI 字号（Orca --text-xs ≈ chat-ui * 12/14）。
-func cosWBChatMetaSize(wb *cosWBState) float32 {
-	m := float32(cosWBChatFontSize(wb)) * 6 / 7
-	if m < 11 {
-		m = 11
+// cosWBChatUISize Orca --chat-ui-size：默认字号时固定 14px，其它字号夹到 12–20。
+// UI 标签、图标、间距按 14px 的三分之一为 4px。
+func cosWBChatUISize(wb *cosWBState) float32 {
+	fs := cosWBChatFontSize(wb)
+	if fs == cosWBChatFontDefault {
+		return 14
 	}
-	if m > 20 {
-		m = 20
+	if fs < 12 {
+		return 12
+	}
+	if fs > 20 {
+		return 20
+	}
+	return float32(fs)
+}
+
+// cosWBChatMetaSize 会话里的时间/计数等次要字号（Orca --text-xs：
+// min(chat-font-size, chat-ui-size * 12 / 14)）。
+func cosWBChatMetaSize(wb *cosWBState) float32 {
+	fs := float32(cosWBChatFontSize(wb))
+	m := cosWBChatUISize(wb) * 12 / 14
+	if m > fs {
+		m = fs
 	}
 	return m
+}
+
+// cosWBChatLineHeight Orca 默认正文行高：round(fontSize * 20 / 13) 像素，再换成倍数。
+// 13px → 20px（1.538），14px → 22px（1.571）。
+func cosWBChatLineHeight(wb *cosWBState) float32 {
+	fs := float32(cosWBChatFontSize(wb))
+	px := float32(math.Round(float64(fs) * 20 / 13))
+	if px < fs {
+		px = fs
+	}
+	return px / fs
 }
 
 func cosWBChatWidth(wb *cosWBState) string {
@@ -144,13 +172,37 @@ func cosWBLoadChatAppearanceFromUI(tree map[string]any) {
 	}
 }
 
-// cosWBMarkdownOptions 给会话正文一个独立 markdown Options：只改字号/行高，不污染其它页面的 a.md。
+// cosWBMarkdownOptions 给会话正文一个独立 markdown Options（助手正文）：只改字号/行高/
+// 标题/代码/表格/粗体，不污染其它页面的 a.md。来源 Orca native-chat-markdown.css 与
+// NativeChatMarkdown.tsx：h1 1.2857em、h2 1.1429em、h3 1.0714em；行内代码 0.9em、
+// 代码块行高 1.625；表格 0.9286em；助手回复 strong 700（用户消息 600）。
 func (a *App) cosWBMarkdownOptions(wb *cosWBState) markdown.Options {
+	return a.cosWBMarkdownOptionsFor(wb, true)
+}
+
+func (a *App) cosWBMarkdownOptionsFor(wb *cosWBState, agent bool) markdown.Options {
 	o := a.md
 	if a.md.Theme != nil {
 		th := *a.md.Theme
-		th.FontSize = float32(cosWBChatFontSize(wb))
-		th.LineHeight = 1.5 // Orca 默认聊天行高（13px 时 20px）
+		fs := float32(cosWBChatFontSize(wb))
+		ui := cosWBChatUISize(wb)
+		th.FontSize = fs
+		th.LineHeight = cosWBChatLineHeight(wb)
+		th.CodeSize = 0.9
+		th.CodeLineHeight = 1.625
+		th.TableFontSize = 0.9285714286
+		th.Headings[0].Size = 1.2857142857
+		th.Headings[1].Size = 1.1428571429
+		th.Headings[2].Size = 1.0714285714
+		// Orca HEADING_SPACING：mt-5 / mb-2.5，随 UI 字号（默认 14 → 20/10px）。
+		for i := 0; i < 3; i++ {
+			th.Headings[i].Top = (ui * 10 / 7) / fs
+			th.Headings[i].Bottom = (ui * 5 / 7) / fs
+		}
+		th.StrongWeight = 600
+		if agent {
+			th.StrongWeight = 700
+		}
 		o.Theme = &th
 	}
 	return o
