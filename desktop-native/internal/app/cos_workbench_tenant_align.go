@@ -45,6 +45,18 @@ func cosUVDWorkbenchSidebarActive(sec string) bool {
 	return false
 }
 
+// cosWorkbenchHomeContent 「工作台」(cosSecWorkbench) 分区内容分发（cosMainShell 调用）：
+// 无人车 → 无人车版今日运营（真实任务/车辆/值班解释，复用 cosUnmannedBriefContent，不拉盛包
+// work-inbox / 订单任务闭环台 / 流程看板）；盛包 → 岗位首页 cosRoleHomeContent（原样不动）。
+// 单独成函数便于守卫测试与 cosMainShell 共用同一分发口径。
+func (a *App) cosWorkbenchHomeContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if cosTenantIsUnmanned(s) {
+		a.cosUnmannedBriefContent(c, s, p)
+		return
+	}
+	a.cosRoleHomeContent(c, s, p)
+}
+
 // cosUVDWorkbenchSidebarNav 无人车租户的统一侧栏：只列真实功能；不渲染盛包岗位 Agent 的 0/0。
 func (a *App) cosUVDWorkbenchSidebarNav(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil {

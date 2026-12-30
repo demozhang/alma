@@ -416,6 +416,80 @@ func TestCosWBSyncTenantResetsOnSwitch(t *testing.T) {
 	}
 }
 
+// 无人车「工作台」(cosSecWorkbench) 渲染真实今日运营（任务与车辆），绝不渲染盛包订单任务闭环台。
+func TestCosWorkbenchHomeContentUnmannedUsesBrief(t *testing.T) {
+	oldUnmanned, oldOps := cosUnmannedSt, cosOpsAlertsSt
+	t.Cleanup(func() { cosUnmannedSt, cosOpsAlertsSt = oldUnmanned, oldOps })
+	cosUnmannedSt = &cosUnmannedState{
+		tenant: "TEN-UVD",
+		tasks: &cosPlatformTasks{
+			Day:    "2026-12-30",
+			Total:  463,
+			Counts: map[string]int{"enroute": 1, "completed": 227, "cancelled": 181, "planned": 6},
+			Items:  []cosPlatformTask{{TaskNo: "T-1", Status: "enroute", Origin: "A", Dest: "B", PlateNo: "鲁B30054T", PlannedDepartAt: "2026-12-30T09:00:00"}},
+			Source: "platform",
+		},
+		veh: &cosVehicleSummary{Total: 98, Counts: map[string]int{"online": 1, "charging": 20, "offline": 29}, LowBattery: 13, Maintenance: 2},
+		screen: &cosScreenBrief{
+			Title: "值班解释",
+			Lines: []cosScreenBriefLine{{Tone: "warn", Text: "待你拍板的审批 2 条、未结任务 3 条"}},
+		},
+	}
+	cosOpsAlertsSt = &cosOpsAlertsState{tenant: "TEN-UVD", data: &cosOpsAlerts{}, at: time.Now()}
+	c := &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "owner", userID: "USR-UVD"}
+	panel := &cosPanel{client: c, prefix: "uvd-", section: cosSecWorkbench}
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(900).Height(1000).Children(func() {
+			a.cosWorkbenchHomeContent(ctx, panel, themeLightForTest())
+		})
+	}, 920, 1020)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"今日运营 · 任务与车辆", "463", "98", "13", "进行中与待发任务",
+		"待你拍板的审批 2 条、未结任务 3 条", "排车 / 派车 / 换车 / 装卸确认",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("无人车工作台缺真实今日运营内容 %q\n%s", want, texts)
+		}
+	}
+	for _, bad := range []string{"订单任务", "流程看板", "岗位 Agent", "需要你 0", "当前租户没有该数据源"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("无人车工作台不应出现盛包文案 %q\n%s", bad, texts)
+		}
+	}
+}
+
+// 盛包「工作台」仍渲染岗位首页（订单任务闭环台），不被无人车分支接管。
+func TestCosWorkbenchHomeContentShengbaoUsesRoleHome(t *testing.T) {
+	oldUnmanned, oldOps, oldRH := cosUnmannedSt, cosOpsAlertsSt, cosRoleHomeSt
+	t.Cleanup(func() { cosUnmannedSt, cosOpsAlertsSt, cosRoleHomeSt = oldUnmanned, oldOps, oldRH })
+	cosUnmannedSt = nil // 盛包不应触到无人车数据
+	cosOpsAlertsSt = &cosOpsAlertsState{}
+	cosRoleHomeSt = nil // 走默认 owner「订单任务」tab
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(404)
+	}))
+	defer srv.Close()
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-SB", tenantName: "盛包", role: "owner", userID: "USR-OWNER"}
+	panel := &cosPanel{client: c, prefix: "sb-", section: cosSecWorkbench}
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(900).Height(1000).Children(func() {
+			a.cosWorkbenchHomeContent(ctx, panel, themeLightForTest())
+		})
+	}, 920, 1020)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "今日运营 · 任务与车辆") {
+		t.Errorf("盛包工作台不应渲染无人车今日运营\n%s", texts)
+	}
+	if !strings.Contains(texts, "订单任务") {
+		t.Errorf("盛包工作台应渲染岗位首页（订单任务 tab）\n%s", texts)
+	}
+}
+
 // ⑥ 无人车统一侧栏入口只映射真实分区，不含盛包专属分区；且不重复。
 func TestCosUVDNavItemsAvoidShengbaoSections(t *testing.T) {
 	shengbao := map[string]bool{
