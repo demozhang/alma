@@ -1509,6 +1509,10 @@ func (a *App) cosWorkbenchRightRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Text(c, primary).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).
 					MaxLines(1).Ellipsis("…")
+				// 同一订单的多条委托对象不同（如 8116/8117/8118）；把对象号放主行避免看起来重复。
+				if it.Kind == "delegation" && it.ObjectID != "" && !strings.Contains(primary, it.ObjectID) {
+					ui.Text(c, "#"+it.ObjectID).FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
+				}
 				if w := cosWIWaitedText(it.WaitedMinutes); w != "" {
 					ui.Text(c, strings.TrimPrefix(w, "已等 ")).FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 				}
