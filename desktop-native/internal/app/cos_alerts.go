@@ -206,6 +206,11 @@ type cosalertsState struct {
 	// ownerFilter 按分工筛：只看某个角色的规则卡（空=全部）。创始人 2026-12-28
 	// 「运营和其他角色根据自己分工在客户端处理自己的任务」。
 	ownerFilter string
+	// subview 列表态视图：rules（按规则，默认）| notes（最近通知）。
+	subview string
+	// openRule 规则详情态（Orca：列表点行 → 同区域详情页，不再列表/详情同屏）。
+	// 空 = 列表态；取值=规则号（R1…）。
+	openRule string
 }
 
 // cosAlertOwnerOrder 分工角色（真值：alerts rules[].owner 实测出现过的值；owner 可能
@@ -266,9 +271,23 @@ var cosalertsSt *cosalertsState
 
 func cosalertsGetState() *cosalertsState {
 	if cosalertsSt == nil {
-		cosalertsSt = &cosalertsState{}
+		cosalertsSt = &cosalertsState{subview: "rules"}
+	}
+	if cosalertsSt.subview == "" {
+		cosalertsSt.subview = "rules"
 	}
 	return cosalertsSt
+}
+
+// cosAlertsSyncTenant 换租户时清详情/子视图/角色筛选（界面状态不跨租户），
+// 数据仍由 cosalertsFetch 按租户重拉。
+func cosAlertsSyncTenant(st *cosalertsState, cur string) {
+	if st.tenant == cur {
+		return
+	}
+	st.openRule = ""
+	st.subview = "rules"
+	st.ownerFilter = ""
 }
 
 // cosalertsEnsure 进入分区/发现租户变了就拉一次（幂等；拉取中或数据已是本租户的不重拉）。
@@ -291,6 +310,8 @@ func (a *App) cosalertsFetch(s *cosPanel) {
 		return
 	}
 	cur, _ := s.client.tenantInfo()
+	// 换租户：旧租户的规则详情/子视图不带到新租户。
+	cosAlertsSyncTenant(st, cur)
 	// fetching 在渲染线程同步置位（cosalertsContent 渲染中调用本函数），
 	// 清除走 cosMutateState（主线程回调），不会重复起 goroutine。
 	st.fetching, st.loading, st.err = true, true, ""
@@ -314,12 +335,82 @@ func (a *App) cosalertsFetch(s *cosPanel) {
 	}()
 }
 
-// ---- 视图 ----
+// ---- 视图（Orca RailPage：通栏列表 + 详情页；标题带/返回由外层统一壳提供）----
 
-// cosalertsContent 报警通知分区：当前报警卡 + 流程通知卡（失败在前）。
+// 统一「全部任务」的页签详情注册：按规则页签在详情态由外层画
+// 「← 全部任务 + 规则标题 + meta」，列表态仍画「全部任务 + tabs」。
+func init() {
+	cosIATasksDetailProviders["rules"] = cosAlertsRuleDetailProvider
+}
+
+// cosAlertsRuleDetailProvider 「按规则」页签详情态：返回当前打开规则的标题/meta/返回；
+// 列表态返回 false。换租户（外层 IA state 已切到新租户）时清详情态，避免带旧租户规则。
+func cosAlertsRuleDetailProvider() (cosIATaskDetail, bool) {
+	st := cosalertsGetState()
+	cur := cosIAGetState().tenant
+	if cur != "" && st.tenant != cur {
+		st.openRule = ""
+		st.subview = "rules"
+		st.ownerFilter = ""
+		return cosIATaskDetail{}, false
+	}
+	rule := strings.TrimSpace(st.openRule)
+	if rule == "" {
+		return cosIATaskDetail{}, false
+	}
+	title := rule
+	meta := ""
+	found := false
+	if st.data != nil && st.data.Alerts != nil {
+		for _, r := range st.data.Alerts.Alerts {
+			if strings.TrimSpace(r.Rule) != rule {
+				continue
+			}
+			found = true
+			if t := strings.TrimSpace(r.Rule + " " + r.Title); t != "" {
+				title = t
+			}
+			meta = fmt.Sprintf("%d 条命中 · 负责人 %s · 严重度 %s",
+				r.Count, orDash(r.Owner), cosAlertsSeverityLabel(r.Severity))
+			break
+		}
+	}
+	if !found {
+		meta = "当前命中列表中没有这条规则"
+	}
+	return cosIATaskDetail{title: title, meta: meta, back: func() {
+		cosalertsGetState().openRule = ""
+	}}, true
+}
+
+// cosAlertsSeverityLabel 严重度中文标签（error=错误 / warn=警告 / 其余=提示）。
+func cosAlertsSeverityLabel(severity string) string {
+	switch strings.ToLower(strings.TrimSpace(severity)) {
+	case "error":
+		return "错误"
+	case "warn":
+		return "警告"
+	}
+	return "提示"
+}
+
+// cosAlertsSeverityTone 严重度语义色（与 cosStatusPill 同口径：错误=红/警告=琥珀/其余=灰）。
+func cosAlertsSeverityTone(severity string) string {
+	switch strings.ToLower(strings.TrimSpace(severity)) {
+	case "error":
+		return "red"
+	case "warn":
+		return "amber"
+	}
+	return ""
+}
+
+// cosalertsContent 报警通知分区（按规则 / 最近通知）：通栏列表 + 规则详情页。
+// 本函数不画 52px 标题带：列表/详情的标题带由「全部任务」外层统一壳按 provider 绘制。
 func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosalertsGetState()
 	cur, _ := s.client.tenantInfo()
+	cosAlertsSyncTenant(st, cur)
 	// 换租户/退出后不拿旧租户的账当新的看：租户不一致就重拉。
 	if !st.fetching && (st.tenant != cur || (st.data == nil && st.err == "")) {
 		a.cosalertsFetch(s)
@@ -338,13 +429,48 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		cosLoadingLine(c, p)
 		return
 	}
-	al, wf := st.data.Alerts, st.data.Wf
+	al, wf := &cosAlertsResp{}, &cosWfOverview{}
+	if st.data.Alerts != nil {
+		al = st.data.Alerts
+	}
+	if st.data.Wf != nil {
+		wf = st.data.Wf
+	}
+	// 规则详情态：替换列表同区域；外层统一壳画「← 全部任务 + 标题 + meta」。
+	if rule := strings.TrimSpace(st.openRule); rule != "" {
+		ui.Column(c.Key("cos-alerts")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			// 旧「异常」分区直调本函数（无人车导航）没有外层返回带：补一个返回列表入口，
+			// 统一壳（section=cosSecBoard）不重复画。
+			if s != nil && s.section == cosSecAlerts {
+				ui.Row(c).FillWidth().Shrink(0).Padding(10, 24, 0, 24).Children(func() {
+					if mgBtn(c.Key(s.key("alerts-detail-back")), p, btnOpt{V: btnGhost, Sm: true, Label: "← 返回规则列表"}).Clicked() {
+						st.openRule = ""
+					}
+				})
+			}
+			ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().Padding(14, 24, 24, 24).Selectable().Children(func() {
+					a.cosAlertsRuleDetailPage(c, s, p, al, rule)
+				})
+			})
+		})
+		return
+	}
+	sub := st.subview
+	if sub != "notes" {
+		sub = "rules"
+	}
+	nRules, nNotes := len(al.Alerts), len(wf.Notifications)
 	ui.Column(c.Key("cos-alerts")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		// 分区头：统计 + 刷新
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, fmt.Sprintf("报警 %d 类 · 通知 %d 条 · %s",
-				len(al.Alerts), len(wf.Notifications), cosalertsAgentLabel(wf))).
-				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		// 工具栏：左=下划线视图切换（真实计数），右=业务规则入口。
+		cosOrcaToolbar(c, p, func() {
+			cosOrcaViewTab(c, s, p, "alerts-rules", "按规则 "+itoa(nRules), sub == "rules", func() {
+				st.subview = "rules"
+			})
+			cosOrcaViewTab(c, s, p, "alerts-notes", "最近通知 "+itoa(nNotes), sub == "notes", func() {
+				st.subview = "notes"
+			})
+		}, func() {
 			// 业务规则只读清单/详情入口（原生页，写操作仍在旧控制台）。
 			rb := ui.ButtonBase(c.Key(s.key("alerts-rules-entry"))).Shrink(0).Radius(999).
 				Padding(3.25, 9.75).AlignItems(ui.Center).Label("业务规则")
@@ -352,54 +478,214 @@ func (a *App) cosalertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			if rb.Clicked() {
 				a.cosEnterRules(s, "")
 			}
-			// 「问 Agent」头部按钮已删（单 X）：入口唯一=底部常驻对话框；逐卡有「问助手」。
 		})
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			// 结构对齐 KPI 形态（右缘贴边根治）：Padding(12) 包裹+侧距归零。
-			ui.Column(c).FillWidth().Padding(12).Children(func() {
-				// 按分工筛（角色 chips）：各角色只看自己负责的规则卡。
+		// 角色分工筛选（仅按规则视图；真实计数来自 al.Alerts）。
+		if sub == "rules" {
+			ui.Row(c).FillWidth().Shrink(0).Padding(7, 24, 7, 24).Children(func() {
 				a.cosAlertsOwnerChips(c, p, al.Alerts)
-				// 当前报警（error 在前）；头部带重算时间（generated_at，空则不编）
-				alHead := "当前报警"
-				if ts := strings.TrimSpace(al.GeneratedAt); ts != "" {
-					alHead += " · 重算于 " + cosalertsTime(ts)
+			})
+		}
+		// 提示带：统计 / 重算时间 / Agent 状态 / 隐藏例行数 / 最近巡检（全部真值，空则不编）。
+		a.cosAlertsNotices(c, p, al, wf, sub == "notes")
+		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			if sub == "notes" {
+				a.cosAlertsNotesList(c, s, p, wf)
+				return
+			}
+			a.cosAlertsRulesList(c, s, p, al)
+		})
+	})
+}
+
+// cosAlertsNotices 提示带：把原页头的统计、generated_at、隐藏例行数、最近巡检
+// 全部如实放进 OrcaNotice（不编数、不丢信息）。
+func (a *App) cosAlertsNotices(c *ui.Context, p *theme.Palette, al *cosAlertsResp, wf *cosWfOverview, notesView bool) {
+	nRules, nNotes := 0, 0
+	generatedAt := ""
+	if al != nil {
+		nRules = len(al.Alerts)
+		generatedAt = strings.TrimSpace(al.GeneratedAt)
+	}
+	if wf != nil {
+		nNotes = len(wf.Notifications)
+	}
+	agent := "巡检状态未知"
+	if wf != nil {
+		agent = cosalertsAgentLabel(wf)
+	}
+	line := fmt.Sprintf("报警 %d 类 · 通知 %d 条 · %s", nRules, nNotes, agent)
+	if generatedAt != "" {
+		line += " · 当前报警重算于 " + cosalertsTime(generatedAt)
+	}
+	if notesView {
+		line += " · 最近通知只列有业务进展或失败"
+	}
+	cosOrcaNotice(c, p, line)
+	if wf == nil {
+		return
+	}
+	if hidden := wf.HiddenNoop + wf.HiddenRoutine; hidden > 0 {
+		cosOrcaNotice(c, p, fmt.Sprintf("已隐藏 %d 条例行记录（无变化空跑 %d、例行建单/替代 %d），运行记录仍可审计",
+			hidden, wf.HiddenNoop, wf.HiddenRoutine))
+	}
+	if lr := wf.LastRun; lr != nil {
+		cosOrcaNotice(c, p, "最近一次巡检 "+cosalertsTime(lr.At)+"："+cosalertsLastRunLabel(lr))
+	}
+}
+
+// cosAlertsRulesList 按规则通栏列表（严重度→命中数排序；角色筛选照旧）。
+func (a *App) cosAlertsRulesList(c *ui.Context, s *cosPanel, p *theme.Palette, al *cosAlertsResp) {
+	if al == nil || len(al.Alerts) == 0 {
+		ui.Column(c).Padding(14, 24, 14, 24).Children(func() {
+			ui.Text(c, "当前没有规则命中 ✓").FontSize(textBody).TextColor(p.MutedForeground).Wrap()
+		})
+		return
+	}
+	st := cosalertsGetState()
+	rules := cosalertsSortRules(al.Alerts)
+	filtered := make([]cosAlertRule, 0, len(rules))
+	for _, r := range rules {
+		if cosAlertMatchesOwner(r.Owner, st.ownerFilter) {
+			filtered = append(filtered, r)
+		}
+	}
+	if len(filtered) == 0 {
+		ui.Column(c).Padding(14, 24, 14, 24).Children(func() {
+			ui.Text(c, "该角色当前没有命中的规则 ✓").FontSize(textBody).TextColor(p.MutedForeground).Wrap()
+		})
+		return
+	}
+	cosOrcaListHead(c, p, func() {
+		ui.Text(c, "规则").Grow(1).MinWidth(0).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+		ui.Text(c, "严重度").Width(52).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+		ui.Text(c, "命中").Width(64).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+		ui.Text(c, "负责人").Width(110).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+		ui.Text(c, "下一步").Width(220).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+	})
+	for _, r := range filtered {
+		a.cosAlertsRuleRow(c, s, p, r)
+	}
+}
+
+// cosAlertsRuleRow 一条规则通栏行：规则号+标题、严重度 pill、命中数、负责人、下一步；
+// 整行可点进入规则详情页（不在列表同屏展开规则卡）。
+func (a *App) cosAlertsRuleRow(c *ui.Context, s *cosPanel, p *theme.Palette, r cosAlertRule) {
+	rule := strings.TrimSpace(r.Rule)
+	title := strings.TrimSpace(r.Title)
+	label := strings.TrimSpace(rule + " " + title)
+	if label == "" {
+		label = "规则"
+	}
+	b := cosOrcaRow(c, s.key("alerts-rule-row-"+rule), p, false, label, func() {
+		cosalertsGetState().openRule = rule
+	})
+	b.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(6).Children(func() {
+				if rule != "" {
+					ui.Text(c, rule).FontSize(textXs).FontWeight(600).TextColor(p.Primary).Shrink(0).MaxLines(1)
 				}
-				a.cosAlertsSectionHead(c, p, alHead, len(al.Alerts))
-				if len(al.Alerts) == 0 {
-					ui.Text(c, "当前没有规则命中 ✓").FontSize(textBody).TextColor(p.MutedForeground).
-						Margin(0, 0, 10, 0)
-				}
-				shown := 0
-				for _, r := range cosalertsSortRules(al.Alerts) {
-					if !cosAlertMatchesOwner(r.Owner, cosalertsGetState().ownerFilter) {
-						continue
+				ui.Text(c, orDash(title)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			})
+			ui.Row(c).Width(52).AlignItems(ui.Center).Children(func() {
+				cosOrcaPill(c, p, cosAlertsSeverityLabel(r.Severity), cosAlertsSeverityTone(r.Severity))
+			})
+			ui.Text(c, fmt.Sprintf("%d 条", r.Count)).FontSize(textXs).TextColor(p.Foreground).
+				Width(64).MaxLines(1)
+			ui.Text(c, orDash(r.Owner)).FontSize(textXs).TextColor(p.MutedForeground).
+				Width(110).MaxLines(1).Ellipsis("…")
+			hint := cosWorkRuleHint(rule)
+			if hint == "" {
+				hint = "—"
+			}
+			ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).
+				Width(220).MaxLines(1).Ellipsis("…")
+		})
+	})
+}
+
+// cosAlertsNotesList 最近通知通栏列表（失败在前，其余保持后端顺序：新→旧）。
+func (a *App) cosAlertsNotesList(c *ui.Context, s *cosPanel, p *theme.Palette, wf *cosWfOverview) {
+	notes := []cosWfNote(nil)
+	if wf != nil {
+		notes = wf.Notifications
+	}
+	if len(notes) == 0 {
+		ui.Column(c).Padding(14, 24, 14, 24).Children(func() {
+			ui.Text(c, "最近没有需要关注的通知 ✓（值班 Agent 只在有业务进展（关单/重开/推进）或失败时通知）").
+				FontSize(textBody).TextColor(p.MutedForeground).Wrap()
+		})
+		return
+	}
+	cosOrcaListHead(c, p, func() {
+		ui.Text(c, "最近通知（只列有业务进展或失败）").Grow(1).MinWidth(0).FontSize(11).
+			FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+		ui.Text(c, "状态").Width(56).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+		ui.Text(c, "时间 · 触发").Width(150).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+	})
+	for _, n := range cosalertsSortNotes(notes) {
+		a.cosAlertsNoteRow(c, s, p, n)
+	}
+}
+
+// cosAlertsRuleDetailPage 规则详情体：找到当前规则渲染既有完整规则内容（说明折叠、
+// SOP 问助手、样例行/复制全部、原有动作）；规则已不在当前命中列表时如实说明。
+func (a *App) cosAlertsRuleDetailPage(c *ui.Context, s *cosPanel, p *theme.Palette, al *cosAlertsResp, rule string) {
+	if al != nil {
+		for _, r := range al.Alerts {
+			if strings.TrimSpace(r.Rule) == rule {
+				a.cosAlertsRuleCard(c, s, p, r)
+				return
+			}
+		}
+	}
+	ui.Text(c, "当前命中列表中没有规则 "+rule+"（可能已刷新或已恢复）").
+		FontSize(textBody).TextColor(p.MutedForeground).Wrap()
+}
+
+// cosAlertsNoteRow 一条通知通栏行（非圆角卡）：标题、失败/成功 pill、摘要（超 60 字可展开）、
+// 时间与触发来源，全部用真实通知字段。
+func (a *App) cosAlertsNoteRow(c *ui.Context, s *cosPanel, p *theme.Palette, n cosWfNote) {
+	failed := n.Status != "ok"
+	ui.Column(c.Key("alerts-note-"+n.ID)).FillWidth().Shrink(0).Padding(8, 24).
+		BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				ui.Text(c, orDash(n.Title)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+					MaxLines(1).Ellipsis("…")
+				if sum := strings.TrimSpace(n.Summary); sum != "" {
+					key := "alert-note-full-" + n.ID
+					full := cosapprUI().expanded[key]
+					if full {
+						ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).
+							Margin(3, 0, 0, 0).Wrap()
+					} else {
+						ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).
+							Margin(3, 0, 0, 0).MaxLines(2).Wrap()
 					}
-					shown++
-					a.cosAlertsRuleCard(c, s, p, r)
-				}
-				if shown == 0 {
-					ui.Text(c, "该角色当前没有命中的规则 ✓").FontSize(textBody).
-						TextColor(p.MutedForeground).Margin(0, 0, 10, 0)
-				}
-				// 最近通知（失败在前，其余保持后端顺序：新→旧）
-				a.cosAlertsSectionHead(c, p, "最近通知（只列有业务进展或失败）", len(wf.Notifications))
-				if hidden := wf.HiddenNoop + wf.HiddenRoutine; hidden > 0 {
-					ui.Text(c, fmt.Sprintf("已隐藏 %d 条例行记录（无变化空跑 %d、例行建单/替代 %d），运行记录仍可审计",
-						hidden, wf.HiddenNoop, wf.HiddenRoutine)).
-						FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
-				}
-				if lr := wf.LastRun; lr != nil {
-					ui.Text(c, "最近一次巡检 "+cosalertsTime(lr.At)+"："+cosalertsLastRunLabel(lr)).
-						FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
-				}
-				if len(wf.Notifications) == 0 {
-					ui.Text(c, "最近没有需要关注的通知 ✓（值班 Agent 只在有业务进展（关单/重开/推进）或失败时通知）").
-						FontSize(textBody).TextColor(p.MutedForeground).Margin(0, 0, 10, 0).Wrap()
-				}
-				for _, n := range cosalertsSortNotes(wf.Notifications) {
-					a.cosAlertsNoteCard(c, s, p, n)
+					if len([]rune(sum)) > 60 {
+						lbl := map[bool]string{true: "收起", false: "展开"}[full]
+						if mgBtn(c.Key(s.key(key)), p, btnOpt{V: btnGhost, Sm: true, Label: lbl}).Clicked() {
+							ast := cosapprUI()
+							if ast.expanded[key] {
+								delete(ast.expanded, key)
+							} else {
+								ast.expanded[key] = true
+							}
+						}
+					}
 				}
 			})
+			ui.Row(c).Width(56).AlignItems(ui.Start).Children(func() {
+				if failed {
+					cosOrcaPill(c, p, "失败", "red")
+				} else {
+					cosOrcaPill(c, p, "成功", "green")
+				}
+			})
+			ui.Text(c, cosalertsTime(n.At)+" · "+orDash(n.Trigger)).FontSize(textXs).
+				TextColor(p.MutedForeground).Width(150).MaxLines(2).Wrap()
 		})
 	})
 }
@@ -450,12 +736,6 @@ func (a *App) cosAlertsOwnerChips(c *ui.Context, p *theme.Palette, rules []cosAl
 	})
 }
 
-func (a *App) cosAlertsSectionHead(c *ui.Context, p *theme.Palette, label string, n int) {
-	// 分组头压成 11px 小字+计数（P0-4 Linear 分组标题）；卡内列已 Padding(12)。
-	ui.Text(c, fmt.Sprintf("%s · %d", label, n)).FontSize(textXs).TextColor(p.MutedForeground).
-		Margin(8, 0, 4, 0)
-}
-
 // cosRuleHasOrderRows 规则命中是否能落到「看订单」下钻（按 order-progress 的 rule_hits）。
 // R6（同步健康）/ R12（应收）/ R13（售后）/ R14（客户档案）/ R15（对账行）不是订单级命中，
 // 不看订单，改展示 samples 只读样例（不硬塞 0 行空表）。
@@ -481,22 +761,16 @@ func cosAlertSampleLine(sp cosAlertSample) string {
 }
 
 func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r cosAlertRule) {
-	// 严重度语义色徽标（词汇表：error=红 / warn=琥珀 / 其余灰）——共用状态徽标组件。
-	label := "提示"
-	switch r.Severity {
-	case "error":
-		label = "错误"
-	case "warn":
-		label = "警告"
-	}
-	card := ui.Column(c.Key("alerts-rule-"+r.Rule)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
-		Radius(radiusSm).Border(1, p.Border)
+	// 规则详情体（不再套圆角卡；外层详情页统一 padding/滚动/标题带）。
+	// 严重度语义色徽标（词汇表：error=红 / warn=琥珀 / 其余灰）。
+	label := cosAlertsSeverityLabel(r.Severity)
+	card := ui.Column(c.Key("alerts-rule-" + r.Rule)).FillWidth()
 	card.Children(func() {
 		// 行1：规则号+标题一行（粗体）+ 严重度徽标。
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, r.Rule+" "+r.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			cosStatusPill(c, p, label)
+			cosOrcaPill(c, p, label, cosAlertsSeverityTone(r.Severity))
 		})
 		// 行2：计数 + 责任人（小字）。
 		ui.Text(c, fmt.Sprintf("%d 条命中 · 负责人 %s", r.Count, orDash(r.Owner))).
@@ -631,48 +905,6 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 	})
 	// 「看订单 ▾」展开区（open 才画）：命中该规则的订单（前端按 rule_hits 筛）+ 单笔生命周期。
 	a.cosRuleOrdersSection(c, s, p, r.Rule)
-}
-
-func (a *App) cosAlertsNoteCard(c *ui.Context, s *cosPanel, p *theme.Palette, n cosWfNote) {
-	failed := n.Status != "ok"
-	ui.Column(c.Key("alerts-note-"+n.ID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
-		Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, orDash(n.Title)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
-				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			if failed {
-				cosStatusPill(c, p, "失败")
-			} else {
-				cosStatusPill(c, p, "成功")
-			}
-		})
-		if sum := strings.TrimSpace(n.Summary); sum != "" {
-			key := "alert-note-full-" + n.ID
-			full := cosapprUI().expanded[key]
-			if full {
-				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-			} else {
-				ui.Text(c, sum).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
-			}
-			if len([]rune(sum)) > 60 {
-				tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Margin(2, 0, 0, 0)
-				tb.Children(func() {
-					ui.Text(c, map[bool]string{true: "收起", false: "展开"}[full]).
-						FontSize(textXs).TextColor(p.MutedForeground)
-				})
-				if tb.Clicked() {
-					ast := cosapprUI()
-					if ast.expanded[key] {
-						delete(ast.expanded, key)
-					} else {
-						ast.expanded[key] = true
-					}
-				}
-			}
-		}
-		ui.Text(c, cosalertsTime(n.At)+" · "+orDash(n.Trigger)).
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
-	})
 }
 
 // ---- 纯函数（可测）----

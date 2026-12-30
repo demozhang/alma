@@ -151,7 +151,7 @@ func TestCosAlertMentionRenderHidesSelfOnly(t *testing.T) {
 	}
 
 	t.Run("自负责规则隐藏催办", func(t *testing.T) {
-		texts, _, cleanup := renderAlerts(t, []cosAlertRule{{
+		texts, tt, cleanup := renderAlerts(t, []cosAlertRule{{
 			Rule: "R10", Severity: "warn", Title: "部分发货未发齐", Count: 70, Owner: "运营履约",
 			Summary: "70 条订单已发数量小于计划数量", Samples: []cosAlertSample{{
 				ExternalID: "10817", OrderNo: "2656157806016755-01", Customer: "石器时代",
@@ -159,8 +159,20 @@ func TestCosAlertMentionRenderHidesSelfOnly(t *testing.T) {
 			}},
 		}})
 		defer cleanup()
+		// 列表态只展示规则行，动作在详情页（点行进入）。
 		if !strings.Contains(texts, "R10 部分发货未发齐") {
-			t.Fatalf("R10 card missing\n%s", texts)
+			t.Fatalf("R10 row missing\n%s", texts)
+		}
+		if strings.Contains(texts, "一键催办") || strings.Contains(texts, "由你负责") || strings.Contains(texts, "去处理") {
+			t.Fatalf("list row should not render detail actions inline\n%s", texts)
+		}
+		if err := tt.Click("R10 部分发货未发齐"); err != nil {
+			t.Fatalf("click R10 row: %v", err)
+		}
+		tt.Frame()
+		texts = strings.Join(tt.Texts(), "\n")
+		if !strings.Contains(texts, "R10 部分发货未发齐") {
+			t.Fatalf("R10 detail missing\n%s", texts)
 		}
 		if strings.Contains(texts, "一键催办") || strings.Contains(texts, "@盛包运营履约") {
 			t.Fatalf("self-owned rule must not offer 催办/self @\n%s", texts)
@@ -179,6 +191,14 @@ func TestCosAlertMentionRenderHidesSelfOnly(t *testing.T) {
 			Summary: "已拣货待发/少拣差异 16 条",
 		}})
 		defer cleanup()
+		if !strings.Contains(texts, "R9 已拣货待发/少拣差异") {
+			t.Fatalf("R9 row missing\n%s", texts)
+		}
+		if err := tt.Click("R9 已拣货待发/少拣差异"); err != nil {
+			t.Fatalf("click R9 row: %v", err)
+		}
+		tt.Frame()
+		texts = strings.Join(tt.Texts(), "\n")
 		if !strings.Contains(texts, "一键催办") {
 			t.Fatalf("co-owned rule should offer 催办\n%s", texts)
 		}

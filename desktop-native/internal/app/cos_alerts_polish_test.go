@@ -67,9 +67,34 @@ func TestCosAlertsSamplesPolishRender(t *testing.T) {
 	}, 1120, 1620)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
+	// 列表态是通栏行：只有规则信息与视图切换，样例/复制只在详情页（不同屏）。
+	cosBatch2Want(t, "alerts list", texts, []string{
+		"按规则 1", "最近通知 1", "R6 同步健康", "错误", "6 条", "数据运维",
+	})
+	cosBatch2NoLeak(t, "alerts list", texts, []string{"查看全部（共 6 条）", "复制全部", "样本一"})
+	// 「最近通知」子视图：真实通知数据与状态仍在（不因改成通栏行而丢字段）。
+	if err := tt.Click("最近通知 1"); err != nil {
+		t.Fatalf("click notes view: %v", err)
+	}
+	tt.Frame()
+	notes := strings.Join(tt.Texts(), "\n")
+	cosBatch2Want(t, "alerts notes", notes, []string{"流程进展", "成功", "推进 2", "最近通知 1"})
+	if strings.Contains(notes, "R6 同步健康") {
+		t.Errorf("切换到最近通知后不应再显示规则行\n%s", notes)
+	}
+	if err := tt.Click("按规则 1"); err != nil {
+		t.Fatalf("click rules view: %v", err)
+	}
+	tt.Frame()
+	// 点规则行 → 规则详情页；样例行/复制全部/说明折叠/动作都在详情里。
+	if err := tt.Click("R6 同步健康"); err != nil {
+		t.Fatalf("click rule row: %v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
 	cosBatch2Want(t, "alerts polish", texts, []string{
 		"R6 同步健康", "错误", "查看全部（共 6 条）", "复制全部",
-		"样本一", "样本二", "样本三", "样本四", "成功",
+		"样本一", "样本二", "样本三", "样本四",
 	})
 	// 默认收起：第 5/6 条样例不在屏上；旧的「… 另 N 条」尾注已删。
 	if strings.Contains(texts, "样本五") || strings.Contains(texts, "样本六") {
