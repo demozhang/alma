@@ -487,6 +487,17 @@ func (a *App) cosAskPollLoop(s *cosPanel, section string, gen int, knownTid ...s
 	}()
 }
 
+// cosAskDockVisible 底部常驻 COS 助手对话框是否显示。
+// AI 助手分区正在与某个小诺助手对话时，该页已有自己的输入条，再显示底部
+// 全局「COS 助手」对话框会变成两个输入框（2026-12-30 创始人截图报障）。
+// AI 助手目录页（未选助手）和其它分区照常显示。
+func cosAskDockVisible(sec string, ai *cosAIState) bool {
+	if sec == cosSecAI && ai != nil && ai.activeAssistant() != nil {
+		return false
+	}
+	return true
+}
+
 // cosAskBarView 底部常驻对话框单行（入口唯一）：每个分区内容区底部固定一条
 // 「问 COS 助手…」输入行（+发送），始终可见；点输入框/发消息即展开消息流，
 // 收起钮回单行（创始人 2026-12-28：「不要：问agent，直接下面有对话框就行」

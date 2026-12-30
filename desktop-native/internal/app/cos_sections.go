@@ -458,10 +458,14 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				a.cosToastView(c, s, p)
 				// 底部常驻对话框（单 X）：展开=消息流抽屉，收起=单行输入；
 				// 每个分区内容区底部固定，始终可见。
-				if cosAskGet().open {
-					a.cosAskDrawerView(c, s, p)
-				} else {
-					a.cosAskBarView(c, s, p)
+				// 例外：AI 助手分区正在与某个小诺助手对话时，该页自带输入条，
+				// 再画全局「COS 助手」对话框就会出现两个输入框，故隐藏。
+				if cosAskDockVisible(s.section, cosAIGet()) {
+					if cosAskGet().open {
+						a.cosAskDrawerView(c, s, p)
+					} else {
+						a.cosAskBarView(c, s, p)
+					}
 				}
 			})
 		})
