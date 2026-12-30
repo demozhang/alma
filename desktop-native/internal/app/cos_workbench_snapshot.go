@@ -43,17 +43,42 @@ type cosWorkbenchState struct {
 	gen       int
 	nudging   map[string]bool
 	nudgeErr  string
+	// P0-1 第四增量：委托卡内嵌详情/回执（不跳页）+ 下一步建议展开态。
+	details       map[string]*cosDelegationDetailResp
+	detailLoading map[string]bool
+	detailErr     map[string]string
+	detailOpen    map[string]bool
+	hintOpen      map[string]bool
 }
 
 var cosWorkbenchSt *cosWorkbenchState
 
+func (st *cosWorkbenchState) ensureMaps() {
+	if st.nudging == nil {
+		st.nudging = map[string]bool{}
+	}
+	if st.details == nil {
+		st.details = map[string]*cosDelegationDetailResp{}
+	}
+	if st.detailLoading == nil {
+		st.detailLoading = map[string]bool{}
+	}
+	if st.detailErr == nil {
+		st.detailErr = map[string]string{}
+	}
+	if st.detailOpen == nil {
+		st.detailOpen = map[string]bool{}
+	}
+	if st.hintOpen == nil {
+		st.hintOpen = map[string]bool{}
+	}
+}
+
 func cosWorkbenchGet() *cosWorkbenchState {
 	if cosWorkbenchSt == nil {
-		cosWorkbenchSt = &cosWorkbenchState{nudging: map[string]bool{}}
+		cosWorkbenchSt = &cosWorkbenchState{}
 	}
-	if cosWorkbenchSt.nudging == nil {
-		cosWorkbenchSt.nudging = map[string]bool{}
-	}
+	cosWorkbenchSt.ensureMaps()
 	return cosWorkbenchSt
 }
 
