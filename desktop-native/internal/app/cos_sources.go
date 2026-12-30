@@ -516,6 +516,15 @@ func (a *App) cossourcesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					a.cosWizardOpen(s)
 				})
 			}
+			// 数据对齐助手入口（应用内智能体 MVP，2026-12-30；只读问诊，viewer 也可用）。
+			agentOpen := cosDataAgentGet().open
+			agentLabel := "数据对齐助手"
+			if agentOpen {
+				agentLabel = "收起助手"
+			}
+			ui.Button(c, agentLabel).Key(s.key("data-agent-entry")).Shrink(0).OnClick(func() {
+				a.cosDataAgentToggle(s)
+			})
 		})
 		// 新建数据源向导（owner/ops；平台控制台 drill-in 只读不渲染写入口）。
 		if wiz := cosWizardGetState(); wiz != nil && wiz.open && wizCanWrite {
@@ -523,6 +532,9 @@ func (a *App) cossourcesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 		ui.Text(c, "原生操作：认证探测、手动同步、插件基础配置与凭据更新均在页内完成（所有者或运营可改，只读成员仅查看）。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
+		if cosDataAgentGet().open {
+			a.cosDataAgentPanel(c, s, p, d)
+		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
 				if len(d.Plugins) == 0 {
