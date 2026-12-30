@@ -397,6 +397,16 @@ func cosAgentImproveAIState(rows []cosAgentImproveRow) *cosAgentImproveState {
 			{Cause: "第四类不应显示", Count: 5},
 			{Cause: "空根因", Count: 0},
 		},
+		ByKind: map[string]cosAgentImproveKindAISummary{
+			"inventory_reconcile": {
+				Open: 2, Analyzed: 2,
+				TopCauses: []cosAgentImproveCauseCount{{Cause: "库存根因甲", Count: 2}},
+			},
+			"source_doc_missing": {
+				Open: 2, Analyzed: 1, Rejected: 1,
+				TopCauses: []cosAgentImproveCauseCount{{Cause: "源单根因乙", Count: 1}},
+			},
+		},
 		LastRun: &cosAgentImproveAIRun{
 			AtLabel: "2026-12-31 02:40", Analyzed: 2, PriorityChanged: 1, Rejected: 0,
 		},
@@ -426,7 +436,7 @@ func TestCosAgentImproveAIRenderAndDetail(t *testing.T) {
 		"待 AI 研判 1 项",
 		"上次 AI 研判 2026-12-31 02:40（分析 2 · 调整优先级 1 · 丢弃 0）",
 		"AI 分析（待 1）",
-		"AI 根因 Top 3", "已研判 2 / 待处理 3",
+		"AI 根因 Top 3 · 全部类型", "已研判 2 / 待处理 3",
 		"· 缺期初/采购入库未导入", "2 项",
 		"· 缺采购来源单号，备注有疑似编号", "· 入库不足",
 		"AI 根因：缺期初/采购入库未导入 · 置信度 高",
@@ -763,6 +773,11 @@ func TestCosAgentImproveEditedFeedbackUI(t *testing.T) {
 			fmt.Fprint(w, `{"ok":true,"feedback":{"created":true,"work_item_id":"WI-1","decision":"edited","decision_label":"人工修改","case_id":"COC-EDIT","message":"已记录人工修改，并写入学习案例。"}}`)
 			return
 		}
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/agent-improvements") {
+			// 反馈成功后只刷新 summary；记分卡应立刻反映新的计数（不需要用户手动刷新）。
+			fmt.Fprint(w, `{"summary":{"scorecard":{"feedback_total":2,"accepted":1,"edited":1,"adoption_rate":0.5,"learned_cases":2}},"rows":[],"total":0}`)
+			return
+		}
 		http.NotFound(w, r)
 	}))
 	defer srv.Close()
@@ -828,6 +843,15 @@ func TestCosAgentImproveEditedFeedbackUI(t *testing.T) {
 	if cosAgentImproveSt.feedbackNote != "" || cosAgentImproveSt.feedbackEditID != "" {
 		t.Errorf("提交成功后应清空修改说明/编辑态：%+v", cosAgentImproveSt)
 	}
+	cosWaitFor(t, "反馈后记分卡摘要刷新", func() bool {
+		tt.Frame()
+		st := cosAgentImproveGet()
+		return st.data != nil && st.data.Summary.Scorecard.FeedbackTotal == 2 &&
+			st.data.Summary.Scorecard.Edited == 1
+	})
+	if st := cosAgentImproveGet(); st.openID != rows[0].ID {
+		t.Fatalf("后台刷新 summary 不应把用户踢出详情：openID=%q", st.openID)
+	}
 }
 
 func TestCosAgentImproveTopCausesFiltersAndCapsAtThree(t *testing.T) {
@@ -855,5 +879,33 @@ func TestCosAgentImproveTopCausesFiltersAndCapsAtThree(t *testing.T) {
 	}
 	if got := cosAgentImproveTopCauses(in, 0); len(got) != 0 {
 		t.Fatalf("n<=0 应返回空：%+v", got)
+	}
+}
+
+func TestCosAgentImproveRootCauseViewByKind(t *testing.T) {
+	ai := cosAgentImproveAISummary{
+		Open: 325, Analyzed: 325,
+		TopCauses: []cosAgentImproveCauseCount{{Cause: "全局根因", Count: 24}},
+		ByKind: map[string]cosAgentImproveKindAISummary{
+			"inventory_reconcile": {Open: 244, Analyzed: 240, Pending: 4,
+				TopCauses: []cosAgentImproveCauseCount{{Cause: "缺期初/采购入库未导入", Count: 20}, {Cause: "入库不足", Count: 5}}},
+			"source_doc_missing": {Open: 81, Analyzed: 81,
+				TopCauses: []cosAgentImproveCauseCount{{Cause: "采购入库流水缺来源单号", Count: 12}}},
+		},
+	}
+	top, analyzed, open, label := cosAgentImproveRootCauseView(ai, "")
+	if label != "全部类型" || analyzed != 325 || open != 325 || len(top) != 1 || top[0].Cause != "全局根因" {
+		t.Fatalf("全局根因口径不对：top=%+v analyzed=%d open=%d label=%q", top, analyzed, open, label)
+	}
+	top, analyzed, open, label = cosAgentImproveRootCauseView(ai, "inventory_reconcile")
+	if label != "库存核账" || analyzed != 240 || open != 244 || len(top) != 2 || top[0].Count != 20 {
+		t.Fatalf("库存核账按类型根因不对：top=%+v analyzed=%d open=%d label=%q", top, analyzed, open, label)
+	}
+	top, analyzed, open, label = cosAgentImproveRootCauseView(ai, "source_doc_missing")
+	if label != "源单补录" || analyzed != 81 || open != 81 || len(top) != 1 || top[0].Count != 12 {
+		t.Fatalf("源单补录按类型根因不对：top=%+v analyzed=%d open=%d label=%q", top, analyzed, open, label)
+	}
+	if top, analyzed, open, _ := cosAgentImproveRootCauseView(ai, "unknown_kind"); len(top) != 0 || analyzed != 0 || open != 0 {
+		t.Fatalf("未知类型不应回退全局根因：top=%+v analyzed=%d open=%d", top, analyzed, open)
 	}
 }

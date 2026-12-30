@@ -140,24 +140,35 @@ type cosAgentImproveAIRun struct {
 }
 
 type cosAgentImproveAISummary struct {
-	Available      bool                        `json:"available"`
-	Model          string                      `json:"model"`
-	Reason         string                      `json:"reason"`
-	Message        string                      `json:"message"`
-	Open           int                         `json:"open"`
-	Analyzed       int                         `json:"analyzed"`
-	Rejected       int                         `json:"rejected"`
-	Pending        int                         `json:"pending"`
-	CandidateFound int                         `json:"candidate_found"`
-	ByConfidence   map[string]int              `json:"by_confidence"`
-	TopCauses      []cosAgentImproveCauseCount `json:"top_causes"`
-	LastRun        *cosAgentImproveAIRun       `json:"last_run"`
-	Version        string                      `json:"version"`
+	Available      bool                                    `json:"available"`
+	Model          string                                  `json:"model"`
+	Reason         string                                  `json:"reason"`
+	Message        string                                  `json:"message"`
+	Open           int                                     `json:"open"`
+	Analyzed       int                                     `json:"analyzed"`
+	Rejected       int                                     `json:"rejected"`
+	Pending        int                                     `json:"pending"`
+	CandidateFound int                                     `json:"candidate_found"`
+	ByConfidence   map[string]int                          `json:"by_confidence"`
+	TopCauses      []cosAgentImproveCauseCount             `json:"top_causes"`
+	ByKind         map[string]cosAgentImproveKindAISummary `json:"by_kind"`
+	LastRun        *cosAgentImproveAIRun                   `json:"last_run"`
+	Version        string                                  `json:"version"`
 }
 
 type cosAgentImproveCauseCount struct {
 	Cause string `json:"cause"`
 	Count int    `json:"count"`
+}
+
+// 按类型（inventory_reconcile / source_doc_missing）的 AI 覆盖与根因 Top；
+// 数据来自后端 summary.ai.by_kind，只统计 open 项的最新有效研判。
+type cosAgentImproveKindAISummary struct {
+	Open      int                         `json:"open"`
+	Analyzed  int                         `json:"analyzed"`
+	Rejected  int                         `json:"rejected"`
+	Pending   int                         `json:"pending"`
+	TopCauses []cosAgentImproveCauseCount `json:"top_causes"`
 }
 
 // cosAgentImproveScorecard AI 研判实效记分卡（只统计真实人工反馈；无反馈时采纳率为 null，
@@ -844,6 +855,7 @@ func (a *App) cosAgentImproveFeedbackSend(s *cosPanel, workItemID, decision stri
 	}
 	st.feedbackBusy, st.feedbackFor = true, workItemID
 	st.feedbackMsg, st.feedbackErr = "", ""
+	kind, status := st.kind, st.status
 	client := s.client
 	go func() {
 		resp, err := client.cosAgentImproveFeedback(workItemID, decision, note)
@@ -866,6 +878,21 @@ func (a *App) cosAgentImproveFeedbackSend(s *cosPanel, workItemID, decision stri
 				}
 			}
 		})
+		if err != nil {
+			return
+		}
+		// 反馈成功后只刷新 summary（limit=1），让返回列表时的记分卡/根因立即反映这次人工判断；
+		// 不重置 openID，不影响正在看的详情。
+		if d, e := client.cosAgentImproveList(kind, status, 1, 0); e == nil && d != nil {
+			a.cosMutateState(s, func() {
+				if cur2, _ := client.tenantInfo(); cur2 != cur {
+					return
+				}
+				if st.data != nil {
+					st.data.Summary = d.Summary
+				}
+			})
+		}
 	}()
 }
 
@@ -1020,19 +1047,45 @@ func cosAgentImproveTopCauses(list []cosAgentImproveCauseCount, n int) []cosAgen
 	return out
 }
 
+func cosAgentImproveKindLabel(kind string) string {
+	switch strings.TrimSpace(kind) {
+	case "inventory_reconcile":
+		return "库存核账"
+	case "source_doc_missing":
+		return "源单补录"
+	}
+	return "全部类型"
+}
+
+// cosAgentImproveRootCauseView 根据当前 kind 筛选选对口径：未筛选看全局；
+// 筛选库存核账/源单补录时只用该类型的覆盖与根因（后端 summary.ai.by_kind）。
+func cosAgentImproveRootCauseView(
+	ai cosAgentImproveAISummary, kind string,
+) (top []cosAgentImproveCauseCount, analyzed, open int, label string) {
+	kind = strings.TrimSpace(kind)
+	if kind == "" {
+		return cosAgentImproveTopCauses(ai.TopCauses, 3), ai.Analyzed, ai.Open, "全部类型"
+	}
+	ks, ok := ai.ByKind[kind]
+	if !ok {
+		return nil, 0, 0, cosAgentImproveKindLabel(kind)
+	}
+	return cosAgentImproveTopCauses(ks.TopCauses, 3), ks.Analyzed, ks.Open, cosAgentImproveKindLabel(kind)
+}
+
 // cosAgentImproveRootCauses 把后端已聚合的 AI 根因 Top 3 呈现为可扫读的洞察：
-// 真实根因 + 条数 + AI 覆盖；只统计已成功研判的待处理项，不编造分类。
-func (a *App) cosAgentImproveRootCauses(c *ui.Context, p *theme.Palette, ai cosAgentImproveAISummary) {
-	top := cosAgentImproveTopCauses(ai.TopCauses, 3)
-	if len(top) == 0 || ai.Analyzed <= 0 {
+// 真实根因 + 条数 + AI 覆盖；按当前筛选使用全局或该类型口径，不编造分类。
+func (a *App) cosAgentImproveRootCauses(c *ui.Context, p *theme.Palette, ai cosAgentImproveAISummary, kind string) {
+	top, analyzed, open, label := cosAgentImproveRootCauseView(ai, kind)
+	if len(top) == 0 || analyzed <= 0 {
 		return
 	}
 	ui.Column(c).FillWidth().Shrink(0).Margin(2, 24, 4, 24).Padding(6, 8).Radius(radiusSm).
 		Border(1, p.Border).Background(p.Muted.Alpha(0.18)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, fmt.Sprintf("AI 根因 Top %d", len(top))).FontSize(textXs).FontWeight(600).
+			ui.Text(c, fmt.Sprintf("AI 根因 Top %d · %s", len(top), label)).FontSize(textXs).FontWeight(600).
 				TextColor(p.Primary).Shrink(0)
-			ui.Text(c, fmt.Sprintf("已研判 %d / 待处理 %d", ai.Analyzed, ai.Open)).
+			ui.Text(c, fmt.Sprintf("已研判 %d / 待处理 %d", analyzed, open)).
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
 		for _, cause := range top {
@@ -1258,7 +1311,7 @@ func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palett
 			ui.Row(c).FillWidth().Shrink(0).Padding(6, 24).Children(func() { cosErrLine(c, p, st.analyzeErr) })
 		}
 		cosOrcaNotice(c, p, cosAgentImproveNoticeText(st))
-		a.cosAgentImproveRootCauses(c, p, sm.AI)
+		a.cosAgentImproveRootCauses(c, p, sm.AI, st.kind)
 		a.cosAgentImproveScorecard(c, s, p, sm.Scorecard)
 		if sm.Memory.Available || sm.Memory.ActiveCount > 0 || sm.Memory.LastRun != nil || strings.TrimSpace(sm.Memory.Message) != "" {
 			a.cosAgentImproveMemoryPanel(c, s, p, sm.Memory, canOperate)
