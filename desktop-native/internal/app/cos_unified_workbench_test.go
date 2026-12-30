@@ -165,12 +165,16 @@ func TestCosUnifiedWorkbenchViewerReadOnly(t *testing.T) {
 func TestCosUnifiedWorkbenchSendUsesChatWithRole(t *testing.T) {
 	var gotBody map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/tenants/TEN-WI/chat" {
+		if r.URL.Path != "/v1/tenants/TEN-WI/chat/stream" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		_ = json.NewDecoder(r.Body).Decode(&gotBody)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"answer":"R10 还有 117 件待确认。","model":"deepseek-flash","trace_id":"TRACE-WB","tool_trace":[{"tool":"query_work_inbox","result_chars":128}]}`)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"type\":\"status\",\"text\":\"正在读取当前页面上下文并分析问题…\"}\n\n")
+		_, _ = io.WriteString(w, "data: {\"type\":\"tool\",\"tool\":\"query_work_inbox\",\"args\":{\"role_label\":\"运营经理\"},\"chars\":128}\n\n")
+		_, _ = io.WriteString(w, "data: {\"type\":\"delta\",\"text\":\"R10 还有 117 件\"}\n\n")
+		_, _ = io.WriteString(w, "data: {\"type\":\"delta\",\"text\":\"待确认。\"}\n\n")
+		_, _ = io.WriteString(w, "data: {\"type\":\"done\",\"response\":{\"answer\":\"R10 还有 117 件待确认。\",\"model\":\"deepseek-flash\",\"trace_id\":\"TRACE-WB\",\"tool_trace\":[{\"tool\":\"query_work_inbox\",\"result_chars\":128}]}}\n\n")
 	}))
 	defer srv.Close()
 	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}

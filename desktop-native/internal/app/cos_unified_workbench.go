@@ -41,6 +41,7 @@ type cosWBState struct {
 	chat         map[string][]cosWorkChatMsg
 	input        string
 	busy         bool
+	status       string
 	chatErr      string
 	gen          int
 	scroll       *ui.ScrollState
@@ -101,6 +102,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.chat = map[string][]cosWorkChatMsg{}
 		wb.input = ""
 		wb.busy = false
+		wb.status = ""
 		wb.chatErr = ""
 		wb.gen++
 		wb.scroll = nil
@@ -445,10 +447,17 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 					a.cosWorkbenchSummary(c, s, p, wi, wb, roleLabel, todo, waiting, done, roleTodos, roleWaiting)
 					msgs := wb.chat[roleKeyForChat(role)]
 					for i := range msgs {
+						if msgs[i].Role == "assistant" && strings.TrimSpace(msgs[i].Text) == "" {
+							continue
+						}
 						a.cosWorkbenchMsg(c, s, p, wb, msgs[i])
 					}
 					if wb.busy {
-						ui.Text(c, "正在查 COS 台账…（可继续看右侧待办，回答会保留在对应岗位）").
+						status := wb.status
+						if strings.TrimSpace(status) == "" {
+							status = "正在查 COS 台账…"
+						}
+						ui.Text(c, status+"（可继续看右侧待办，回答会保留在对应岗位）").
 							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 0)
 					}
 					if wb.chatErr != "" {
@@ -594,7 +603,8 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 	})
 }
 
-// cosWBSend 用既有 /chat 只读数据助手（带当前岗位与页面上下文）。不假装流式；失败如实显示。
+// cosWBSend 走 /chat/stream（SSE，带当前岗位与页面上下文）；status/tool/delta 实时显示，done 落正文。
+// 失败如实显示；流提前结束但已有半截正文时保留正文并标明未收到 done（不假装完成）。
 func (a *App) cosWBSend(s *cosPanel, text string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -635,16 +645,67 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	wb.input, wb.chatErr = "", ""
 	wb.gen++
 	gen := wb.gen
-	wb.chat[roleKey] = append(old, cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text})
-	wb.busy, wb.scrollToEnd = true, true
+	wb.chat[roleKey] = append(old,
+		cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text},
+		cosWorkChatMsg{RoleKey: roleKey, Role: "assistant"},
+	)
+	wb.busy, wb.status, wb.scrollToEnd = true, "正在连接 Agent…", true
 	question := cosDataAskAugment(text)
+	// 岗位上下文：后端 _ui_context_note 只收白名单字段；role_label 已登记。
 	ctxMap := map[string]any{
 		"screen":      cosSecInbox,
 		"screen_name": "工作台",
 		"role_label":  roleLabel,
 	}
+	onEvent := func(ev cosChatStreamEvent) {
+		a.cosMutateState(s, func() {
+			if wb.gen != gen {
+				return
+			}
+			msgs := wb.chat[roleKey]
+			if len(msgs) == 0 || msgs[len(msgs)-1].Role != "assistant" {
+				return
+			}
+			idx := len(msgs) - 1
+			switch ev.Type {
+			case "status":
+				if strings.TrimSpace(ev.Text) != "" {
+					wb.status = ev.Text
+				}
+			case "tool":
+				if strings.TrimSpace(ev.Tool) != "" {
+					wb.status = "已查：" + ev.Tool
+					msgs[idx].Tools = append(msgs[idx].Tools, cosAIToolTrace{Tool: ev.Tool, ResultChars: ev.Chars})
+					wb.chat[roleKey] = msgs
+				}
+			case "delta":
+				if ev.Text != "" {
+					msgs[idx].Text += ev.Text
+					wb.chat[roleKey] = msgs
+					wb.scrollToEnd = true
+					wb.status = "正在生成回答…"
+				}
+			case "done":
+				if ev.Response != nil {
+					if ans := strings.TrimSpace(ev.Response.Answer); ans != "" {
+						msgs[idx].Text = cosDataAskDisplayText(ev.Response.Answer)
+					}
+					if ev.Response.Model != "" {
+						msgs[idx].Model = ev.Response.Model
+					}
+					if ev.Response.TraceID != "" {
+						msgs[idx].TraceID = ev.Response.TraceID
+					}
+					if len(ev.Response.ToolTrace) > 0 {
+						msgs[idx].Tools = ev.Response.ToolTrace
+					}
+					wb.chat[roleKey] = msgs
+				}
+			}
+		})
+	}
 	go func() {
-		resp, err := client.aiChatContext("", "", question, history, ctxMap)
+		resp, err := client.aiChatStreamContext("", "", question, history, ctxMap, onEvent)
 		a.cosMutateState(s, func() {
 			if c2, _ := client.tenantInfo(); c2 != cur {
 				return
@@ -655,19 +716,48 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 			if wb.gen != gen {
 				return
 			}
-			wb.busy = false
+			wb.busy, wb.status = false, ""
+			msgs := wb.chat[roleKey]
+			var last *cosWorkChatMsg
+			if len(msgs) > 0 && msgs[len(msgs)-1].Role == "assistant" {
+				last = &msgs[len(msgs)-1]
+			}
 			if err != nil {
+				// 上游报错：没有正文就移除占位；已有半截正文则保留并显示失败（不假装完成）。
+				if last != nil && strings.TrimSpace(last.Text) == "" {
+					wb.chat[roleKey] = msgs[:len(msgs)-1]
+				}
 				wb.chatErr = err.Error()
+				wb.scrollToEnd = true
 				return
 			}
-			if resp == nil || strings.TrimSpace(resp.Answer) == "" {
+			if last == nil {
 				wb.chatErr = "COS 助手没有返回正文，请重试"
 				return
 			}
-			wb.chat[roleKey] = append(wb.chat[roleKey], cosWorkChatMsg{
-				RoleKey: roleKey, Role: "assistant", Text: cosDataAskDisplayText(resp.Answer),
-				Model: resp.Model, TraceID: resp.TraceID, Tools: resp.ToolTrace,
-			})
+			if resp != nil {
+				if ans := strings.TrimSpace(resp.Answer); ans != "" {
+					last.Text = cosDataAskDisplayText(resp.Answer)
+				}
+				if resp.Model != "" {
+					last.Model = resp.Model
+				}
+				if resp.TraceID != "" {
+					last.TraceID = resp.TraceID
+				}
+				if len(resp.ToolTrace) > 0 {
+					last.Tools = resp.ToolTrace
+				}
+				if strings.TrimSpace(resp.ErrorMessage) != "" {
+					wb.chatErr = resp.ErrorMessage
+				}
+			}
+			if strings.TrimSpace(last.Text) == "" {
+				wb.chat[roleKey] = msgs[:len(msgs)-1]
+				if wb.chatErr == "" {
+					wb.chatErr = "COS 助手没有返回正文，请重试"
+				}
+			}
 			wb.scrollToEnd = true
 		})
 	}()
