@@ -378,9 +378,19 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					case cosSecCustomers:
 						a.cosCustomersContent(c, s, p)
 					case cosSecInventory:
-						a.cosInventoryContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosInventoryContent(c, s, p)
+						} else {
+							// 非无人车：库存新 View 模板（table + 右侧当前对象详情）。
+							a.cosWorkbenchInventoryView(c, s, p)
+						}
 					case cosSecOrders:
-						a.cosordersContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosordersContent(c, s, p)
+						} else {
+							// 非无人车：订单新 View 模板（table + 右侧当前对象详情）。
+							a.cosWorkbenchOrdersView(c, s, p)
+						}
 					case cosSecAlerts:
 						a.cosalertsContent(c, s, p)
 					case cosSecOpsAlerts:
