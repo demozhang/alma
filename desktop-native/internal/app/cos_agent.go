@@ -109,7 +109,11 @@ type cosAskState struct {
 	modelsAsking  bool              // 模型列表拉取中（防每帧/每次打开重复请求）
 	modelsErr     string            // 模型列表拉取失败信息（菜单里中文报错+重试）
 	modelMenuOpen bool              // 底部模型菜单开/关
-	busy          bool              // 线程创建/首条发送中
+	// 引用（cos_agent_quote.go）：每分区待发送引用列表（发送成功/关抽屉清空）
+	// 与最近一次引用操作的提示（去重/超上限替换，渲染在引用卡下方）。
+	quotes    map[string][]cosAskQuote
+	quoteNote string
+	busy      bool // 线程创建/首条发送中
 	// generating 是轮询回来的线程 isGenerating（api.Thread 真值字段，2026-12-27）：
 	// COS 助手跑 tool-Bash 查真值时没有 text 部分，没这行指示抽屉会全空白像卡死。
 	generating bool
@@ -123,7 +127,8 @@ var cosAskSt *cosAskState
 func cosAskGet() *cosAskState {
 	if cosAskSt == nil {
 		cosAskSt = &cosAskState{thr: map[string]string{}, pages: map[string]*cosAskPage{}, atts: map[string][]string{}, rebuilt: map[string]bool{},
-			dataMsgs: map[string][]cosDataAskMsg{}, modelSel: map[string]string{}, modelOrig: map[string]string{}, modelSeq: map[string]int{}}
+			dataMsgs: map[string][]cosDataAskMsg{}, modelSel: map[string]string{}, modelOrig: map[string]string{}, modelSeq: map[string]int{},
+			quotes: map[string][]cosAskQuote{}}
 	}
 	if cosAskSt.dataMsgs == nil {
 		cosAskSt.dataMsgs = map[string][]cosDataAskMsg{}
@@ -144,6 +149,7 @@ func cosAskReset() {
 		dataMsgs: map[string][]cosDataAskMsg{}, dataScroll: map[string]*ui.ScrollState{},
 		atts: map[string][]string{}, rebuilt: map[string]bool{},
 		modelSel: map[string]string{}, modelOrig: map[string]string{}, modelSeq: map[string]int{},
+		quotes: map[string][]cosAskQuote{},
 	}
 }
 
@@ -160,7 +166,7 @@ func (a *App) cosAskOpenFor(s *cosPanel, section, firstMessage string) {
 		if st.thr[section] != "" && strings.TrimSpace(firstMessage) != "" {
 			gen := st.gen
 			st.pending, st.err = firstMessage, ""
-			a.cosAskSend(s, section, st.thr[section], firstMessage, nil, gen, false)
+			a.cosAskSend(s, section, st.thr[section], firstMessage, nil, nil, gen, false)
 		}
 		return
 	}
@@ -169,11 +175,13 @@ func (a *App) cosAskOpenFor(s *cosPanel, section, firstMessage string) {
 	st.open, st.section, st.err, st.pending, st.generating, st.model, st.modelMenuOpen = true, section, "", "", false, "", false
 	st.mode, st.busy = "alma", false
 	st.rebuilt = map[string]bool{} // 线程自愈重建配额：每次开抽屉/切分区重置
+	// 引用：每次新开/切分区从空列表开始（关抽屉时已清，这里兜底切分区路径）。
+	st.quotes[section], st.quoteNote = nil, ""
 	if st.thr[section] != "" {
 		st.input = ""
 		if strings.TrimSpace(firstMessage) != "" {
 			st.pending, st.err = firstMessage, ""
-			a.cosAskSend(s, section, st.thr[section], firstMessage, nil, gen, false)
+			a.cosAskSend(s, section, st.thr[section], firstMessage, nil, nil, gen, false)
 		}
 		a.cosAskPollLoop(s, section, gen)
 		return
@@ -188,6 +196,11 @@ func (a *App) cosAskClose() {
 	st := cosAskGet()
 	st.gen++
 	st.open = false
+	// 取消/关抽屉清空该分区引用（创始人 2026-12-30 口径：引用不跨开关存活）。
+	if st.quotes != nil {
+		st.quotes[st.section] = nil
+	}
+	st.quoteNote = ""
 }
 
 // cosAskEnsureThread 建本分区的 COS 助手线程（dm/new + 改标题）；
@@ -261,7 +274,7 @@ func (a *App) cosAskEnsureThreadEx(s *cosPanel, section, prompt string, gen int,
 			a.cosAskApplyModel(s, section)
 		}
 		if strings.TrimSpace(prompt) != "" {
-			a.cosAskSend(s, section, tid, prompt, nil, gen, true)
+			a.cosAskSend(s, section, tid, prompt, nil, nil, gen, true)
 		}
 		// 首开路径也要起轮询（2026-12-27 创始人真机报「对话无结果」的根因：
 		// 之前只有重开抽屉才起 poll，首开后 bot 回复永远不进抽屉）。
@@ -314,7 +327,9 @@ func (a *App) cosAskPasteHandler(c *ui.Context, s *cosPanel) func(string) bool {
 	}
 }
 
-func (a *App) cosAskSend(s *cosPanel, section, threadID, text string, atts []string, gen int, first bool) {
+// quotes 是本次发送消费的引用列表：发送成功才从状态里清掉（只清本次消费的
+// id，发送完成前新加的引用保留）；失败保留引用，用户可原样重发。
+func (a *App) cosAskSend(s *cosPanel, section, threadID, text string, atts []string, quotes []cosAskQuote, gen int, first bool) {
 	sock, c := a.socket, a.client
 	if sock == nil || c == nil {
 		a.cosMutateState(s, func() {
@@ -346,6 +361,11 @@ func (a *App) cosAskSend(s *cosPanel, section, threadID, text string, atts []str
 					st.pending = ""
 				}
 				st.err = "发送失败：" + err.Error()
+				return // 引用保留：用户可原样重发
+			}
+			if len(quotes) > 0 && st.quotes != nil {
+				st.quotes[section] = cosAskQuoteDrop(st.quotes[section], quotes)
+				st.quoteNote = ""
 			}
 		})
 	}()
@@ -355,12 +375,15 @@ func (a *App) cosAskSend(s *cosPanel, section, threadID, text string, atts []str
 // 收了返回 true（调用方据此清空输入框，同首页 composer 的 submit→SetText("") 路数）。
 // 附件：同首页 cmpParts 的非图片分支真值——路径作为 text part 随消息发出
 // （composer_state.go:913 case !img && at.filePath != ""），COS 助手 bot 在本机自读。
+// 引用：有引用时空输入也允许发送（自动带「请解释/处理以上引用内容」），
+// 引用块注入在用户输入之前（cos_agent_quote.go cosAskQuotePrompt）。
 func (a *App) cosAskSubmit(s *cosPanel, text string) bool {
 	st := cosAskGet()
 	text = strings.TrimSpace(text)
 	atts := st.atts[st.section]
-	if (text == "" && len(atts) == 0) || st.busy || st.generating {
-		return false // 生成中不可再发；空消息不发（首页 cmpCanSubmit：有文本或附件才发）
+	quotes := st.quotes[st.section]
+	if (text == "" && len(atts) == 0 && len(quotes) == 0) || st.busy || st.generating {
+		return false // 生成中不可再发；空消息不发（首页 cmpCanSubmit：有文本/附件/引用才发）
 	}
 	tid := st.thr[st.section]
 	if tid == "" {
@@ -368,9 +391,16 @@ func (a *App) cosAskSubmit(s *cosPanel, text string) bool {
 	}
 	gen := st.gen
 	send := a.cosCoachDecorate(s, st.section, text)
+	if len(quotes) > 0 {
+		if text == "" {
+			send = cosAskQuotePrompt(quotes, "") // 空输入：引用块+自动处理提示（无用户输入可教练，不装饰）
+		} else {
+			send = cosAskQuotePrompt(quotes, send) // 引用块在前，用户输入在后
+		}
+	}
 	st.input, st.pending, st.err = "", send, ""
 	st.atts[st.section] = nil
-	a.cosAskSend(s, st.section, tid, send, atts, gen, false)
+	a.cosAskSend(s, st.section, tid, send, atts, quotes, gen, false)
 	return true
 }
 
@@ -561,7 +591,8 @@ func (a *App) cosAskBarView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				if kbSFormat(k.Mods, k.Key) != submitKey {
 					return false
 				}
-				if text := strings.TrimSpace(k.Text()); text != "" {
+				if text := strings.TrimSpace(k.Text()); text != "" || len(st.quotes[st.section]) > 0 {
+					// 有引用时空输入也允许发送（自动带处理提示，cosAskSubmit 口径）
 					a.cosAskBarSend(s, text)
 					k.SetText("")
 					st.input = ""
@@ -571,7 +602,7 @@ func (a *App) cosAskBarView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.cosVoiceMicButton(c, s, p, cosVoiceTargetAskBar, 28)
 		ui.Button(c.Key("cos-ask-bar-send"), "发送").Shrink(0).Margin(6, 0, 0, 0).
 			OnClick(func() {
-				if text := strings.TrimSpace(st.input); text != "" {
+				if text := strings.TrimSpace(st.input); text != "" || len(st.quotes[st.section]) > 0 {
 					a.cosAskBarSend(s, text)
 					st.input = ""
 				}
@@ -807,15 +838,27 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					if txt := cosAskTextOf(m); strings.TrimSpace(txt) != "" {
 						user := m.Message.Role == "user"
 						a.cosAskBubble(c, p, user, txt)
-						// 逐条复制按钮（对等切片①）：首页 message() 复制件同源真值——
-						// ghostIcon luCopy + WriteClipboard（mainpane.go:353）。
+						// 逐条「引用/复制」按钮（引用是 cos_agent_quote.go 新功能；
+						// 复制同首页 message() 真值——ghostIcon luCopy + WriteClipboard
+						// mainpane.go:353，另加 ux21Copy 轻提示：图标短暂变对勾）。
 						row := ui.Row(c).FillWidth().Margin(1, 0, 0, 0)
 						if user {
 							row.Justify(ui.End)
 						}
 						row.Children(func() {
-							if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.4, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, "复制").Clicked() {
-								c.WriteClipboard(txt)
+							qfg := p.MutedForeground
+							if cosAskQuoteHas(st.quotes[st.section], m.ID) {
+								qfg = p.Primary // 已在引用中：常亮提示
+							}
+							if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.4, fg: qfg, hoverBg: p.Muted.Alpha(.5)}).build(c, p, tkQuoteIcon, "引用").Clicked() {
+								a.cosAskQuotePick(s, st.section, m, txt)
+							}
+							cpic := luCopy
+							if a.ux21Copied(c, "cos-ask-copy-"+m.ID) {
+								cpic = luCheck
+							}
+							if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.4, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, cpic, "复制").Clicked() {
+								a.ux21Copy(c, "cos-ask-copy-"+m.ID, txt)
 							}
 						})
 					}
@@ -866,6 +909,8 @@ func (a *App) cosAskDrawerView(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		var ta ui.Element
 		form.Children(func() {
 			// mygo 的 Children 是隐式挂载：回调里创建的元素归 form（同 composer.go 的 taBox）。
+			// 引用卡（cos_agent_quote.go）：输入框上方、不遮输入框；无引用不占位。
+			a.cosAskQuoteCards(c, p, s)
 			// 附件条（对等切片②的展示件）：待发文件 chip + ✕ 移除；无附件不占位。
 			if len(atts) > 0 {
 				ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(4.875).Padding(8, 9.8, 0, 9.8).Children(func() {

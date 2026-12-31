@@ -14,6 +14,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -97,6 +98,7 @@ type cosAppsState struct {
 	err      string
 	apps     *cosAppsResp
 	policy   *cosAppPolicy
+	polErr   string
 	requests []cosAppRequest
 	reqErr   string
 	// 同名数据插件 id 集合（应用↔数据源双向入口用；拉取失败不阻断页面）。
@@ -134,28 +136,32 @@ func (c *cosClient) cosAppsFor(tenant string) (*cosAppsResp, error) {
 	return &r, nil
 }
 
-func (c *cosClient) cosAppsGovernanceFor(tenant string) (*cosAppPolicy, []cosAppRequest, error) {
+// cosAppsGovernanceFor 拉治理策略与申请列表；策略失败单独返回 polErr（不吞错、不阻断申请列表）。
+func (c *cosClient) cosAppsGovernanceFor(tenant string) (*cosAppPolicy, []cosAppRequest, error, error) {
 	var pol *cosAppPolicy
-	if b, err := c.cosTenantGetBytesFor(tenant, "/slack/app-governance/policy"); err == nil {
-		if r, derr := cosDecodeSource[struct {
-			Policy cosAppPolicy `json:"policy"`
-		}](b); derr == nil {
-			p := r.Policy
-			pol = &p
-		}
+	var polErr error
+	if b, err := c.cosTenantGetBytesFor(tenant, "/slack/app-governance/policy"); err != nil {
+		polErr = err
+	} else if r, derr := cosDecodeSource[struct {
+		Policy cosAppPolicy `json:"policy"`
+	}](b); derr != nil {
+		polErr = derr
+	} else {
+		p := r.Policy
+		pol = &p
 	}
 	b, err := c.cosTenantGetBytesFor(tenant, "/slack/app-governance/requests")
 	if err != nil {
-		return pol, nil, err
+		return pol, nil, polErr, err
 	}
 	rr, err := cosDecodeSource[struct {
 		Items []cosAppRequest `json:"items"`
 		Count int             `json:"count"`
 	}](b)
 	if err != nil {
-		return pol, nil, err
+		return pol, nil, polErr, err
 	}
-	return pol, rr.Items, nil
+	return pol, rr.Items, polErr, nil
 }
 
 func (c *cosClient) cosAppJSONFor(tenant, method, path string, body map[string]any) error {
@@ -405,14 +411,14 @@ func (a *App) cosAppsFetch(s *cosPanel) {
 		st.err = "未登录或没有可用租户"
 		return
 	}
-	st.fetching, st.loading, st.err, st.reqErr = true, true, "", ""
+	st.fetching, st.loading, st.err, st.reqErr, st.polErr = true, true, "", "", ""
 	go func() {
 		apps, err := cosFetchRetry2(func() (*cosAppsResp, error) { return s.client.cosAppsFor(cur) })
 		if err != nil && a.cosAuthGone(s, err) {
 			a.cosMutateState(s, func() { st.fetching, st.loading = false, false })
 			return
 		}
-		pol, reqs, rerr := s.client.cosAppsGovernanceFor(cur)
+		pol, reqs, perr, rerr := s.client.cosAppsGovernanceFor(cur)
 		// 同名数据插件清单（只取 id 集合；失败不阻断页面，只影响「已关联数据源」状态）。
 		pluginIDs := map[string]bool{}
 		var pluginsErr string
@@ -449,6 +455,11 @@ func (a *App) cosAppsFetch(s *cosPanel) {
 				st.requests = reqs
 			}
 			st.policy = pol
+			if perr != nil {
+				st.polErr = perr.Error()
+			} else {
+				st.polErr = ""
+			}
 		})
 	}()
 }
@@ -514,10 +525,15 @@ func cosAppErrText(key string, err error) string {
 	return cosAppErrPrefix(key) + cosHumanError(err)
 }
 
-// cosAppRawErr 保留原始错误供技术详情折叠；展示时走 cosHumanErrorBlock。
+// cosAppRawErr 保留原始错误供技术详情折叠；cosHTTPError 保留 HTTP 状态标记，展示时
+// 经 cosHumanErrorBlock 走状态/中文映射（422 Pydantic 数组错误不再露英文）。
 func cosAppRawErr(key string, err error) string {
 	if err == nil {
 		return ""
+	}
+	var he *cosHTTPError
+	if errors.As(err, &he) {
+		return cosAppErrPrefix(key) + fmt.Sprintf("HTTP %d：%s", he.Status, he.Msg)
 	}
 	return cosAppErrPrefix(key) + err.Error()
 }
@@ -542,6 +558,44 @@ func (a *App) cosAppSave(s *cosPanel) {
 	}
 }
 
+// cosAppGovValidate 治理申请提交前校验（纯函数，测试靶）：应用已选、原因长度、
+// scope 不超出该应用可申请权限、策略要求原因时不得为空。
+func cosAppGovValidate(st *cosAppsState) error {
+	if st == nil {
+		return fmt.Errorf("请选择应用")
+	}
+	appID := strings.TrimSpace(st.govApp)
+	if appID == "" {
+		return fmt.Errorf("请选择应用")
+	}
+	reason := strings.TrimSpace(st.govReason)
+	if len([]rune(reason)) > 300 {
+		return fmt.Errorf("原因不超过 300 字")
+	}
+	scopes := cosAppCSV(st.govScopes)
+	if len(scopes) > 0 && st.apps != nil {
+		for _, it := range st.apps.Items {
+			if it.AppID != appID {
+				continue
+			}
+			allowed := map[string]bool{}
+			for _, a := range it.AvailableScopes {
+				allowed[a] = true
+			}
+			for _, sc := range scopes {
+				if !allowed[sc] {
+					return fmt.Errorf("授权范围超出该应用可申请权限：%s", sc)
+				}
+			}
+			break
+		}
+	}
+	if st.policy != nil && st.policy.RequireReason && reason == "" {
+		return fmt.Errorf("当前治理策略要求填写申请原因")
+	}
+	return nil
+}
+
 func (a *App) cosAppGovSubmit(s *cosPanel) {
 	st := cosAppsGetState()
 	if st.busy != "" {
@@ -562,6 +616,50 @@ func (a *App) cosAppGovSubmit(s *cosPanel) {
 		body["scopes"] = scopes
 	}
 	a.cosAppAction(s, "req", "POST", "/slack/app-governance/requests", body, "已提交应用治理申请（待审核）")
+}
+
+// cosAppGovConfirmRow 治理申请二次确认行：列出目标应用/将申请的权限；
+// 权限范围为空时黄色警示「＝申请全部权限」（后端 scopes 缺省=清单全部 scopes）。
+func (a *App) cosAppGovConfirmRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAppsState) {
+	appName := st.govApp
+	var target *cosAppItem
+	if st.apps != nil {
+		for i := range st.apps.Items {
+			if st.apps.Items[i].AppID == st.govApp {
+				target = &st.apps.Items[i]
+				if strings.TrimSpace(st.apps.Items[i].Name) != "" {
+					appName = strings.TrimSpace(st.apps.Items[i].Name)
+				}
+				break
+			}
+		}
+	}
+	scopes := cosAppCSV(st.govScopes)
+	reason := strings.TrimSpace(st.govReason)
+	ui.Column(c.Key("cos-apps-gov-confirm")).FillWidth().Padding(8).Margin(0, 0, 6, 0).
+		Radius(radiusSm).Border(1, p.Border).Children(func() {
+		ui.Text(c, "确认提交安装申请？申请通过并安装后，将向该应用授予所申请权限（写审计）。").
+			FontSize(textXs).TextColor(cvIndAmber(p)).Wrap()
+		ui.Text(c, "应用："+st.govApp+" · "+appName).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+		if len(scopes) == 0 {
+			ui.Text(c, "权限范围：未填写＝申请全部权限："+cosHumanScopesText(func() []string {
+				if target != nil {
+					return target.AvailableScopes
+				}
+				return nil
+			}())).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
+		} else {
+			ui.Text(c, "权限范围："+cosHumanScopesText(scopes)).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+		}
+		if reason != "" {
+			ui.Text(c, "原因："+reason).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
+		ui.Row(c).FillWidth().Margin(5, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Box(c).Grow(1)
+			ui.Button(c, "取消").Key(s.key("apps-gov-confirm-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
+			ui.Button(c, "确认提交").Key(s.key("apps-gov-confirm-ok")).Shrink(0).OnClick(func() { a.cosAppGovSubmit(s) })
+		})
+	})
 }
 
 func (a *App) cosAppsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
@@ -628,6 +726,17 @@ func (a *App) cosAppsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						cosHumanBool(st.policy.InstallApprovalRequired), cosHumanBool(st.policy.RequireReason))
 					ui.Text(c, policyLine).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
 				}
+				if st.polErr != "" {
+					ui.Column(c.Key("cos-apps-policy-err")).FillWidth().Padding(8).Margin(0, 0, 6, 0).
+						Radius(radiusSm).Border(1, p.Destructive.Alpha(0.45)).Children(func() {
+						ui.Text(c, "治理策略读取失败：策略可能已调整，页面按当前输入提示校验；申请提交仍以后端校验为准。").
+							FontSize(textXs).TextColor(p.Destructive).Wrap()
+						cosHumanTechFoldWithLabel(c, p, "apps-policy-err-raw", "查看技术详情", st.polErr)
+						ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
+							ui.Button(c, "重试").Key(s.key("apps-policy-retry")).Shrink(0).OnClick(func() { a.cosAppsFetch(s) })
+						})
+					})
+				}
 				ui.Text(c, "可选权限："+cosHumanScopesText(cosAppScopeCatalog)).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 6, 0).Wrap()
 				cosHumanTechFoldWithLabel(c, p, "apps-scope-catalog", "查看权限标识（技术详情）", strings.Join(cosAppScopeCatalog, ", "))
 				if canWrite {
@@ -650,10 +759,17 @@ func (a *App) cosAppsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 							if st.busy != "" {
 								return
 							}
-							st.actErr = ""
-							a.cosAppGovSubmit(s)
+							st.actErr, st.note = "", ""
+							if err := cosAppGovValidate(st); err != nil {
+								st.actErr = "提交治理申请失败：" + err.Error()
+								return
+							}
+							st.confirm = "req"
 						})
 					})
+				}
+				if st.confirm == "req" {
+					a.cosAppGovConfirmRow(c, s, p, st)
 				}
 				if st.reqErr != "" {
 					cosErrLine(c, p, "治理申请读取失败："+st.reqErr)
@@ -724,7 +840,11 @@ func (a *App) cosAppCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAp
 			}
 		}
 		if it.Kind != "custom" {
-			ui.Text(c, "内置或外部应用：安装、撤销与治理策略需平台管理员操作，此处只读展示。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			if it.Installed {
+				ui.Text(c, "内置或外部应用：安装、撤销与治理策略需平台管理员操作，此处只读展示。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			} else {
+				ui.Text(c, "该应用尚未安装。安装方式：平台管理员在「系统管理 · 平台治理」直接安装；或由本租户运营在下方「应用治理」提交安装申请，经平台管理员审批。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			}
 			return
 		}
 		if !canWrite {
@@ -740,7 +860,7 @@ func (a *App) cosAppCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAp
 			})
 		} else if st.confirm == "install:"+it.AppID {
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "确认安装「"+it.Name+"」？将授予其全部权限："+cosHumanScopesText(it.AvailableScopes)+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+				ui.Text(c, "确认安装「"+it.Name+"」？将授予其全部权限："+cosHumanScopesText(it.AvailableScopes)+"（写审计）"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("app-inst-cancel-" + it.AppID)).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认安装").Key(s.key("app-inst-ok-" + it.AppID)).Shrink(0).OnClick(func() {
 					a.cosAppAction(s, "install:"+it.AppID, "POST", "/slack/apps/"+it.AppID+"/install", map[string]any{}, "已安装自定义应用 "+it.AppID)
@@ -748,7 +868,7 @@ func (a *App) cosAppCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAp
 			})
 		} else if st.confirm == "revoke:"+it.AppID {
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "确认撤销「"+it.Name+"」安装？其已授权权限将被收回。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+				ui.Text(c, "确认撤销「"+it.Name+"」安装？其已授权权限将被收回（写审计）。"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				ui.Button(c, "取消").Key(s.key("app-rev-cancel-" + it.AppID)).Shrink(0).OnClick(func() { st.confirm = "" })
 				ui.Button(c, "确认撤销").Key(s.key("app-rev-ok-" + it.AppID)).Shrink(0).OnClick(func() {
 					a.cosAppAction(s, "revoke:"+it.AppID, "POST", "/slack/apps/"+it.AppID+"/revoke", map[string]any{}, "已撤销自定义应用 "+it.AppID+" 安装")
@@ -780,7 +900,7 @@ func (a *App) cosAppRequestCard(c *ui.Context, s *cosPanel, p *theme.Palette, st
 	isBuiltin := cosBuiltinAppIDs[rq.AppID]
 	ui.Column(c.Key("cos-app-req-"+rq.ID)).FillWidth().Padding(8).Margin(0, 0, 5, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, rq.ID+" · "+rq.AppID+" · "+cosAppKindLabel(rq.Kind)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+			ui.Text(c, rq.ID+" · "+rq.AppID+" · "+cosPlatformRequestKindLabel(rq.Kind)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 			g2Badge(c, cosAppRequestStatusLabel(rq.Status), p.MutedForeground, ui.Color{}, p.Border)
 		})
 		line := "权限范围：" + cosHumanScopesText(rq.Scopes)
@@ -801,7 +921,7 @@ func (a *App) cosAppRequestCard(c *ui.Context, s *cosPanel, p *theme.Palette, st
 			}
 			if st.confirm == "req-approve:"+rq.ID {
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "确认批准该自定义应用安装申请？"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).Wrap()
+					ui.Text(c, "确认批准该自定义应用安装申请？将安装并授予权限："+cosHumanScopesText(rq.Scopes)+"（写审计）"+cosConsoleDrillConfirmTag(s)).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).Wrap()
 					ui.Button(c, "取消").Key(s.key("app-req-acancel-" + rq.ID)).Shrink(0).OnClick(func() { st.confirm = "" })
 					ui.Button(c, "确认批准").Key(s.key("app-req-aok-" + rq.ID)).Shrink(0).OnClick(func() {
 						a.cosAppAction(s, "req-approve", "POST", "/slack/app-governance/requests/"+rq.ID+"/approve", map[string]any{}, "已批准治理申请 "+rq.ID)

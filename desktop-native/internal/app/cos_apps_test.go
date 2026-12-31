@@ -58,9 +58,9 @@ func TestCosAppsClients(t *testing.T) {
 	if err != nil || apps.Count != 2 || apps.Items[1].AppID != "my-app" || !apps.Items[1].Installed || apps.WorkspaceURL != "https://waylink" || apps.Items[1].AvailableScopes[1] != "data:read" {
 		t.Fatalf("apps = %+v err=%v", apps, err)
 	}
-	pol, reqs, err := c.cosAppsGovernanceFor("TEN-X")
-	if err != nil || pol == nil || !pol.InstallApprovalRequired || len(reqs) != 1 || reqs[0].Status != "pending" {
-		t.Fatalf("gov = %+v %+v err=%v", pol, reqs, err)
+	pol, reqs, polErr, err := c.cosAppsGovernanceFor("TEN-X")
+	if err != nil || polErr != nil || pol == nil || !pol.InstallApprovalRequired || len(reqs) != 1 || reqs[0].Status != "pending" {
+		t.Fatalf("gov = %+v %+v err=%v polErr=%v", pol, reqs, err, polErr)
 	}
 	post := map[string]any{"app_id": "my-app", "name": "我的应用", "scopes": []string{"workspace:read"}, "config": map[string]any{}}
 	if err := c.cosAppJSONFor("TEN-X", "POST", "/slack/apps", post); err != nil {

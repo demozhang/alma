@@ -198,7 +198,7 @@ func cosRuleProposalError(status int, raw []byte) error {
 		}
 	}
 	if msg == "" {
-		msg = fmt.Sprintf("提交规则修改审批失败（HTTP %d）", status)
+		msg = fmt.Sprintf("操作失败（HTTP %d）", status)
 	}
 	return cosErrf(status, "%s", msg)
 }

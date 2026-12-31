@@ -188,6 +188,8 @@ func (a *App) cosSettingsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 // cosSettingsBreadcrumb 设置成员页顶部细面包屑：← 设置 / <当前页面名>（仅设置成员页显示）。
+// 控制台模式把「← 设置」换成「← 系统管理」：平台控制台没有「设置」导航，点「← 设置」
+// 会跳出控制台（app-mgmt 提供控制台内导航、mapping 禁掉跳出路径的合并口径，2026-12-30）。
 func (a *App) cosSettingsBreadcrumb(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if !cosSettingsContains(s.section) {
 		return
@@ -196,11 +198,17 @@ func (a *App) cosSettingsBreadcrumb(c *ui.Context, s *cosPanel, p *theme.Palette
 	if strings.TrimSpace(label) == "" {
 		return
 	}
+	// 控制台模式下「← 设置」会跳出控制台（平台管理员没有租户上下文，设置页无数据）：
+	// 改「← 系统管理」，停留在控制台内（mapping 线的诉求：控制台不提供跳出路径）。
+	backLabel, backSec := "← 设置", cosSecSettings
+	if cosConsoleMode(s) {
+		backLabel, backSec = "← 系统管理", cosSecPlatformAdmin
+	}
 	ui.Row(c).FillWidth().Shrink(0).Padding(6, 12, 2, 12).AlignItems(ui.Center).Gap(4).Children(func() {
 		ui.ButtonBase(c.Key(s.key("settings-crumb-back"))).Shrink(0).Height(24).Radius(5).Padding(0, 6).
 			AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "← 设置").FontSize(textXs).TextColor(p.Primary).MaxLines(1)
-		}).OnClick(func() { a.cosEnterSection(s, cosSecSettings) })
+			ui.Text(c, backLabel).FontSize(textXs).TextColor(p.Primary).MaxLines(1)
+		}).OnClick(func() { a.cosEnterSection(s, backSec) })
 		ui.Text(c, "/ "+label).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
 	})
 }

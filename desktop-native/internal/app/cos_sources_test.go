@@ -142,7 +142,7 @@ func TestCosSourceFormatters(t *testing.T) {
 		t.Errorf("auth ok = %q", got)
 	}
 	bad := false
-	if got := cosSourceAuthText(cosDataSourceAuth{Known: true, OK: &bad, Detail: "令牌过期"}); !strings.Contains(got, "认证：失败（令牌过期）") {
+	if got := cosSourceAuthText(cosDataSourceAuth{Known: true, OK: &bad, Detail: "令牌过期"}); !strings.Contains(got, "数据源凭据已失效") {
 		t.Errorf("auth fail = %q", got)
 	}
 	if got := cosSourceAccessLabel("read_only"); got != "只读接入" {
@@ -163,5 +163,83 @@ func TestCosSourceFormatters(t *testing.T) {
 	}
 	if got := cosSourceJobStatusLabel(cosDataJob{LastStatus: "error", Failed24h: 2}); got != "最近失败" {
 		t.Errorf("job fail = %q", got)
+	}
+}
+
+// ---- 数据同步审计 2026-12-30：连接类错误/徽标三态/调度任务名的中文映射 ----
+
+func TestCosHumanSourceConnDetail(t *testing.T) {
+	cases := map[string]string{
+		"<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1010)>": "证书校验失败",
+		"<urlopen error [Errno 61] Connection refused>":        "拒绝连接",
+		"<urlopen error timed out>":                            "超时",
+		"urllib.error.HTTPError: HTTP Error 404: Not Found":    "不存在（404）",
+		"urllib.error.HTTPError: HTTP Error 401: Unauthorized": "认证被拒绝",
+		"invalid token or token expired":                       "凭据已失效",
+		"令牌过期":                                                 "凭据已失效",
+	}
+	for in, want := range cases {
+		got := cosHumanSourceConnDetail(in)
+		if !strings.Contains(got, want) {
+			t.Errorf("cosHumanSourceConnDetail(%q) = %q, want contains %q", in, got, want)
+		}
+	}
+	if got := cosHumanSourceConnDetail("站内 WayLink 数据源：登录换 token 成功"); got != "" {
+		t.Errorf("Chinese detail should fall through, got %q", got)
+	}
+	// 连接类错误给下一步中文；不识别时走统一兜底（可读中文原样保留）。
+	if got := cosHumanSourceActionErr("认证探测失败", "<urlopen error timed out>"); !strings.Contains(got, "认证探测失败：连接数据源超时") {
+		t.Errorf("action err = %q", got)
+	}
+	if got := cosHumanSourceActionErr("手动同步失败", "这个账号不属于该台账。"); !strings.Contains(got, "这个账号不属于该台账") {
+		t.Errorf("action err chinese = %q", got)
+	}
+}
+
+func TestCosSourceFreshAndReconBadges(t *testing.T) {
+	// 从未同步：中性「暂无同步数据」，不吓唬人；不显示对账徽标。
+	if l, g, a := cosSourceFreshBadge(&cosDataPluginStatus{DataFresh: false}); l != "暂无同步数据" || g || a {
+		t.Errorf("never synced = %q green=%v amber=%v", l, g, a)
+	}
+	if l, _ := cosSourceReconBadge(&cosDataPluginStatus{DataFresh: false}); l != "" {
+		t.Errorf("never synced recon = %q, want none", l)
+	}
+	// 有同步但过期：琥珀。
+	if l, g, a := cosSourceFreshBadge(&cosDataPluginStatus{DataFresh: false, LastSyncAt: "2026-12-29T01:00:00Z"}); l != "数据不新鲜" || g || !a {
+		t.Errorf("stale = %q green=%v amber=%v", l, g, a)
+	}
+	// 新鲜：绿。
+	if l, g, a := cosSourceFreshBadge(&cosDataPluginStatus{DataFresh: true, LastSyncAt: "2026-12-29T01:00:00Z"}); l != "数据新鲜" || !g || a {
+		t.Errorf("fresh = %q green=%v amber=%v", l, g, a)
+	}
+	if l, _ := cosSourceReconBadge(&cosDataPluginStatus{Reconciled: true}); l != "已对账" {
+		t.Errorf("reconciled = %q", l)
+	}
+	if l, _ := cosSourceReconBadge(&cosDataPluginStatus{LastSyncAt: "2026-12-29T01:00:00Z"}); l != "未对账" {
+		t.Errorf("not reconciled = %q", l)
+	}
+	if l, _, _ := cosSourceFreshBadge(nil); l != "" {
+		t.Errorf("nil fresh = %q", l)
+	}
+}
+
+func TestCosHumanSourceJobLabel(t *testing.T) {
+	if got := cosHumanSourceJobLabel("shengbao_workflow", "shengbao_workflow"); got != "盛包流程任务" {
+		t.Errorf("shengbao_workflow = %q", got)
+	}
+	if got := cosHumanSourceJobLabel("unmanned_sync", ""); got != "无人车流程任务" {
+		t.Errorf("unmanned = %q", got)
+	}
+	if got := cosHumanSourceJobLabel("sync_retry", ""); got != "同步重试" {
+		t.Errorf("sync_retry = %q", got)
+	}
+	if got := cosHumanSourceJobLabel("some_other", "夜间对账"); got != "夜间对账" {
+		t.Errorf("chinese label = %q", got)
+	}
+	if got := cosHumanSourceJobLabel("some_other", "another_english_job"); got != "定时任务" {
+		t.Errorf("unknown english = %q", got)
+	}
+	if got := cosHumanSourceJobLabel("", ""); got != "定时任务" {
+		t.Errorf("empty = %q", got)
 	}
 }
