@@ -171,8 +171,8 @@ func cosOpsAlertsBadgeCount(s *cosPanel) int {
 	if s == nil || s.client == nil {
 		return 0
 	}
-	id, tname := s.client.tenantInfo()
-	if id == "" || !strings.Contains(tname, "无人车") {
+	id, _ := s.client.tenantInfo()
+	if id == "" || !cosTenantIsUnmanned(s) {
 		return 0
 	}
 	cosOpsAlertsSt.mu.Lock()
@@ -224,8 +224,8 @@ func (a *App) cosOpsAlertsEnsure(s *cosPanel, force bool) {
 	if s == nil || s.client == nil {
 		return
 	}
-	id, tname := s.client.tenantInfo()
-	if id == "" || !strings.Contains(tname, "无人车") {
+	id, _ := s.client.tenantInfo()
+	if id == "" || !cosTenantIsUnmanned(s) {
 		return
 	}
 	if s.client.hc == nil {
@@ -456,8 +456,8 @@ func (a *App) cosPollOpsAlerts(s *cosPanel) {
 	if s == nil || s.client == nil || !s.authed {
 		return
 	}
-	id, tname := s.client.tenantInfo()
-	if id == "" || !strings.Contains(tname, "无人车") {
+	id, _ := s.client.tenantInfo()
+	if id == "" || !cosTenantIsUnmanned(s) {
 		return
 	}
 	d, err := s.client.platformOpsAlerts()
@@ -650,7 +650,7 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil {
 		return
 	}
-	if _, tname := s.client.tenantInfo(); !strings.Contains(tname, "无人车") {
+	if !cosTenantIsUnmanned(s) {
 		return
 	}
 	a.cosOpsAlertsEnsure(s, false)

@@ -65,7 +65,7 @@ func TestCosUVDSettingsContentRendersGroupsAndCards(t *testing.T) {
 	for _, want := range []string{
 		"设置", "无人车工作台 · 规则、数据源、系统与团队管理", "← 返回",
 		"规则与审批", "流程与自动化", "数据与插件", "系统与安全", "团队与账号",
-		"3 项", "6 项", "4 项", "2 项",
+		"3 项", "6 项", "5 项", "2 项",
 		"以下为当前无人车租户可用的设置项",
 	} {
 		if !strings.Contains(texts, want) {

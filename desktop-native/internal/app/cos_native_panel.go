@@ -993,6 +993,7 @@ func (a *App) cosLogout(s *cosPanel) {
 		// Web：先本地清 cookie/租户/session 文件（不改 s.authed，避免壳内登录视图闪一帧），
 		// 后台同源 POST /auth/logout 清 HttpOnly 会话 cookie，完成后整页跳独立登录页。
 		cosAvailReset()
+		cosTenantCapReset()
 		if s != nil && s.client != nil {
 			s.client.mu.Lock()
 			s.client.cookie, s.client.tenant = "", ""
@@ -1016,6 +1017,7 @@ func (a *App) cosLogout(s *cosPanel) {
 	a.cosMutateState(s, func() {
 		s.authed, s.approvals, s.err, s.note = false, nil, "", ""
 		cosAvailReset() // 退出清可用性缓存（换账号重新探；换租户不真清——按租户键控）
+		cosTenantCapReset()
 		if s.win == nil {
 			cosClearSections(s)
 		}
@@ -1037,6 +1039,7 @@ func (a *App) cosAuthGone(s *cosPanel, err error) bool {
 	if cosWebMode() {
 		// Web 401：不留壳内登录视图；清本地态并整页回独立登录页（由网关负责后续登录）。
 		cosAvailReset()
+		cosTenantCapReset()
 		if s != nil && s.client != nil {
 			s.client.mu.Lock()
 			s.client.cookie, s.client.tenant = "", ""

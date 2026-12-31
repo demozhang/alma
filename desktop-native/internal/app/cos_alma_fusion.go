@@ -234,6 +234,8 @@ func cosSectionIcon(sec string) *ui.SVG {
 		return lgIUsers
 	case cosSecOpsIntel:
 		return siChatSparkles
+	case cosSecLlmGateway:
+		return bpIKeyRound
 	case cosSecMembers:
 		return siTeamUserRoundCheck
 	case cosSecMy2FA:
