@@ -784,7 +784,9 @@ func cosTaskFormStatusText(status string) string {
 		return "在线"
 	case "idle":
 		return "空闲"
-	case "active":
+	case "active", "working", "in_progress", "running", "executing":
+		// 建单后任务在回执未齐时后端返回 working（transport.record_receipt）；
+		// 兼容其它接口的 in_progress/running/executing 同义状态，统一显示中文。
 		return "执行中"
 	case "charging":
 		return "充电中"

@@ -338,6 +338,12 @@ func TestCosTaskFormReadbackAndStatusText(t *testing.T) {
 	if got := cosTaskFormResultStatusText(&cosTaskFormUnitResult{Status: cosTaskFormStatusConflict}); !strings.Contains(got, "单号已存在") {
 		t.Errorf("conflict 状态文案 = %q", got)
 	}
+	// 后端回执未齐时任务状态是 working（transport.record_receipt），不能把 raw 英文直接回给运营。
+	for _, st := range []string{"working", "in_progress", "running", "executing"} {
+		if got := cosTaskFormStatusText(st); got != "执行中" {
+			t.Errorf("状态 %q 文案 = %q，want 执行中", st, got)
+		}
+	}
 	// 无回执时：task.context.vehicle 是报价车型（X6）、plate_hint 是指定提示，都不是实际车辆。
 	noReceipt := &cosTaskFormDispatchOut{
 		Commitment: cosTaskFormCommitmentOut{ID: "CMT-31", Status: "active"},
