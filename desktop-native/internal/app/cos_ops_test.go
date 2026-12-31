@@ -199,6 +199,7 @@ func TestCosClientOpsRequests(t *testing.T) {
 	var methods, paths []string
 	var lastBody map[string]any
 	var unloadBodies []map[string]any
+	var unloadKeys []string
 	c, done := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		methods = append(methods, r.Method)
 		paths = append(paths, r.URL.Path)
@@ -227,6 +228,7 @@ func TestCosClientOpsRequests(t *testing.T) {
 			_, _ = w.Write([]byte(`{"ok":true}`))
 		case strings.HasSuffix(r.URL.Path, "/confirm-unload"):
 			unloadBodies = append(unloadBodies, lastBody)
+			unloadKeys = append(unloadKeys, r.Header.Get("Idempotency-Key"))
 			_, _ = w.Write([]byte(`{"ok":true}`))
 		case strings.HasSuffix(r.URL.Path, "/platform/vehicles"):
 			_, _ = w.Write([]byte(`{"items":[{"code":"VIN1","plate_no":"鲁B001","status":"online"}]}`))
@@ -275,6 +277,18 @@ func TestCosClientOpsRequests(t *testing.T) {
 	if len(unloadBodies) != 2 || unloadBodies[0]["proxy"] != false || unloadBodies[1]["proxy"] != true {
 		t.Fatalf("confirm-unload proxy 标记传错：%+v", unloadBodies)
 	}
+	// Gate C：每次逻辑确认带唯一 Idempotency-Key（非空、≤120、两次不同）
+	if len(unloadKeys) != 2 || unloadKeys[0] == "" || unloadKeys[1] == "" {
+		t.Fatalf("confirm-unload 必须带 Idempotency-Key：%+v", unloadKeys)
+	}
+	if unloadKeys[0] == unloadKeys[1] {
+		t.Fatalf("两次确认的 Idempotency-Key 不能复用：%+v", unloadKeys)
+	}
+	for _, k := range unloadKeys {
+		if len(k) > 120 {
+			t.Fatalf("Idempotency-Key 超长：%d", len(k))
+		}
+	}
 	vs, err := c.platformVehicles()
 	if err != nil || len(vs) != 1 || vs[0].Code != "VIN1" {
 		t.Fatalf("vehicles 解析不对：%+v err=%v", vs, err)
@@ -301,4 +315,29 @@ func TestCosClientOpsRequests(t *testing.T) {
 		}
 	}
 	_ = methods
+}
+
+func TestCosOpsConfirmUnloadIdempotencyKeyAndErrorText(t *testing.T) {
+	k1, k2 := cosNewIdempotencyKey(), cosNewIdempotencyKey()
+	if k1 == "" || k2 == "" || k1 == k2 {
+		t.Fatalf("幂等键必须唯一非空：k1=%q k2=%q", k1, k2)
+	}
+	if len(k1) > 120 {
+		t.Fatalf("幂等键超长：%d", len(k1))
+	}
+	msg500 := cosOpsConfirmUnloadErrorText(cosErrf(502, "失败（HTTP 502 PLATFORM_UNAVAILABLE）：read timed out"))
+	if !strings.Contains(msg500, "确认卸货失败：") || !strings.Contains(msg500, "人工核验") {
+		t.Fatalf("5xx 失败应中文提示人工核验：%q", msg500)
+	}
+	if strings.Contains(msg500, "失败（HTTP 502") == false {
+		t.Fatalf("5xx 原文应保留：%q", msg500)
+	}
+	msg500b := cosOpsConfirmUnloadErrorText(cosErrf(500, "外部平台写不可回滚，未记录成功，请人工核验（待核验）"))
+	if strings.Count(msg500b, "人工核验") != 1 {
+		t.Fatalf("已有「人工核验」不应重复追加：%q", msg500b)
+	}
+	msg400 := cosOpsConfirmUnloadErrorText(cosErrf(400, "失败（HTTP 400 PLATFORM_REJECTED）：不能代点卸货"))
+	if strings.Contains(msg400, "人工核验") {
+		t.Fatalf("4xx 业务拒绝不应提示人工核验/盲重试：%q", msg400)
+	}
 }

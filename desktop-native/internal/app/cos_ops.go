@@ -16,7 +16,10 @@ package app
 // 缺数据/失败如实显示，不编不装成功。
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -175,12 +178,16 @@ func (c *cosClient) opsGet(path string, out any) error {
 }
 
 func (c *cosClient) opsPost(path string, body map[string]any, out any) error {
+	return c.opsPostWithHeaders(path, body, out, nil)
+}
+
+func (c *cosClient) opsPostWithHeaders(path string, body map[string]any, out any, headers map[string]string) error {
 	tenant, err := c.opsTenant()
 	if err != nil {
 		return err
 	}
 	b, _ := json.Marshal(body)
-	resp, err := c.do("POST", "/v1/tenants/"+tenant+path, b)
+	resp, err := c.doWithHeaders("POST", "/v1/tenants/"+tenant+path, b, headers)
 	if err != nil {
 		return err
 	}
@@ -194,6 +201,15 @@ func (c *cosClient) opsPost(path string, body map[string]any, out any) error {
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
+}
+
+// cosNewIdempotencyKey 为一次逻辑确认生成唯一幂等键（≤120 字符；后端只存 sha256 摘要）。
+func cosNewIdempotencyKey() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err == nil {
+		return "alma-cu-" + hex.EncodeToString(b[:])
+	}
+	return fmt.Sprintf("alma-cu-%d", time.Now().UnixNano())
 }
 
 func (c *cosClient) platformPlanTasks(day string) (*cosOpsPlanBoard, error) {
@@ -229,8 +245,26 @@ func (c *cosClient) platformConfirmUnloadTask(taskID int) error {
 
 // platformConfirmUnload 卸货确认（写口服务端代理）：proxy=true 时有货单代点确认
 // （后端 own 判定，400 拒代点不重试）。返回错误已是人话（cosIntentErr）。
+// Gate C：每次逻辑确认带唯一 Idempotency-Key（同键重放/失败占键由后端统一闸兜底）。
 func (c *cosClient) platformConfirmUnload(taskID int, proxy bool) error {
-	return c.opsPost(fmt.Sprintf("/platform/tasks/%d/confirm-unload", taskID), map[string]any{"proxy": proxy}, nil)
+	headers := map[string]string{"Idempotency-Key": cosNewIdempotencyKey()}
+	return c.opsPostWithHeaders(
+		fmt.Sprintf("/platform/tasks/%d/confirm-unload", taskID),
+		map[string]any{"proxy": proxy}, nil, headers,
+	)
+}
+
+// cosOpsConfirmUnloadErrorText 卸货确认失败文案：500/未知回执显式提示人工核验（不盲重试）。
+func cosOpsConfirmUnloadErrorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := "确认卸货失败：" + err.Error()
+	var he *cosHTTPError
+	if errors.As(err, &he) && he.Status >= 500 && !strings.Contains(msg, "人工核验") {
+		msg += "（结果未知：请人工核验平台卸货状态，勿重复点击）"
+	}
+	return msg
 }
 
 func (c *cosClient) platformVehicles() ([]cosOpsVehicle, error) {
@@ -696,7 +730,7 @@ func (a *App) cosOpsConfirmUnload(s *cosPanel, tk cosPlatformTask) {
 			st.unloadBusy = 0
 			st.unloadConfirmID = 0
 			if err != nil {
-				st.msg = "确认卸货失败：" + err.Error()
+				st.msg = cosOpsConfirmUnloadErrorText(err)
 				return
 			}
 			st.msg = "已确认卸货：" + tk.TaskNo

@@ -187,6 +187,11 @@ func newCosClient() *cosClient {
 
 // do 发一个带会话 cookie 的请求。
 func (c *cosClient) do(method, path string, body []byte) (*http.Response, error) {
+	return c.doWithHeaders(method, path, body, nil)
+}
+
+// doWithHeaders 在 do 基础上附加少量请求头（如 Gate C confirm-unload 的 Idempotency-Key）。
+func (c *cosClient) doWithHeaders(method, path string, body []byte, headers map[string]string) (*http.Response, error) {
 	var rdr io.Reader
 	if body != nil {
 		rdr = bytes.NewReader(body)
@@ -203,6 +208,11 @@ func (c *cosClient) do(method, path string, body []byte) (*http.Response, error)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		if v != "" {
+			req.Header.Set(k, v)
+		}
 	}
 	return c.hc.Do(req)
 }
