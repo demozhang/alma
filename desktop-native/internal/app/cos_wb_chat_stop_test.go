@@ -7,6 +7,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -147,5 +148,376 @@ func TestCosWBCancelledStatePersistsInThreadStore(t *testing.T) {
 	sm2, ok2 := cosWBMsgToStored(empty)
 	if !ok2 || !sm2.Cancelled {
 		t.Fatalf("empty cancelled placeholder must persist: %+v ok=%v", sm2, ok2)
+	}
+}
+
+// 队列编辑：只有输入框为空才把该项放回输入框并从队列移除；输入非空/超限/越界时拒绝并提示，
+// 输入与队列都不变，不自动发送。
+func TestCosWBQueueEditMovesToInputAndProtects(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wbe-"}
+	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	a := &App{}
+	roleKey := "运营经理"
+	for _, q := range []string{"排队一", "排队二", "排队三"} {
+		if !a.cosWBQueueEnqueue(panel, roleKey, q) {
+			t.Fatalf("%s 应入队", q)
+		}
+	}
+	// 输入框非空：拒绝放回，输入与队列都不变，并给出清晰提示。
+	wb.input = "正在写的草稿"
+	if a.cosWBQueueEdit(panel, roleKey, 0) {
+		t.Fatal("输入框非空时不应搬运队列项")
+	}
+	if wb.input != "正在写的草稿" || len(wb.queue[roleKey]) != 3 || wb.queue[roleKey][0] != "排队一" {
+		t.Fatalf("拒绝编辑后输入/队列不应变化: input=%q queue=%v", wb.input, wb.queue[roleKey])
+	}
+	if !strings.Contains(wb.attachErr, "输入框已有内容") {
+		t.Fatalf("输入框非空应提示真实原因: %q", wb.attachErr)
+	}
+	// 清空输入后：编辑中间项 → 该项回输入框并从队列移除，其他项顺序不变，不自动发送。
+	wb.input = "   "
+	if !a.cosWBQueueEdit(panel, roleKey, 1) {
+		t.Fatal("输入框为空时编辑应成功")
+	}
+	if wb.input != "排队二" {
+		t.Fatalf("编辑后输入框应为队列项文本: %q", wb.input)
+	}
+	if q := wb.queue[roleKey]; len(q) != 2 || q[0] != "排队一" || q[1] != "排队三" {
+		t.Fatalf("编辑后其他队列项应保持不变: %v", q)
+	}
+	if wb.attachErr != "" {
+		t.Fatalf("成功编辑后应清除旧提示: %q", wb.attachErr)
+	}
+	if !wb.focusComposer {
+		t.Fatal("编辑成功后应把焦点交给输入框")
+	}
+	if wb.busy || len(wb.chat[roleKey]) != 0 {
+		t.Fatalf("编辑不应触发发送: busy=%v msgs=%d", wb.busy, len(wb.chat[roleKey]))
+	}
+	// 队列项超限（防御：历史/异常数据）拒绝放回，队列与输入不变。
+	wb.input = ""
+	wb.queue[roleKey] = []string{strings.Repeat("字", cosWBQueueTextMax+1), "排队三"}
+	if a.cosWBQueueEdit(panel, roleKey, 0) {
+		t.Fatal("超过 2000 字的队列项不应放回输入框")
+	}
+	if wb.input != "" || len(wb.queue[roleKey]) != 2 {
+		t.Fatalf("超限拒绝后输入/队列不应变化: input=%q queue=%d", wb.input, len(wb.queue[roleKey]))
+	}
+	if !strings.Contains(wb.attachErr, "2000") {
+		t.Fatalf("超限应提示 2000 字上限: %q", wb.attachErr)
+	}
+	// 越界与未入队岗位键安全忽略。
+	wb.attachErr = ""
+	if a.cosWBQueueEdit(panel, roleKey, 99) || a.cosWBQueueEdit(panel, "财务经理", 0) {
+		t.Fatal("越界/非当前岗位不应编辑成功")
+	}
+}
+
+// 「停止并发送下一条」：走真 cosWBStop（取消接口 + 取消本地流），等当前 turn 真正结束
+// （busy=false）后只发队首一条，不提前出队、不双发、不并发；普通成功后其余队列按原规则继续。
+func TestCosWBStopAndSendNextSendsHeadOnlyAfterStop(t *testing.T) {
+	var mu sync.Mutex
+	var questions []string
+	var active, maxActive int
+	var cancelCalls int
+	firstStarted := make(chan struct{})
+	cancelReached := make(chan struct{})
+	releaseCancel := make(chan struct{})
+	secondStarted := make(chan struct{})
+	releaseSecond := make(chan struct{})
+	shutdown := make(chan struct{})
+	var firstOnce, secondOnce, cancelOnce sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/cancel") {
+			mu.Lock()
+			cancelCalls++
+			mu.Unlock()
+			cancelOnce.Do(func() { close(cancelReached) })
+			select {
+			case <-releaseCancel:
+			case <-shutdown:
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"turn_id":"TURN-1","status":"cancelling","cancel_requested":true}`)
+			return
+		}
+		if !strings.HasSuffix(r.URL.Path, "/chat/stream") {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		q, _ := body["question"].(string)
+		mu.Lock()
+		questions = append(questions, q)
+		n := len(questions)
+		active++
+		if active > maxActive {
+			maxActive = active
+		}
+		mu.Unlock()
+		defer func() {
+			mu.Lock()
+			active--
+			mu.Unlock()
+		}()
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		switch n {
+		case 1:
+			_, _ = io.WriteString(w, "data: {\"type\":\"turn\",\"turn_id\":\"TURN-1\"}\n\n")
+			_, _ = io.WriteString(w, "data: {\"type\":\"delta\",\"text\":\"半截回答\"}\n\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
+			firstOnce.Do(func() { close(firstStarted) })
+			select {
+			case <-r.Context().Done():
+			case <-shutdown:
+			}
+			return
+		case 2:
+			_, _ = io.WriteString(w, "data: {\"type\":\"status\",\"text\":\"正在分析…\"}\n\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
+			secondOnce.Do(func() { close(secondStarted) })
+			select {
+			case <-releaseSecond:
+			case <-r.Context().Done():
+				return
+			case <-shutdown:
+				return
+			}
+			_, _ = io.WriteString(w, "data: {\"type\":\"delta\",\"text\":\"答复二\"}\n\n")
+			_, _ = io.WriteString(w, "data: {\"type\":\"done\",\"response\":{\"answer\":\"答复二\",\"model\":\"test-model\"}}\n\n")
+		default:
+			_, _ = io.WriteString(w, "data: {\"type\":\"delta\",\"text\":\"答复三\"}\n\n")
+			_, _ = io.WriteString(w, "data: {\"type\":\"done\",\"response\":{\"answer\":\"答复三\",\"model\":\"test-model\"}}\n\n")
+		}
+	}))
+	defer srv.Close()
+	defer close(shutdown)
+
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wbss-"}
+	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	a := &App{}
+	roleKey := roleKeyForChat(wi.role)
+	if !a.cosWBSend(panel, "第一问") {
+		t.Fatal("第一问应发出")
+	}
+	select {
+	case <-firstStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("第一轮未开始")
+	}
+	cosWBChatWait(t, "第一轮 turn 事件已到", func() bool { return wb.turnID == "TURN-1" && wb.busy })
+	if !a.cosWBQueueEnqueue(panel, roleKey, "排队一") || !a.cosWBQueueEnqueue(panel, roleKey, "排队二") {
+		t.Fatal("两条应入队")
+	}
+	tt := cosWBRenderTester(t, a, panel)
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"停止并发送下一条", "编辑", "移除", "排队中 2 条"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("队列 UI 缺 %q\n%s", want, texts)
+		}
+	}
+	if err := tt.Click("停止并发送下一条"); err != nil {
+		t.Fatalf("点击停止并发送下一条失败: %v", err)
+	}
+	select {
+	case <-cancelReached:
+	case <-time.After(2 * time.Second):
+		t.Fatal("点击后未调用取消接口")
+	}
+	if !wb.cancelRequested || !wb.stopThenSend || wb.stopThenSendRole != roleKey {
+		t.Fatalf("点击后应有真停止与待发标志: cancelRequested=%v stopThenSend=%v role=%q",
+			wb.cancelRequested, wb.stopThenSend, wb.stopThenSendRole)
+	}
+	if q := wb.queue[roleKey]; len(q) != 2 || q[0] != "排队一" {
+		t.Fatalf("停止确认前队列不应提前出队: %v", q)
+	}
+	mu.Lock()
+	nBefore := len(questions)
+	mu.Unlock()
+	if nBefore != 1 || wb.chat[roleKey][1].Cancelled || !wb.busy {
+		t.Fatalf("停止确认前不应发下一条或提前结束本轮: questions=%d busy=%v cancelled=%v",
+			nBefore, wb.busy, wb.chat[roleKey][1].Cancelled)
+	}
+	close(releaseCancel)
+	select {
+	case <-secondStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("停止后未发送队首")
+	}
+	cosWBChatWait(t, "第一轮标为已停止且第二轮 busy", func() bool {
+		msgs := wb.chat[roleKey]
+		return !wb.cancelRequested && wb.busy && len(msgs) >= 3 &&
+			msgs[1].Cancelled && strings.Contains(msgs[1].Text, "半截回答")
+	})
+	mu.Lock()
+	got := append([]string(nil), questions...)
+	cancels := cancelCalls
+	mu.Unlock()
+	if len(got) != 2 || got[0] != "第一问" || got[1] != "排队一" {
+		t.Fatalf("停止后应只发队首: questions=%v", got)
+	}
+	if cancels != 1 {
+		t.Fatalf("应只调用一次取消接口: %d", cancels)
+	}
+	if q := wb.queue[roleKey]; len(q) != 1 || q[0] != "排队二" {
+		t.Fatalf("发送队首后队列应只剩第二条: %v", q)
+	}
+	close(releaseSecond)
+	cosWBChatWait(t, "三轮按序完成", func() bool {
+		mu.Lock()
+		n := len(questions)
+		mu.Unlock()
+		return n == 3 && !wb.busy && len(wb.queue[roleKey]) == 0
+	})
+	mu.Lock()
+	got = append([]string(nil), questions...)
+	max := maxActive
+	mu.Unlock()
+	if len(got) != 3 || got[0] != "第一问" || got[1] != "排队一" || got[2] != "排队二" {
+		t.Fatalf("队列顺序或双发异常: %v", got)
+	}
+	if max != 1 {
+		t.Fatalf("始终应串行，不得并发发送: maxActive=%d", max)
+	}
+	first := wb.chat[roleKey][1]
+	if !first.Cancelled || first.Failed || !strings.Contains(first.Text, "半截回答") {
+		t.Fatalf("第一轮应保留半截并标已停止: %+v", first)
+	}
+}
+
+// 普通「停止」保持原行为：只停止当前 turn，不自动发送队列中的消息。
+func TestCosWBStopDoesNotAutoSendQueue(t *testing.T) {
+	var mu sync.Mutex
+	var questions []string
+	firstStarted := make(chan struct{})
+	shutdown := make(chan struct{})
+	var firstOnce sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/cancel") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"turn_id":"TURN-1","status":"cancelling","cancel_requested":true}`)
+			return
+		}
+		if !strings.HasSuffix(r.URL.Path, "/chat/stream") {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		q, _ := body["question"].(string)
+		mu.Lock()
+		questions = append(questions, q)
+		n := len(questions)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		if n == 1 {
+			_, _ = io.WriteString(w, "data: {\"type\":\"turn\",\"turn_id\":\"TURN-1\"}\n\n")
+			_, _ = io.WriteString(w, "data: {\"type\":\"delta\",\"text\":\"半截\"}\n\n")
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			firstOnce.Do(func() { close(firstStarted) })
+			select {
+			case <-r.Context().Done():
+			case <-shutdown:
+			}
+			return
+		}
+		_, _ = io.WriteString(w, "data: {\"type\":\"done\",\"response\":{\"answer\":\"不应自动发\",\"model\":\"test-model\"}}\n\n")
+	}))
+	defer srv.Close()
+	defer close(shutdown)
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wbn-"}
+	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	a := &App{}
+	roleKey := roleKeyForChat(wi.role)
+	if !a.cosWBSend(panel, "第一问") {
+		t.Fatal("第一问应发出")
+	}
+	select {
+	case <-firstStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("第一轮未开始")
+	}
+	cosWBChatWait(t, "第一轮 turn 事件已到", func() bool { return wb.turnID == "TURN-1" && wb.busy })
+	if !a.cosWBQueueEnqueue(panel, roleKey, "排队一") {
+		t.Fatal("应入队")
+	}
+	tt := cosWBRenderTester(t, a, panel)
+	if err := tt.Click("停止"); err != nil {
+		t.Fatalf("点击普通停止失败: %v", err)
+	}
+	if wb.stopThenSend {
+		t.Fatal("普通停止不应置位停止并发送下一条")
+	}
+	cosWBChatWait(t, "普通停止完成且保留半截", func() bool {
+		msgs := wb.chat[roleKey]
+		return !wb.busy && len(msgs) >= 2 && msgs[1].Cancelled && strings.Contains(msgs[1].Text, "半截")
+	})
+	time.Sleep(200 * time.Millisecond)
+	mu.Lock()
+	got := append([]string(nil), questions...)
+	mu.Unlock()
+	if len(got) != 1 || got[0] != "第一问" {
+		t.Fatalf("普通停止不应自动发送队列: questions=%v", got)
+	}
+	if q := wb.queue[roleKey]; len(q) != 1 || q[0] != "排队一" {
+		t.Fatalf("普通停止后队列应保留: %v", q)
+	}
+}
+
+// 停止未真正启动（无流取消器）时撤销待发标志：不置位、不自动发、队列保留并提示。
+func TestCosWBStopAndSendNextAbortsWhenStopNotStarted(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wba-"}
+	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	a := &App{}
+	roleKey := "运营经理"
+	wb.busy = true
+	if !a.cosWBQueueEnqueue(panel, roleKey, "排队一") {
+		t.Fatal("应入队")
+	}
+	a.cosWBStopAndSendNext(panel)
+	if wb.stopThenSend || wb.cancelRequested {
+		t.Fatalf("停止未启动时不应保留待发/取消标志: stopThenSend=%v cancelRequested=%v", wb.stopThenSend, wb.cancelRequested)
+	}
+	if q := wb.queue[roleKey]; len(q) != 1 || q[0] != "排队一" {
+		t.Fatalf("停止未生效时队列应保留: %v", q)
+	}
+	if !strings.Contains(wb.attachErr, "停止未生效") {
+		t.Fatalf("应提示停止未生效: %q", wb.attachErr)
+	}
+}
+
+// 切岗位/会话/租户沿现有重置点清理「停止并发送下一条」标志，避免串岗位或串会话自动发送。
+func TestCosWBStopThenSendFlagClearsOnScopeSwitch(t *testing.T) {
+	a, panel, _, wb, roleA := cosWBThreadLocalSeed(t)
+	cosWBThreadsEnsure(panel, wb)
+	cosWBThreadsSavePanel(panel, wb)
+	wb.stopThenSend, wb.stopThenSendRole = true, roleA
+	cosWBSelectRole(panel, "财务经理")
+	if wb.stopThenSend || wb.stopThenSendRole != "" {
+		t.Fatalf("切岗位应清理停止并发送标志: %v %q", wb.stopThenSend, wb.stopThenSendRole)
+	}
+	wb.stopThenSend, wb.stopThenSendRole = true, cosWBChatRoleKey(panel)
+	a.cosWBThreadSwitchLocal(panel, "local:flag-reset")
+	if wb.stopThenSend || wb.stopThenSendRole != "" {
+		t.Fatalf("切会话应清理停止并发送标志: %v %q", wb.stopThenSend, wb.stopThenSendRole)
+	}
+	wb.stopThenSend, wb.stopThenSendRole = true, cosWBChatRoleKey(panel)
+	panel.client.tenant = "TEN-NEW"
+	a.cosWBSyncTenant(panel)
+	if wb.stopThenSend || wb.stopThenSendRole != "" {
+		t.Fatalf("切租户应清理停止并发送标志: %v %q", wb.stopThenSend, wb.stopThenSendRole)
 	}
 }

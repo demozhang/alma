@@ -365,6 +365,7 @@ func (a *App) cosPaletteOpenSession(s *cosPanel, role, sessionID string) {
 	wb.scrollToEnd = true
 	wb.selectedID = ""
 	wb.queue = map[string][]string{}
+	wb.stopThenSend, wb.stopThenSendRole = false, ""
 	wb.rewindPending, wb.rewindAt, wb.rewindRole = false, 0, ""
 	wb.selQuote, wb.selScopes = cosWBSelQuoteState{}, nil
 	target := cosSecInbox
