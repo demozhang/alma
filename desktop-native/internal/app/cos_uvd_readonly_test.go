@@ -840,3 +840,196 @@ func TestCosUVDReadonlySourceHasNoWritePaths(t *testing.T) {
 		t.Fatal("今日运营未挂载 cosUVDReadonlyCard")
 	}
 }
+
+// ---- 竞态守卫（评审 A1/A2）：乱序响应/加载中切条件/load-more 与新一轮查询互不覆盖 ----
+
+func TestCosUVDReadonlyDetailOutOfOrderResponseDiscarded(t *testing.T) {
+	t.Cleanup(func() { cosUVDReadonlyResetForTenant("") })
+	cosUVDReadonlyResetForTenant("TEN-RO")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/tenants/TEN-RO/platform/tasks/501":
+			time.Sleep(150 * time.Millisecond)
+			fmt.Fprint(w, `{"read_only":true,"task":{"task_id":501,"task_no":"DP-501","raw_status":"arrived","raw_status_label":"已到站"},"timeline":[],"evidence":{"count":0,"items":[]},"missing_fields":[],"warnings":[]}`)
+		case "/v1/tenants/TEN-RO/platform/tasks/502":
+			time.Sleep(10 * time.Millisecond)
+			fmt.Fprint(w, `{"read_only":true,"task":{"task_id":502,"task_no":"DP-502","raw_status":"enroute","raw_status_label":"在途"},"timeline":[],"evidence":{"count":0,"items":[]},"missing_fields":[],"warnings":[]}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	a := &App{}
+	s := cosUVDTestPanel(srv, "ops")
+	s.client.tenant = "TEN-RO"
+	st := cosUVDReadonlyGet()
+
+	a.cosUVDReadonlyOpenDetail(s, 501, "2027-01-01", cosUVDReadonlyTabPend)
+	time.Sleep(10 * time.Millisecond)
+	a.cosUVDReadonlyOpenDetail(s, 502, "2027-01-01", cosUVDReadonlyTabPend)
+	cosUVDWaitFor(t, func() bool { return !st.detailLoading && st.detailData != nil })
+	if st.detailID != 502 || st.detailData.Task.TaskID != 502 || st.detailData.Task.TaskNo != "DP-502" {
+		t.Fatalf("新详情应优先：detailID=%d data=%+v", st.detailID, st.detailData.Task)
+	}
+	// 等 501 慢响应回来，必须被丢弃（不覆盖 502）
+	time.Sleep(220 * time.Millisecond)
+	if st.detailID != 502 || st.detailData == nil || st.detailData.Task.TaskID != 502 || st.detailData.Task.TaskNo != "DP-502" {
+		t.Fatalf("旧详情覆盖了新详情：detailID=%d data=%+v", st.detailID, st.detailData)
+	}
+	if st.detailErr != nil {
+		t.Fatalf("详情不应报错：%v", st.detailErr)
+	}
+}
+
+func TestCosUVDReadonlyPendingWindowSwitchDuringLoadNotDropped(t *testing.T) {
+	t.Cleanup(func() { cosUVDReadonlyResetForTenant("") })
+	cosUVDReadonlyResetForTenant("TEN-RO")
+	today := cosOpsToday()
+	from3, _ := cosUVDReadonlyWindow("3d", today)
+	from7, _ := cosUVDReadonlyWindow("7d", today)
+	var mu sync.Mutex
+	var reqs []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		from := r.URL.Query().Get("from")
+		to := r.URL.Query().Get("to")
+		mu.Lock()
+		reqs = append(reqs, r.URL.RequestURI())
+		mu.Unlock()
+		if from == from3 {
+			time.Sleep(120 * time.Millisecond)
+			fmt.Fprintf(w, `{"read_only":true,"from":%q,"to":%q,"total":1,"returned":1,"limit":20,"has_more":false,"items":[{"task_id":1,"task_no":"DP-3D","task_date":%q,"status":"arrived"}]}`, from3, to, today)
+			return
+		}
+		if from == from7 {
+			time.Sleep(10 * time.Millisecond)
+			fmt.Fprintf(w, `{"read_only":true,"from":%q,"to":%q,"total":1,"returned":1,"limit":20,"has_more":false,"items":[{"task_id":2,"task_no":"DP-7D","task_date":%q,"status":"arrived"}]}`, from7, to, today)
+			return
+		}
+		w.WriteHeader(400)
+	}))
+	defer srv.Close()
+	a := &App{}
+	s := cosUVDTestPanel(srv, "owner")
+	st := cosUVDReadonlyGet()
+	st.tenant = "TEN-RO"
+	st.pendWindow = "3d"
+
+	a.cosUVDReadonlyLoadPending(s, true)
+	time.Sleep(10 * time.Millisecond)
+	// 加载中切到 7 天：必须立即按新窗口发请求，而不是被 pendLoading 丢弃
+	st.pendWindow = "7d"
+	a.cosUVDReadonlyLoadPending(s, true)
+	cosUVDWaitFor(t, func() bool { return st.pendLoaded && !st.pendLoading })
+	if st.pendData == nil || st.pendData.From != from7 || st.pendData.To != today {
+		t.Fatalf("切窗口后数据应是 7d：got %+v", st.pendData)
+	}
+	if len(st.pendData.Items) != 1 || st.pendData.Items[0].TaskNo != "DP-7D" {
+		t.Fatalf("切窗口后应显示 7d 结果：%+v", st.pendData.Items)
+	}
+	// 3d 慢响应迟到：不得覆盖 7d
+	time.Sleep(200 * time.Millisecond)
+	if st.pendData == nil || st.pendData.From != from7 || len(st.pendData.Items) != 1 || st.pendData.Items[0].TaskNo != "DP-7D" {
+		t.Fatalf("旧窗口响应覆盖了新窗口：%+v", st.pendData)
+	}
+	mu.Lock()
+	n := len(reqs)
+	mu.Unlock()
+	if n != 2 {
+		t.Fatalf("切窗口应发 2 次请求（3d/7d 各一），实际 %d: %v", n, reqs)
+	}
+}
+
+func TestCosUVDReadonlySearchCondSwitchAndMoreInvalidatedByNewQuery(t *testing.T) {
+	t.Cleanup(func() { cosUVDReadonlyResetForTenant("") })
+	cosUVDReadonlyResetForTenant("TEN-RO")
+	today := cosOpsToday()
+	from3, to3 := cosUVDReadonlyWindow("3d", today)
+	var mu sync.Mutex
+	var reqs []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		q := r.URL.Query()
+		mu.Lock()
+		reqs = append(reqs, r.URL.RequestURI())
+		mu.Unlock()
+		switch q.Get("q") {
+		case "ARRIVED":
+			// 条件切换：旧条件慢响应
+			time.Sleep(120 * time.Millisecond)
+			fmt.Fprintf(w, `{"read_only":true,"from":%q,"to":%q,"total":1,"returned":1,"has_more":false,"items":[{"task_id":11,"task_no":"DP-ARRIVED","task_date":%q,"status":"arrived"}]}`, from3, to3, today)
+			return
+		case "PLANNED":
+			time.Sleep(10 * time.Millisecond)
+			fmt.Fprintf(w, `{"read_only":true,"from":%q,"to":%q,"total":1,"returned":1,"has_more":false,"items":[{"task_id":12,"task_no":"DP-PLANNED","task_date":%q,"status":"planned"}]}`, from3, to3, today)
+			return
+		case "OLD":
+			if q.Get("offset") == "20" {
+				time.Sleep(120 * time.Millisecond)
+				fmt.Fprint(w, `{"read_only":true,"from":"2026-12-30","to":"2027-01-01","total":21,"returned":1,"has_more":false,"items":[{"task_id":21,"task_no":"DP-OLD-MORE","task_date":"2026-12-31","status":"arrived"}]}`)
+				return
+			}
+			items := make([]string, 0, 20)
+			for i := 0; i < 20; i++ {
+				items = append(items, fmt.Sprintf(`{"task_id":%d,"task_no":"DP-OLD-%d","task_date":"2026-12-31","status":"arrived"}`, i+1, i+1))
+			}
+			fmt.Fprintf(w, `{"read_only":true,"from":"2026-12-30","to":"2027-01-01","total":21,"returned":20,"has_more":true,"items":[%s]}`, strings.Join(items, ","))
+			return
+		case "NEW":
+			time.Sleep(10 * time.Millisecond)
+			fmt.Fprint(w, `{"read_only":true,"from":"2026-12-30","to":"2027-01-01","total":1,"returned":1,"has_more":false,"items":[{"task_id":99,"task_no":"DP-NEW","task_date":"2027-01-01","status":"planned"}]}`)
+			return
+		}
+		w.WriteHeader(400)
+	}))
+	defer srv.Close()
+	a := &App{}
+	s := cosUVDTestPanel(srv, "viewer")
+	st := cosUVDReadonlyGet()
+	st.tenant = "TEN-RO"
+
+	// ① 查单加载中切状态条件：旧条件慢响应不覆盖新条件
+	st.searchQ = "ARRIVED"
+	a.cosUVDReadonlyRunSearch(s, false)
+	time.Sleep(10 * time.Millisecond)
+	st.searchQ = "PLANNED"
+	a.cosUVDReadonlyRunSearch(s, false) // 加载中仍应发新请求
+	cosUVDWaitFor(t, func() bool { return st.searchLoaded && !st.searchLoading })
+	if st.searchData == nil || len(st.searchData.Items) != 1 || st.searchData.Items[0].TaskNo != "DP-PLANNED" {
+		t.Fatalf("切条件后应显示新结果：%+v", st.searchData)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if st.searchData == nil || len(st.searchData.Items) != 1 || st.searchData.Items[0].TaskNo != "DP-PLANNED" {
+		t.Fatalf("旧条件响应覆盖了新条件：%+v", st.searchData)
+	}
+	mu.Lock()
+	if len(reqs) != 2 {
+		mu.Unlock()
+		t.Fatalf("切条件应发 2 次请求，实际 %v", reqs)
+	}
+	mu.Unlock()
+
+	// ② load-more 在途时发起新一轮查询：旧页 2 迟到不得写回新结果
+	st.searchQ = "OLD"
+	st.searchStatus = ""
+	a.cosUVDReadonlyRunSearch(s, false)
+	cosUVDWaitFor(t, func() bool { return st.searchLoaded && !st.searchLoading && st.searchData != nil })
+	if len(st.searchData.Items) != 20 || !st.searchData.HasMore {
+		t.Fatalf("OLD 首页状态错：%+v", st.searchData)
+	}
+	a.cosUVDReadonlyRunSearch(s, true) // 慢 load-more（120ms）
+	time.Sleep(10 * time.Millisecond)
+	st.searchQ = "NEW"
+	a.cosUVDReadonlyRunSearch(s, false) // 快新查询（10ms）
+	cosUVDWaitFor(t, func() bool {
+		return !st.searchLoading && st.searchData != nil && len(st.searchData.Items) == 1 && st.searchData.Items[0].TaskNo == "DP-NEW"
+	})
+	time.Sleep(200 * time.Millisecond) // 等 OLD 的 load-more 迟到
+	if st.searchData == nil || len(st.searchData.Items) != 1 || st.searchData.Items[0].TaskNo != "DP-NEW" || st.searchData.Total != 1 || st.searchData.HasMore {
+		t.Fatalf("旧 load-more 覆盖了新查询：%+v", st.searchData)
+	}
+	if st.searchMore {
+		t.Fatal("旧 load-more 迟到不应把 searchMore 留成 true")
+	}
+}

@@ -604,6 +604,12 @@ type cosUVDReadonlyState struct {
 	detailErr     error
 	detailData    *cosTaskDetailResp
 
+	// 请求代号（A1/A2 竞态修复）：每次新查询/切换条件/新详情递增；回调只在代号仍为最新时落地，
+	// 过期响应（慢的旧窗口/旧关键词/旧任务/旧 load-more）直接丢弃，不覆盖新状态。
+	pendSeq   int
+	searchSeq int
+	detailSeq int
+
 	copyNote string
 }
 
@@ -635,6 +641,10 @@ func cosUVDReadonlyResetForTenant(tenant string) {
 	st := cosUVDReadonlyGet()
 	st.tenant = tenant
 	st.tab = cosUVDReadonlyTabPend
+	// 递增代号让换租户前在途的旧响应全部作废（不覆盖新租户状态）。
+	st.pendSeq++
+	st.searchSeq++
+	st.detailSeq++
 	st.pendLoading, st.pendLoaded, st.pendErr, st.pendData, st.pendMore = false, false, nil, nil, false
 	st.searchLoading, st.searchLoaded, st.searchErr, st.searchData, st.searchMore = false, false, nil, nil, false
 	st.searchQ, st.searchStatus = "", ""
@@ -850,7 +860,7 @@ func (a *App) cosUVDReadonlyLoadPending(s *cosPanel, force bool) {
 	if cur == "" {
 		return
 	}
-	if st.pendLoading {
+	if !force && st.pendLoading {
 		return
 	}
 	if !force && st.pendLoaded && st.tenant == cur && st.pendErr == nil {
@@ -860,15 +870,24 @@ func (a *App) cosUVDReadonlyLoadPending(s *cosPanel, force bool) {
 	if from == "" || to == "" {
 		return
 	}
+	// A2：加载中切换窗口/刷新也立即按新参数发请求；seq 递增让旧窗口响应在回调里作废。
+	win := st.pendWindow
+	st.pendSeq++
+	seq := st.pendSeq
 	st.tenant = cur
 	st.pendLoading = true
+	st.pendLoaded = false
 	st.pendErr = nil
 	st.pendMore = false
+	st.pendData = nil
 	go func() {
 		d, err := s.client.platformPendingUnloads(from, to, cosUVDReadonlyPageSize, 0)
 		a.cosMutateState(s, func() {
 			if now, _ := s.client.tenantInfo(); now != cur {
 				return
+			}
+			if seq != st.pendSeq || st.pendWindow != win {
+				return // 过期响应：新条件请求已接管状态
 			}
 			st.pendLoading = false
 			st.pendLoaded = true
@@ -892,14 +911,19 @@ func (a *App) cosUVDReadonlyLoadPendingMore(s *cosPanel) {
 	if cur == "" || st.pendLoading || st.pendMore || st.pendData == nil || !st.pendData.HasMore {
 		return
 	}
-	from, to := cosUVDReadonlyWindow(st.pendWindow, cosOpsToday())
+	win := st.pendWindow
+	seq := st.pendSeq
+	from, to := cosUVDReadonlyWindow(win, cosOpsToday())
 	offset := len(st.pendData.Items)
 	st.pendMore = true
 	go func() {
 		d, err := s.client.platformPendingUnloads(from, to, cosUVDReadonlyPageSize, offset)
 		a.cosMutateState(s, func() {
 			if now, _ := s.client.tenantInfo(); now != cur {
-				st.pendMore = false
+				return // 旧租户响应：不碰新租户的加载标志
+			}
+			if seq != st.pendSeq || st.pendWindow != win {
+				// 旧查询的“加载更多”迟到：丢弃，不覆盖新窗口结果、也不清掉新查询的 pendMore（A2）。
 				return
 			}
 			st.pendMore = false
@@ -908,7 +932,6 @@ func (a *App) cosUVDReadonlyLoadPendingMore(s *cosPanel) {
 				return
 			}
 			if st.pendData == nil {
-				st.pendData = d
 				return
 			}
 			seen := map[string]bool{}
@@ -945,50 +968,39 @@ func (a *App) cosUVDReadonlyRunSearch(s *cosPanel, more bool) {
 	if cur == "" {
 		return
 	}
-	if st.searchLoading || (more && st.searchMore) {
+	if more && (st.searchLoading || st.searchMore || st.searchData == nil || !st.searchData.HasMore) {
 		return
 	}
 	from, to := cosUVDReadonlyWindow(st.searchRange, cosOpsToday())
 	if from == "" || to == "" {
 		return
 	}
-	if !more && st.searchData != nil && len(st.searchData.Items) >= 0 {
-		// 新一轮查询清掉旧结果，避免旧关键词数据短暂串台
-		st.searchData = nil
-	}
 	q := strings.TrimSpace(st.searchQ)
 	status := strings.TrimSpace(st.searchStatus)
-	offset := 0
-	if more && st.searchData != nil {
-		offset = len(st.searchData.Items)
-	}
 	if more {
+		// 加载更多沿用当前查询代号；若期间发起新搜索（searchSeq 递增）本响应迟到即作废（A2）。
+		seq := st.searchSeq
+		offset := len(st.searchData.Items)
 		st.searchMore = true
-	} else {
-		st.searchLoading = true
-		st.searchLoaded = false
-		st.searchErr = nil
-	}
-	go func() {
-		resp, err := s.client.platformTasksQuery(cosTaskQueryOpts{
-			Q: q, Status: status, From: from, To: to, Limit: cosUVDReadonlyPageSize, Offset: offset,
-		})
-		a.cosMutateState(s, func() {
-			if now, _ := s.client.tenantInfo(); now != cur {
-				st.searchLoading, st.searchMore = false, false
-				return
-			}
-			st.searchLoading, st.searchMore = false, false
-			st.searchLoaded = true
-			if err != nil {
-				st.searchErr = err
-				if !more {
-					st.searchData = nil
+		go func() {
+			resp, err := s.client.platformTasksQuery(cosTaskQueryOpts{
+				Q: q, Status: status, From: from, To: to, Limit: cosUVDReadonlyPageSize, Offset: offset,
+			})
+			a.cosMutateState(s, func() {
+				if now, _ := s.client.tenantInfo(); now != cur {
+					return // 旧租户响应：不碰新租户的加载标志
 				}
-				return
-			}
-			st.searchErr = nil
-			if more && st.searchData != nil {
+				if seq != st.searchSeq {
+					return // 旧查询的 load-more 迟到：丢弃，不清新查询的 searchMore（A2）
+				}
+				st.searchMore = false
+				if err != nil {
+					st.searchErr = err
+					return
+				}
+				if st.searchData == nil {
+					return
+				}
 				seen := map[int]bool{}
 				for _, it := range st.searchData.Items {
 					seen[it.TaskID] = true
@@ -1005,9 +1017,38 @@ func (a *App) cosUVDReadonlyRunSearch(s *cosPanel, more bool) {
 				st.searchData.Offset = resp.Offset
 				st.searchData.Warnings = resp.Warnings
 				st.searchData.DayErrors = resp.DayErrors
+			})
+		}()
+		return
+	}
+	// 新一轮查询：加载中也允许按新条件/关键词立即发新请求，旧基础/旧 more 响应按 seq 丢弃（A2）。
+	st.searchSeq++
+	seq := st.searchSeq
+	st.searchLoading = true
+	st.searchLoaded = false
+	st.searchErr = nil
+	st.searchMore = false
+	st.searchData = nil
+	go func() {
+		resp, err := s.client.platformTasksQuery(cosTaskQueryOpts{
+			Q: q, Status: status, From: from, To: to, Limit: cosUVDReadonlyPageSize, Offset: 0,
+		})
+		a.cosMutateState(s, func() {
+			if now, _ := s.client.tenantInfo(); now != cur {
+				return
+			}
+			if seq != st.searchSeq {
+				return // 过期响应：新查询已接管状态
+			}
+			st.searchLoading = false
+			st.searchLoaded = true
+			if err != nil {
+				st.searchErr = err
+				st.searchData = nil
 				return
 			}
 			st.searchData = resp
+			st.searchErr = nil
 		})
 	}()
 }
@@ -1031,16 +1072,23 @@ func (a *App) cosUVDReadonlyOpenDetail(s *cosPanel, taskID int, day, from string
 	st.detailErr = nil
 	st.detailData = nil
 	st.copyNote = ""
+	// A1：请求代号防乱序——快速点 501（慢）再点 502（快），501 迟到响应按 seq/taskID 丢弃。
+	st.detailSeq++
+	seq := st.detailSeq
 	if s.client.hc == nil {
 		st.detailLoading = false
 		st.detailErr = fmt.Errorf("未登录")
 		return
 	}
+	daySnap := st.detailDay
 	go func() {
-		d, err := s.client.platformTaskDetail(taskID, strings.TrimSpace(day))
+		d, err := s.client.platformTaskDetail(taskID, daySnap)
 		a.cosMutateState(s, func() {
 			if now, _ := s.client.tenantInfo(); now != cur {
 				return
+			}
+			if seq != st.detailSeq || st.detailID != taskID {
+				return // 过期详情响应：用户已打开别的任务
 			}
 			st.detailLoading = false
 			if err != nil {
