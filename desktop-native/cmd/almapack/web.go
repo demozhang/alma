@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+
+	"github.com/andybalholm/brotli"
 
 	"github.com/yetone/alma/desktop-native/internal/webfiles"
 )
@@ -26,8 +29,10 @@ const webAssets = "resources/web"
 // buildWeb builds the site into dir: index.html, Go's loader, the app's
 // WebAssembly and the big files it fetches when it needs them
 // (internal/webfiles), all named by their content so the server may let
-// browsers keep them (the page itself is never cached), the wasm only
-// gzipped (the server sends it as is), and the PWA files.
+// browsers keep them (the page itself is never cached): the wasm is shipped
+// gzipped and, when brotli is enabled, brotli-compressed too (the browser
+// picks one with Accept-Encoding; the server sends it as is), plus the PWA
+// files.
 func buildWeb(wt, dir, version string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
@@ -74,6 +79,19 @@ func buildWeb(wt, dir, version string) error {
 		wasmName + ".gz": gz,
 		loaderName:       loader,
 	}
+	// Brotli is about a quarter smaller than gzip for the wasm (22.5 MB vs
+	// 29.6 MB at level 9, ~8 s to make): the browser picks it with
+	// Accept-Encoding: br, and a browser that takes neither still gets the
+	// gzipped copy unzipped on the way. The plain copy stays out of the
+	// package. ALMAPACK_BROTLI_QUALITY=0 turns it off; 1..11 picks a level.
+	var br []byte
+	if q := brotliQuality(); q > 0 {
+		br, err = brotliCompressed(wasm, q)
+		if err != nil {
+			return err
+		}
+		files[wasmName+".br"] = br
+	}
 	names, err := addWebFiles(wt, files)
 	if err != nil {
 		return err
@@ -93,7 +111,7 @@ func buildWeb(wt, dir, version string) error {
 	if err := os.Rename(stage, dir); err != nil {
 		return err
 	}
-	logf("Web UI: %s (%.1f MB, %.1f MB gzipped)", dir, float64(len(wasm))/1e6, float64(len(gz))/1e6)
+	logf("Web UI: %s (%.1f MB, %.1f MB gzipped, %.1f MB brotli)", dir, float64(len(wasm))/1e6, float64(len(gz))/1e6, float64(len(br))/1e6)
 	return nil
 }
 
@@ -129,6 +147,30 @@ func gzipped(b []byte) ([]byte, error) {
 	}
 	err := zw.Close()
 	return gz.Bytes(), err
+}
+
+// brotliQuality is the brotli level buildWeb uses: 9 by default (~8 s for the
+// 124 MB wasm); 10 takes ~90 s and saves another 1.7 MB. 0 leaves the
+// brotli copy out.
+func brotliQuality() int {
+	if v := strings.TrimSpace(os.Getenv("ALMAPACK_BROTLI_QUALITY")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 && n <= 11 {
+			return n
+		}
+	}
+	return 9
+}
+
+func brotliCompressed(b []byte, quality int) ([]byte, error) {
+	var out bytes.Buffer
+	w := brotli.NewWriterLevel(&out, quality)
+	if _, err := w.Write(b); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
 
 func contentHash(b []byte) string {

@@ -1,9 +1,11 @@
 /**
  * The web UI's WebAssembly and fonts (desktop-native built for browsers,
  * almapack -web-only), named by their content and kept by browsers for
- * good. Packages ship only their gzipped copies, which are sent as is; a
- * browser that takes no gzip gets them unzipped on the way. The plain copy was another 42 MB in
- * every update, the wasm changing with every release (Discord: tangcuyu).
+ * good. Packages ship their gzipped copies, and a brotli copy of the wasm:
+ * the browser picks one with Accept-Encoding, the server sends it as is; a
+ * browser that takes neither gets the gzip unzipped on the way. The plain
+ * copy was another 42 MB in every update, the wasm changing with every
+ * release (Discord: tangcuyu).
  * Sent from root, like express.static: a web dir under a dot folder
  * (~/.something/web) is not refused as a dotfile, and a failure falls
  * through to the plain file, when there is one.
@@ -33,21 +35,34 @@ export function webWasmHandler(webDir: string) {
     return (req: Request, res: Response, next: NextFunction) => {
         const name = path.basename(req.path);
         const gz = name + '.gz';
+        const br = name + '.br';
         const type = TYPES[path.extname(name)] ?? 'application/octet-stream';
-        if (!fs.existsSync(path.join(webDir, gz))) return next();
-        const send = (headers: Record<string, string>) =>
-            res.sendFile(gz, { root: webDir, acceptRanges: false, headers: { ...headers, 'Cache-Control': IMMUTABLE } }, err => {
+        const hasGz = fs.existsSync(path.join(webDir, gz));
+        const hasBr = fs.existsSync(path.join(webDir, br));
+        if (!hasGz && !hasBr) return next();
+        const send = (file: string, headers: Record<string, string>) =>
+            res.sendFile(file, { root: webDir, acceptRanges: false, headers: { ...headers, 'Cache-Control': IMMUTABLE } }, err => {
                 if (err && !res.headersSent) next();
             });
+        const accept = String(req.headers['accept-encoding'] ?? '');
         // ?packed: the gzipped copy itself. Safari keeps no answer over 10 MB,
         // unzipped, so the page keeps the wasm in a store of its own there,
-        // and that one is a quarter of the size (#164).
-        if (req.query.packed !== undefined) return send({ 'Content-Type': 'application/octet-stream' });
-        if (/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) {
-            send({ 'Content-Type': type, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
+        // and that one is a quarter of the size (#164). Its DecompressionStream
+        // takes gzip, not brotli, so this stays gzip.
+        if (req.query.packed !== undefined) {
+            if (!hasGz) return next();
+            return send(gz, { 'Content-Type': 'application/octet-stream' });
+        }
+        if (/\bbr\b/.test(accept) && hasBr) {
+            send(br, { 'Content-Type': type, 'Content-Encoding': 'br', Vary: 'Accept-Encoding' });
+            return;
+        }
+        if (/\bgzip\b/.test(accept) && hasGz) {
+            send(gz, { 'Content-Type': type, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
             return;
         }
         if (fs.existsSync(path.join(webDir, name))) return next();
+        if (!hasGz) return next();
         res.setHeader('Content-Type', type);
         res.setHeader('Vary', 'Accept-Encoding');
         res.setHeader('Cache-Control', IMMUTABLE);
