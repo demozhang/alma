@@ -12,7 +12,9 @@ package app
 //   显示「仅对租户成员可见」，不当网络错误、不同租户不自动重试（等换租户/手动刷新）。
 //
 // 红线：只读；不新造写操作；403/空态如实不编数。
-// 留后续切片：已读回写与未读角标、L2 门控推送（bot 被 @ 直达 Alma，守护侧的活）。
+// 已读：后端没有已读回写端点，只在本机记「用户真正查看/操作了哪一条」；
+// 进入分区不再自动全部标记，顶部「全部标为已读」由用户显式触发。
+// 留后续切片：已读回写与 L2 门控推送（bot 被 @ 直达 Alma，守护侧的活）。
 
 import (
 	"fmt"
@@ -156,31 +158,45 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		cosLoadingLine(c, p)
 		return
 	}
-	// 打开分区 = 已读：当前列表全部记进本地已读记忆（角标清零）。
-	// 已读回写端点后端没有（真值：slack_mentions.py 只读），等后端；本地记忆
-	// 只影响角标显示，不碰任何业务数据。
-	if st.tenant == cur && st.data != nil {
-		ids := make([]string, 0, len(st.data.Items))
-		for _, it := range st.data.Items {
+	items := st.data.Items
+	// 未读数 = 当前租户、当前已加载列表里还没记本地已读的条数。
+	// 进入分区只读不写：只有用户展开/操作某条或点「全部标为已读」才改本地记忆。
+	unread := 0
+	sameTenant := st.tenant == cur
+	if sameTenant && len(items) > 0 {
+		ids := make([]string, 0, len(items))
+		for _, it := range items {
 			ids = append(ids, it.ID)
 		}
-		if cosUnreadCount(cosReadsGet().readsFor(cur), ids) > 0 {
-			cosReadsGet().markRead(cur, ids)
-			// 本帧侧栏先于内容渲染，角标还是旧的未读数；记完已读再排一帧重画，
-			// 否则要等到下一次交互才清零（2026-12-30 真机：打开通知归档后角标仍显示 6）。
-			go a.update(func() {})
-		}
+		unread = cosUnreadCount(cosReadsGet().readsFor(cur), ids)
 	}
-	items := st.data.Items
 	a.cosMessageTodosBlock(c, s, p)
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "通知 / @ 你的消息（打开本区即算已读，角标清零）").
+		ui.Text(c, "通知 / @ 你的消息").
 			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		if len(items) > 0 && unread > 0 {
+			if mgBtn(c.Key(s.key("mentions-mark-all-read")), p, btnOpt{V: btnGhost, Sm: true, Label: "全部标为已读"}).Shrink(0).Clicked() {
+				a.cosMentionsMarkAllRead(s)
+			}
+		}
 	})
-	ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 4, 12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, fmt.Sprintf("拉到 %d 条 @ 你的提及", len(items))).
-			FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-	})
+	if len(items) > 0 {
+		status := "全部已读 ✓ · 仅本机记录"
+		switch {
+		case !sameTenant:
+			// 旧租户列表还在手上（正在等新租户拉取）：不冒充新租户的已读状态。
+			status = "仅本机记录"
+		case unread > 0:
+			status = fmt.Sprintf("未读 %d 条 · 展开或操作后标记已读 · 仅本机记录", unread)
+		}
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 2, 12).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, status).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+		})
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 4, 12).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, fmt.Sprintf("拉到 %d 条 @ 你的提及", len(items))).
+				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		})
+	}
 	if len(items) == 0 {
 		cosEmptyLine(c, p, "没有 @ 你的消息 ✓")
 		return
@@ -199,18 +215,102 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	})
 }
 
+// cosMentionLocalRead 把当前租户已加载的这些提及 id 记为本机已读：
+// 只写本地已读记忆（cosReadsGet），不写后端、不碰任何业务数据。
+// 只接受当前租户列表里已加载的 id，避免把别租户/未加载的 id 串进来。
+// 有变化时排一帧重画：本帧侧栏/角标先于内容渲染，下一帧才看得到未读数更新。
+func (a *App) cosMentionLocalRead(s *cosPanel, ids ...string) bool {
+	if s == nil || s.client == nil || len(ids) == 0 {
+		return false
+	}
+	cur, _ := s.client.tenantInfo()
+	st := cosmentionsSt
+	if cur == "" || st == nil || st.data == nil || st.tenant != cur {
+		return false
+	}
+	loaded := make(map[string]bool, len(st.data.Items))
+	for _, it := range st.data.Items {
+		loaded[it.ID] = true
+	}
+	add := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id != "" && loaded[id] {
+			add = append(add, id)
+		}
+	}
+	if len(add) == 0 {
+		return false
+	}
+	reads := cosReadsGet()
+	if cosUnreadCount(reads.readsFor(cur), add) == 0 {
+		return false
+	}
+	reads.markRead(cur, add)
+	// 本帧侧栏先于内容渲染，角标还是旧的未读数；记完已读再排一帧重画。
+	go a.update(func() {})
+	return true
+}
+
+// cosMentionMarkRead 用户查看/操作某条提及后，把这一条记为本机已读。
+func (a *App) cosMentionMarkRead(s *cosPanel, id string) {
+	a.cosMentionLocalRead(s, id)
+}
+
+// cosMentionsMarkAllRead 顶部「全部标为已读」：把当前租户已加载列表全部记为本机已读。
+func (a *App) cosMentionsMarkAllRead(s *cosPanel) {
+	st := cosmentionsSt
+	if st == nil || st.data == nil {
+		return
+	}
+	ids := make([]string, 0, len(st.data.Items))
+	for _, it := range st.data.Items {
+		ids = append(ids, it.ID)
+	}
+	a.cosMentionLocalRead(s, ids...)
+}
+
+// cosMentionIsUnread 某条提及是否未读：只认当前租户、当前已加载列表里的条目；
+// 独立卡片渲染（无列表状态）或换租户后不显示未读态，避免误标。
+func cosMentionIsUnread(s *cosPanel, id string) bool {
+	if s == nil || s.client == nil || id == "" {
+		return false
+	}
+	cur, _ := s.client.tenantInfo()
+	st := cosmentionsSt
+	if cur == "" || st == nil || st.data == nil || st.tenant != cur {
+		return false
+	}
+	found := false
+	for _, it := range st.data.Items {
+		if it.ID == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return false
+	}
+	return cosUnreadCount(cosReadsGet().readsFor(cur), []string{id}) > 0
+}
+
 // cosMentionCard 一条提及（运营 IA 紧凑）：发送人 + 频道·时间一行 / 正文 2 行
 // 折叠 + 「展开全文」就地（全文即全部可得上下文，API 无频道历史端点，不编 surround）。
 func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it cosMention) {
 	key := "mention-full-" + it.ID
 	digestKey := "mention-digest-" + it.ID
 	full := cosapprUI().expanded[key]
+	unread := cosMentionIsUnread(s, it.ID)
 	ui.Column(c.Key("mention-"+it.ID)).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, orDash(it.Sender)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
 			ui.Text(c, orDash(it.Channel)+" · "+cosalertsTime(it.CreatedAt)).
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			if unread {
+				if mgBtn(c.Key(s.key("mention-read-"+it.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "标为已读"}).Shrink(0).Clicked() {
+					a.cosMentionMarkRead(s, it.ID)
+				}
+			}
 		})
 		// Orca 的 BotItemHeader/BotItemChatLink：动作放头图下，先给「对话」入口；
 		// 只有可执行的机器人值班通知才给「处理」，普通 @ 不伪装成待办。
@@ -218,6 +318,7 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 			if cosMentionIsAgentDigest(it) {
 				if mgBtn(c.Key(s.key("mention-treat-"+it.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "处理"}).Shrink(0).Clicked() {
+					a.cosMentionMarkRead(s, it.ID)
 					a.cosTreatOpenMention(s, it)
 				}
 			}
@@ -228,10 +329,12 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 				chatTip = "打开这条通知的来源会话，并引用这条通知"
 			}
 			if chatBtn.Tooltip(chatTip).Clicked() {
+				a.cosMentionMarkRead(s, it.ID)
 				a.cosWBNotifyOpenChat(s, it)
 			}
 			if cosMentionIsAgentDigest(it) {
 				if mgBtn(c.Key(s.key("mention-go-tasks-"+it.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "去全部任务看单"}).Shrink(0).Clicked() {
+					a.cosMentionMarkRead(s, it.ID)
 					a.cosEnterSection(s, cosSecBoard)
 				}
 			}
@@ -263,6 +366,8 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 					delete(ast.expanded, key)
 				} else {
 					ast.expanded[key] = true
+					// 展开全文 = 真正查看这一条：只标记这一条已读。
+					a.cosMentionMarkRead(s, it.ID)
 				}
 			}
 		}
@@ -276,7 +381,11 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 				for i, no := range nos {
 					no := no
 					ui.Button(c.Key(s.key("mention-order-"+it.ID+"-"+itoa(i))), "查订单 "+no).
-						Shrink(0).OnClick(func() { a.cosOpenOrderByNo(s, no) })
+						Shrink(0).OnClick(func() {
+						// 会切到订单中心：先标记该条已读再动作。
+						a.cosMentionMarkRead(s, it.ID)
+						a.cosOpenOrderByNo(s, no)
+					})
 				}
 			})
 		}

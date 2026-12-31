@@ -6,8 +6,9 @@ package app
 // slack_mentions.py 只有只读列表，全仓无 mention 的 read/seen/cursor
 // （slack_prefs_presence 是通知偏好+在线心跳，不是已读）。所以：
 //   - 已读回写：等后端（客户端不新造写操作，红线）；
-//   - 未读角标：客户端本地已读记忆——打开分区 = 当前列表全部已读（角标清零），
-//     角标 = 未读提及条数。
+//   - 未读角标：客户端本地已读记忆——进入分区不再自动标已读；只有用户真正
+//     查看/操作某条（展开全文、对话、查订单、处理、查看底稿等）或显式点
+//     「全部标为已读」才写入本地记忆；角标 = 当前已加载列表里的本地未读条数。
 //
 // 已读记忆：~/.alma-cos-reads.json（600，与会话文件同目录同风格；只存提及 id，
 // 无密钥无凭据）。租户键控，每租户上限 cosReadsCap 条——溢出丢最旧：
@@ -99,7 +100,8 @@ func (s *cosReadsStore) readsFor(tenant string) []string {
 	return s.reads[tenant]
 }
 
-// markRead 把当前提及 ids 记为已读（打开分区后调；有变化才写盘）。
+// markRead 把当前提及 ids 记为已读（用户查看/操作某条或点「全部标为已读」后调；
+// 有变化才写盘）。
 func (s *cosReadsStore) markRead(tenant string, ids []string) {
 	if tenant == "" || len(ids) == 0 {
 		return

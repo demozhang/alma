@@ -623,7 +623,8 @@ func cosNavItemBadge(s *cosPanel, sec string) int {
 		return cosWorkbenchBadgeTotal(s)
 	case cosSecMentions:
 		// 2026-12-30：下个角色被 @ 后，通知归档要看得到未读角标（原来新 IA 没角标，
-		// 催办消息只躺在列表里、不打开就发现不了）。打开分区即已读清零。
+		// 催办消息只躺在列表里、不打开就发现不了）。进入分区不再自动清零，
+		// 按本地已读记忆与已加载条目计数，逐条查看/操作或「全部标为已读」才减。
 		return cosMentionsUnread(s)
 	case cosSecAlerts:
 		ab := 0

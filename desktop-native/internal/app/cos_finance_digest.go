@@ -402,6 +402,16 @@ func (a *App) cosFinanceDigestCardBody(c *ui.Context, s *cosPanel, p *theme.Pale
 	if c == nil || d == nil {
 		return
 	}
+	var mentionIt *cosMention
+	if len(mention) > 0 && mention[0] != nil {
+		mentionIt = mention[0]
+	}
+	// 从通知列表来时：查看底稿/跳规则任务/对话都算真正查看了这条通知，先标该条已读再动作。
+	markMentionRead := func() {
+		if mentionIt != nil {
+			a.cosMentionMarkRead(s, mentionIt.ID)
+		}
+	}
 	// 行1：财务对账助手 + 财务日报 · 应收底稿 · 日期 + 徽标 + 只读。
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Text(c, "财务对账助手").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
@@ -492,6 +502,7 @@ func (a *App) cosFinanceDigestCardBody(c *ui.Context, s *cosPanel, p *theme.Pale
 				lbl := cosFinanceDigestActionJumpLabel(act.Rule)
 				b := mgBtn(c.Key(keyPrefix+"-rule-"+itoa(i)), p, btnOpt{V: btnPrimary, Sm: true, Label: lbl}).Shrink(0)
 				if b.Clicked() {
+					markMentionRead()
 					cosFinanceDigestClose()
 					a.cosFinanceDigestOpenRule(s, act.Rule)
 				}
@@ -510,13 +521,20 @@ func (a *App) cosFinanceDigestCardBody(c *ui.Context, s *cosPanel, p *theme.Pale
 	ui.Row(c).FillWidth().Margin(6, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 		b := mgBtn(c.Key(keyPrefix+"-open-report"), p, btnOpt{V: btnOutline, Sm: true, Label: "查看完整底稿"}).Shrink(0)
 		if b.Clicked() {
+			markMentionRead()
 			cosFinanceDigestOpen(keyPrefix, d)
 		}
-		if len(mention) > 0 && mention[0] != nil {
-			it := *mention[0]
+		if mentionIt != nil && cosMentionIsUnread(s, mentionIt.ID) {
+			if mgBtn(c.Key(keyPrefix+"-read"), p, btnOpt{V: btnGhost, Sm: true, Label: "标为已读"}).Shrink(0).Clicked() {
+				markMentionRead()
+			}
+		}
+		if mentionIt != nil {
+			it := *mentionIt
 			cb := mgBtn(c.Key(keyPrefix+"-chat"), p,
 				btnOpt{V: btnGhost, Sm: true, Icon: luMessageSquare, Label: "对话"}).Shrink(0)
 			if cb.Tooltip("带着这条日报去和当前岗位 Agent 对话").Clicked() {
+				markMentionRead()
 				cosFinanceDigestClose()
 				a.cosWBNotifyOpenChat(s, it)
 			}
