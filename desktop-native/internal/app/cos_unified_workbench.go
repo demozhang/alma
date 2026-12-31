@@ -1184,6 +1184,17 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							build(c, p, luPaperclip, "添加 PDF / Excel 文件").Clicked() && !attachFilesDisabled {
 							a.cosWBPickFiles(s)
 						}
+						// 无人车租户 + 可写角色：任务生成单入口（群消息识别/手选站点 → 预览 → 二次确认 → 逐台建单并调车）。
+						if isUVD && s.client != nil && s.client.cosCanOperate() {
+							tfBtn := mgBtn(c.Key(s.key("wb-task-form")), p, btnOpt{
+								V: btnGhost, Sm: true, Icon: luSquarePen, Label: "建单",
+							})
+							tfBtn.Shrink(0)
+							tfBtn.Tooltip("任务生成单：粘贴群消息识别 → 改站点/数量 → 预览 → 二次确认 → 逐台建单并调车")
+							if tfBtn.Clicked() {
+								a.cosTaskFormOpen(s)
+							}
+						}
 						refBtn := mgBtn(c.Key(s.key("wb-ref-mention")), p, btnOpt{
 							V: btnGhost, Sm: true, Icon: luAtSign, Label: "引用 / 通知",
 						})
@@ -1880,6 +1891,11 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 	if cur == "" {
 		wb.chatErr = "未登录"
 		return false
+	}
+	// 无人车叫车消息：本地高精度预筛命中 → 异步解析并预填「任务生成单」，拦截本次 AI 发送；
+	// 解析无结果/请求失败会恢复输入，并让同文下一次直接照常发 AI（不丢消息）。
+	if a.cosTaskFormIntercept(s, wb, text) {
+		return true
 	}
 	uid, _, _, _, _ := client.myIdentity()
 	wi := cosWIGet()

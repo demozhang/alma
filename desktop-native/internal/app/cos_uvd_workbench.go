@@ -124,6 +124,7 @@ func (a *App) cosUVDChatWorkbench(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			a.cosUVDRightPanel(c, s, p, rs)
 		}
 	})
+	a.cosTaskFormOverlay(c, s, p) // 任务生成单浮层（open 才画；Esc/关闭保留结果）
 }
 
 // cosUVDThreadSubtitle 无人车工作台标题带副文案：按盛包模板显示当前真实计数（不显示盛包 0/0）。
