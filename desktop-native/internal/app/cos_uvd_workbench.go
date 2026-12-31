@@ -266,7 +266,7 @@ func cosUVDRightVisibleDefs(s *cosPanel) []cosUVDRightTabDef {
 	}
 	out := make([]cosUVDRightTabDef, 0, len(cosUVDRightTabDefs))
 	for _, td := range cosUVDRightTabDefs {
-		if cosNavEntryHidden(curT, td.sec) {
+		if cosNavEntryHiddenFor(s, curT, td.sec) {
 			continue
 		}
 		out = append(out, td)

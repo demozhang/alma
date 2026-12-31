@@ -665,6 +665,10 @@ func (a *App) cosPlatformAdminRefresh(s *cosPanel) {
 		a.cosPlatformUsersFetch(s)
 		return
 	}
+	if st.tab == "llm" {
+		a.cosPlatformLlmRefresh(s)
+		return
+	}
 	if st.tab == "governance" && st.govTenant != "" {
 		a.cosPlatformAdminLoadGov(s, st.govTenant)
 		return
@@ -992,7 +996,7 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 	}
 	ui.Column(c.Key("cos-platform-admin")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "系统管理 · 租户管理 / 平台治理 / 账号与角色（仅平台管理员）").
+			ui.Text(c, "系统管理 · 租户管理 / 平台治理 / 账号与角色 / LLM 网关（仅平台管理员）").
 				FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 			ui.Button(c, "刷新").Key(s.key("plat-refresh")).Shrink(0).OnClick(func() {
 				a.cosPlatformAdminRefresh(s)
@@ -1003,6 +1007,7 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 				{"tenants", "租户管理"},
 				{"governance", "平台治理（应用）"},
 				{"users", "账号与角色"},
+				{"llm", "LLM 网关"},
 			} {
 				active := st.tab == tb.id
 				b := ui.ButtonBase(c.Key(s.key("plat-tab-"+tb.id))).Shrink(0).Radius(999).Padding(3.25, 9.75).
@@ -1036,6 +1041,8 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 					a.cosPlatformGovTab(c, s, p, st)
 				case "users":
 					a.cosPlatformUsersTab(c, s, p, st)
+				case "llm":
+					a.cosPlatformLlmTab(c, s, p)
 				default:
 					a.cosPlatformTenantsTab(c, s, p, st)
 				}

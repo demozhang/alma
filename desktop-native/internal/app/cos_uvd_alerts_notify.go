@@ -23,15 +23,6 @@ const (
 	cosSecNotify    = "notify"
 )
 
-// cosTenantIsUnmanned 当前面板是否无人车租户（按展示名判定，沿用 cos_ops_alerts.go 口径）。
-func cosTenantIsUnmanned(s *cosPanel) bool {
-	if s == nil || s.client == nil {
-		return false
-	}
-	_, name := s.client.tenantInfo()
-	return strings.Contains(name, "无人车")
-}
-
 // cosNotifyItems 从收件箱中筛出旧控制台「通知」页的三桶（与 cosTodoNotifyBuckets 同源）。
 func cosNotifyItems(in *cosInbox) []cosInboxItem {
 	if in == nil {

@@ -141,6 +141,12 @@ func (c *cosClient) aiChatStreamContextFull(ctx context.Context, agentID, domain
 
 // aiChatStreamContextWithAttachments 同 aiChatStreamContextFull，额外带 ChatIn.attachments（PDF/Excel）。
 func (c *cosClient) aiChatStreamContextWithAttachments(ctx context.Context, agentID, domain, question string, history []map[string]string, context map[string]any, images []string, imagePurpose, model string, deep bool, mentions []string, attachments []cosChatAttachmentIn, onEvent func(cosChatStreamEvent)) (*cosAIChatResp, error) {
+	return c.aiChatStreamContextWithImageChoice(ctx, agentID, domain, question, history, context, images, imagePurpose, "", model, deep, mentions, attachments, onEvent)
+}
+
+// aiChatStreamContextWithImageChoice 在 aiChatStreamContextWithAttachments 基础上带 ChatIn.image_purpose_note
+// （工作台图片三选一：卸货确认/异常/其他；异常/其他以 image_purpose=other + note 标明，便于后端口径判断）。
+func (c *cosClient) aiChatStreamContextWithImageChoice(ctx context.Context, agentID, domain, question string, history []map[string]string, context map[string]any, images []string, imagePurpose, imagePurposeNote, model string, deep bool, mentions []string, attachments []cosChatAttachmentIn, onEvent func(cosChatStreamEvent)) (*cosAIChatResp, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
@@ -170,6 +176,9 @@ func (c *cosClient) aiChatStreamContextWithAttachments(ctx context.Context, agen
 		}
 		body["images"] = images
 		body["image_purpose"] = imagePurpose
+		if note := strings.TrimSpace(imagePurposeNote); note != "" {
+			body["image_purpose_note"] = note
+		}
 	}
 	if len(mentions) > 0 {
 		seen := map[string]bool{}

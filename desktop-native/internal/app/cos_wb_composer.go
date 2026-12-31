@@ -247,6 +247,9 @@ func (a *App) cosWBRemoveImage(i int) {
 	if i < len(wb.imageThumbs) {
 		wb.imageThumbs = append(wb.imageThumbs[:i], wb.imageThumbs[i+1:]...)
 	}
+	if len(wb.images) == 0 {
+		wb.imagePurpose = ""
+	}
 	wb.attachErr = ""
 }
 
