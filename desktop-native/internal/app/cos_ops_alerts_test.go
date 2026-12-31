@@ -191,6 +191,8 @@ func TestCosOpsAlertsBannerUnloadSectionRenderDegrade(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
 	withAlerts := func(t *testing.T, role string, d *cosOpsAlerts, fn func(tt *ui.Tester, a *App)) {
 		t.Helper()
+		cosOpsAlertBannerResetTab()
+		t.Cleanup(cosOpsAlertBannerResetTab)
 		cosOpsAlertsSt.mu.Lock()
 		cosOpsAlertsSt.tenant = "T-UVD"
 		cosOpsAlertsSt.loading = false
@@ -227,21 +229,27 @@ func TestCosOpsAlertsBannerUnloadSectionRenderDegrade(t *testing.T) {
 			PendingUnload: []cosOpsPendingUnload{{
 				Kind: "pending_unload", TaskID: float64(301), TaskNo: "T-301", ConfirmTaskID: float64(301),
 				ConfirmTaskNo: "T-301", PlateNo: "鲁B001", Status: "arrived",
+				Origin: "A", Dest: "B",
 				WaitingMinutes: fptr(45), Severity: "warning",
 				Text: "车辆 鲁B001 任务 T-301 已到站待卸（A → B），已等待 45 分钟",
 			}},
 		}
 		withAlerts(t, "ops", d, func(tt *ui.Tester, _ *App) {
-			if !tt.HasText("卸货通知") {
-				t.Fatalf("unload section must render, texts: %q", tt.Texts())
+			if !tt.HasText("无人车报警") || !tt.HasText("需关注") {
+				t.Fatalf("unload-only (warning) banner must show status 需关注, texts: %q", tt.Texts())
 			}
-			if !tt.HasText("待卸货 1") {
-				t.Fatalf("unload badge must render, texts: %q", tt.Texts())
+			if !tt.HasText("数据日 2026-12-29 · 低电合计 0 台 · 只读平台数据") {
+				t.Fatalf("banner meta mismatch, texts: %q", tt.Texts())
 			}
-			if !tt.HasText("等待超 60 分钟标红") {
-				t.Fatalf("unload threshold must render, texts: %q", tt.Texts())
+			if !tt.HasText("待卸货（1 条 · 等待超 60 分钟标红）") {
+				t.Fatalf("unload detail heading must render, texts: %q", tt.Texts())
 			}
-			if tt.HasText("✅ 无人车报警") {
+			for _, want := range []string{"任务 T-301", "车牌 鲁B001", "路线 A → B", "已等待 45 分钟"} {
+				if !tt.HasText(want) {
+					t.Fatalf("unload card missing %q, texts: %q", want, tt.Texts())
+				}
+			}
+			if tt.HasText("正常") {
 				t.Fatalf("unload-only day must not show all-clear, texts: %q", tt.Texts())
 			}
 			if err := tt.Click("确认卸货"); err != nil {
@@ -271,10 +279,10 @@ func TestCosOpsAlertsBannerUnloadSectionRenderDegrade(t *testing.T) {
 			}{Total: 0},
 		}
 		withAlerts(t, "ops", d, func(tt *ui.Tester, _ *App) {
-			if tt.HasText("卸货通知") || tt.HasText("确认卸货") {
-				t.Fatalf("old backend must not render unload section, texts: %q", tt.Texts())
+			if tt.HasText("确认卸货") || tt.HasText("待卸货（") {
+				t.Fatalf("old backend must not render unload detail/actions, texts: %q", tt.Texts())
 			}
-			if !tt.HasText("✅ 无人车报警") {
+			if !tt.HasText("正常") || !tt.HasText("当前没有低电量车辆，也没有任务延误或待卸货") {
 				t.Fatalf("no alerts at all must still show all-clear, texts: %q", tt.Texts())
 			}
 		})
@@ -297,8 +305,11 @@ func TestCosOpsAlertsBannerUnloadSectionRenderDegrade(t *testing.T) {
 			}},
 		}
 		withAlerts(t, "viewer", d, func(tt *ui.Tester, _ *App) {
-			if !tt.HasText("卸货通知") {
-				t.Fatalf("viewer still sees the section, texts: %q", tt.Texts())
+			if !tt.HasText("有紧急项 · 需立即处理") {
+				t.Fatalf("unload error-only banner must show urgent status, texts: %q", tt.Texts())
+			}
+			if !tt.HasText("任务 T-302") || !tt.HasText("待卸货（1 条）") {
+				t.Fatalf("viewer still sees the unload detail, texts: %q", tt.Texts())
 			}
 			if tt.HasText("确认卸货") {
 				t.Fatalf("viewer must be read-only (no confirm button), texts: %q", tt.Texts())

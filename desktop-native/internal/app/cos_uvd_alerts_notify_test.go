@@ -137,7 +137,8 @@ func TestCosOpsAlertsContentRender(t *testing.T) {
 	for _, want := range []string{
 		"无人车低电量与任务延误", "低电量车辆", "在线执行低电",
 		"重点：在线且执行任务（1 台）", "任务延误（1 条）", "计划发车已过",
-		"DP-1 已过计划发车 30 分钟仍未发车", "本页只读；点「交看板」可交给 Alma 看板长期跟踪",
+		"DP-1 已过计划发车 30 分钟仍未发车",
+		"本页不派车、不改任务；「交看板」= 交给 Alma 看板长期跟踪；待卸货确认 = 人工两击确认并回读（结果以平台回读为准）。",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("alerts page missing %q\n%s", want, texts)

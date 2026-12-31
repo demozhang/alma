@@ -244,6 +244,7 @@ func (a *App) cosOpsAlertsEnsure(s *cosPanel, force bool) {
 	if cosOpsAlertsSt.tenant != "" && cosOpsAlertsSt.tenant != id {
 		cosOpsAlertsSt.data = nil
 		cosOpsAlertsSt.err = ""
+		cosOpsAlertBannerTab = ""
 	}
 	cosOpsAlertsSt.loading = true
 	cosOpsAlertsSt.tenant = id
@@ -472,9 +473,188 @@ func (a *App) cosPollOpsAlerts(s *cosPanel) {
 	a.cosOpsAlertGate(id, d)
 }
 
-// cosOpsAlertsBanner 今日运营/今日工作顶部报警卡（低电量 + 任务延误 + 待卸货）。
-// 低电量重点显示「在线且执行任务」的车；在线无任务次之；离线/充电/0% 停放车折叠到其他。
-// 待卸货分区只在后端返回 pending_unload 列表时渲染（旧服务端缺字段自动降级不显示）。
+// ---- 报警横幅 KPI 视图（2026-12-31 重构：状态头 + 分类 KPI + 当前分类详情）----
+
+const (
+	cosOpsAlertTabExecuting  = "executing"
+	cosOpsAlertTabOnlineIdle = "online_idle"
+	cosOpsAlertTabDelay      = "delay"
+	cosOpsAlertTabUnload     = "unload"
+	cosOpsAlertTabOther      = "other"
+)
+
+// cosOpsAlertBannerTab 横幅当前选中的报警分类（"" = 按优先级自动选择）。
+// 与既有 cosOpsLowBattExpanded（报警页“其他低电”折叠）语义分离。
+var cosOpsAlertBannerTab string
+
+// cosOpsAlertBannerResetTab 复位横幅分类选择（测试/切租户辅助）。
+func cosOpsAlertBannerResetTab() { cosOpsAlertBannerTab = "" }
+
+// cosOpsSplitLowBattery 把低电量车辆分成：执行中 / 在线空闲 / 其他（离线、充电、无任务）。
+func cosOpsSplitLowBattery(d *cosOpsAlerts) (executing, onlineIdle, others []cosOpsLowBattery) {
+	if d == nil {
+		return
+	}
+	for _, x := range d.LowBattery {
+		switch {
+		case x.Executing:
+			executing = append(executing, x)
+		case x.Online:
+			onlineIdle = append(onlineIdle, x)
+		default:
+			others = append(others, x)
+		}
+	}
+	return
+}
+
+// cosOpsLowBatteryTotal 低电合计台数：列表长度与 counts 取大值，避免只有 counts 或只有列表时漏数。
+func cosOpsLowBatteryTotal(d *cosOpsAlerts) int {
+	if d == nil {
+		return 0
+	}
+	n := len(d.LowBattery)
+	if d.Counts.LowBattery > n {
+		n = d.Counts.LowBattery
+	}
+	ex, oi, other := cosOpsSplitLowBattery(d)
+	if s := len(ex) + len(oi) + len(other); s > n {
+		n = s
+	}
+	return n
+}
+
+func cosOpsTaskDelayTotal(d *cosOpsAlerts) int {
+	if d == nil {
+		return 0
+	}
+	n := len(d.TaskDelay)
+	if d.Counts.TaskDelay > n {
+		n = d.Counts.TaskDelay
+	}
+	return n
+}
+
+// cosOpsAlertCategoryCounts 5 个分类的数量（列表优先；列表整体缺失时用 counts 兜底，不编明细）。
+func cosOpsAlertCategoryCounts(d *cosOpsAlerts) (executing, onlineIdle, delay, unload, other int) {
+	if d == nil {
+		return
+	}
+	ex, oi, ot := cosOpsSplitLowBattery(d)
+	executing, onlineIdle, other = len(ex), len(oi), len(ot)
+	if len(d.LowBattery) == 0 {
+		if executing == 0 && d.Counts.LowBatteryExecuting > 0 {
+			executing = d.Counts.LowBatteryExecuting
+		}
+		if onlineIdle == 0 && d.Counts.LowBatteryOnline > d.Counts.LowBatteryExecuting {
+			if v := d.Counts.LowBatteryOnline - d.Counts.LowBatteryExecuting; v > 0 {
+				onlineIdle = v
+			}
+		}
+		total := d.Counts.LowBattery
+		if total == 0 {
+			total = d.Counts.LowBatteryOnline
+		}
+		if rem := total - executing - onlineIdle; rem > other {
+			other = rem
+		}
+	}
+	delay = len(d.TaskDelay)
+	if delay == 0 && d.Counts.TaskDelay > 0 {
+		delay = d.Counts.TaskDelay
+	}
+	unload = cosOpsUnloadCount(d)
+	return
+}
+
+func cosOpsAlertTabCount(d *cosOpsAlerts, tab string) int {
+	ex, oi, delay, unload, other := cosOpsAlertCategoryCounts(d)
+	switch tab {
+	case cosOpsAlertTabExecuting:
+		return ex
+	case cosOpsAlertTabOnlineIdle:
+		return oi
+	case cosOpsAlertTabDelay:
+		return delay
+	case cosOpsAlertTabUnload:
+		return unload
+	case cosOpsAlertTabOther:
+		return other
+	}
+	return 0
+}
+
+// cosOpsAlertDefaultTab 默认选中优先级：
+// 执行中低电 > 待卸货(error超时) > 任务延误 > 在线空闲低电 > 待卸货(warning) > 其他低电。
+func cosOpsAlertDefaultTab(d *cosOpsAlerts) string {
+	ex, oi, delay, unload, other := cosOpsAlertCategoryCounts(d)
+	switch {
+	case ex > 0:
+		return cosOpsAlertTabExecuting
+	case unload > 0 && cosOpsUnloadAnyError(d):
+		return cosOpsAlertTabUnload
+	case delay > 0:
+		return cosOpsAlertTabDelay
+	case oi > 0:
+		return cosOpsAlertTabOnlineIdle
+	case unload > 0:
+		return cosOpsAlertTabUnload
+	case other > 0:
+		return cosOpsAlertTabOther
+	}
+	return ""
+}
+
+// cosOpsAlertBannerActiveTab 当前生效分类：手选分类刷新后变空则回自动选择（并清掉旧选择）。
+func cosOpsAlertBannerActiveTab(d *cosOpsAlerts) string {
+	if d == nil {
+		return ""
+	}
+	if tab := cosOpsAlertBannerTab; tab != "" && cosOpsAlertTabCount(d, tab) > 0 {
+		return tab
+	}
+	cosOpsAlertBannerTab = ""
+	return cosOpsAlertDefaultTab(d)
+}
+
+// cosOpsAlertsAllClear 全清判定：低电、任务延误、待卸货都为 0，且任务数据读取没有报错。
+func cosOpsAlertsAllClear(d *cosOpsAlerts) bool {
+	if d == nil {
+		return false
+	}
+	if strings.TrimSpace(d.TaskError) != "" {
+		return false
+	}
+	return cosOpsLowBatteryTotal(d) == 0 && cosOpsTaskDelayTotal(d) == 0 && cosOpsUnloadCount(d) == 0
+}
+
+func cosOpsSortTaskDelays(items []cosOpsTaskDelay) []cosOpsTaskDelay {
+	out := append([]cosOpsTaskDelay(nil), items...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].LateMinutes > out[j].LateMinutes })
+	return out
+}
+
+// cosOpsAlertsHeaderMeta 报警独立页标题带的精简口径（低电/延误/待卸阈值 + 数据日）。
+func cosOpsAlertsHeaderMeta(d *cosOpsAlerts) string {
+	if d == nil {
+		return ""
+	}
+	parts := []string{"无人车低电量与任务延误"}
+	if d.Thresholds.LowBatteryPct > 0 {
+		parts = append(parts, fmt.Sprintf("低电 <%.0f%%", d.Thresholds.LowBatteryPct))
+	}
+	if d.Thresholds.TaskDelayMinutes > 0 {
+		parts = append(parts, fmt.Sprintf("延误 >%d 分钟", d.Thresholds.TaskDelayMinutes))
+	}
+	if d.Thresholds.UnloadWaitMinutes > 0 {
+		parts = append(parts, fmt.Sprintf("待卸超 %.0f 分钟", d.Thresholds.UnloadWaitMinutes))
+	}
+	parts = append(parts, "数据日 "+orDash(d.Day))
+	return strings.Join(parts, " · ")
+}
+
+// cosOpsAlertsBanner 今日运营/今日工作顶部报警卡（状态头 + 分类 KPI + 当前分类详情）。
+// 只读平台数据；交看板/卸货确认沿用既有动作；旧服务端缺 pending_unload 时按 0 优雅降级。
 func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil {
 		return
@@ -490,134 +670,77 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 		return
 	}
-	total := d.Counts.Total
-	unloadN := cosOpsUnloadCount(d)
-	// counts.total 不含待卸货（旧语义）：只看 total 会把只有待卸货的场景误显示成 ✅。
-	hasAny := total > 0 || unloadN > 0
-	actionable := cosOpsAlertsActionableCount(d)
+	execN, idleN, delayN, unloadN, otherN := cosOpsAlertCategoryCounts(d)
+	lowTotal := cosOpsLowBatteryTotal(d)
+	taskErr := strings.TrimSpace(d.TaskError)
+	allClear := cosOpsAlertsAllClear(d)
+	urgent := execN > 0 || (unloadN > 0 && cosOpsUnloadAnyError(d))
+	hasAny := lowTotal > 0 || delayN > 0 || unloadN > 0 || taskErr != ""
+	active := cosOpsAlertBannerActiveTab(d)
 	border := p.Border
 	bg := p.Muted.Alpha(0.25)
-	titleInk := p.Foreground
-	if hasAny {
-		if actionable > 0 {
-			border = p.Destructive.Alpha(0.45)
-			bg = p.Destructive.Alpha(0.08)
-		} else {
-			border = cvIndAmber(p).Alpha(0.5)
-			bg = cvIndAmber(p).Alpha(0.08)
-		}
-	}
-	var executing, onlineIdle, others []cosOpsLowBattery
-	for _, x := range d.LowBattery {
-		switch {
-		case x.Executing:
-			executing = append(executing, x)
-		case x.Online:
-			onlineIdle = append(onlineIdle, x)
-		default:
-			others = append(others, x)
-		}
+	if urgent {
+		border = p.Destructive.Alpha(0.45)
+		bg = p.Destructive.Alpha(0.08)
+	} else if hasAny {
+		border = cvIndAmber(p).Alpha(0.5)
+		bg = cvIndAmber(p).Alpha(0.08)
 	}
 	ui.Column(c).FillWidth().Padding(10).Radius(radiusSm).Border(1, border).Background(bg).Margin(0, 0, 10, 0).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			title := "⚠️ 无人车报警"
-			if !hasAny {
-				title = "✅ 无人车报警"
+			ui.Text(c, "无人车报警").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			status, statusInk := "正常", cosIndGreen(p)
+			if urgent {
+				status, statusInk = "有紧急项 · 需立即处理", p.Destructive
+			} else if hasAny {
+				status, statusInk = "需关注", cvIndAmber(p)
 			}
-			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(titleInk).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			if hasAny {
-				if len(executing) > 0 {
-					g2Badge(c, fmt.Sprintf("在线执行 %d", len(executing)), p.Destructive, ui.Color{}, p.Border)
-				}
-				if d.Counts.LowBattery > 0 {
-					g2Badge(c, fmt.Sprintf("低电量 %d", d.Counts.LowBattery), p.MutedForeground, ui.Color{}, p.Border)
-				}
-				if d.Counts.TaskDelay > 0 {
-					g2Badge(c, fmt.Sprintf("任务延误 %d", d.Counts.TaskDelay), cvIndAmber(p), ui.Color{}, p.Border)
-				}
-				if unloadN > 0 {
-					unloadInk := cvIndAmber(p)
-					if cosOpsUnloadAnyError(d) {
-						unloadInk = p.Destructive
-					}
-					g2Badge(c, fmt.Sprintf("待卸货 %d", unloadN), unloadInk, ui.Color{}, p.Border)
-				}
-			}
+			g2Badge(c, status, statusInk, ui.Color{}, p.Border)
 			rb := ui.ButtonBase(c.Key(s.key("ops-alerts-refresh"))).Shrink(0).Label("刷新")
 			rb.Children(func() { ui.Text(c, "刷新").FontSize(textXs).TextColor(p.MutedForeground) })
 			if rb.Clicked() {
 				a.cosOpsAlertsEnsure(s, true)
 			}
 		})
-		thr := fmt.Sprintf("阈值：低电量 <%.0f%% · 任务延误=计划发车已过 >%d 分钟仍未发车",
-			d.Thresholds.LowBatteryPct, d.Thresholds.TaskDelayMinutes)
-		if d.Thresholds.UnloadWaitMinutes > 0 { // 旧服务端缺字段为 0 → 不显示，不编造
-			thr += fmt.Sprintf(" · 待卸货等待超 %.0f 分钟标红", d.Thresholds.UnloadWaitMinutes)
-		}
-		ui.Text(c, thr+fmt.Sprintf("（%s · 只读平台数据）", d.Day)).
+		ui.Text(c, fmt.Sprintf("数据日 %s · 低电合计 %d 台 · 只读平台数据", orDash(d.Day), lowTotal)).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-		if d.TaskError != "" {
-			ui.Text(c, "任务数据读取失败："+d.TaskError).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+		if taskErr != "" {
+			ui.Text(c, "任务数据读取失败："+taskErr).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
 		}
-		if !hasAny {
-			ui.Text(c, "当前没有低电量车辆，也没有任务延误或待卸货。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			return
-		}
-		// 重点：在线且执行任务（低电风险最高）——默认全部列出（最多 8 台）。
-		if len(executing) > 0 {
-			ui.Text(c, fmt.Sprintf("重点：在线且执行任务（%d 台）", len(executing))).FontSize(textXs).FontWeight(600).TextColor(p.Destructive).Margin(6, 0, 2, 0)
-			a.cosOpsLowBatteryRows(c, s, p, d, executing, 8)
-		}
-		// 次重点：在线但当前无任务（最多 3 台）。
-		if len(onlineIdle) > 0 {
-			ui.Text(c, fmt.Sprintf("在线低电 · 当前无任务（%d 台）", len(onlineIdle))).FontSize(textXs).FontWeight(600).TextColor(cvIndAmber(p)).Margin(6, 0, 2, 0)
-			a.cosOpsLowBatteryRows(c, s, p, d, onlineIdle, 3)
-		}
-		// 其他：离线/充电/停放（0% 等）——折叠，避免 0% 停放车淹没在线执行车。
-		if len(others) > 0 {
-			label := fmt.Sprintf("其他离线/充电/无任务低电量 %d 台（含 0%% 停放车）", len(others))
-			if cosOpsLowBattExpanded {
-				label += " · 收起 ▴"
-			} else {
-				label += " · 展开 ▾"
+		// 2x2 分类 KPI 卡：点击切换当前分类详情（数量为 0 的类不可切，避免空详情）。
+		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(8).Margin(8, 0, 0, 0).Children(func() {
+			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabExecuting, "执行中低电", execN, "最需优先处理", active == cosOpsAlertTabExecuting, execN > 0)
+			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabOnlineIdle, "在线空闲低电", idleN, "在线无任务，建议充电", active == cosOpsAlertTabOnlineIdle, idleN > 0)
+		})
+		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(8).Margin(6, 0, 0, 0).Children(func() {
+			delayHint := "计划发车已过"
+			if d.Thresholds.TaskDelayMinutes > 0 {
+				delayHint = fmt.Sprintf("超 %d 分钟未发车", d.Thresholds.TaskDelayMinutes)
 			}
-			tb := ui.ButtonBase(c.Key(s.key("ops-lowbatt-toggle"))).Shrink(0).Label(label)
-			tb.Children(func() { ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground) })
-			if tb.Clicked() {
-				cosOpsLowBattExpanded = !cosOpsLowBattExpanded
+			unloadHint := "待人工确认"
+			if unloadN > 0 && cosOpsUnloadAnyError(d) {
+				unloadHint = "有超时待卸"
 			}
-			if cosOpsLowBattExpanded {
-				a.cosOpsLowBatteryRows(c, s, p, d, others, 20)
-			}
+			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabDelay, "任务延误", delayN, delayHint, active == cosOpsAlertTabDelay, delayN > 0)
+			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabUnload, "待卸货", unloadN, unloadHint, active == cosOpsAlertTabUnload, unloadN > 0)
+		})
+		a.cosOpsAlertOtherRow(c, s, p, otherN, active == cosOpsAlertTabOther)
+		// 当前分类详情
+		if active != "" {
+			a.cosOpsAlertBannerDetail(c, s, p, d, active)
+		} else if allClear {
+			ui.Text(c, "当前没有低电量车辆，也没有任务延误或待卸货。").
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		} else if taskErr != "" {
+			ui.Text(c, "任务数据读取失败，暂时无法判断任务延误；请刷新重试或查看全部报警。").
+				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
 		}
-		// 任务延误（按延误分钟从大到小；最多展示 6 条）
-		if len(d.TaskDelay) > 0 {
-			ui.Text(c, fmt.Sprintf("任务延误（%d 条）", d.Counts.TaskDelay)).FontSize(textXs).FontWeight(600).TextColor(cvIndAmber(p)).Margin(6, 0, 2, 0)
-			for i, x := range d.TaskDelay {
-				if i >= 6 {
-					break
-				}
-				ref := cosBoardRef{Kind: "unmanned", RefID: "task_delay:" + x.TaskNo}
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Margin(1, 0, 0, 0).Children(func() {
-					ui.Text(c, "· "+x.Text).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
-					a.cosOpsAlertBoardAction(c, s, p, ref, "无人车任务延误 · "+x.TaskNo,
-						fmt.Sprintf("%s · %s\n%s\n计划发车 %s · 起点 %s · 终点 %s · 已延误 %d 分钟", d.Day, x.TaskNo, x.Text, x.PlannedDepartAt, x.Origin, x.Dest, x.LateMinutes),
-						"alma://cos/brief")
-				})
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(8, 0, 0, 0).Children(func() {
+			ui.Text(c, "点「查看全部报警」可看全部分类明细并处理。").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+			if mgBtn(c.Key(s.key("ops-alerts-view-all")), p, btnOpt{V: btnGhost, Sm: true, Label: "查看全部报警"}).Shrink(0).Clicked() {
+				a.cosEnterSection(s, cosSecOpsAlerts)
 			}
-			if len(d.TaskDelay) > 6 {
-				ui.Text(c, fmt.Sprintf("… 另有 %d 条任务延误", len(d.TaskDelay)-6)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
-			}
-		}
-		// 卸货通知（到站未卸 / 完成缺卸货确认；后端 pending_unload 缺字段 → 列表空 → 不渲染）。
-		if len(d.PendingUnload) > 0 {
-			label := fmt.Sprintf("卸货通知（%d 条）", unloadN)
-			if d.Thresholds.UnloadWaitMinutes > 0 {
-				label = fmt.Sprintf("卸货通知（%d 条 · 等待超 %.0f 分钟标红）", unloadN, d.Thresholds.UnloadWaitMinutes)
-			}
-			ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(cvIndAmber(p)).Margin(6, 0, 2, 0)
-			a.cosOpsUnloadRows(c, s, p, d)
-		}
+		})
 		if _, _, msg := cosOpsAlertsConfirmState(); msg != "" {
 			ink := p.MutedForeground
 			if strings.HasPrefix(msg, "确认卸货失败") {
@@ -628,30 +751,137 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	})
 }
 
-var cosOpsLowBattExpanded bool
-
-func (a *App) cosOpsLowBatteryRows(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosOpsAlerts, items []cosOpsLowBattery, limit int) {
-	for i, x := range items {
-		if i >= limit {
-			break
-		}
-		ref := cosBoardRef{Kind: "unmanned", RefID: "low_battery:" + x.VehicleCode}
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Margin(1, 0, 0, 0).Children(func() {
-			text := cosOpsAlertHumanText(x.Text)
-			if x.Executing && x.PendingTaskCount > 0 && len(x.TaskNos) > 0 {
-				text += "（" + strings.Join(x.TaskNos, "、") + "）"
-			}
-			ui.Text(c, "· "+text).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
-			a.cosOpsAlertBoardAction(c, s, p, ref, "无人车低电量 · "+x.PlateNo,
-				fmt.Sprintf("%s · %s\n%s\n电量 %.0f%% · 状态 %s%s", d.Day, x.PlateNo, x.Text, x.BatteryPercent, x.Status,
-					map[bool]string{true: " · 维修中", false: ""}[x.InMaintenance]),
-				"alma://cos/brief")
-		})
+// cosOpsAlertKPICard 一张分类 KPI 卡（数量为 0 时不可点；当前选中态高亮）。
+func (a *App) cosOpsAlertKPICard(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosOpsAlerts, tab, label string, count int, hint string, active, clickable bool) {
+	if count == 0 {
+		hint = "无"
 	}
-	if len(items) > limit {
-		ui.Text(c, fmt.Sprintf("… 另有 %d 台", len(items)-limit)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+	ink := p.Foreground
+	switch tab {
+	case cosOpsAlertTabExecuting:
+		if count > 0 {
+			ink = p.Destructive
+		}
+	case cosOpsAlertTabDelay, cosOpsAlertTabOnlineIdle:
+		if count > 0 {
+			ink = cvIndAmber(p)
+		}
+	case cosOpsAlertTabUnload:
+		if count > 0 {
+			if cosOpsUnloadAnyError(d) {
+				ink = p.Destructive
+			} else {
+				ink = cvIndAmber(p)
+			}
+		}
+	}
+	border := p.Border.Alpha(0.75)
+	bg := p.Card
+	if active {
+		border = p.Primary.Alpha(0.65)
+		bg = p.Primary.Alpha(0.08)
+	}
+	card := ui.ButtonBase(c.Key(s.key("ops-alert-kpi-"+tab))).Grow(1).Basis(0).MinWidth(0).Shrink(0).
+		Padding(8, 10).Radius(radiusSm).Border(1, border).Background(bg).AlignItems(ui.Start).Label(label)
+	if clickable && card.Hovered() && !active {
+		card.Background(rowHover(p))
+	}
+	card.Children(func() {
+		ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+		ui.Text(c, strconv.Itoa(count)).FontSize(18).FontWeight(650).TextColor(ink).Margin(2, 0, 0, 0)
+		ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+	})
+	if clickable {
+		card.OnClick(func() { cosOpsAlertBannerTab = tab })
 	}
 }
+
+// cosOpsAlertOtherRow 次要“其他低电（离线/充电/无任务）”行：显示真实数量，数量>0 可切换详情。
+func (a *App) cosOpsAlertOtherRow(c *ui.Context, s *cosPanel, p *theme.Palette, n int, active bool) {
+	border := p.Border.Alpha(0.75)
+	bg := p.Card
+	accent := p.Primary
+	if active {
+		border = p.Primary.Alpha(0.65)
+		bg = p.Primary.Alpha(0.08)
+	}
+	row := ui.ButtonBase(c.Key(s.key("ops-alert-kpi-"+cosOpsAlertTabOther))).FillWidth().Shrink(0).Height(34).
+		Padding(0, 10).Radius(radiusSm).Border(1, border).Background(bg).AlignItems(ui.Center).Gap(6).Label("其他低电")
+	if n > 0 && row.Hovered() && !active {
+		row.Background(rowHover(p))
+	}
+	row.Children(func() {
+		ui.Text(c, "其他低电（离线/充电/无任务）").FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		ui.Text(c, fmt.Sprintf("%d 台", n)).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).Shrink(0)
+		if active {
+			ui.Text(c, "当前").FontSize(textXs).TextColor(accent).Shrink(0)
+		} else if n > 0 {
+			ui.Text(c, "查看 ›").FontSize(textXs).TextColor(accent).Shrink(0)
+		}
+	})
+	if n > 0 {
+		row.OnClick(func() { cosOpsAlertBannerTab = cosOpsAlertTabOther })
+	}
+}
+
+// cosOpsAlertBannerDetail 当前分类详情（只显示当前分类；低电/延误/待卸货复用卡片行）。
+func (a *App) cosOpsAlertBannerDetail(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosOpsAlerts, tab string) {
+	executing, onlineIdle, others := cosOpsSplitLowBattery(d)
+	execN, idleN, delayN, unloadN, otherN := cosOpsAlertCategoryCounts(d)
+	switch tab {
+	case cosOpsAlertTabExecuting:
+		ui.Text(c, fmt.Sprintf("执行中低电（%d 台）", execN)).FontSize(textXs).FontWeight(600).TextColor(p.Destructive).Margin(8, 0, 2, 0)
+		a.cosOpsAlertBatteryCards(c, s, p, d, executing)
+	case cosOpsAlertTabOnlineIdle:
+		ui.Text(c, fmt.Sprintf("在线空闲低电（%d 台）", idleN)).FontSize(textXs).FontWeight(600).TextColor(cvIndAmber(p)).Margin(8, 0, 2, 0)
+		a.cosOpsAlertBatteryCards(c, s, p, d, onlineIdle)
+	case cosOpsAlertTabOther:
+		ui.Text(c, fmt.Sprintf("其他低电（离线/充电/无任务，%d 台）", otherN)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(8, 0, 2, 0)
+		a.cosOpsAlertBatteryCards(c, s, p, d, others)
+	case cosOpsAlertTabDelay:
+		ui.Text(c, fmt.Sprintf("任务延误（%d 条，按延误分钟降序）", delayN)).FontSize(textXs).FontWeight(600).TextColor(cvIndAmber(p)).Margin(8, 0, 2, 0)
+		items := cosOpsSortTaskDelays(d.TaskDelay)
+		if len(items) == 0 {
+			if delayN > 0 {
+				ui.Text(c, "任务延误明细未返回（查看全部报警或刷新重试）。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			}
+			return
+		}
+		for i, x := range items {
+			if i >= 6 {
+				break
+			}
+			a.cosOpsAlertTaskRow(c, s, p, d, x)
+		}
+		if len(items) > 6 {
+			ui.Text(c, fmt.Sprintf("另有 %d 条任务延误，查看全部报警可看全部。", len(items)-6)).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
+	case cosOpsAlertTabUnload:
+		label := fmt.Sprintf("待卸货（%d 条）", unloadN)
+		if d.Thresholds.UnloadWaitMinutes > 0 {
+			label = fmt.Sprintf("待卸货（%d 条 · 等待超 %.0f 分钟标红）", unloadN, d.Thresholds.UnloadWaitMinutes)
+		}
+		ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(cvIndAmber(p)).Margin(8, 0, 2, 0)
+		a.cosOpsUnloadRows(c, s, p, d)
+		if unloadN > 0 && len(d.PendingUnload) == 0 {
+			ui.Text(c, "待卸货明细未返回（查看全部报警或刷新重试）。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
+	}
+}
+
+// cosOpsAlertBatteryCards 当前低电分类的卡片行（不截断，避免漏看；全部明细仍可在报警页看）。
+func (a *App) cosOpsAlertBatteryCards(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosOpsAlerts, items []cosOpsLowBattery) {
+	if len(items) == 0 {
+		ui.Text(c, "该分类没有可展示的明细（后端未返回列表）。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		return
+	}
+	for _, x := range items {
+		a.cosOpsAlertBatteryRow(c, s, p, d, x)
+	}
+}
+
+var cosOpsLowBattExpanded bool
 
 // cosOpsAlertBoardAction 一条报警的看板动作：已关联显示状态+打开看板；未关联显示「交看板」。
 func (a *App) cosOpsAlertBoardAction(c *ui.Context, s *cosPanel, p *theme.Palette, ref cosBoardRef, title, detail, link string) {
@@ -784,41 +1014,109 @@ func (a *App) cosOpsAlertsConfirmUnload(s *cosPanel, item *cosOpsPendingUnload) 
 	}()
 }
 
-// cosOpsUnloadRows 卸货通知行：文案 + owner/ops 两击确认（viewer 只读不显示按钮）。
-func (a *App) cosOpsUnloadRows(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosOpsAlerts) {
-	const maxRows = 8
-	armed, busy, _ := cosOpsAlertsConfirmState()
+// cosOpsAlertUnloadRows 待卸货卡片行（limit>0 时最多展示 limit 条；<=0 不限制）。
+func (a *App) cosOpsAlertUnloadRows(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosOpsAlerts, limit int) {
+	if d == nil {
+		return
+	}
+	n := len(d.PendingUnload)
 	for i, x := range d.PendingUnload {
-		if i >= maxRows {
+		if limit > 0 && i >= limit {
 			break
 		}
 		x := x
-		ink := p.Foreground
-		if x.Severity == "error" {
-			ink = p.Destructive
-		}
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Margin(1, 0, 0, 0).Children(func() {
-			ui.Text(c, "· "+cosOpsAlertHumanText(x.Text)).FontSize(textXs).TextColor(ink).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+		a.cosOpsAlertUnloadRow(c, s, p, x)
+	}
+	if limit > 0 && n > limit {
+		ui.Text(c, fmt.Sprintf("… 另有 %d 条待卸货，查看全部报警可看全部", n-limit)).
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+	}
+}
+
+// cosOpsUnloadRows 卸货通知卡片行（横幅当前分类详情最多 8 条）。
+func (a *App) cosOpsUnloadRows(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosOpsAlerts) {
+	a.cosOpsAlertUnloadRows(c, s, p, d, 8)
+}
+
+// cosOpsAlertUnloadRow 一张待卸货卡片：任务号 / 车牌 / 路线 / 等待分钟 / 代点标记 +
+// owner/ops 两击确认（viewer 只读不显示按钮）。确认逻辑沿用 cosOpsAlertsConfirmUnload 不变。
+func (a *App) cosOpsAlertUnloadRow(c *ui.Context, s *cosPanel, p *theme.Palette, x cosOpsPendingUnload) {
+	armed, busy, _ := cosOpsAlertsConfirmState()
+	id := fmt.Sprint(x.ConfirmTaskID)
+	ink := p.Foreground
+	border := p.Border.Alpha(0.75)
+	bg := p.Muted.Alpha(0.16)
+	badgeInk := cvIndAmber(p)
+	if x.Severity == "error" {
+		ink = p.Destructive
+		border = p.Destructive.Alpha(0.3)
+		bg = p.Destructive.Alpha(0.05)
+		badgeInk = p.Destructive
+	}
+	taskNo := strings.TrimSpace(x.ConfirmTaskNo)
+	if taskNo == "" {
+		taskNo = strings.TrimSpace(x.TaskNo)
+	}
+	if taskNo == "" {
+		taskNo = "—"
+	}
+	badge := "待卸货"
+	switch strings.ToLower(strings.TrimSpace(x.Status)) {
+	case "arrived":
+		badge = "到站待卸"
+	case "completed":
+		badge = "缺卸货确认"
+	}
+	if x.Severity == "error" {
+		badge = "等待超时"
+	}
+	ui.Column(c).FillWidth().Padding(9, 10, 9, 10).Margin(0, 0, 6, 0).Radius(radiusSm).
+		Border(1, border).Background(bg).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			g2Badge(c, badge, badgeInk, ui.Color{}, p.Border)
+			ui.Text(c, "任务 "+taskNo).FontSize(textSm).FontWeight(600).TextColor(ink).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if x.Proxy {
+				g2Badge(c, "代点", p.Primary, ui.Color{}, p.Border)
+			}
 			if s.client.cosCanOperate() {
-				id := fmt.Sprint(x.ConfirmTaskID)
 				if busy == id {
 					ui.Spinner(c).FontSize(textXs)
-					return
-				}
-				label := "确认卸货"
-				if armed == id {
-					label = "再点确认"
-				}
-				b := ui.ButtonBase(c.Key(s.key("ops-alert-unload-"+id))).Shrink(0).Radius(6).
-					Padding(2, 8).Border(1, p.Primary.Alpha(0.6)).Label(label)
-				b.Children(func() { ui.Text(c, label).FontSize(textXs).TextColor(p.Primary) })
-				if b.Clicked() {
-					a.cosOpsAlertsConfirmUnload(s, &x)
+				} else {
+					label := "确认卸货"
+					if armed == id {
+						label = "再点确认"
+					}
+					if mgBtn(c.Key(s.key("ops-alert-unload-"+id)), p, btnOpt{V: btnOutlineSm, Label: label}).Shrink(0).Clicked() {
+						a.cosOpsAlertsConfirmUnload(s, &x)
+					}
 				}
 			}
 		})
-	}
-	if len(d.PendingUnload) > maxRows {
-		ui.Text(c, fmt.Sprintf("… 另有 %d 条待卸货", len(d.PendingUnload)-maxRows)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
-	}
+		meta := make([]string, 0, 4)
+		plate := strings.TrimSpace(x.PlateNo)
+		if plate != "" {
+			meta = append(meta, "车牌 "+plate)
+		}
+		o, de := strings.TrimSpace(x.Origin), strings.TrimSpace(x.Dest)
+		if o != "" || de != "" {
+			if o == "" {
+				o = "—"
+			}
+			if de == "" {
+				de = "—"
+			}
+			meta = append(meta, "路线 "+o+" → "+de)
+		}
+		if x.WaitingMinutes != nil {
+			meta = append(meta, fmt.Sprintf("已等待 %.0f 分钟", *x.WaitingMinutes))
+		} else {
+			meta = append(meta, "等待时间未知")
+		}
+		if plate == "" && o == "" && de == "" {
+			if txt := cosOpsAlertHumanText(x.Text); txt != "" {
+				meta = append(meta, txt)
+			}
+		}
+		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+	})
 }

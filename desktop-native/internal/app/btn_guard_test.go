@@ -98,7 +98,6 @@ var btnGuardAllow = map[string]bool{
 	"cos_ops.go:cosOpsSwapSection":                     true,
 	"cos_ops_alerts.go:cosOpsAlertBoardAction":         true,
 	"cos_ops_alerts.go:cosOpsAlertsBanner":             true,
-	"cos_ops_alerts.go:cosOpsUnloadRows":               true,
 	"cos_ops_intel.go:cosOpsIntelContent":              true,
 	"cos_order_center.go:cosOrderCenterActionBar":      true,
 	"cos_order_center.go:cosOrderCenterDetailBody":     true,

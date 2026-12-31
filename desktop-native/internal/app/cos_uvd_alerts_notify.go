@@ -197,41 +197,31 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		cosLoadingLine(c, p)
 		return
 	}
-	var executing, onlineIdle, others []cosOpsLowBattery
-	for _, x := range d.LowBattery {
-		switch {
-		case x.Executing:
-			executing = append(executing, x)
-		case x.Online:
-			onlineIdle = append(onlineIdle, x)
-		default:
-			others = append(others, x)
-		}
-	}
+	executing, onlineIdle, others := cosOpsSplitLowBattery(d)
+	execN, idleN, delayN, unloadN, otherN := cosOpsAlertCategoryCounts(d)
 	ui.Column(c.Key("cos-uvd-alerts")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		cosOrcaHeader(c, s, p, "uvd-alerts", "报警", fmt.Sprintf("无人车低电量与任务延误 · 数据日期 %s · 低电量 <%.0f%% · 任务延误 = 计划发车已过 >%d 分钟仍未发车 · 只读平台数据",
-			d.Day, d.Thresholds.LowBatteryPct, d.Thresholds.TaskDelayMinutes), "", nil, nil, "", nil, func() {
+		cosOrcaHeader(c, s, p, "uvd-alerts", "报警", cosOpsAlertsHeaderMeta(d), "", nil, nil, "", nil, func() {
 			if mgBtn(c.Key(s.key("uvd-alerts-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
 				a.cosOpsAlertsEnsure(s, true)
 			}
 		})
-		// 一排四个指标卡（复用全站 cosMetricStrip：低电量/在线执行/任务延误/数据日期）。
+		// 一排四个指标卡（复用全站 cosMetricStrip：低电量/在线执行/任务延误/待卸货；数据日在标题带）。
 		a.cosMetricStrip(c, p, []cosMetric{
-			{Label: "低电量车辆", Value: fmt.Sprintf("%d", len(d.LowBattery)),
-				Delta: fmt.Sprintf("在线 %d · 离线/充电 %d", len(executing)+len(onlineIdle), len(others))},
-			{Label: "在线执行低电", Value: fmt.Sprintf("%d", len(executing)), Delta: "最需优先处理"},
-			{Label: "任务延误", Value: fmt.Sprintf("%d", len(d.TaskDelay)),
+			{Label: "低电量车辆", Value: fmt.Sprintf("%d", cosOpsLowBatteryTotal(d)),
+				Delta: fmt.Sprintf("在线 %d · 离线/充电 %d", execN+idleN, otherN)},
+			{Label: "在线执行低电", Value: fmt.Sprintf("%d", execN), Delta: "最需优先处理"},
+			{Label: "任务延误", Value: fmt.Sprintf("%d", delayN),
 				Delta: fmt.Sprintf("计划发车已过 >%d 分钟", d.Thresholds.TaskDelayMinutes)},
-			{Label: "数据日期", Value: d.Day, Delta: "只读平台数据"},
+			{Label: "待卸货", Value: fmt.Sprintf("%d", unloadN), Delta: "人工两击确认并回读"},
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
 				if d.TaskError != "" {
 					ui.Text(c, "任务数据读取失败："+d.TaskError).FontSize(textXs).TextColor(p.Destructive).Margin(0, 0, 6, 0).Wrap()
 				}
-				if d.Counts.Total == 0 {
+				if cosOpsAlertsAllClear(d) {
 					a.cosBriefCard(c, p, func() {
-						ui.Text(c, "当前没有低电量车辆，也没有任务延误 ✓").FontSize(textBody).TextColor(p.Foreground).Wrap()
+						ui.Text(c, "当前没有低电量车辆，也没有任务延误或待卸货 ✓").FontSize(textBody).TextColor(p.Foreground).Wrap()
 					})
 					return
 				}
@@ -297,13 +287,40 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 						})
 						ui.Text(c, "以下任务超过阈值仍未发车；核实原因后可交看板继续跟进。").
 							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 6, 0).Wrap()
-						for _, x := range d.TaskDelay {
+						for _, x := range cosOpsSortTaskDelays(d.TaskDelay) {
 							a.cosOpsAlertTaskRow(c, s, p, d, x)
 						}
 					})
 				}
+				// 待卸货卡（到站未卸 / 完成缺卸货确认；旧服务端缺 pending_unload 时数量为 0，不渲染）。
+				if unloadN > 0 || len(d.PendingUnload) > 0 {
+					a.cosBriefCard(c, p, func() {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.Text(c, fmt.Sprintf("待卸货（%d 条）", unloadN)).
+								FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+							if d.Thresholds.UnloadWaitMinutes > 0 {
+								g2Badge(c, fmt.Sprintf("等待超 %.0f 分钟标红", d.Thresholds.UnloadWaitMinutes),
+									cvIndAmber(p), ui.Color{}, p.Border)
+							}
+						})
+						ui.Text(c, "到站未卸 / 完成缺卸货确认；由 owner/ops 人工两击确认并回读，viewer 只读。").
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 6, 0).Wrap()
+						a.cosOpsAlertUnloadRows(c, s, p, d, 0)
+						if unloadN > 0 && len(d.PendingUnload) == 0 {
+							ui.Text(c, "待卸货明细未返回（可刷新重试）。").FontSize(textXs).
+								TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+						}
+						if _, _, msg := cosOpsAlertsConfirmState(); msg != "" {
+							ink := p.MutedForeground
+							if strings.HasPrefix(msg, "确认卸货失败") {
+								ink = p.Destructive
+							}
+							ui.Text(c, msg).FontSize(textXs).TextColor(ink).Margin(4, 0, 0, 0).Wrap()
+						}
+					})
+				}
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(2, 2, 0, 0).Children(func() {
-					ui.Text(c, "本页只读；点「交看板」可交给 Alma 看板长期跟踪，不会自动派车或改任务。").
+					ui.Text(c, "本页不派车、不改任务；「交看板」= 交给 Alma 看板长期跟踪；待卸货确认 = 人工两击确认并回读（结果以平台回读为准）。").
 						FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 					if len(d.Caveats) > 0 {
 						ui.Row(c).Shrink(0).Children(func() {
@@ -339,14 +356,30 @@ func (a *App) cosOpsAlertBatteryRow(c *ui.Context, s *cosPanel, p *theme.Palette
 			default:
 				g2Badge(c, "离线/充电", p.MutedForeground, ui.Color{}, p.Border)
 			}
-			ui.Text(c, cosOpsAlertHumanText(x.Text)).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+			main := cosOpsAlertHumanText(x.Text)
+			if strings.TrimSpace(main) == "" {
+				main = fmt.Sprintf("%s 电量 %.0f%%", orDash(strings.TrimSpace(x.PlateNo)), x.BatteryPercent)
+			}
+			ui.Text(c, main).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 			a.cosOpsAlertBoardAction(c, s, p, ref, "无人车低电量 · "+x.PlateNo,
 				fmt.Sprintf("%s · %s\n%s\n电量 %.0f%% · 状态 %s%s", d.Day, x.PlateNo, x.Text, x.BatteryPercent, x.Status,
 					map[bool]string{true: " · 维修中", false: ""}[x.InMaintenance]),
 				"alma://cos/brief")
 		})
-		if x.Executing && x.PendingTaskCount > 0 && len(x.TaskNos) > 0 {
-			ui.Text(c, "在办任务："+strings.Join(x.TaskNos, "、")).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		meta := make([]string, 0, 3)
+		if plate := strings.TrimSpace(x.PlateNo); plate != "" {
+			meta = append(meta, "车牌 "+plate)
+		}
+		meta = append(meta, fmt.Sprintf("电量 %.0f%%", x.BatteryPercent))
+		if st := strings.TrimSpace(x.Status); st != "" {
+			meta = append(meta, "状态 "+st)
+		}
+		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		if len(x.TaskNos) > 0 {
+			ui.Text(c, "在办任务："+strings.Join(x.TaskNos, "、")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		} else if x.PendingTaskCount > 0 {
+			ui.Text(c, fmt.Sprintf("在办任务：%d 个（单号未返回）", x.PendingTaskCount)).FontSize(textXs).
+				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 	})
 }
@@ -358,18 +391,35 @@ func (a *App) cosOpsAlertTaskRow(c *ui.Context, s *cosPanel, p *theme.Palette, d
 		Border(1, cvIndAmber(p).Alpha(0.28)).Background(cvIndAmber(p).Alpha(0.05)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			g2Badge(c, "计划发车已过", cvIndAmber(p), ui.Color{}, p.Border)
-			ui.Text(c, cosOpsAlertHumanText(x.Text)).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+			main := cosOpsAlertHumanText(x.Text)
+			if strings.TrimSpace(main) == "" {
+				main = fmt.Sprintf("%s 已延误 %d 分钟仍未发车", orDash(strings.TrimSpace(x.TaskNo)), x.LateMinutes)
+			}
+			ui.Text(c, main).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 			a.cosOpsAlertBoardAction(c, s, p, ref, "无人车任务延误 · "+x.TaskNo,
 				fmt.Sprintf("%s · %s\n%s\n计划发车 %s · 起点 %s · 终点 %s · 已延误 %d 分钟",
 					d.Day, x.TaskNo, x.Text, x.PlannedDepartAt, x.Origin, x.Dest, x.LateMinutes),
 				"alma://cos/brief")
 		})
 		var meta []string
+		if no := strings.TrimSpace(x.TaskNo); no != "" {
+			meta = append(meta, "任务 "+no)
+		}
+		if x.LateMinutes > 0 {
+			meta = append(meta, fmt.Sprintf("已延误 %d 分钟", x.LateMinutes))
+		}
 		if strings.TrimSpace(x.PlannedDepartAt) != "" {
 			meta = append(meta, "计划发车 "+cosOpsAlertTime(x.PlannedDepartAt))
 		}
 		if strings.TrimSpace(x.Origin) != "" || strings.TrimSpace(x.Dest) != "" {
-			meta = append(meta, strings.TrimSpace(x.Origin+" → "+x.Dest))
+			o, de := strings.TrimSpace(x.Origin), strings.TrimSpace(x.Dest)
+			if o == "" {
+				o = "—"
+			}
+			if de == "" {
+				de = "—"
+			}
+			meta = append(meta, "路线 "+o+" → "+de)
 		}
 		if len(meta) > 0 {
 			ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
