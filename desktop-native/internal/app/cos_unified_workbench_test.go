@@ -237,6 +237,11 @@ func TestCosUnifiedWorkbenchSendUsesChatWithRole(t *testing.T) {
 			_, _ = io.WriteString(w, cosPatrolTestLatestJSON())
 			return
 		}
+		if r.URL.Path == "/v1/tenants/TEN-WI/workspace/members" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"items":[],"count":0}`)
+			return
+		}
 		if r.URL.Path != "/v1/tenants/TEN-WI/chat/stream" {
 			t.Errorf("path = %q", r.URL.Path)
 		}

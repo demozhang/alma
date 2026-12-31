@@ -70,6 +70,7 @@ type cosAIChatResp struct {
 	Usage            *cosAIUsage      `json:"usage"`
 	Deep             bool             `json:"deep"`
 	PendingApprovals []cosAIApproval  `json:"pending_approvals"`
+	Mentions         *cosChatMentions `json:"mentions"`
 	Domain           string           `json:"domain"`
 	ErrorMessage     string           `json:"-"`
 }

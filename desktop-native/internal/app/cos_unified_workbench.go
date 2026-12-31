@@ -57,6 +57,8 @@ type cosWorkChatMsg struct {
 	Failed bool
 	// 用户点了停止生成：保留已生成半截内容，状态行显示「已停止生成」，不冒充失败或完成。
 	Cancelled bool
+	// @ 通知/指派结果（后端在回答完成后创建站内通知 + 工作台待办；旧线程/未 @ 为 nil）。
+	Mentions *cosChatMentions
 	// 用户消息引用的通知上下文（从通知点「对话」时带上；Orca reply quote 的最小落地）。
 	// 只随用户消息保存，用于下一次提问/历史带上来源，不把整篇催办粘进气泡。
 	Quote *cosWBChatQuote
@@ -145,6 +147,12 @@ type cosWBState struct {
 	// deep 下一轮是否走深度分析（ChatIn.deep：后端 chat_deep 路由、更多工具轮次）。
 	// 默认关；带图时强制关（带图只走租户默认模型，避免把图交给未验证视觉能力的路由）。
 	deep bool
+	// @ 通知/指派：成员目录（每租户一次）+ 本次待发成员选择 + 菜单状态。
+	mentionMembers        []cosWBMentionMember
+	mentionMembersFor     string
+	mentionMembersLoading bool
+	mentionMembersErr     string
+	pendingMentions       []cosWBMentionMember
 	// sessionID / sessionTitle：当前对话所在的来源会话（空 = 岗位主会话）。
 	// 通知「对话」按来源会话 session_id 切到对应本地线程；sessionTitle 只作顶部来源条展示。
 	sessionID    string
@@ -329,6 +337,8 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.modelChoice, wb.modelOptions, wb.modelFetchedFor, wb.modelErr, wb.modelLoading = "", nil, "", "", false
 		wb.deep = false
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+		wb.mentionMembers, wb.mentionMembersFor, wb.mentionMembersLoading, wb.mentionMembersErr = nil, "", false, ""
+		wb.pendingMentions = nil
 		wb.attachErr = ""
 		wb.busy = false
 		wb.status = ""
@@ -785,6 +795,7 @@ func (a *App) cosUnifiedWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Pa
 	}
 	d := wi.data
 	cosWBInitRole(s, d)
+	a.cosWBMentionMembersEnsure(s)
 	ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		a.cosWorkbenchThread(c, s, p, wi, wb, d)
 		if !cosWBRightCollapsed(s, wb) {
@@ -1048,9 +1059,9 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							a.cosWBPickImages(s)
 						}
 						refBtn := mgBtn(c.Key(s.key("wb-ref-mention")), p, btnOpt{
-							V: btnGhost, Sm: true, Icon: luAtSign, Label: "引用待办",
+							V: btnGhost, Sm: true, Icon: luAtSign, Label: "引用 / 通知",
 						})
-						refBtn.Tooltip("插入当前真实待办的 @ 引用（不会通知他人）")
+						refBtn.Tooltip("选择成员 @ 通知/指派（站内），或插入真实待办引用")
 						refBtn.PopoverMenuButton(a.cosWBMentionMenu(s, wb))
 						consult := mgBtn(c.Key(s.key("wb-consult-menu")), p, btnOpt{
 							V: btnGhost, Sm: true, Icon: luMessageSquare, Label: "常见咨询",
@@ -1513,6 +1524,10 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		if len(m.Approvals) > 0 {
 			a.cosWBApprovalCards(c, s, p, wb, m.Approvals)
 		}
+		if m.Mentions != nil && strings.TrimSpace(m.Mentions.Notice) != "" {
+			ui.Text(c, m.Mentions.Notice).FontSize(textXs).TextColor(p.MutedForeground).
+				Margin(5, 0, 0, 0).Wrap()
+		}
 		// Orca NativeChatAgentControls：回答完成后的轻量操作行（复制、置顶、时刻）。
 		// 流式 frontier 不显示；Reply/Fork/Rewind 等没有协议的能力不放假按钮。
 		if !(m.StartedAt > 0 && m.WorkedSeconds == 0) {
@@ -1668,6 +1683,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 		sentImages = append(sentImages, cosWBChatImage{Name: name, Preview: preview})
 	}
 	sentImageViews := cosWBChatImageViews(sentImages)
+	mentionIDs := cosWBMentionIDsForSend(wb, text)
 	history := make([]map[string]string, 0, 6)
 	for i := len(old) - 1; i >= 0 && len(history) < 6; i-- {
 		m := old[i]
@@ -1687,6 +1703,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	}
 	wb.input, wb.chatErr, wb.attachErr = "", "", ""
 	wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+	wb.pendingMentions = nil
 	wb.notice = nil
 	wb.gen++
 	gen := wb.gen
@@ -1799,6 +1816,9 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 					if aps := cosAIApprovalsFromResp(ev.Response); len(aps) > 0 {
 						msgs[idx].Approvals = aps
 					}
+					if ev.Response.Mentions != nil {
+						msgs[idx].Mentions = cosWBCloneChatMentions(ev.Response.Mentions)
+					}
 					wb.chat[roleKey] = msgs
 				}
 				// 流式 done：回答已完整写入，落盘一次（避免按 delta 每帧写盘）。
@@ -1808,7 +1828,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	}
 	go func() {
 		defer streamCancel()
-		resp, err := client.aiChatStreamContextImagesWithContext(streamCtx, "", "", question, history, ctxMap, images, "other", sendModel, sendDeep, onEvent)
+		resp, err := client.aiChatStreamContextFull(streamCtx, "", "", question, history, ctxMap, images, "other", sendModel, sendDeep, mentionIDs, onEvent)
 		a.cosMutateState(s, func() {
 			if c2, _ := client.tenantInfo(); c2 != cur {
 				return
@@ -1884,6 +1904,9 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 				last.Deep = resp.Deep
 				if aps := cosAIApprovalsFromResp(resp); len(aps) > 0 {
 					last.Approvals = aps
+				}
+				if resp.Mentions != nil {
+					last.Mentions = cosWBCloneChatMentions(resp.Mentions)
 				}
 				if strings.TrimSpace(resp.ErrorMessage) != "" {
 					last.Failed = true

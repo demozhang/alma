@@ -124,6 +124,11 @@ func contextpkgBackground() context.Context { return context.Background() }
 
 // aiChatStreamContextImagesWithContext 同 aiChatStreamContextImages，支持取消 context 与 turn 协议。
 func (c *cosClient) aiChatStreamContextImagesWithContext(ctx context.Context, agentID, domain, question string, history []map[string]string, context map[string]any, images []string, imagePurpose, model string, deep bool, onEvent func(cosChatStreamEvent)) (*cosAIChatResp, error) {
+	return c.aiChatStreamContextFull(ctx, agentID, domain, question, history, context, images, imagePurpose, model, deep, nil, onEvent)
+}
+
+// aiChatStreamContextFull 在 aiChatStreamContextImagesWithContext 基础上带 ChatIn.mentions（@ 成员通知/指派）。
+func (c *cosClient) aiChatStreamContextFull(ctx context.Context, agentID, domain, question string, history []map[string]string, context map[string]any, images []string, imagePurpose, model string, deep bool, mentions []string, onEvent func(cosChatStreamEvent)) (*cosAIChatResp, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
@@ -153,6 +158,21 @@ func (c *cosClient) aiChatStreamContextImagesWithContext(ctx context.Context, ag
 		}
 		body["images"] = images
 		body["image_purpose"] = imagePurpose
+	}
+	if len(mentions) > 0 {
+		seen := map[string]bool{}
+		clean := make([]string, 0, len(mentions))
+		for _, id := range mentions {
+			id = strings.TrimSpace(id)
+			if id == "" || seen[id] || len(clean) >= 10 {
+				continue
+			}
+			seen[id] = true
+			clean = append(clean, id)
+		}
+		if len(clean) > 0 {
+			body["mentions"] = clean
+		}
 	}
 	if s := strings.TrimSpace(model); s != "" {
 		body["model"] = s

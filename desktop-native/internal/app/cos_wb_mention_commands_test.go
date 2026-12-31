@@ -57,13 +57,13 @@ func TestCosWBComposerMentionAndSlashMenus(t *testing.T) {
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"引用待办", "常见咨询"} {
+	for _, want := range []string{"引用 / 通知", "常见咨询"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("composer 缺 %q\n%s", want, texts)
 		}
 	}
-	if err := tt.Click("引用待办"); err != nil {
-		t.Fatalf("点开引用待办失败：%v", err)
+	if err := tt.Click("引用 / 通知"); err != nil {
+		t.Fatalf("点开引用/通知失败：%v", err)
 	}
 	tt.Frame()
 	open := strings.Join(tt.Texts(), "\n")

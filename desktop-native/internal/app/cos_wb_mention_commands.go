@@ -75,6 +75,40 @@ func cosWBInsertReference(wb *cosWBState, token string) {
 // cosWBMentionMenu 引用当前待办菜单；空态如实说明，不填示例数据。
 func (a *App) cosWBMentionMenu(s *cosPanel, wb *cosWBState) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
+		if wb != nil {
+			a.cosWBMentionMembersEnsure(s)
+		}
+		busy := wb != nil && wb.busy
+		m.Item("通知 / 指派成员（站内）").Disabled(true)
+		switch {
+		case wb == nil:
+			m.Item("未就绪").Disabled(true)
+		case wb.mentionMembersLoading:
+			m.Item("成员加载中…").Disabled(true)
+		case wb.mentionMembersErr != "" && len(wb.mentionMembers) == 0:
+			m.Item("成员目录不可用；仍可手打 @姓名").Disabled(true)
+			if m.Item("重试加载成员").Disabled(busy).Chosen() {
+				wb.mentionMembersFor = ""
+				a.cosWBMentionMembersEnsure(s)
+			}
+		case len(wb.mentionMembers) == 0:
+			m.Item("暂无可通知成员").Disabled(true)
+		default:
+			for i, mm := range wb.mentionMembers {
+				if i >= 12 {
+					break
+				}
+				mm := mm
+				label := "通知 " + cosWBMentionToken(mm)
+				if r := strings.TrimSpace(mm.RoleLabel); r != "" {
+					label += " · " + r
+				}
+				if m.Item(label).Disabled(busy).Chosen() {
+					cosWBInsertMention(wb, mm)
+				}
+			}
+		}
+		m.Separator()
 		wi := cosWIGet()
 		var data *cosWorkInboxResp
 		if wi != nil {
@@ -83,12 +117,13 @@ func (a *App) cosWBMentionMenu(s *cosPanel, wb *cosWBState) func(m *ui.Menu) {
 		opts := cosWBRefOptions(data)
 		if len(opts) == 0 {
 			m.Item("当前没有可引用的待办事项").Disabled(true)
-			return
 		}
-		busy := wb != nil && wb.busy
 		if busy {
 			m.Item("正在回答，稍后再选").Disabled(true)
 			m.Separator()
+		}
+		if len(opts) > 0 {
+			m.Item("引用真实待办").Disabled(true)
 		}
 		for _, opt := range opts {
 			opt := opt

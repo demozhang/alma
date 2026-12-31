@@ -86,6 +86,7 @@ type cosWBStoredMsg struct {
 	Usage         *cosAIUsage             `json:"usage,omitempty"`
 	Deep          bool                    `json:"deep,omitempty"`
 	Approvals     []cosAIApproval         `json:"approvals,omitempty"`
+	Mentions      *cosChatMentions        `json:"mentions,omitempty"`
 	StartedAt     int64                   `json:"started_at,omitempty"`
 	WorkedSeconds int                     `json:"worked_seconds,omitempty"`
 	Failed        bool                    `json:"failed,omitempty"`
@@ -336,6 +337,7 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 		WorkedSeconds: m.WorkedSeconds,
 		Failed:        m.Failed,
 		Cancelled:     m.Cancelled,
+		Mentions:      cosWBCloneChatMentions(m.Mentions),
 		SentAt:        m.SentAt,
 	}
 	if m.Quote != nil {
@@ -434,6 +436,7 @@ func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
 			WorkedSeconds: m.WorkedSeconds,
 			Failed:        m.Failed,
 			Cancelled:     m.Cancelled,
+			Mentions:      cosWBCloneChatMentions(m.Mentions),
 			SentAt:        m.SentAt,
 		}
 		if m.Quote != nil {
