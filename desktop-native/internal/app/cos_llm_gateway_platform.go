@@ -345,6 +345,26 @@ type cosPlatformLlmState struct {
 	tenantsLoading bool
 	tenantsErr     string
 
+	// 租户成本视图下钻（2026-12-31 PR #166：平台专用 usage/ledger + billing 开关）
+	detailTenantID       string
+	detailTenantName     string
+	detailUsage          *cosPlatformLlmTenantCostUsage
+	detailUsageLoaded    bool
+	detailUsageLoading   bool
+	detailUsageErr       string
+	detailLedger         []cosPlatformLlmCostLedgerRow
+	detailLedgerLoaded   bool
+	detailLedgerLoading  bool
+	detailLedgerErr      string
+	detailBillingKnown   bool
+	detailBillingEnabled bool
+	detailBillingMode    string
+	detailBillingEditing bool
+	detailBillingReason  string
+	detailBillingErr     string
+	detailBillingBusy    bool
+	detailNote           string
+
 	// 写操作共用
 	busy    string
 	confirm string
@@ -593,6 +613,9 @@ func cosPlatformLlmBootstrapSummaryText(resp *cosPlatformLlmBootstrapResp) strin
 // ---- 拉取/刷新 ----
 
 func (a *App) cosPlatformLlmLoadTab(s *cosPanel, tab string) {
+	if s == nil || s.client == nil || !s.client.platform {
+		return
+	}
 	st := cosPlatformLlmGetState()
 	switch tab {
 	case "overview":
@@ -729,6 +752,10 @@ func (a *App) cosPlatformLlmRefresh(s *cosPanel) {
 		st.upstreamLoaded, st.upstreamLoading = false, false
 	case "tenants":
 		st.tenantsLoaded, st.tenantsLoading = false, false
+		if strings.TrimSpace(st.detailTenantID) != "" {
+			cosPlatformLlmDetailResetLoads(st)
+			st.detailBillingErr, st.detailNote = "", ""
+		}
 	}
 	a.cosPlatformLlmLoadTab(s, st.tab)
 }
@@ -883,6 +910,10 @@ func (a *App) cosPlatformLlmPatchUpstream(s *cosPanel, k cosPlatformLlmUpstreamK
 // ---- 视图 ----
 
 func (a *App) cosPlatformLlmTab(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if s == nil || s.client == nil || !s.client.platform {
+		ui.Text(c, "无权限：LLM 网关平台管理仅平台管理员可用。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+		return
+	}
 	st := cosPlatformLlmGetState()
 	a.cosPlatformLlmEnsure(s)
 	if st.tab == "" {
@@ -907,6 +938,10 @@ func (a *App) cosPlatformLlmTab(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				ui.Text(c, tb.label).FontSize(textXs).TextColor(ink).MaxLines(1)
 			})
 			if b.Clicked() {
+				if st.tab != tb.id {
+					st.detailTenantID, st.detailTenantName = "", ""
+					cosPlatformLlmDetailReset(st)
+				}
 				st.tab = tb.id
 				st.confirm, st.actErr, st.note = "", "", ""
 			}
@@ -1333,6 +1368,10 @@ func (a *App) cosPlatformLlmUpstreamTab(c *ui.Context, s *cosPanel, p *theme.Pal
 }
 
 func (a *App) cosPlatformLlmTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPlatformLlmState) {
+	if strings.TrimSpace(st.detailTenantID) != "" {
+		a.cosPlatformLlmTenantDetailView(c, s, p, st)
+		return
+	}
 	if st.tenantsErr != "" {
 		cosErrLine(c, p, st.tenantsErr)
 	}
@@ -1367,10 +1406,20 @@ func (a *App) cosPlatformLlmTenantsTab(c *ui.Context, s *cosPanel, p *theme.Pale
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 				if !tn.Wallet.BillingEnabled {
 					ui.Text(c, cosLlmGatewayBillingNote()).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
+				} else {
+					ui.Text(c, cosPlatformLlmBillingStatusText(true, tn.Wallet.BillingMode)).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0).Wrap()
 				}
 			} else {
 				ui.Text(c, "尚未创建钱包。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			}
+			ui.Row(c).FillWidth().Margin(5, 0, 0, 0).Children(func() {
+				ui.Box(c).Grow(1)
+				ui.Button(c, "查看成本与账单").Key(s.key("pllm-tenant-drill-" + tn.ID)).Shrink(0).OnClick(func() {
+					st.detailTenantID, st.detailTenantName = tn.ID, tn.Name
+					cosPlatformLlmDetailReset(st)
+					st.confirm, st.actErr, st.note = "", "", ""
+				})
+			})
 		})
 	}
 	if len(st.tenants) == 0 && st.tenantsLoaded {

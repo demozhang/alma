@@ -476,6 +476,11 @@ type cosLlmGatewayState struct {
 	leasesErr     string
 	leases        []cosLlmLease
 
+	// 平台管理员控制台 drill-in 只读（2026-12-31 PR #166）：usage/ledger 走平台专用端点
+	// （含 provider_cost_cents）；租户自己的页面不填这两个字段、不调平台端点。
+	platformUsage  *cosPlatformLlmTenantCostUsage
+	platformLedger []cosPlatformLlmCostLedgerRow
+
 	// 签发密钥表单（高级自定义签发 + 一键默认密钥）
 	newName        string
 	newAllowModels string
@@ -521,6 +526,12 @@ func cosLlmGatewayCanWrite(s *cosPanel) bool {
 	}
 	role := strings.ToLower(strings.TrimSpace(s.client.role))
 	return role == "owner" || role == "ops"
+}
+
+// cosLlmGatewayPlatformRead 是否平台管理员控制台只读上下文（tenant 级 LLM 页）：
+// 只读锁写；成本/用量/账本改调平台专用端点（可显示供应商成本）。
+func cosLlmGatewayPlatformRead(s *cosPanel) bool {
+	return s != nil && s.client != nil && s.client.platform
 }
 
 func cosLlmGatewayCountText(n int) string {
@@ -642,6 +653,7 @@ func cosLlmGatewayResetData(st *cosLlmGatewayState) {
 	st.wallet, st.usage = nil, nil
 	st.ledgerLoaded, st.ledgerLoading, st.ledgerErr, st.ledger = false, false, "", nil
 	st.leasesLoaded, st.leasesLoading, st.leasesErr, st.leases = false, false, "", nil
+	st.platformUsage, st.platformLedger = nil, nil
 	st.confirm, st.actErr, st.note, st.busy = "", "", "", ""
 	st.showRaw, st.showRawName, st.showDefault = "", "", false
 	st.defaultExistsMask = ""
@@ -683,11 +695,25 @@ func (a *App) cosLlmGatewayLoadTab(s *cosPanel, tab, tenant string) {
 			return
 		}
 		st.walletLoading = true
+		platformRead := cosLlmGatewayPlatformRead(s)
 		go func() {
-			wallet, err := s.client.cosLlmGatewayWallet(tenant)
-			usage, uerr := s.client.cosLlmGatewayUsage(tenant, 7)
-			if err == nil {
-				err = uerr
+			var wallet *cosLlmWallet
+			var usage *cosLlmUsageResp
+			var pusage *cosPlatformLlmTenantCostUsage
+			var err error
+			if platformRead {
+				// 平台管理员只读：成本/用量走平台专用端点（含 provider_cost_cents，wallet 同响应）。
+				pusage, err = s.client.cosPlatformLlmCostUsage(tenant, 7)
+				if pusage != nil {
+					wallet = pusage.Wallet
+				}
+			} else {
+				var uerr error
+				wallet, err = s.client.cosLlmGatewayWallet(tenant)
+				usage, uerr = s.client.cosLlmGatewayUsage(tenant, 7)
+				if err == nil {
+					err = uerr
+				}
 			}
 			if err != nil && a.cosAuthGone(s, err) {
 				a.cosMutateState(s, func() { st.walletLoading = false })
@@ -706,6 +732,7 @@ func (a *App) cosLlmGatewayLoadTab(s *cosPanel, tab, tenant string) {
 				st.walletErr = ""
 				st.wallet = wallet
 				st.usage = usage
+				st.platformUsage = pusage
 			})
 		}()
 	case "ledger":
@@ -713,8 +740,20 @@ func (a *App) cosLlmGatewayLoadTab(s *cosPanel, tab, tenant string) {
 			return
 		}
 		st.ledgerLoading = true
+		platformRead := cosLlmGatewayPlatformRead(s)
 		go func() {
-			rows, err := s.client.cosLlmGatewayLedger(tenant, 50)
+			var rows []cosLlmLedgerRow
+			var prows []cosPlatformLlmCostLedgerRow
+			var err error
+			if platformRead {
+				var resp *cosPlatformLlmTenantCostLedger
+				resp, err = s.client.cosPlatformLlmCostLedger(tenant, 50, "")
+				if resp != nil {
+					prows = resp.Ledger
+				}
+			} else {
+				rows, err = s.client.cosLlmGatewayLedger(tenant, 50)
+			}
 			if err != nil && a.cosAuthGone(s, err) {
 				a.cosMutateState(s, func() { st.ledgerLoading = false })
 				return
@@ -731,6 +770,7 @@ func (a *App) cosLlmGatewayLoadTab(s *cosPanel, tab, tenant string) {
 				}
 				st.ledgerErr = ""
 				st.ledger = rows
+				st.platformLedger = prows
 			})
 		}()
 	case "leases":
@@ -956,7 +996,11 @@ func (a *App) cosLlmGatewayContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 			})
 		})
 		if !canWrite {
-			ui.Text(c, "当前为只读视图：仅可查看，不可执行任何写操作。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			hint := "当前为只读视图：仅可查看，不可执行任何写操作。"
+			if cosLlmGatewayPlatformRead(s) {
+				hint = "平台管理员只读视图：仅可查看，不可执行任何写操作；成本/用量/账本来自平台专用端点（含供应商成本）。"
+			}
+			ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 		}
 		ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Margin(0, 12, 2, 6).Children(func() {
 			for _, tb := range []struct{ id, label string }{
@@ -1258,6 +1302,8 @@ func (a *App) cosLlmGatewayWalletTab(c *ui.Context, s *cosPanel, p *theme.Palett
 			})
 			if !w.BillingEnabled {
 				ui.Text(c, cosLlmGatewayBillingNote()).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
+			} else {
+				ui.Text(c, cosPlatformLlmBillingStatusText(true, w.BillingMode)).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(4, 0, 0, 0).Wrap()
 			}
 		})
 	} else if st.walletLoaded {
@@ -1265,7 +1311,9 @@ func (a *App) cosLlmGatewayWalletTab(c *ui.Context, s *cosPanel, p *theme.Palett
 	}
 
 	// 用量汇总
-	if st.usage != nil {
+	if cosLlmGatewayPlatformRead(s) && st.platformUsage != nil {
+		a.cosLlmGatewayPlatformUsageCard(c, p, st.platformUsage)
+	} else if st.usage != nil {
 		t := st.usage.Totals
 		ui.Column(c.Key(s.key("llm-usage"))).FillWidth().Padding(9).Margin(0, 0, 8, 0).Radius(radiusMd).
 			Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
@@ -1296,12 +1344,100 @@ func (a *App) cosLlmGatewayWalletTab(c *ui.Context, s *cosPanel, p *theme.Palett
 	}
 }
 
+// cosLlmGatewayPlatformUsageCard 平台管理员只读下钻的用量/成本卡（平台专用 usage 响应，含供应商成本）。
+func (a *App) cosLlmGatewayPlatformUsageCard(c *ui.Context, p *theme.Palette, u *cosPlatformLlmTenantCostUsage) {
+	if u == nil {
+		return
+	}
+	days := u.Days
+	if days <= 0 {
+		days = 7
+	}
+	t := u.Totals
+	ui.Column(c.Key("llm-platform-usage")).FillWidth().Padding(9).Margin(0, 0, 8, 0).Radius(radiusMd).
+		Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
+		ui.Text(c, fmt.Sprintf("近 %d 天成本与用量（平台视图）", days)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+		if strings.TrimSpace(u.Since) != "" && strings.TrimSpace(u.Until) != "" {
+			ui.Text(c, fmt.Sprintf("统计周期：%s 至 %s", cosalertsTime(u.Since), cosalertsTime(u.Until))).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
+			ui.Text(c, "调用 "+cosLlmGatewayCountText(t.Calls)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+			ui.Text(c, "输入 "+cosLlmGatewayCountText(t.InputTokens)+" tokens").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, "输出 "+cosLlmGatewayCountText(t.OutputTokens)+" tokens").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, "缓存读 "+cosLlmGatewayCountText(t.CacheReadTokens)+" / 缓存写 "+cosLlmGatewayCountText(t.CacheWriteTokens)+" tokens").
+				FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		})
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(10).Margin(4, 0, 0, 0).Children(func() {
+			ui.Text(c, "供应商成本 "+cosMoneyCentsText(t.ProviderCostCents)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+			ui.Text(c, "平台收费 "+cosMoneyCentsText(t.PlatformChargeCents)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+		})
+		if len(u.By) == 0 {
+			cosEmptyLine(c, p, "该时段暂无用量分项数据。")
+		} else {
+			for _, row := range u.By {
+				line := fmt.Sprintf("%s · %s/%s · 调用 %d · 输入 %d · 输出 %d · 缓存读 %d/缓存写 %d · 供应商成本 %s · 平台收费 %s",
+					cosLlmEmptyOrDash(row.Model), cosLlmEmptyOrDash(row.Provider), cosLlmEmptyOrDash(row.Status),
+					row.Calls, row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheWriteTokens,
+					cosMoneyCentsText(row.ProviderCostCents), cosMoneyCentsText(row.PlatformChargeCents))
+				ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			}
+			cosHumanTechFold(c, p, "llm-platform-usage-raw", cosHumanJSON(u))
+		}
+	})
+}
+
 func (a *App) cosLlmGatewayLedgerTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosLlmGatewayState) {
 	if st.ledgerErr != "" {
 		cosErrLine(c, p, st.ledgerErr)
 	}
 	if st.ledgerLoading && !st.ledgerLoaded {
 		cosLoadingLine(c, p)
+		return
+	}
+	if cosLlmGatewayPlatformRead(s) {
+		for i, r := range st.platformLedger {
+			keyID := strings.TrimSpace(r.AttemptID)
+			if keyID == "" {
+				keyID = "row-" + strconv.Itoa(i)
+			}
+			ui.Column(c.Key(s.key("llm-ledger-"+keyID))).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).Radius(radiusSm).
+				Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
+				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
+					line := cosLlmEmptyOrDash(r.Model) + " / " + cosLlmEmptyOrDash(r.Provider)
+					ui.Text(c, line).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+					g2Badge(c, cosLlmLedgerStatusLabel(r.Status), p.MutedForeground, ui.Color{}, p.Border)
+				})
+				costLine := "供应商成本 " + cosMoneyCentsText(r.ProviderCostCents) + " · 平台收费 " + cosMoneyCentsText(r.PlatformChargeCents)
+				costLine += " · 输入 " + cosLlmGatewayCountText(r.InputTokens) + " / 输出 " + cosLlmGatewayCountText(r.OutputTokens)
+				costLine += " · 缓存读 " + cosLlmGatewayCountText(r.CacheReadTokens) + " / 缓存写 " + cosLlmGatewayCountText(r.CacheWriteTokens)
+				ui.Text(c, costLine).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				metaParts := make([]string, 0, 5)
+				if r.Alias != "" {
+					metaParts = append(metaParts, "别名 "+r.Alias)
+				}
+				if r.BillingEnabled {
+					metaParts = append(metaParts, "计费 开启")
+				} else {
+					metaParts = append(metaParts, "计费 仅记账")
+				}
+				if r.TraceID != "" {
+					metaParts = append(metaParts, "追踪号 "+r.TraceID)
+				}
+				if r.CreatedAt != "" {
+					metaParts = append(metaParts, cosalertsTime(r.CreatedAt))
+				}
+				if len(metaParts) > 0 {
+					ui.Text(c, strings.Join(metaParts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				}
+			})
+		}
+		if len(st.platformLedger) == 0 && st.ledgerLoaded {
+			cosEmptyLine(c, p, "暂无账本记录。")
+		}
+		if len(st.platformLedger) > 0 {
+			cosHumanTechFold(c, p, "llm-platform-ledger", cosHumanJSON(st.platformLedger))
+		}
 		return
 	}
 	for _, r := range st.ledger {
