@@ -95,6 +95,9 @@ var cosHumanCodeDict = map[string]string{
 	"LLM_BOOTSTRAP_CONFLICT":      "已存在同名配置，自动初始化已跳过重复项",
 	"LLM_DEFAULT_KEY_FAILED":      "生成默认密钥失败，请稍后重试",
 	"LLM_DEFAULT_KEY_EXISTS":      "该租户已有默认密钥，请直接使用或吊销后重新生成",
+	// LLM 网关平台 billing 开关（2026-12-31 PR #166）：二次确认/必填原因校验。
+	"LLM_BILLING_CONFIRM_REQUIRED": "请完成二次确认后再修改租户计费开关",
+	"LLM_BILLING_REASON_REQUIRED":  "请填写修改租户计费开关的原因",
 }
 
 // cosHumanTermDict 界面上的英文枚举/术语 → 中性中文（按语境通用；未知返回空由调用方兜底）。
@@ -840,6 +843,12 @@ func cosHumanHTTPStatusText(status int, raw string) string {
 		}
 		return "没有权限执行此操作"
 	case status == 404:
+		if c := cosHumanKnownCode(code); c != "" {
+			return c
+		}
+		if c := cosHumanKnownCodeInText(raw); c != "" {
+			return c
+		}
 		return "未找到请求的内容"
 	case status == 409:
 		if c := cosHumanKnownCodeInText(raw); c != "" {
