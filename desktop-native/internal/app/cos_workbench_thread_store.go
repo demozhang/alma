@@ -663,6 +663,146 @@ func cosWBThreadsListLocal(tenant, user, role string) []cosWBLocalThreadInfo {
 	return out
 }
 
+// cosWBThreadSearchHit 一条本机已保存会话（岗位主会话或本地会话）的搜索命中。
+type cosWBThreadSearchHit struct {
+	Role      string
+	SessionID string // "" = 岗位主会话；"local:..." = 本地会话
+	Title     string
+	Snippet   string
+	UpdatedAt int64
+	Messages  int
+	hay       string // 小写全文（全部消息正文），只在内存匹配用，不落盘
+}
+
+// cosWBThreadsSearchSnapshot 读取某租户+账号本机已保存的会话快照（岗位主会话 + 本地会话）。
+// 严格按租户+账号隔离；不读取其他账号/租户/设备，不访问服务端，也不纳入通知来源线程。
+// 线程存储上限 50 个会话 / 每会话最近 100 条消息 / 1MiB，旧内容可能已被淘汰（UI 如实标注）。
+func cosWBThreadsSearchSnapshot(tenant, user string) []cosWBThreadSearchHit {
+	cosWBThreadsMu.Lock()
+	defer cosWBThreadsMu.Unlock()
+	f, err := cosWBThreadsReadLocked()
+	if err != nil || f == nil {
+		return nil
+	}
+	tenant, user = strings.TrimSpace(tenant), strings.TrimSpace(user)
+	if tenant == "" || user == "" {
+		return nil
+	}
+	out := make([]cosWBThreadSearchHit, 0, 8)
+	for key, th := range f.Threads {
+		t, u, role, thread, ok := cosWBThreadKeySplit(key)
+		if !ok || t != tenant || u != user {
+			continue
+		}
+		sid := ""
+		switch {
+		case thread == cosWBThreadsHomeThread:
+			sid = ""
+		case strings.HasPrefix(thread, "session:local:"):
+			sid = strings.TrimPrefix(thread, "session:")
+		default:
+			continue // 通知来源会话等真实来源线程只在对应通知里打开，不混进「本机会话」搜索
+		}
+		title := ""
+		var b strings.Builder
+		for _, m := range th.Messages {
+			text := strings.TrimSpace(m.Text)
+			if text == "" {
+				continue
+			}
+			if title == "" && m.Role == "user" {
+				title = cosChatStreamClip(strings.TrimSpace(strings.ReplaceAll(text, "\n", " ")), 32)
+			}
+			b.WriteString(strings.ToLower(text))
+			b.WriteByte('\n')
+		}
+		hay := b.String()
+		if hay == "" {
+			continue
+		}
+		if title == "" {
+			if sid == "" {
+				title = "岗位主会话"
+			} else {
+				title = "新会话"
+			}
+		}
+		out = append(out, cosWBThreadSearchHit{
+			Role: role, SessionID: sid, Title: title, UpdatedAt: th.UpdatedAt,
+			Messages: len(th.Messages), hay: hay,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
+	return out
+}
+
+// cosWBThreadSearchHits 在会话快照里按关键词过滤（多词 AND、大小写不敏感，匹配标题与消息正文）。
+// query 为空 → 返回最近的 limit 条（limit<=0 不限）；非空 → 最多 limit 条并生成命中片段。
+func cosWBThreadSearchHits(hits []cosWBThreadSearchHit, query string, limit int) []cosWBThreadSearchHit {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		if limit > 0 && len(hits) > limit {
+			return hits[:limit]
+		}
+		return hits
+	}
+	term := strings.ToLower(strings.Fields(q)[0])
+	out := make([]cosWBThreadSearchHit, 0, 4)
+	for _, h := range hits {
+		if !cosMatchText(q, h.hay) {
+			continue
+		}
+		hh := h
+		hh.Snippet = cosWBSnippetAround(h.hay, term, 44)
+		out = append(out, hh)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+// cosWBSnippetAround 取命中片段：找含关键词的一行，围绕命中位置截 maxRunes 个字符（前后加省略号）。
+func cosWBSnippetAround(text, term string, maxRunes int) string {
+	line := ""
+	for _, ln := range strings.Split(text, "\n") {
+		if term != "" && strings.Contains(ln, term) {
+			line = strings.TrimSpace(ln)
+			break
+		}
+	}
+	if line == "" {
+		line = strings.TrimSpace(text)
+	}
+	if maxRunes <= 0 {
+		return strings.Join(strings.Fields(line), " ")
+	}
+	rs := []rune(line)
+	if len(rs) <= maxRunes {
+		return strings.Join(strings.Fields(line), " ")
+	}
+	start := 0
+	if term != "" {
+		if bi := strings.Index(line, term); bi >= 0 {
+			start = len([]rune(line[:bi])) - maxRunes/3
+		}
+	}
+	if start < 0 {
+		start = 0
+	}
+	if start+maxRunes > len(rs) {
+		start = len(rs) - maxRunes
+	}
+	out := strings.Join(strings.Fields(string(rs[start:start+maxRunes])), " ")
+	if start > 0 {
+		out = "…" + out
+	}
+	if start+maxRunes < len(rs) {
+		out += "…"
+	}
+	return out
+}
+
 // cosWBThreadsStoreSaveMany 合并保存某租户+账号下多个岗位线程（读-改-写，其他身份线程保留）。
 // 返回错误时调用方一般忽略（lastErr 已记录）；坏文件按空表重建。
 func cosWBThreadsStoreSaveMany(tenant, user string, byRole map[string][]cosWorkChatMsg) error {

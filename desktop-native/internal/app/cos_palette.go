@@ -17,6 +17,10 @@ type cosPalState struct {
 	query    string
 	sel      int
 	selQuery string
+	// 本机会话搜索：打开面板时读一次快照（当前租户+当前账号），输入时只在内存过滤，不每帧读盘。
+	sessTenant string
+	sessUser   string
+	sessions   []cosWBThreadSearchHit
 }
 
 var cosPalSt *cosPalState
@@ -26,6 +30,27 @@ func cosPalGet() *cosPalState {
 		cosPalSt = &cosPalState{}
 	}
 	return cosPalSt
+}
+
+// cosPaletteOpen 打开搜索/命令面板并清空上次查询：顶栏「搜索」按钮与 ⌘K 共用同一入口。
+// 同时读取当前租户+当前账号的本机会话快照（只此一次；无会话/读失败不影响命令搜索）。
+func (a *App) cosPaletteOpen(s *cosPanel) {
+	st := cosPalGet()
+	st.open = true
+	st.query, st.sel, st.selQuery = "", 0, ""
+	st.sessTenant, st.sessUser, st.sessions = "", "", nil
+	if s == nil || s.client == nil {
+		return
+	}
+	tenant, _ := s.client.tenantInfo()
+	tenant = strings.TrimSpace(tenant)
+	if tenant == "" {
+		return
+	}
+	uid, email, _, _, _ := s.client.myIdentity()
+	user := cosWBThreadsAccount(uid, email)
+	st.sessTenant, st.sessUser = tenant, user
+	st.sessions = cosWBThreadsSearchSnapshot(tenant, user)
 }
 
 type cosPalItem struct {
@@ -262,13 +287,91 @@ func cosPalFilter(items []cosPalItem, query string) []cosPalItem {
 	return out
 }
 
-// cosPaletteKey 在 cosMainShell 里每帧调：⌘K 开合约命令面板。
-func (a *App) cosPaletteKey(c *ui.Context) {
+// cosPaletteKey 在 cosMainShell 里每帧调：⌘K 开合搜索/命令面板。
+func (a *App) cosPaletteKey(c *ui.Context, s *cosPanel) {
 	if c.Shortcut(ui.Cmd, ui.KeyK) {
 		st := cosPalGet()
-		st.open = !st.open
 		if st.open {
-			st.query, st.sel, st.selQuery = "", 0, ""
+			st.open = false
+		} else {
+			a.cosPaletteOpen(s)
+		}
+	}
+}
+
+// cosPaletteSessionItems 本机会话结果（追加在命令结果之后）：仅当前租户+当前账号；
+// 空查询给最近 3 条，有查询时最多 8 条（匹配标题与消息正文，多词 AND）。
+// 会话范围说明在面板底部展示；不跨租户/账号/设备，不访问服务端。
+func (a *App) cosPaletteSessionItems(s *cosPanel, st *cosPalState) []cosPalItem {
+	if s == nil || s.client == nil || st == nil {
+		return nil
+	}
+	curT, _ := s.client.tenantInfo()
+	uid, email, _, _, _ := s.client.myIdentity()
+	if strings.TrimSpace(st.sessTenant) == "" || st.sessTenant != strings.TrimSpace(curT) ||
+		st.sessUser != cosWBThreadsAccount(uid, email) {
+		return nil
+	}
+	q := strings.TrimSpace(st.query)
+	limit := 8
+	if q == "" {
+		limit = 3
+	}
+	hits := cosWBThreadSearchHits(st.sessions, q, limit)
+	out := make([]cosPalItem, 0, len(hits))
+	for _, h := range hits {
+		role, sid := h.Role, h.SessionID
+		label := "会话 · " + role + " · " + h.Title
+		if h.Snippet != "" {
+			label += " — " + h.Snippet
+		}
+		out = append(out, cosPalItem{
+			key:   "session:" + role + ":" + sid,
+			label: label,
+			run:   func() { a.cosPaletteOpenSession(s, role, sid) },
+		})
+	}
+	return out
+}
+
+// cosPaletteAllResults 命令/动作结果（保持旧顺序与旧键）+ 本机会话结果（追加在后）。
+func (a *App) cosPaletteAllResults(s *cosPanel, st *cosPalState) []cosPalItem {
+	items := cosPalFilter(a.cosPaletteItems(s), st.query)
+	items = append(items, a.cosPaletteSessionItems(s, st)...)
+	return items
+}
+
+// cosPaletteOpenSession 从 ⌘K 会话结果打开本机会话：切到对应岗位（盛包）与线程，并进入工作台。
+// 正在回答时拒绝切换（避免流式回答丢失/串写）并提示；只读打开，线程按需从本机存储加载，不发写请求。
+func (a *App) cosPaletteOpenSession(s *cosPanel, role, sessionID string) {
+	if s == nil || s.client == nil {
+		return
+	}
+	wb := cosWBGet()
+	if wb.busy {
+		s.note = "正在回答中，等本轮结束再切换会话"
+		return
+	}
+	wi := cosWIGet()
+	isUVD := cosTenantIsUnmanned(s)
+	wb.rolePinned = true
+	wb.sessionID, wb.sessionTitle = sessionID, ""
+	wb.chatErr = ""
+	wb.findJumpKey = ""
+	wb.scrollToEnd = true
+	wb.selectedID = ""
+	target := cosSecInbox
+	if isUVD {
+		target = cosSecWorkbench
+	}
+	a.cosEnterSection(s, target)
+	// 进入工作台分区可能会因租户首次加载调用 cosWIFetch（内部重置岗位），所以岗位在进入分区之后再设置。
+	// 线程 key 里空岗位记为「全部」；恢复时映射回空岗位，保持与岗位过滤同一口径。
+	if !isUVD {
+		if role == "全部" {
+			wi.role = ""
+		} else {
+			wi.role = role
 		}
 	}
 }
@@ -290,13 +393,13 @@ func (a *App) cosPaletteOverlay(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				Border(1, p.Border).Background(p.Popover)
 			panel.Children(func() {
 				q := ui.TextInput(c.Key("cos-pal-q"), &st.query).FillWidth().AutoFocus().
-					Placeholder("跳到分区 / 动作…（↑↓ 选择 · Enter 执行 · Esc 关）")
+					Placeholder("搜索功能、设置、动作、本机会话…（↑↓ 选择 · Enter 执行 · Esc 关闭）")
 				// 输入框聚焦时方向键/Enter 会先被它拿到；这里显式接住，否则键盘选择只在失焦时生效。
 				q.OnTextKey(func(k ui.TextKey) bool {
 					if k.Mods != 0 || k.Composing() || k.Key == ui.KeyEscape {
 						return false
 					}
-					items := cosPalFilter(a.cosPaletteItems(s), st.query)
+					items := a.cosPaletteAllResults(s, st)
 					if len(items) == 0 {
 						return false
 					}
@@ -316,8 +419,10 @@ func (a *App) cosPaletteOverlay(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					return false
 				})
 				items := cosPalFilter(a.cosPaletteItems(s), st.query)
+				sessItems := a.cosPaletteSessionItems(s, st)
+				items = append(items, sessItems...)
 				if len(items) == 0 {
-					ui.Text(c, "没有匹配的命令").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 2, 0, 0)
+					ui.Text(c, "没有匹配的功能、动作或本机会话").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 2, 0, 0)
 					return
 				}
 				st.sel = cosPalSel(st, len(items))
@@ -332,19 +437,26 @@ func (a *App) cosPaletteOverlay(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					st.open, st.sel = false, 0
 					it.run()
 				}
-				for i, it := range items {
-					it := it
-					// 文本命令行走 mgBtn（统一字号/颜色/hover），宽度与高度按弹层行拉满。
-					b := mgBtn(c.Key("cos-pal-"+it.key), p, btnOpt{V: btnGhost, Label: it.label}).
-						FillWidth().Shrink(0).Height(30).Radius(radiusXs).
-						Padding(5, 8).Justify(ui.Start).AlignItems(ui.Center).Margin(2, 0, 0, 0)
-					if i == st.sel || b.Hovered() {
-						b.Background(p.Muted)
+				// 列表限高可滚动：命令很多时带后续的「本机会话」/设置入口也能滚到，不会溢出窗口。
+				ui.Scroll(c).MaxHeight(360).Shrink(0).FillWidth().Children(func() {
+					for i, it := range items {
+						it := it
+						// 文本命令行走 mgBtn（统一字号/颜色/hover），宽度与高度按弹层行拉满。
+						b := mgBtn(c.Key("cos-pal-"+it.key), p, btnOpt{V: btnGhost, Label: it.label}).
+							FillWidth().Shrink(0).Height(30).Radius(radiusXs).
+							Padding(5, 8).Justify(ui.Start).AlignItems(ui.Center).Margin(2, 0, 0, 0)
+						if i == st.sel || b.Hovered() {
+							b.Background(p.Muted)
+						}
+						if b.Clicked() {
+							st.open = false
+							it.run()
+						}
 					}
-					if b.Clicked() {
-						st.open = false
-						it.run()
-					}
+				})
+				if len(sessItems) > 0 {
+					ui.Text(c, "会话结果仅来自当前账号本机已保存的会话（最多 50 个 / 每个最近 100 条消息）；不搜服务端或其他设备。").
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 2, 0, 0).Wrap()
 				}
 				ui.Row(c).FillWidth().Margin(8, 2, 0, 0).Gap(10).Children(func() {
 					ui.Text(c, "↑↓ 选择").FontSize(textXs).TextColor(p.MutedForeground)

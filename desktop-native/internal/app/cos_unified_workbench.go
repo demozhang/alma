@@ -469,6 +469,7 @@ func cosWBSelectRole(s *cosPanel, key string) {
 	// 切岗位回到该岗位主会话（来源会话仍留在存储里，从对应通知再打开）。
 	wb.sessionID, wb.sessionTitle = "", ""
 	wi.role = key
+	wi.todoQuery = ""
 	wb.rolePinned = true
 	wb.selectedID = ""
 	wb.showMore = false
@@ -495,6 +496,39 @@ func cosWBFilteredItems(d *cosWorkInboxResp, role, state string) []cosWorkInboxI
 		out = append(out, it)
 	}
 	return out
+}
+
+// cosWBSearchItems 在当前已加载的待办里做多词 AND 本地过滤（cosMatchText）：
+// 匹配标题/摘要/对象/单号/客户/规则/岗位/类型/ID 等接口已返回字段；掩码后的值不绕过、不发请求。
+// 仅用于右栏「待办」事项（需要你选择/进行中/等待中/已关闭），已计划与自动化不在此函数范围。
+func cosWBSearchItems(items []cosWorkInboxItem, query string) []cosWorkInboxItem {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return items
+	}
+	out := make([]cosWorkInboxItem, 0, len(items))
+	for _, it := range items {
+		if cosMatchText(q, it.Title, it.Summary, it.Subject, it.OrderNo, it.Customer, it.RuleID,
+			it.ObjectID, it.RoleKey, it.RoleLabel, it.Kind, it.ID, it.ActionKind) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// cosWBRightLoadedLabel 右栏待办头部计数：搜索时同时给出「已加载范围 / 后端总数 / 过滤后命中」，
+// 不用过滤数冒充后端总数；无搜索且已全部加载时返回空串（不占地方）。
+func cosWBRightLoadedLabel(total, loaded, matched int, query string) string {
+	if strings.TrimSpace(query) == "" {
+		if total > loaded {
+			return fmt.Sprintf("已加载 %d / 共 %d", loaded, total)
+		}
+		return ""
+	}
+	if total > loaded {
+		return fmt.Sprintf("已加载 %d / 共 %d · 匹配 %d", loaded, total, matched)
+	}
+	return fmt.Sprintf("已加载 %d 项 · 匹配 %d 项", loaded, matched)
 }
 
 func cosWBTotals(s *cosPanel, d *cosWorkInboxResp) (todo, waiting, done int) {
@@ -2178,6 +2212,12 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 	todo, _, done := cosWBTotals(s, d)
 	todos := cosWBFilteredItems(d, role, "todo")
 	waits := cosWBFilteredItems(d, role, "waiting")
+	loadedTodos := len(todos)
+	q := strings.TrimSpace(wi.todoQuery)
+	if q != "" {
+		todos = cosWBSearchItems(todos, q)
+		waits = cosWBSearchItems(waits, q)
+	}
 	// Orca 状态分组：需要你选择（待确认卡）/进行中（流程+委托）/等待中（等回读）。
 	cards := make([]cosWorkInboxItem, 0, len(todos))
 	others := make([]cosWorkInboxItem, 0, len(todos))
@@ -2189,17 +2229,33 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 		}
 	}
 	doneItems := cosWBDoneItems(d, role)
+	if q != "" {
+		doneItems = cosWBSearchItems(doneItems, q)
+	}
 	planned := cosWBPlannedEvents(d, role)
 	execSt := cosWBExecSt
 	autoCount := 2 + len(cosWBEnabledRules(execSt))
 	ui.Column(c).Width(a.cosWBRightEffectiveWidth(c, s, wb)).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
 		a.cosWBRightHeader(c, s, p, wb)
+		ui.Row(c).FillWidth().Padding(2, 6, 4, 0).Children(func() {
+			ui.TextInput(c.Key(s.key("wb-todo-search")), &wi.todoQuery).FillWidth().Height(30).Radius(6).
+				Placeholder("搜单号 / 客户 / 规则 / 标题（仅当前已加载待办）")
+		})
+		if q != "" {
+			ui.Row(c).FillWidth().Padding(0, 6, 4, 0).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, "只筛待办事项（需要你选择/进行中/等待中/已关闭）；已计划与自动化不随搜索变化").
+					FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+				if mgBtn(c.Key(s.key("wb-todo-search-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清空"}).Shrink(0).Clicked() {
+					wi.todoQuery = ""
+				}
+			})
+		}
 		ui.Row(c).FillWidth().Padding(4, 6, 2, 6).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, "数据截至 "+orDash(d.AsOfLabel)).FontSize(cosTextMeta).TextColor(p.MutedForeground).
 				Grow(1).MinWidth(0).MaxLines(1)
-			if todo > len(todos) {
-				ui.Text(c, fmt.Sprintf("已加载 %d / 共 %d", len(todos), todo)).FontSize(cosTextMeta).
+			if label := cosWBRightLoadedLabel(todo, loadedTodos, len(todos), q); label != "" {
+				ui.Text(c, label).FontSize(cosTextMeta).
 					TextColor(p.MutedForeground).Shrink(0)
 			}
 		})
@@ -2208,7 +2264,11 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 				// 需要你选择：待确认卡（approve/reject），不折叠。
 				a.cosWBGroupHead(c, s, p, "need", "需要你选择", len(cards), false, false, "", nil, "", nil)
 				if len(cards) == 0 {
-					cosWBMutedLine(c, p, "暂无待你选择的事项")
+					if q != "" {
+						cosWBMutedLine(c, p, "没有匹配的待选事项（仅搜当前已加载待办）")
+					} else {
+						cosWBMutedLine(c, p, "暂无待你选择的事项")
+					}
 				} else {
 					for i := range cards {
 						a.cosWorkbenchRightRow(c, s, p, wb, cards[i], wb.selectedID == cards[i].ID)
@@ -2217,7 +2277,11 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 				// 进行中：流程人工步 / 委托催办。
 				a.cosWBGroupHead(c, s, p, "active", "进行中", len(others), false, false, "", nil, "", nil)
 				if len(others) == 0 {
-					cosWBMutedLine(c, p, "暂无进行中的事项")
+					if q != "" {
+						cosWBMutedLine(c, p, "没有匹配的进行中事项（仅搜当前已加载待办）")
+					} else {
+						cosWBMutedLine(c, p, "暂无进行中的事项")
+					}
 				} else {
 					shownOthers := others
 					if !wb.showMore && len(shownOthers) > cosWBListLimit {
@@ -2241,7 +2305,11 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 				a.cosWBGroupHead(c, s, p, "waiting", "等待中", len(waits), len(waits) > 0, wb.showWaiting,
 					"wb-wait-fold", func() { wb.showWaiting = !wb.showWaiting }, "", nil)
 				if len(waits) == 0 {
-					cosWBMutedLine(c, p, "暂无等待中的事项")
+					if q != "" {
+						cosWBMutedLine(c, p, "没有匹配的等待中事项（仅搜当前已加载待办）")
+					} else {
+						cosWBMutedLine(c, p, "暂无等待中的事项")
+					}
 				} else if wb.showWaiting {
 					for i := range waits {
 						a.cosWorkbenchRightRow(c, s, p, wb, waits[i], wb.selectedID == waits[i].ID)
@@ -2271,13 +2339,21 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 					}
 				}
 				// 已关闭：今日关闭的具体事项（点开可看详情），默认折叠。
-				a.cosWBGroupHead(c, s, p, "closed", "已关闭", done, done > 0, wb.showClosed,
+				closedCount := done
+				if q != "" {
+					closedCount = len(doneItems)
+				}
+				a.cosWBGroupHead(c, s, p, "closed", "已关闭", closedCount, done > 0, wb.showClosed,
 					"wb-closed-fold", func() { wb.showClosed = !wb.showClosed }, "", nil)
 				if done == 0 {
 					cosWBMutedLine(c, p, "今日暂无已关闭事项")
 				} else if wb.showClosed {
 					if len(doneItems) == 0 {
-						cosWBMutedLine(c, p, "已关闭条目未加载（只有计数）")
+						if q != "" {
+							cosWBMutedLine(c, p, "没有匹配的已关闭事项（仅搜当前已加载待办）")
+						} else {
+							cosWBMutedLine(c, p, "已关闭条目未加载（只有计数）")
+						}
 					} else {
 						shownDone := doneItems
 						if len(shownDone) > 10 {
@@ -2286,7 +2362,9 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 						for i := range shownDone {
 							a.cosWorkbenchRightRow(c, s, p, wb, shownDone[i], wb.selectedID == shownDone[i].ID)
 						}
-						if done > len(shownDone) {
+						if q != "" {
+							cosWBMutedLine(c, p, fmt.Sprintf("搜索匹配 %d 件（今日已关闭共 %d 件）", len(doneItems), done))
+						} else if done > len(shownDone) {
 							cosWBMutedLine(c, p, fmt.Sprintf("今日已关闭共 %d 件，这里显示最近 %d 件", done, len(shownDone)))
 						}
 					}

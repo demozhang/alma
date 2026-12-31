@@ -108,6 +108,9 @@ type cosWorkInboxState struct {
 	data      *cosWorkInboxResp
 	fetchedAt time.Time
 	role      string
+	// todoQuery 工作台右栏「待办」本地搜索词：只过滤当前已加载的待办事项（不发请求）；
+	// 切租户/切岗位时清空，避免上一条租户/岗位的搜索词串到新视图。
+	todoQuery string
 	busy      map[string]bool
 	actErr    map[string]string
 	note      string
@@ -148,6 +151,7 @@ func (a *App) cosWIFetch(s *cosPanel) {
 	st.fetching, st.loading, st.err = true, true, ""
 	if st.tenant != want {
 		st.tenant, st.role = want, ""
+		st.todoQuery = ""
 		st.fetchedAt = time.Time{}
 		st.busy, st.actErr = map[string]bool{}, map[string]string{}
 		st.notes = map[string]string{}
