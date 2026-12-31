@@ -26,6 +26,7 @@ function get(p: string, encoding?: string): Promise<{ status: number; headers: h
 beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'web-wasm-'));
     fs.writeFileSync(path.join(dir, 'alma.abc.wasm.gz'), zlib.gzipSync(wasm));
+    fs.writeFileSync(path.join(dir, 'alma.abc.wasm.br'), zlib.brotliCompressSync(wasm));
     fs.writeFileSync(path.join(dir, 'both.wasm.gz'), zlib.gzipSync(wasm));
     fs.writeFileSync(path.join(dir, 'both.wasm'), wasm);
     fs.writeFileSync(path.join(dir, 'mono.0123456789ab.ttf.gz'), zlib.gzipSync(wasm));
@@ -45,11 +46,27 @@ afterAll(() => {
 });
 
 describe('webWasmHandler', () => {
-    it('sends the gzipped copy as is to a browser that takes gzip', async () => {
-        const r = await get('/alma.abc.wasm', 'gzip, deflate, br');
+    it('sends the gzipped copy as is to a browser that takes gzip but not br', async () => {
+        const r = await get('/alma.abc.wasm', 'gzip, deflate');
         expect(r.status).toBe(200);
         expect(r.headers['content-encoding']).toBe('gzip');
         expect(r.headers['content-type']).toBe('application/wasm');
+        expect(zlib.gunzipSync(r.body).equals(wasm)).toBe(true);
+    });
+
+    it('sends the brotli copy when the browser takes br', async () => {
+        const r = await get('/alma.abc.wasm', 'gzip, deflate, br');
+        expect(r.status).toBe(200);
+        expect(r.headers['content-encoding']).toBe('br');
+        expect(r.headers['content-type']).toBe('application/wasm');
+        expect(r.headers['cache-control']).toContain('immutable');
+        expect(zlib.brotliDecompressSync(r.body).equals(wasm)).toBe(true);
+    });
+
+    it('falls back to gzip when there is no brotli copy', async () => {
+        const r = await get('/both.wasm', 'br, gzip');
+        expect(r.status).toBe(200);
+        expect(r.headers['content-encoding']).toBe('gzip');
         expect(zlib.gunzipSync(r.body).equals(wasm)).toBe(true);
     });
 
@@ -85,8 +102,8 @@ describe('webWasmHandler', () => {
         expect((await get('/both.wasm', 'identity')).headers['cache-control']).toBe('public, max-age=604800');
     });
 
-    it('sends the gzipped copy as it is for ?packed', async () => {
-        const r = await get('/alma.abc.wasm?packed', 'gzip');
+    it('sends the gzipped copy as it is for ?packed, even when br is accepted', async () => {
+        const r = await get('/alma.abc.wasm?packed', 'gzip, br');
         expect(r.status).toBe(200);
         expect(r.headers['content-type']).toBe('application/octet-stream');
         expect(r.headers['content-encoding']).toBeUndefined();
