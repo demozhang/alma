@@ -258,9 +258,10 @@ func (a *App) cosWIDo(s *cosPanel, it cosWorkInboxItem, act string) {
 	delete(st.notes, it.ID)
 	go func() {
 		var err error
+		var card *cosConfirmationCard
 		switch {
 		case it.Kind == "card" && act == "approve":
-			err = client.cosCardApprove(it.RefID)
+			card, err = client.cosCardApprove(it.RefID)
 		case it.Kind == "card" && act == "reject":
 			err = client.cosCardReject(it.RefID, "在「岗位收件箱」驳回")
 		case it.Kind == "flow" && act == "advance":
@@ -279,12 +280,24 @@ func (a *App) cosWIDo(s *cosPanel, it cosWorkInboxItem, act string) {
 				st.actErr[it.ID] = err.Error()
 				return
 			}
-			if act == "nudge" {
+			switch {
+			case act == "nudge":
 				st.note = "已催一下（第 3 次会自动升维）"
 				st.notes[it.ID] = st.note
-			} else {
+			case it.Kind == "card" && act == "approve":
+				// 第1增量：按后端真实 write_status 显示；无写口/待回读不假报源端已刷新。
 				st.note = "已处理：" + it.Title
-				st.notes[it.ID] = "已处理，源端已刷新"
+				st.notes[it.ID] = cosCardApproveOutcome(card)
+			case it.Kind == "card" && act == "reject":
+				st.note = "已处理：" + it.Title
+				st.notes[it.ID] = "已驳回，已记录原因"
+			case it.Kind == "flow" && act == "advance":
+				// 人工推进只把 manual 步骤推进到下一步「等源端回读」，关单仍由 runner 回读决定。
+				st.note = "已处理：" + it.Title
+				st.notes[it.ID] = "已推进本步，等待源端回读"
+			default:
+				st.note = "已处理：" + it.Title
+				st.notes[it.ID] = "已处理"
 			}
 			a.cosWIFetch(s)
 		})

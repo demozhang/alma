@@ -39,6 +39,11 @@ type cosWorkChatMsg struct {
 	View  map[string]any
 	Items []cosWorkStructuredItem
 	Cards []cosWorkStructuredCard
+	// 第1增量：后端 /chat 已返回、工作台此前未消费的下一问卡片 / 本轮真实 usage / 是否深度分析。
+	// 旧线程没有这些字段，渲染时缺省即不显示，不补 0、不猜能力。
+	Choices []cosAIChoice
+	Usage   *cosAIUsage
+	Deep    bool
 	// 真实耗时：发送时记 StartedAt（UTC 毫秒），完成/报错时记 WorkedSeconds（秒）。
 	// 仅用于会话里「工作了 X 分 Y 秒」状态行；旧线程没有这两个字段时显示「已回答」。
 	StartedAt     int64
@@ -131,6 +136,9 @@ type cosWBState struct {
 	modelFetchedFor string
 	modelLoading    bool
 	modelErr        string
+	// deep 下一轮是否走深度分析（ChatIn.deep：后端 chat_deep 路由、更多工具轮次）。
+	// 默认关；带图时强制关（带图只走租户默认模型，避免把图交给未验证视觉能力的路由）。
+	deep bool
 	// sessionID / sessionTitle：当前对话所在的来源会话（空 = 岗位主会话）。
 	// 通知「对话」按来源会话 session_id 切到对应本地线程；sessionTitle 只作顶部来源条展示。
 	sessionID    string
@@ -283,6 +291,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.sessionID, wb.sessionTitle = "", ""
 		wb.input = ""
 		wb.modelChoice, wb.modelOptions, wb.modelFetchedFor, wb.modelErr, wb.modelLoading = "", nil, "", "", false
+		wb.deep = false
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
 		wb.attachErr = ""
 		wb.busy = false
@@ -673,17 +682,28 @@ func (a *App) cosWorkbenchAgentRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 }
 
 func (a *App) cosWorkbenchAutoRow(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState) {
-	ui.Column(c).FillWidth().Shrink(0).Padding(4, 8, 5, 8).Margin(0, 0, 2, 0).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Column(c).Width(32).Height(32).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-				Background(p.Muted.Alpha(0.65)).Children(func() { ui.Icon(c, luCog).Size(16, 16).TextColor(p.Foreground.Alpha(0.75)) })
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, "自动调度").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
-				ui.Text(c, "系统 · 派单 / 催办 / 回读").FontSize(cosTextMeta).TextColor(p.MutedForeground).
-					MaxLines(1).Ellipsis("…")
-			})
+	// 第1增量：这行不再只是装饰。点开工作台内「自动化管理」抽屉：真实自动调度状态、
+	// 订单巡检 Bot 摘要与规则；不在这里改业务数据，也不新增写口。
+	row := ui.ButtonBase(c.Key(s.key("wbs-auto"))).FillWidth().Shrink(0).Height(52).Radius(8).
+		Padding(4, 8).AlignItems(ui.Center).Gap(8).Label("打开自动化管理").
+		Tooltip("打开自动化管理：自动调度状态、订单巡检 Bot 与规则")
+	row.Border(1, p.Border.Alpha(0))
+	if row.Hovered() {
+		row.Background(rowHover(p))
+	}
+	row.Children(func() {
+		ui.Column(c).Width(32).Height(32).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+			Background(p.Muted.Alpha(0.65)).Children(func() { ui.Icon(c, luCog).Size(16, 16).TextColor(p.Foreground.Alpha(0.75)) })
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			ui.Text(c, "自动调度").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
+			ui.Text(c, "系统 · 派单 / 催办 / 回读").FontSize(cosTextMeta).TextColor(p.MutedForeground).
+				MaxLines(1).Ellipsis("…")
 		})
+		ui.Text(c, "›").FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
 	})
+	if row.Clicked() {
+		a.cosWBAutoManageOpen(s)
+	}
 }
 
 // cosWorkbenchContent：主工作台（会话 + 右侧待办）。旧的静态三栏页不再从这里渲染。
@@ -936,6 +956,30 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						})
 						consult.Tooltip("客户常见咨询问法（来自运营梳理：客户咨询场景）")
 						consult.PopoverMenuButton(a.cosWBConsultMenu(s, wb))
+						// 深度分析：真实 ChatIn.deep（后端 chat_deep 路由、更多工具轮次）；默认关，带图时不可用。
+						deepDisabled := wb.busy || len(wb.images) > 0
+						deepLabel := "深度分析"
+						switch {
+						case len(wb.images) > 0:
+							deepLabel = "深度分析 · 带图不可用"
+						case wb.deep:
+							deepLabel = "深度分析 · 开"
+						}
+						db := mgBtn(c.Key(s.key("wb-deep-toggle")), p, btnOpt{
+							V: btnGhost, Sm: true, Label: deepLabel, Disabled: deepDisabled,
+						})
+						db.Shrink(0)
+						switch {
+						case len(wb.images) > 0:
+							db.Tooltip("带图提问走默认模型，本轮不使用深度分析")
+						case wb.deep:
+							db.Tooltip("下一轮已开启深度分析：更多工具轮次与交叉核对；更慢、消耗更多 token；点击关闭")
+						default:
+							db.Tooltip("下一轮开启深度分析：更多工具轮次与交叉核对；更慢、消耗更多 token")
+						}
+						if db.Clicked() && !deepDisabled {
+							wb.deep = !wb.deep
+						}
 						ui.Box(c).Grow(1)
 						// 模型名仍展示本轮真实响应值；点击打开真实可选模型菜单（下一轮生效）。
 						a.cosWBModelButton(c, s, p, wb, modelLabel, modelActual)
@@ -1323,6 +1367,31 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 					}
 				})
 			}
+			// 第1增量：下一问卡片（后端 choices；旧后端只有 suggestions 时回退）。点击发 say，不是 label。
+			if len(m.Choices) > 0 {
+				ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(5).Margin(8, 0, 0, 0).Children(func() {
+					for j, ch := range m.Choices {
+						if j >= 4 {
+							break
+						}
+						ch := ch
+						disabled := wb != nil && wb.busy
+						cb := mgBtn(c.Key(s.key(fmt.Sprintf("wb-choice-%s-%d", msgKey, j))), p, btnOpt{
+							V: btnGhost, Sm: true, Label: ch.Label, Disabled: disabled,
+						})
+						cb.Shrink(0)
+						cb.Tooltip("下一问：" + ch.Say)
+						if cb.Clicked() && !disabled {
+							a.cosWBSend(s, ch.Say)
+						}
+					}
+				})
+			}
+			// 本轮真实模型/深度分析/tokens/耗时/是否估算；旧消息没有 usage 不渲染。
+			if meta := cosWBUsageMeta(m); meta != "" {
+				ui.Text(c, meta).FontSize(cosWBChatMetaSize(wb)).TextColor(p.MutedForeground).
+					Margin(4, 0, 0, 0).Wrap()
+			}
 		}
 	})
 }
@@ -1331,7 +1400,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 // 首字前只有 StartedAt（无正文、无卡片/工具）也必须画「正在工作」，不能被当空消息跳过。
 func cosWBMsgRenderable(m cosWorkChatMsg) bool {
 	if strings.TrimSpace(m.Text) != "" || len(m.Cards) > 0 || len(m.Items) > 0 ||
-		len(m.Tools) > 0 || len(m.ToolCalls) > 0 || len(m.Images) > 0 {
+		len(m.Tools) > 0 || len(m.ToolCalls) > 0 || len(m.Images) > 0 || len(m.Choices) > 0 {
 		return true
 	}
 	return m.StartedAt > 0 && m.WorkedSeconds == 0
@@ -1394,6 +1463,10 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	sendModel := strings.TrimSpace(wb.modelChoice)
 	if len(images) > 0 {
 		sendModel = "" // 带图只能走租户默认模型（后端 MODEL_VISION_UNSUPPORTED 一致）
+	}
+	sendDeep := wb.deep
+	if len(images) > 0 {
+		sendDeep = false // 带图不带 deep：不让未声明视觉能力的 chat_deep 路由接图
 	}
 	sentImages := make([]cosWBChatImage, 0, len(images))
 	for i := range images {
@@ -1513,6 +1586,14 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 					if len(ev.Response.ToolTrace) > 0 {
 						msgs[idx].Tools = ev.Response.ToolTrace
 					}
+					if ch := cosAIChoicesFromResp(ev.Response); len(ch) > 0 {
+						msgs[idx].Choices = ch
+					}
+					if ev.Response.Usage != nil {
+						u := *ev.Response.Usage
+						msgs[idx].Usage = &u
+					}
+					msgs[idx].Deep = ev.Response.Deep
 					wb.chat[roleKey] = msgs
 				}
 				// 流式 done：回答已完整写入，落盘一次（避免按 delta 每帧写盘）。
@@ -1521,7 +1602,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 		})
 	}
 	go func() {
-		resp, err := client.aiChatStreamContextImages("", "", question, history, ctxMap, images, "other", sendModel, onEvent)
+		resp, err := client.aiChatStreamContextImages("", "", question, history, ctxMap, images, "other", sendModel, sendDeep, onEvent)
 		a.cosMutateState(s, func() {
 			if c2, _ := client.tenantInfo(); c2 != cur {
 				return
@@ -1575,6 +1656,14 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 				if len(resp.ToolTrace) > 0 {
 					last.Tools = resp.ToolTrace
 				}
+				if ch := cosAIChoicesFromResp(resp); len(ch) > 0 {
+					last.Choices = ch
+				}
+				if resp.Usage != nil {
+					u := *resp.Usage
+					last.Usage = &u
+				}
+				last.Deep = resp.Deep
 				if strings.TrimSpace(resp.ErrorMessage) != "" {
 					last.Failed = true
 					wb.chatErr = resp.ErrorMessage

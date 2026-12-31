@@ -1,0 +1,125 @@
+package app
+
+// 工作台对话的 AI 元信息（2026-12-31 第 1 增量）：
+//   - choices/suggestions：后端 /chat 已返回的下一问卡片；
+//   - usage：本轮真实 token/延迟/是否估算（上游没给 usage 时后端标 estimated）；
+//   - deep：本轮是否深度分析（ChatIn.deep；后端 chat_deep 路由）。
+//
+// 只渲染后端真实返回的字段：缺 usage 不补 0、不猜能力，也不把「已生成审批 / 未接写口」
+// 说成「源端已刷新」。
+
+import (
+	"fmt"
+	"strings"
+)
+
+// cosAIChoice 是 /chat 响应 choices[] 的一项：label 用于展示，say 是点击后真正发出去的那句话。
+type cosAIChoice struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Say   string `json:"say"`
+	Kind  string `json:"kind,omitempty"`
+}
+
+// cosAIUsage 是 /chat 响应 usage 的真实口径；estimated=true 表示上游未给 usage、后端按字符估算。
+type cosAIUsage struct {
+	PromptTokens     int  `json:"prompt_tokens"`
+	CompletionTokens int  `json:"completion_tokens"`
+	Estimated        bool `json:"estimated"`
+	LatencyMS        int  `json:"latency_ms"`
+}
+
+// cosAIChoicesFromResp 取下一问卡片：优先 choices（带 say），旧后端只有 suggestions 时回退；
+// 去空项、按 say 去重、最多 4 张（与后端上限一致），不编造。
+func cosAIChoicesFromResp(resp *cosAIChatResp) []cosAIChoice {
+	if resp == nil {
+		return nil
+	}
+	out := make([]cosAIChoice, 0, 4)
+	seen := map[string]bool{}
+	add := func(ch cosAIChoice) {
+		if len(out) >= 4 {
+			return
+		}
+		ch.Label = strings.TrimSpace(ch.Label)
+		ch.Say = strings.TrimSpace(ch.Say)
+		if ch.Say == "" {
+			ch.Say = ch.Label
+		}
+		if ch.Label == "" {
+			ch.Label = ch.Say
+		}
+		if ch.Label == "" || ch.Say == "" || seen[ch.Say] {
+			return
+		}
+		seen[ch.Say] = true
+		out = append(out, ch)
+	}
+	for _, ch := range resp.Choices {
+		add(ch)
+	}
+	if len(out) == 0 {
+		for _, s := range resp.Suggestions {
+			add(cosAIChoice{Label: s, Say: s, Kind: "follow_up"})
+		}
+	}
+	return out
+}
+
+// cosWBUsageMeta 本轮模型/深度分析/tokens/耗时；没有 usage 且非 deep 的旧消息返回空，不硬凑。
+func cosWBUsageMeta(m cosWorkChatMsg) string {
+	if m.Usage == nil && !m.Deep {
+		return ""
+	}
+	parts := make([]string, 0, 6)
+	if s := strings.TrimSpace(m.Model); s != "" {
+		parts = append(parts, s)
+	}
+	if m.Deep {
+		parts = append(parts, "深度分析")
+	}
+	if u := m.Usage; u != nil {
+		if u.PromptTokens > 0 || u.CompletionTokens > 0 {
+			parts = append(parts, fmt.Sprintf("输入 %d tokens", u.PromptTokens),
+				fmt.Sprintf("输出 %d tokens", u.CompletionTokens))
+		}
+		if u.LatencyMS > 0 {
+			parts = append(parts, "耗时 "+cosWBUsageLatencyText(u.LatencyMS))
+		}
+		if u.Estimated {
+			parts = append(parts, "tokens 为估算")
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+func cosWBUsageLatencyText(ms int) string {
+	if ms >= 1000 {
+		return fmt.Sprintf("%.1f 秒", float64(ms)/1000)
+	}
+	return fmt.Sprintf("%d 毫秒", ms)
+}
+
+// cosCardApproveOutcome 把后端真实 write_status 翻成人话，严禁把「已生成审批/未接写口」
+// 说成已写源端。后端 approve_card 语义（confirmation_cards.py）：
+//   - pending_approval：已创建业务动作审批，待执行与源端回读；
+//   - replayed：复用已有业务动作审批（未重复创建），待执行与源端回读；
+//   - not_wired：没接写口、未写源端；
+//   - 空：旧后端/响应未带写状态，如实说不知道。
+func cosCardApproveOutcome(card *cosConfirmationCard) string {
+	if card == nil {
+		return "已批准（未返回写状态，请以审批/回读结果为准）"
+	}
+	switch strings.TrimSpace(card.WriteStatus) {
+	case "pending_approval":
+		return "已批准：已生成业务动作审批，待执行与源端回读"
+	case "replayed":
+		return "已批准：对应业务动作审批已存在（未重复创建），待执行与源端回读"
+	case "not_wired":
+		return "已批准：仅记录决定，该动作尚未接写口，未写源端"
+	case "":
+		return "已批准（未返回写状态，请以审批/回读结果为准）"
+	default:
+		return "已批准：写状态 " + strings.TrimSpace(card.WriteStatus) + "（请以源端回读为准）"
+	}
+}

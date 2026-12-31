@@ -40,26 +40,35 @@ type cosConfirmationCard struct {
 	EscalateTo      string         `json:"escalate_to"`
 	DecidedBy       string         `json:"decided_by"`
 	WriteStatus     string         `json:"write_status"`
+	WriteError      string         `json:"write_error"`
 	LearningRef     string         `json:"learning_ref"`
 	CreatedAt       string         `json:"created_at"`
 }
 
-func (c *cosClient) cosCardApprove(id string) error {
+// cosCardApprove 返回后端真实 card（含 write_status/write_ref/write_error）。
+// 旧后端或测试桩可能只回 {"ok":true} 没有 card：返回 nil,nil，由调用方如实显示「未返回写状态」。
+func (c *cosClient) cosCardApprove(id string) (*cosConfirmationCard, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
 	if tenant == "" {
-		return fmt.Errorf("未登录")
+		return nil, fmt.Errorf("未登录")
 	}
 	resp, err := c.do("POST", fmt.Sprintf("/v1/tenants/%s/confirmation-cards/%s/approve", tenant, id), []byte("{}"))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return cosErrf(resp.StatusCode, "批准失败（HTTP %d）", resp.StatusCode)
+		return nil, cosErrf(resp.StatusCode, "批准失败（HTTP %d）", resp.StatusCode)
 	}
-	return nil
+	var out struct {
+		Card *cosConfirmationCard `json:"card"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, nil // 已 2xx 但无写状态可读：不把未知说成已写源端。
+	}
+	return out.Card, nil
 }
 
 func (c *cosClient) cosCardReject(id, note string) error {
@@ -135,11 +144,17 @@ func (a *App) cosCardDecide(s *cosPanel, id string, approve bool, note string) {
 	}
 	st.cardBusy[id] = true
 	st.cardErr = ""
+	if s.client != nil {
+		if cur, _ := s.client.tenantInfo(); cur != "" {
+			delete(st.cardResults, cur)
+		}
+	}
 	client := s.client
 	go func() {
 		var err error
+		var card *cosConfirmationCard
 		if approve {
-			err = client.cosCardApprove(id)
+			card, err = client.cosCardApprove(id)
 		} else {
 			err = client.cosCardReject(id, note)
 		}
@@ -151,6 +166,14 @@ func (a *App) cosCardDecide(s *cosPanel, id string, approve bool, note string) {
 			if err != nil {
 				st.cardErr = err.Error()
 				return
+			}
+			if st.cardResults == nil {
+				st.cardResults = map[string]string{}
+			}
+			if approve {
+				st.cardResults[cur] = cosCardApproveOutcome(card)
+			} else {
+				st.cardResults[cur] = "已驳回，已记录原因"
 			}
 			st.tenant, st.data = "", nil
 			a.cosWorkbenchEnsure(s)
@@ -172,6 +195,14 @@ func cosCardChannelLabel(ch string) string {
 // where=入口名（「我的工作」/「审批中心」），用于驳回留痕文案；两处同源同一批 pending 卡。
 func (a *App) cosRoleHomeCardSection(c *ui.Context, s *cosPanel, p *theme.Palette,
 	cards []cosConfirmationCard, errText string, where string) {
+	wb := cosWorkbenchGet()
+	cur := ""
+	if s != nil && s.client != nil {
+		cur, _ = s.client.tenantInfo()
+	}
+	if res := strings.TrimSpace(wb.cardResults[cur]); res != "" {
+		ui.Text(c, "✓ "+res).FontSize(textXs).TextColor(cosIndGreen(p)).Wrap().Margin(0, 0, 6, 0)
+	}
 	if len(cards) == 0 && errText == "" {
 		return
 	}
@@ -181,7 +212,6 @@ func (a *App) cosRoleHomeCardSection(c *ui.Context, s *cosPanel, p *theme.Palett
 	if len(cards) == 0 {
 		return
 	}
-	wb := cosWorkbenchGet()
 	ui.Text(c, fmt.Sprintf("待确认卡（%d）", len(cards))).FontSize(textXs).FontWeight(600).
 		TextColor(p.MutedForeground).Margin(2, 0, 2, 2)
 	for i := range cards {

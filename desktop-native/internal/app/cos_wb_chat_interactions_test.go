@@ -31,7 +31,9 @@ type cosWBChatFixture struct {
 	rej     map[string]bool
 	adv     map[string]bool
 	ndg     map[string]bool
-	inboxN  int
+	// apprStatus 确认卡批准响应里后端真实 write_status；空则按 pending_approval 回。
+	apprStatus string
+	inboxN     int
 }
 
 func newCosWBChatFixture(t *testing.T, base func() *cosWorkInboxResp) *cosWBChatFixture {
@@ -59,6 +61,10 @@ func newCosWBChatFixture(t *testing.T, base func() *cosWorkInboxResp) *cosWBChat
 		case r.Method == http.MethodPost && strings.Contains(path, "/confirmation-cards/") && strings.HasSuffix(path, "/approve"):
 			id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/tenants/TEN-WI/confirmation-cards/"), "/approve")
 			fail := f.failApp
+			status := f.apprStatus
+			if status == "" {
+				status = "pending_approval"
+			}
 			if !fail {
 				f.appr[id] = true
 			}
@@ -68,7 +74,13 @@ func newCosWBChatFixture(t *testing.T, base func() *cosWorkInboxResp) *cosWBChat
 				_, _ = io.WriteString(w, `{"code":"CARD_APPROVE_FAILED"}`)
 				return
 			}
-			_, _ = io.WriteString(w, `{"ok":true}`)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true,
+				"card": map[string]any{
+					"id": id, "status": "approved", "write_status": status,
+				},
+			})
 			return
 		case r.Method == http.MethodPost && strings.Contains(path, "/confirmation-cards/") && strings.HasSuffix(path, "/reject"):
 			id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/tenants/TEN-WI/confirmation-cards/"), "/reject")
@@ -206,6 +218,12 @@ func (f *cosWBChatFixture) setFail(app, rej bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failApp, f.failRej = app, rej
+}
+
+func (f *cosWBChatFixture) setApproveStatus(status string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.apprStatus = status
 }
 
 func (f *cosWBChatFixture) setItemFail(adv, ndg bool) {

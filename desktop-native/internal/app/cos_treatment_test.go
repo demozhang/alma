@@ -79,7 +79,9 @@ func TestCosTreatFlowShowsGuidanceDetailsAndAdvances(t *testing.T) {
 	})
 	tt.Frame()
 	after := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"✓ 已处理，源端已刷新", "处理下一件"} {
+	// 第1增量：人工推进只把 manual 步骤推进到下一步「等源端回读」，关单仍由 runner 回读决定；
+	// 不再假报「源端已刷新」。
+	for _, want := range []string{"✓ 已推进本步，等待源端回读", "处理下一件"} {
 		if !strings.Contains(after, want) {
 			t.Errorf("推进后缺 %q\n%s", want, after)
 		}

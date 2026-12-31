@@ -66,6 +66,9 @@ type cosAIChatResp struct {
 	TraceID      string           `json:"trace_id"`
 	ToolTrace    []cosAIToolTrace `json:"tool_trace"`
 	Suggestions  []string         `json:"suggestions"`
+	Choices      []cosAIChoice    `json:"choices"`
+	Usage        *cosAIUsage      `json:"usage"`
+	Deep         bool             `json:"deep"`
 	Domain       string           `json:"domain"`
 	ErrorMessage string           `json:"-"`
 }

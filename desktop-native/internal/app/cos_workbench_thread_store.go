@@ -82,6 +82,9 @@ type cosWBStoredMsg struct {
 	ToolCalls     []cosWBToolCall         `json:"tool_calls,omitempty"`
 	Items         []cosWorkStructuredItem `json:"items,omitempty"`
 	Cards         []cosWorkStructuredCard `json:"cards,omitempty"`
+	Choices       []cosAIChoice           `json:"choices,omitempty"`
+	Usage         *cosAIUsage             `json:"usage,omitempty"`
+	Deep          bool                    `json:"deep,omitempty"`
 	StartedAt     int64                   `json:"started_at,omitempty"`
 	WorkedSeconds int                     `json:"worked_seconds,omitempty"`
 	Failed        bool                    `json:"failed,omitempty"`
@@ -315,7 +318,7 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 	}
 	// 助手流式空占位（无正文、无结构化内容）是瞬时状态，不落盘。
 	if role == "assistant" && strings.TrimSpace(text) == "" && len(m.Items) == 0 && len(m.Cards) == 0 &&
-		len(m.Tools) == 0 && len(m.ToolCalls) == 0 {
+		len(m.Tools) == 0 && len(m.ToolCalls) == 0 && len(m.Choices) == 0 {
 		return cosWBStoredMsg{}, false
 	}
 	if role == "user" && strings.TrimSpace(text) == "" && len(m.Images) == 0 {
@@ -356,6 +359,14 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 	if len(m.Cards) > 0 {
 		out.Cards = append([]cosWorkStructuredCard(nil), m.Cards...)
 	}
+	if len(m.Choices) > 0 {
+		out.Choices = append([]cosAIChoice(nil), m.Choices...)
+	}
+	if m.Usage != nil {
+		u := *m.Usage
+		out.Usage = &u
+	}
+	out.Deep = m.Deep
 	if len(m.Images) > 0 {
 		imgs := make([]cosWBChatImage, 0, min(len(m.Images), cosWBMaxImages))
 		for _, im := range m.Images {
@@ -423,6 +434,14 @@ func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
 		if len(m.Cards) > 0 {
 			cm.Cards = append([]cosWorkStructuredCard(nil), m.Cards...)
 		}
+		if len(m.Choices) > 0 {
+			cm.Choices = append([]cosAIChoice(nil), m.Choices...)
+		}
+		if m.Usage != nil {
+			u := *m.Usage
+			cm.Usage = &u
+		}
+		cm.Deep = m.Deep
 		if len(m.Images) > 0 {
 			cm.Images = append([]cosWBChatImage(nil), m.Images...)
 			cm.imageViews = cosWBChatImageViews(cm.Images)

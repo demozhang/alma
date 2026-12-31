@@ -27,7 +27,7 @@ func TestCosCardDecideClient(t *testing.T) {
 	defer srv.Close()
 	c := &cosClient{base: srv.URL, hc: srv.Client()}
 	c.tenant = "TEN-CC"
-	if err := c.cosCardApprove("CC-20261230-0001"); err != nil {
+	if _, err := c.cosCardApprove("CC-20261230-0001"); err != nil {
 		t.Fatalf("approve err = %v", err)
 	}
 	if err := c.cosCardReject("CC-20261230-0001", "不认可日期"); err != nil {
@@ -44,7 +44,7 @@ func TestCosCardDecideClient(t *testing.T) {
 	defer srv2.Close()
 	c2 := &cosClient{base: srv2.URL, hc: srv2.Client()}
 	c2.tenant = "TEN-CC"
-	if err := c2.cosCardApprove("CC-X"); err == nil {
+	if _, err := c2.cosCardApprove("CC-X"); err == nil {
 		t.Fatal("expected error on 404")
 	}
 }

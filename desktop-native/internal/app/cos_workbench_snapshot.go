@@ -58,6 +58,8 @@ type cosWorkbenchState struct {
 	// P0-3 前端接入：待确认卡批准/驳回进行中 + 错误文本。
 	cardBusy map[string]bool
 	cardErr  string
+	// 第1增量：最近一次待确认卡决定的真实结果（按租户隔离；只展示后端 write_status，不假报源端已刷新）。
+	cardResults map[string]string
 	// P0-2 第三增量：看板环下钻——完整问题单列表（按环懒加载）。
 	issues        map[string]*cosValueStreamIssues
 	issuesLoading map[string]bool
@@ -90,6 +92,9 @@ func (st *cosWorkbenchState) ensureMaps() {
 	}
 	if st.cardBusy == nil {
 		st.cardBusy = map[string]bool{}
+	}
+	if st.cardResults == nil {
+		st.cardResults = map[string]string{}
 	}
 	if st.issues == nil {
 		st.issues = map[string]*cosValueStreamIssues{}

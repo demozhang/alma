@@ -320,6 +320,12 @@ func (a *App) cosWBCardDecision(c *ui.Context, s *cosPanel, p *theme.Palette, wb
 				ti.Grow(1).MinWidth(0).Placeholder("可选，随驳回提交")
 			})
 		}
+		if st.Resolved && wi != nil {
+			// 第1增量：批准后展示后端真实 write_status；无写口/待回读不假报「源端已刷新」。
+			if n := strings.TrimSpace(wi.notes[key]); n != "" {
+				ui.Text(c, "✓ "+n).FontSize(textXs).TextColor(cosIndGreen(p)).Padding(0, 8, 4, 8).Wrap()
+			}
+		}
 		if e := actErr; e != "" && !st.Resolved {
 			ui.Text(c, "失败："+e).FontSize(textXs).TextColor(p.Destructive).Padding(0, 8, 0, 8).Wrap()
 		}
@@ -579,8 +585,9 @@ func (a *App) cosWBCardDecide(s *cosPanel, card cosWorkStructuredCard, act strin
 	delete(wi.actErr, key)
 	go func() {
 		var err error
+		var card *cosConfirmationCard
 		if act == "approve" {
-			err = client.cosCardApprove(refID)
+			card, err = client.cosCardApprove(refID)
 		} else {
 			err = client.cosCardReject(refID, note)
 		}
@@ -598,7 +605,7 @@ func (a *App) cosWBCardDecide(s *cosPanel, card cosWorkStructuredCard, act strin
 				wi.notes = map[string]string{}
 			}
 			if act == "approve" {
-				wi.notes[key] = "已批准，源端已刷新"
+				wi.notes[key] = cosCardApproveOutcome(card)
 			} else {
 				wi.notes[key] = "已驳回，已记录原因"
 			}

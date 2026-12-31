@@ -95,8 +95,8 @@ func TestCosWBItemAdviceCardActions(t *testing.T) {
 		t.Fatalf("推进失败: %s", e)
 	}
 	tt.Frame()
-	if got := strings.Join(tt.Texts(), "\n"); !strings.Contains(got, "✓ 已处理，源端已刷新") {
-		t.Errorf("推进成功后应显示真实成功反馈\n%s", got)
+	if got := strings.Join(tt.Texts(), "\n"); !strings.Contains(got, "✓ 已推进本步，等待源端回读") {
+		t.Errorf("推进成功后应显示真实成功反馈（等待源端回读，不假报已刷新）\n%s", got)
 	}
 	// 催一下：真实调用委托催办接口。
 	if err := tt.Click("催一下"); err != nil {
