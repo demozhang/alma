@@ -354,12 +354,19 @@ func (a *App) cosPaletteOpenSession(s *cosPanel, role, sessionID string) {
 	}
 	wi := cosWIGet()
 	isUVD := cosTenantIsUnmanned(s)
+	// 第 1 批合入：⌘K 打开会话同样按「岗位 + 会话」存旧草稿、载入目标草稿，避免草稿串到别的会话。
+	oldRoleKey := cosWBChatRoleKey(s)
+	oldSession := strings.TrimSpace(wb.sessionID)
+	cosWBDraftStore(wb, oldRoleKey, oldSession)
 	wb.rolePinned = true
 	wb.sessionID, wb.sessionTitle = sessionID, ""
 	wb.chatErr = ""
 	wb.findJumpKey = ""
 	wb.scrollToEnd = true
 	wb.selectedID = ""
+	wb.queue = map[string][]string{}
+	wb.rewindPending, wb.rewindAt, wb.rewindRole = false, 0, ""
+	wb.selQuote, wb.selScopes = cosWBSelQuoteState{}, nil
 	target := cosSecInbox
 	if isUVD {
 		target = cosSecWorkbench
@@ -374,6 +381,7 @@ func (a *App) cosPaletteOpenSession(s *cosPanel, role, sessionID string) {
 			wi.role = role
 		}
 	}
+	cosWBDraftRestore(wb, cosWBChatRoleKey(s), strings.TrimSpace(wb.sessionID))
 }
 
 // cosPaletteOverlay 命令面板浮层（open 时才画）。
