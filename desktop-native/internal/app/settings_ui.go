@@ -309,7 +309,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				title: T("settings.ui.sidebarWidth", "Sidebar width"), reset: s.resetFor("ui.sidebarWidth"),
 				control: func() {
 					ui.Column(c).Width(140).Children(func() {
-						if netSSlider(c, p, "sidebar-width", T("settings.ui.sidebarWidth", "Sidebar width"), &st.sidebarW, 200, 400, 10) {
+						if netSSlider(c, p, "sidebar-width", T("settings.ui.sidebarWidth", "Sidebar width"), &st.sidebarW, 220, 500, 10) {
 							s.set("ui.sidebarWidth", st.sidebarW)
 						}
 					})
