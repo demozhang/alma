@@ -1668,6 +1668,13 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 		"screen_name": "工作台",
 		"role_label":  roleLabel,
 	}
+	// 第3批：把当前选中的真实事项作为对象上下文带给后端（entity_type/entity_id/title）。
+	// 只作指代提示；不改变工具权限/审批，后端仍用只读工具核实。没有真实选中项就不带。
+	if sel := cosWBSelectedContext(wi, wb); len(sel) > 0 {
+		for k, v := range sel {
+			ctxMap[k] = v
+		}
+	}
 	onEvent := func(ev cosChatStreamEvent) {
 		a.cosMutateState(s, func() {
 			if wb.gen != gen {
