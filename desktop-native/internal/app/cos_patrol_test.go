@@ -919,3 +919,68 @@ func TestCosPatrolEmptyStatesErrorsAndActionFeedback(t *testing.T) {
 		t.Errorf("actionNote 未显示\n%s", actionNoteTexts)
 	}
 }
+
+// ⑮ AI 摘要正文按 Markdown 渲染：模型返回的 **粗体**、编号列表不原样显示标记。
+func TestCosPatrolPlanMarkdownRendered(t *testing.T) {
+	plan := cosProactivePlan{
+		ID: "PLA-MD", Status: "ok", Trigger: "manual",
+		CreatedAt: "2026-12-31T10:05:00+08:00",
+		Text:      "**重点** 先核对两条待卸。\n\n1. 第一件事\n2. 第二件事",
+	}
+	texts, _ := cosPatrolTestRender(t, "owner", &cosPatrolState{
+		tenant: "TEN-UVD", loaded: true, plans: []cosProactivePlan{plan},
+	})
+	for _, want := range []string{"重点", "先核对两条待卸", "第一件事", "第二件事"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("Markdown 渲染后缺 %q\n%s", want, texts)
+		}
+	}
+	if strings.Contains(texts, "**") {
+		t.Errorf("Markdown 标记不应原样显示\n%s", texts)
+	}
+}
+
+// ⑯ 技术错误人话化：401 Invalid token / Python 异常不在主视图裸露，原始 error 仍留在技术 JSON。
+func TestCosPatrolTechnicalErrorsHumanized(t *testing.T) {
+	failed := cosProactiveRun{
+		ID: "PRA-401", Trigger: "scheduler", Day: "2026-12-31", Status: "failed",
+		Error:   "平台返回 HTTP 401: {'detail':'Invalid token'}",
+		Summary: cosProactiveSummary{Status: "failed", Day: "2026-12-31"},
+		Steps: []cosProactiveStep{{
+			Seq: 1, Name: "observe_plan_draft", Status: "failed",
+			Summary: "平台返回 HTTP 401: {'detail':'Invalid token'}",
+		}},
+	}
+	old := cosProactiveRun{
+		ID: "PRA-ATTR", Trigger: "scheduler", Day: "2026-12-30", Status: "failed",
+		Error:   "AttributeError: module 'app.services.ops_autopilot' has no attribute 'scan_and_draft'",
+		Summary: cosProactiveSummary{Status: "failed"},
+	}
+	st := &cosPatrolState{tenant: "TEN-UVD", loaded: true, runs: []cosProactiveRun{failed, old}}
+	texts, _ := cosPatrolTestRender(t, "owner", st)
+	for _, want := range []string{
+		"平台访问令牌无效或已过期，请刷新平台凭据后重试",
+		"巡检后台服务出错，未完成核实",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("技术错误未人话化，缺 %q\n%s", want, texts)
+		}
+	}
+	for _, hidden := range []string{"Invalid token", "AttributeError", "scan_and_draft"} {
+		if strings.Contains(texts, hidden) {
+			t.Errorf("主视图不应裸露原始技术错误 %q\n%s", hidden, texts)
+		}
+	}
+	// 展开规则巡检原始 JSON：原始 error 仍可查。
+	_, tt := cosPatrolTestRender(t, "owner", st)
+	if err := tt.Click("查看规则巡检原始数据（JSON）"); err != nil {
+		t.Fatalf("click rule JSON fold: %v", err)
+	}
+	tt.Frame()
+	raw := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"Invalid token", "AttributeError"} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("原始数据折叠缺原始错误 %q\n%s", want, raw)
+		}
+	}
+}

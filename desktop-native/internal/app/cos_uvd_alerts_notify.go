@@ -373,7 +373,7 @@ func (a *App) cosOpsAlertBatteryRow(c *ui.Context, s *cosPanel, p *theme.Palette
 			}
 			ui.Text(c, main).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 			a.cosOpsAlertBoardAction(c, s, p, ref, "无人车低电量 · "+x.PlateNo,
-				fmt.Sprintf("%s · %s\n%s\n电量 %.0f%% · 状态 %s%s", d.Day, x.PlateNo, x.Text, x.BatteryPercent, x.Status,
+				fmt.Sprintf("%s · %s\n%s\n电量 %.0f%% · 状态 %s%s", d.Day, x.PlateNo, x.Text, x.BatteryPercent, cosOpsLowBatteryStatusLabel(x.Status),
 					map[bool]string{true: " · 维修中", false: ""}[x.InMaintenance]),
 				"alma://cos/brief")
 		})
@@ -383,7 +383,7 @@ func (a *App) cosOpsAlertBatteryRow(c *ui.Context, s *cosPanel, p *theme.Palette
 		}
 		meta = append(meta, fmt.Sprintf("电量 %.0f%%", x.BatteryPercent))
 		if st := strings.TrimSpace(x.Status); st != "" {
-			meta = append(meta, "状态 "+st)
+			meta = append(meta, "状态 "+cosOpsLowBatteryStatusLabel(st))
 		}
 		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		if len(x.TaskNos) > 0 {
@@ -446,6 +446,39 @@ func cosOpsAlertHumanText(t string) string {
 		"（charging）", "（充电中）", "(charging)", "（充电中）",
 		"（online）", "（在线）", "(online)", "（在线）",
 	).Replace(t)
+}
+
+// cosOpsLowBatteryStatusLabel 车辆状态英文码转中文；主界面不再出现 "状态 online"。
+// 未识别码就写“未知”，不把后端原始码直接呈现给运营。
+func cosOpsLowBatteryStatusLabel(st string) string {
+	raw := strings.TrimSpace(st)
+	switch strings.ToLower(raw) {
+	case "":
+		return ""
+	case "online":
+		return "在线"
+	case "offline":
+		return "离线"
+	case "idle":
+		return "空闲"
+	case "charging", "charge", "charging_idle":
+		return "充电中"
+	case "executing", "running", "on_task", "in_task":
+		return "执行中"
+	case "maintenance", "in_maintenance":
+		return "维修中"
+	case "fault", "error", "failed":
+		return "故障"
+	case "unknown":
+		return "未知"
+	}
+	if cosHumanHasHan(raw) {
+		return raw
+	}
+	if t := cosHumanTerm(raw); t != "" && t != raw {
+		return t
+	}
+	return "未知"
 }
 
 // cosOpsAlertTime 把平台返回的时间格式化成易读的本机时间；无时区的 ISO 串

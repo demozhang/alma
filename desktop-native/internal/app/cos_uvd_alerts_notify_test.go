@@ -161,3 +161,39 @@ func TestCosOpsAlertHumanText(t *testing.T) {
 		t.Fatalf("raw ISO time = %q, want 2026-12-29 12:30", got)
 	}
 }
+
+func TestCosOpsLowBatteryStatusLabel(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"online", "在线"},
+		{"offline", "离线"},
+		{"idle", "空闲"},
+		{"charging", "充电中"},
+		{"executing", "执行中"},
+		{"maintenance", "维修中"},
+		{"fault", "故障"},
+		{"在线", "在线"},
+		{"", ""},
+		{"weird-state", "未知"},
+	} {
+		if got := cosOpsLowBatteryStatusLabel(tc.in); got != tc.want {
+			t.Errorf("cosOpsLowBatteryStatusLabel(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+// 真实数据里车辆状态为 online/idle/offline；页面主视图不得显示“状态 online”。
+func TestCosOpsAlertsPageHumanizesEnglishStatus(t *testing.T) {
+	d := cosOpsTestData("2026-12-29")
+	d.LowBattery = []cosOpsLowBattery{{
+		Kind: "low_battery", PlateNo: "鲁B-ON", VehicleCode: "V-ON", BatteryPercent: 9,
+		Status: "online", Online: true, Executing: true, PendingTaskCount: 1, TaskNos: []string{"T-1"},
+		Text: "车辆 鲁B-ON 电量 9%，有任务低电（在线执行中，仍挂 1 趟未完成）",
+	}}
+	_, texts := cosOpsPageRender(t, "owner", d, 1000, 1200)
+	if !strings.Contains(texts, "状态 在线") {
+		t.Errorf("报警页车辆状态未人话化，缺「状态 在线」\n%s", texts)
+	}
+	if strings.Contains(texts, "状态 online") {
+		t.Errorf("报警页不应显示英文状态码\n%s", texts)
+	}
+}

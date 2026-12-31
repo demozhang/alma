@@ -201,6 +201,43 @@ func cosSectionIcon(sec string) *ui.SVG {
 		return cosINavBrief
 	case cosSecSettings:
 		return cosISettings
+	// 设置成员页图标：此前全部落到默认盾牌，所有设置卡长得一样；按语义分配。
+	case cosSecRules:
+		return artFIScrollText
+	case cosSecApprovalCenter:
+		return siMCCircleCheckBig
+	case cosSecOnboarding:
+		return sbICompass
+	case cosSecWorkflows:
+		return artFIGitBranch
+	case cosSecAutomations:
+		return c3iZap
+	case cosSecNotices:
+		return luMailDot
+	case cosSecSources:
+		return artFIDatabase
+	case cosSecConnectors:
+		return artFIGlobe
+	case cosSecCapabilities:
+		return hdsILayers
+	case cosSecPluginTools:
+		return artFIPackage
+	case cosSecApps:
+		return nwIAppWindow
+	case cosSecConfigCenter:
+		return artFIFileKey
+	case cosSecSystem:
+		return siAbShieldCheck
+	case cosSecSysExtra:
+		return smartISettings
+	case cosSecSsoGroups:
+		return lgIUsers
+	case cosSecOpsIntel:
+		return siChatSparkles
+	case cosSecMembers:
+		return siTeamUserRoundCheck
+	case cosSecMy2FA:
+		return piMonitorSmartphone
 	}
 	return cosIShield
 }

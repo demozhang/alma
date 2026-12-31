@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -312,6 +313,40 @@ func cosPatrolErrText(preferred, fallback string) string {
 	return fallback
 }
 
+// cosPatrolReadableError 把巡检运行里的原始技术错误转成人话；原始 error 仍完整保留在
+// 底部「查看规则巡检原始数据（JSON）」折叠里，排查不丢证据。
+func cosPatrolReadableError(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	low := strings.ToLower(s)
+	switch {
+	case strings.Contains(low, "invalid token"):
+		return "平台访问令牌无效或已过期，请刷新平台凭据后重试"
+	case strings.Contains(low, "attributeerror"), strings.Contains(low, "traceback"),
+		strings.Contains(low, "modulenotfounderror"), strings.Contains(low, "importerror"),
+		strings.Contains(low, "nameerror"), strings.Contains(low, "typeerror"), strings.Contains(low, "keyerror"):
+		return "巡检后台服务出错，未完成核实（详情见技术详情）"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	switch {
+	case strings.Contains(low, "timeout") || strings.Contains(low, "timed out"):
+		return "巡检超时，未完成核实"
+	case strings.Contains(low, "http 401"):
+		return "平台未授权（HTTP 401），请检查平台凭据"
+	case strings.Contains(low, "http 403"):
+		return "平台拒绝访问（HTTP 403），请检查平台凭据权限"
+	case strings.Contains(low, "http 429"):
+		return "平台请求过于频繁（HTTP 429），请稍后重试"
+	case strings.Contains(low, "http 5") || strings.Contains(low, "bad gateway") || strings.Contains(low, "service unavailable"):
+		return "平台服务暂时不可用，请稍后重试"
+	}
+	return "巡检未完成，详情见技术详情"
+}
+
 func cosPatrolRunIsOK(run cosProactiveRun) bool {
 	status := strings.ToLower(strings.TrimSpace(run.Status))
 	if status != "" && status != "ok" {
@@ -606,6 +641,9 @@ func cosPatrolStepDetailSummary(step cosProactiveStep) string {
 	if strings.Contains(raw, "Goal/Run/Step") {
 		return "Goal、Run、Step、成功标准与耗时已记录"
 	}
+	if s := strings.ToLower(strings.TrimSpace(step.Status)); s == "failed" || s == "error" {
+		return cosPatrolReadableError(raw)
+	}
 	return raw
 }
 
@@ -725,7 +763,7 @@ func (a *App) cosPatrolContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					}
 				}
 				if st.actionErr != "" {
-					cosPatrolNoticeBlock(c, p, st.actionErr, true)
+					cosPatrolNoticeBlock(c, p, cosPatrolReadableError(st.actionErr), true)
 				}
 				if st.actionNote != "" && st.actionErr == "" {
 					cosPatrolNoticeBlock(c, p, st.actionNote, false)
@@ -844,7 +882,7 @@ func (a *App) cosPatrolLatestRunCard(c *ui.Context, s *cosPanel, p *theme.Palett
 		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(5, 0, 0, 0).Wrap()
 		errText := strings.TrimSpace(run.Error)
 		if errText != "" {
-			ui.Text(c, "失败原因："+errText).FontSize(textXs).TextColor(p.Destructive).Margin(5, 0, 0, 0).Wrap()
+			ui.Text(c, "失败原因："+cosPatrolReadableError(errText)).FontSize(textXs).TextColor(p.Destructive).Margin(5, 0, 0, 0).Wrap()
 		}
 		switch statusKey {
 		case "failed":
@@ -1086,7 +1124,13 @@ func (a *App) cosPatrolPlansSection(c *ui.Context, s *cosPanel, p *theme.Palette
 			ui.Text(c, "失败原因："+errText).FontSize(textXs).TextColor(p.Destructive).Margin(5, 0, 0, 0).Wrap()
 		}
 		if txt := strings.TrimSpace(latest.Text); txt != "" {
-			ui.Text(c, txt).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap()
+			// AI 摘要正文可能带 Markdown（**粗体**、编号列表等）；复用会话同款 Markdown 渲染，
+			// 不把 ** 等标记原样显示成字符（真实账号验收发现）。
+			a.applyMarkdownTheme(p)
+			md := a.cosWBMarkdownOptions(nil)
+			ui.Column(c).FillWidth().Selectable().Margin(7, 0, 0, 0).Children(func() {
+				markdown.View(c, txt, &md)
+			})
 		} else if strings.EqualFold(strings.TrimSpace(latest.Status), "ok") {
 			ui.Text(c, "模型未返回建议文本。").FontSize(textXs).TextColor(p.MutedForeground).Margin(5, 0, 0, 0).Wrap()
 		}
@@ -1169,7 +1213,7 @@ func cosPatrolRunHistoryRow(c *ui.Context, p *theme.Palette, run cosProactiveRun
 			TextColor(cosPatrolBadgeInk(p, statusKey)).Shrink(0)
 	})
 	if errText := strings.TrimSpace(run.Error); errText != "" {
-		ui.Text(c, "失败原因："+errText).FontSize(textXs).TextColor(p.Destructive).Margin(1, 0, 0, 0).Wrap()
+		ui.Text(c, "失败原因："+cosPatrolReadableError(errText)).FontSize(textXs).TextColor(p.Destructive).Margin(1, 0, 0, 0).Wrap()
 	} else if statusKey == "failed" {
 		ui.Text(c, "失败原因："+cosPatrolSummaryStatusText(run.Summary.Status)).FontSize(textXs).TextColor(p.Destructive).Margin(1, 0, 0, 0).Wrap()
 	}

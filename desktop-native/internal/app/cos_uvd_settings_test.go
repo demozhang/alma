@@ -337,3 +337,17 @@ func TestCosSettingsHomeContentDispatch(t *testing.T) {
 		t.Error("cosMainShell 的 cosSecSettings 分支应走 cosSettingsHomeContent 分发")
 	}
 }
+
+// 设置成员页图标不能全部落到默认盾牌（真实浏览器验收发现所有设置卡图标相同）。
+func TestCosUVDSettingsItemsUseSpecificIcons(t *testing.T) {
+	for _, g := range cosSettingsGroups() {
+		for _, it := range g.Items {
+			got := cosSectionIcon(it.Sec)
+			if got == nil {
+				t.Errorf("%s（%s）缺图标", it.Label, it.Sec)
+			} else if got == cosIShield {
+				t.Errorf("%s（%s）仍用默认盾牌图标", it.Label, it.Sec)
+			}
+		}
+	}
+}
