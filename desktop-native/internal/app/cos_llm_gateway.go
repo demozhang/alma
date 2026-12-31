@@ -9,7 +9,10 @@ package app
 // 列表/后续只显示掩码；任何 key 明文不打印、不写日志。金额整数分，时间 UTC。
 //
 // 契约对齐 docs/plans/2026-12-30-Orvia-LLM-Gateway-三平面设计.md §8 与
-// cos-wt/llm-gateway-p0 的 api.py（租户侧已存在）。平台侧契约见 cos_llm_gateway_platform.go。
+// cos-wt/llm-gateway-p0 的 api.py（租户侧已存在）；平台侧契约见 cos_llm_gateway_platform.go。
+// 成本口径（COS main df29faed / PR #163）：租户 usage/ledger 不返回 provider_cost_cents，
+// 成本价仅平台管理员可见；租户只看 tokens / calls / platform_charge_cents。
+// topup 只加余额+写流水，不改 billing_enabled / billing_mode（不静默开启收费）。
 
 import (
 	"bytes"
@@ -104,7 +107,6 @@ type cosLlmUsageTotals struct {
 	Calls               int `json:"calls"`
 	InputTokens         int `json:"input_tokens"`
 	OutputTokens        int `json:"output_tokens"`
-	ProviderCostCents   int `json:"provider_cost_cents"`
 	PlatformChargeCents int `json:"platform_charge_cents"`
 }
 
@@ -116,7 +118,6 @@ type cosLlmUsageBy struct {
 	Calls               int    `json:"calls"`
 	InputTokens         int    `json:"input_tokens"`
 	OutputTokens        int    `json:"output_tokens"`
-	ProviderCostCents   int    `json:"provider_cost_cents"`
 	PlatformChargeCents int    `json:"platform_charge_cents"`
 }
 
@@ -136,7 +137,6 @@ type cosLlmLedgerRow struct {
 	Status              string `json:"status"`
 	InputTokens         int    `json:"input_tokens"`
 	OutputTokens        int    `json:"output_tokens"`
-	ProviderCostCents   int    `json:"provider_cost_cents"`
 	PlatformChargeCents int    `json:"platform_charge_cents"`
 	BillingEnabled      bool   `json:"billing_enabled"`
 	LatencyMs           int    `json:"latency_ms"`
@@ -1202,7 +1202,7 @@ func (a *App) cosLlmGatewayWalletTab(c *ui.Context, s *cosPanel, p *theme.Palett
 	}
 	if canWrite {
 		ui.Column(c.Key(s.key("llm-topup"))).FillWidth().Padding(9).Margin(6, 0, 8, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
-			ui.Text(c, "内部充值（不接真实支付；仅记账写流水，写操作会写入审计）").
+			ui.Text(c, "内部充值（不接真实支付；只增加余额并写钱包流水，不改变计费开关；写操作会写入审计）").
 				FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
 				ui.TextInput(c.Key(s.key("llm-topup-amt")), &st.topupAmount).Shrink(0).Width(120).Placeholder("金额（分，必填）")
@@ -1276,16 +1276,16 @@ func (a *App) cosLlmGatewayWalletTab(c *ui.Context, s *cosPanel, p *theme.Palett
 				ui.Text(c, "输出 "+cosLlmGatewayCountText(t.OutputTokens)+" tokens").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			})
 			billing := st.wallet != nil && st.wallet.BillingEnabled
-			ui.Text(c, "供应商成本 "+cosMoneyCentsText(t.ProviderCostCents)+" · 平台费 "+cosMoneyCentsText(t.PlatformChargeCents)).
+			ui.Text(c, "平台费 "+cosMoneyCentsText(t.PlatformChargeCents)).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 			if !billing {
 				ui.Text(c, cosLlmGatewayBillingNote()).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
 			}
 			if len(st.usage.By) > 0 {
 				for _, row := range st.usage.By {
-					ui.Text(c, fmt.Sprintf("%s · %s/%s · 调用 %d · 成本 %s · 平台费 %s",
+					ui.Text(c, fmt.Sprintf("%s · %s/%s · 调用 %d · 平台费 %s",
 						cosLlmEmptyOrDash(row.Model), cosLlmEmptyOrDash(row.Provider), cosLlmEmptyOrDash(row.Status),
-						row.Calls, cosMoneyCentsText(row.ProviderCostCents), cosMoneyCentsText(row.PlatformChargeCents))).
+						row.Calls, cosMoneyCentsText(row.PlatformChargeCents))).
 						FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 				}
 			}
@@ -1313,7 +1313,7 @@ func (a *App) cosLlmGatewayLedgerTab(c *ui.Context, s *cosPanel, p *theme.Palett
 				g2Badge(c, cosLlmLedgerStatusLabel(r.Status), p.MutedForeground, ui.Color{}, p.Border)
 			})
 			meta := "输入 " + cosLlmGatewayCountText(r.InputTokens) + " · 输出 " + cosLlmGatewayCountText(r.OutputTokens)
-			meta += " · 成本 " + cosMoneyCentsText(r.ProviderCostCents) + " · 平台费 " + cosMoneyCentsText(r.PlatformChargeCents)
+			meta += " · 平台费 " + cosMoneyCentsText(r.PlatformChargeCents)
 			if r.Alias != "" {
 				meta += " · 别名 " + r.Alias
 			}

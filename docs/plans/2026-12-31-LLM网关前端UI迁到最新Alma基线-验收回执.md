@@ -129,3 +129,44 @@
    真正产出时再核对。
 5. **部署/合并**：本分支未 push、未合入 `fork/feat/cos-batch-20261230`；按创始人/主线安排决定何时 push 新分支并
    开 PR 合入 batch（不碰另一候选分支 `feat/llm-gateway-ui-20261231` @ `3c8088dd3`，避免双份）。
+
+---
+
+## 5. 追加（2026-12-31）：适配 COS 上线前修复 PR #163（`origin/main` @ `df29faed`）
+
+### 5.1 后端真值变更（commitment-os `origin/main` `df29faedff62ab27e42268f38e8e9950b5a27372`）
+
+- `GET /v1/tenants/{tid}/llm/usage` 的 `totals` / `by[]` **不再返回 `provider_cost_cents`**（租户只看 tokens/calls/`platform_charge_cents`）。
+- `GET /v1/tenants/{tid}/llm/ledger` 行**不再返回 `provider_cost_cents`**（保留 `platform_charge_cents`/tokens/status/latency）。
+- 平台管理员 `GET /v1/platform/llm/tenants` 的 `usage_30d` **仍保留 `provider_cost_cents`**（平台专属）。
+- `POST /v1/tenants/{tid}/llm/wallet/topup` **只加余额 + 写 append-only 流水，不再改 `billing_enabled` / `billing_mode`**。
+- `GET /v1/tenants/{tid}/llm/leases` 仍返回 `reserved_cost_cents`（PR #163 契约文档字段表未变，租约「预留成本」保留）。
+
+### 5.2 前端适配（本分支提交「fix(cos): LLM 网关前端适配 PR #163」）
+
+- 租户数据结构去掉 `ProviderCostCents`：`cosLlmUsageTotals` / `cosLlmUsageBy` / `cosLlmLedgerRow`；
+  钱包「用量汇总」只显示 调用/tokens/**平台费**；按 key×模型×provider×status 行只显示 调用/**平台费**；
+  账本行只显示 tokens/**平台费**；字段缺失正常渲染，旧响应带 `provider_cost_cents` 也解析忽略、不展示。
+- 租约 tab「预留成本」保留（后端仍返回 `reserved_cost_cents`）。
+- 充值表单文案改为「内部充值（不接真实支付；只增加余额并写钱包流水，不改变计费开关；写操作会写入审计）」；
+  充值成功后钱包 `billing_enabled` 保持 false → 页面继续显示「仅记账，不向租户收费」（不会误报已开启收费）。
+- 平台租户概览 `usage_30d` 仍显示「近30天调用 N · 成本 ¥…」（平台管理员专属端点保留成本）。
+- 测试：3 处租户 usage mock 去掉 `provider_cost_cents`（对齐新契约）；新增 3 项守卫测试共 22 项：
+  - `TestCosLlmGatewayTenantHidesProviderCost`：新形状正常渲染；旧形状（带 `provider_cost_cents=9999`）不携带/不展示；账本 tab 无「成本」。
+  - `TestCosLlmGatewayTopupKeepsBillingOff`：充值两击确认 → POST → 余额刷新，仍显示「仅记账，不向租户收费」，不含「已开启向租户收费」。
+  - `TestCosPlatformLlmTenantCostStillShown`：平台租户概览仍显示「成本 ¥12.34」。
+
+### 5.3 追加验证（本分支实跑，2026-12-31）
+
+| 命令 | 结果 |
+|---|---|
+| `gofmt -l` 改动 `.go` 文件 | 空 |
+| `go build ./...` / `GOOS=js GOARCH=wasm go build -mod=readonly ./internal/app` | exit 0 / exit 0 |
+| `go test ./internal/app -run 'TestCosLlmGateway\|TestCosPlatformLlm' -count=1 -v` | **22 passed, 0 failed**（1.441s） |
+| `go test ./internal/app -run 'Cos\|Sidebar\|BdFetchFailure\|BdPickBoard' -count=1 -v` | **1002 passed, 2 failed, 6 skipped**（82.183s）；2 个失败仍是基线既有时间相关测试（同 §3，未修） |
+
+### 5.4 口径更新
+
+- §4 残余 3「租户侧 provider_cost_cents 可见性待定」已由 PR #163 定案：租户端点不返回、前端不展示；
+  平台管理员看平台控制台 `GET /v1/platform/llm/tenants` 的 `usage_30d` 成本。平台管理员经控制台 drill-in 的租户只读页
+  走租户端点，因此同样不显示成本（与 PR #163 默认口径一致；若产品要求 drill-in 显示成本需另开平台管理员专用端点）。

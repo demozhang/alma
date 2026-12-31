@@ -202,7 +202,7 @@ func TestCosLlmGatewayViewerReadOnly(t *testing.T) {
 		case r.URL.Path == "/v1/tenants/TEN-1/llm/wallet":
 			fmt.Fprint(w, `{"wallet":{"id":"LLW-1","balance_cents":100,"billing_enabled":false}}`)
 		case r.URL.Path == "/v1/tenants/TEN-1/llm/usage":
-			fmt.Fprint(w, `{"days":7,"totals":{"calls":1,"input_tokens":10,"output_tokens":5,"provider_cost_cents":1,"platform_charge_cents":0},"by":[],"wallet":null}`)
+			fmt.Fprint(w, `{"days":7,"totals":{"calls":1,"input_tokens":10,"output_tokens":5,"platform_charge_cents":0},"by":[],"wallet":null}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -383,7 +383,7 @@ func TestCosLlmGatewayBillingDisabledNote(t *testing.T) {
 		case r.URL.Path == "/v1/tenants/TEN-1/llm/wallet":
 			fmt.Fprint(w, `{"wallet":{"id":"LLW-1","balance_cents":100,"billing_enabled":false,"billing_mode":"none"}}`)
 		case r.URL.Path == "/v1/tenants/TEN-1/llm/usage":
-			fmt.Fprint(w, `{"days":7,"totals":{"calls":3,"input_tokens":100,"output_tokens":50,"provider_cost_cents":9,"platform_charge_cents":0},"by":[],"wallet":{"id":"LLW-1","billing_enabled":false}}`)
+			fmt.Fprint(w, `{"days":7,"totals":{"calls":3,"input_tokens":100,"output_tokens":50,"platform_charge_cents":0},"by":[],"wallet":{"id":"LLW-1","billing_enabled":false}}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -687,7 +687,7 @@ func TestCosPlatformLlmCostNotExposedToTenant(t *testing.T) {
 		case r.URL.Path == "/v1/tenants/TEN-1/llm/wallet":
 			fmt.Fprint(w, `{"wallet":null}`)
 		case r.URL.Path == "/v1/tenants/TEN-1/llm/usage":
-			fmt.Fprint(w, `{"days":7,"totals":{"calls":0,"provider_cost_cents":0,"platform_charge_cents":0},"by":[],"wallet":null}`)
+			fmt.Fprint(w, `{"days":7,"totals":{"calls":0,"platform_charge_cents":0},"by":[],"wallet":null}`)
 		case r.URL.Path == "/v1/tenants/TEN-1/llm/ledger":
 			fmt.Fprint(w, `{"ledger":[]}`)
 		case r.URL.Path == "/v1/tenants/TEN-1/llm/leases":
@@ -1209,6 +1209,205 @@ func TestCosLlmGatewayValidateKeyAdvancedBody(t *testing.T) {
 	for _, k := range []string{"allow_models", "spend_cap_cents", "rpm_limit", "tpm_limit", "concurrency_limit", "project_id"} {
 		if _, ok := body2[k]; ok {
 			t.Errorf("minimal body should not include %q: %v", k, body2)
+		}
+	}
+}
+
+// ---- 20. 租户页不展示 provider_cost_cents（PR #163：租户 usage/ledger 已不返回） ----
+
+func TestCosLlmGatewayTenantHidesProviderCost(t *testing.T) {
+	cosResetLlmStates(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants/TEN-1/llm/keys":
+			fmt.Fprint(w, `{"keys":[]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants/TEN-1/llm/wallet":
+			fmt.Fprint(w, `{"wallet":{"id":"LLW-1","tenant_id":"TEN-1","kind":"prepaid","balance_cents":100,"available_cents":100,"billing_enabled":false,"billing_mode":"none"}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants/TEN-1/llm/usage":
+			// 真实契约（PR #163）：totals/by 不再有 provider_cost_cents。
+			fmt.Fprint(w, `{"days":7,"totals":{"calls":3,"input_tokens":100,"output_tokens":50,"platform_charge_cents":0},"by":[{"virtual_key_id":"LMK-1","model":"deepseek-flash","provider":"deepseek","status":"confirmed","calls":3,"input_tokens":100,"output_tokens":50,"platform_charge_cents":0}],"wallet":{"id":"LLW-1","billing_enabled":false}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants/TEN-1/llm/ledger":
+			fmt.Fprint(w, `{"ledger":[{"attempt_id":"ATT-1","virtual_key_id":"LMK-1","alias":"chat-fast","model":"deepseek-flash","provider":"deepseek","status":"confirmed","input_tokens":100,"output_tokens":50,"platform_charge_cents":0,"billing_enabled":false,"latency_ms":12,"created_at":"2026-12-31T00:00:00Z"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	panel := llmPanel("owner", false, srv.URL, srv.Client(), "TEN-1")
+	cosLlmGatewaySt = &cosLlmGatewayState{tab: "wallet"}
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1000).Children(func() { a.cosLlmGatewayContent(c, panel, themeLightForTest()) })
+	}, 1020, 1200)
+	tt.Frame()
+	cosWaitFor(t, "wallet loaded", func() bool {
+		st := cosLlmGatewaySt
+		return st != nil && st.walletLoaded && !st.walletLoading
+	})
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"调用 3", "输入 100 tokens", "输出 50 tokens", "平台费 ¥0.00",
+		"deepseek-flash · deepseek/confirmed · 调用 3 · 平台费 ¥0.00",
+		"仅记账，不向租户收费",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("tenant wallet usage missing %q: %q", want, texts)
+		}
+	}
+	if strings.Contains(texts, "供应商成本") || strings.Contains(texts, "成本") {
+		t.Errorf("tenant wallet usage must not expose provider cost: %q", texts)
+	}
+
+	// 即便旧响应带 provider_cost_cents，租户数据结构也不携带、不展示。
+	var legacy cosLlmUsageResp
+	if err := json.Unmarshal([]byte(`{"days":7,"totals":{"calls":1,"input_tokens":2,"output_tokens":3,"provider_cost_cents":9999,"platform_charge_cents":0},"by":[{"model":"deepseek-flash","provider":"deepseek","status":"confirmed","calls":1,"provider_cost_cents":9999,"platform_charge_cents":0}],"wallet":null}`), &legacy); err != nil {
+		t.Fatalf("unmarshal legacy usage: %v", err)
+	}
+	if raw, _ := json.Marshal(legacy); strings.Contains(string(raw), "provider_cost") {
+		t.Errorf("tenant usage struct must not carry provider_cost_cents: %s", raw)
+	}
+	cosLlmGatewaySt.usage = &legacy
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "供应商成本") || strings.Contains(texts, "¥99.99") {
+		t.Errorf("tenant usage leaked provider cost from legacy payload: %q", texts)
+	}
+
+	// 账本 tab：只显示 tokens + 平台费，不显示成本。
+	if err := tt.Click("账本"); err != nil {
+		t.Fatalf("click 账本 tab: %v", err)
+	}
+	tt.Frame()
+	cosWaitFor(t, "ledger loaded", func() bool {
+		st := cosLlmGatewaySt
+		return st != nil && st.ledgerLoaded && !st.ledgerLoading
+	})
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "平台费 ¥0.00") || !strings.Contains(texts, "输入 100 · 输出 50 · 平台费 ¥0.00") {
+		t.Errorf("tenant ledger missing platform fee line: %q", texts)
+	}
+	if strings.Contains(texts, "成本") {
+		t.Errorf("tenant ledger must not expose provider cost: %q", texts)
+	}
+}
+
+// ---- 21. 内部充值不改变计费开关：充值后仍显示「仅记账，不向租户收费」 ----
+
+func TestCosLlmGatewayTopupKeepsBillingOff(t *testing.T) {
+	cosResetLlmStates(t)
+	var mu sync.Mutex
+	var postCount int
+	balance := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		mu.Lock()
+		bal := balance
+		mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants/TEN-1/llm/wallet":
+			fmt.Fprintf(w, `{"wallet":{"id":"LLW-1","tenant_id":"TEN-1","kind":"prepaid","balance_cents":%d,"available_cents":%d,"billing_enabled":false,"billing_mode":"none"}}`, bal, bal)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants/TEN-1/llm/usage":
+			fmt.Fprint(w, `{"days":7,"totals":{"calls":0,"platform_charge_cents":0},"by":[],"wallet":{"id":"LLW-1","billing_enabled":false}}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/tenants/TEN-1/llm/wallet/topup":
+			mu.Lock()
+			postCount++
+			balance += 5000
+			mu.Unlock()
+			// PR #163：topup 只加余额+写流水，billing_enabled/billing_mode 保持原值。
+			fmt.Fprint(w, `{"wallet":{"id":"LLW-1","tenant_id":"TEN-1","kind":"prepaid","balance_cents":5000,"available_cents":5000,"billing_enabled":false,"billing_mode":"none"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	panel := llmPanel("owner", false, srv.URL, srv.Client(), "TEN-1")
+	cosLlmGatewaySt = &cosLlmGatewayState{tab: "wallet"}
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1000).Children(func() { a.cosLlmGatewayContent(c, panel, themeLightForTest()) })
+	}, 1020, 1200)
+	tt.Frame()
+	cosWaitFor(t, "wallet loaded", func() bool {
+		st := cosLlmGatewaySt
+		return st != nil && st.walletLoaded && !st.walletLoading
+	})
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "不改变计费开关") {
+		t.Errorf("topup form should state it does not change billing flag: %q", texts)
+	}
+	cosLlmGatewaySt.topupAmount = "5000"
+	tt.Frame()
+	if err := tt.Click("充值"); err != nil {
+		t.Fatalf("click 充值: %v", err)
+	}
+	tt.Frame()
+	mu.Lock()
+	if postCount != 0 {
+		mu.Unlock()
+		t.Fatalf("first click must not POST, count=%d", postCount)
+	}
+	mu.Unlock()
+	if err := tt.Click("确认充值"); err != nil {
+		t.Fatalf("click 确认充值: %v", err)
+	}
+	cosWaitFor(t, "topup POST", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return postCount == 1
+	})
+	cosWaitFor(t, "wallet reloaded", func() bool {
+		st := cosLlmGatewaySt
+		return st != nil && st.walletLoaded && !st.walletLoading && st.wallet != nil && st.wallet.BalanceCents == 5000
+	})
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"余额 ¥50.00", "仅记账，不向租户收费"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("after topup missing %q: %q", want, texts)
+		}
+	}
+	if strings.Contains(texts, "已开启向租户收费") {
+		t.Errorf("topup must not turn on billing: %q", texts)
+	}
+}
+
+// ---- 22. 平台租户概览仍显示成本（平台专属端点 usage_30d 保留 provider_cost_cents） ----
+
+func TestCosPlatformLlmTenantCostStillShown(t *testing.T) {
+	cosResetLlmStates(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/platform/llm/tenants" {
+			fmt.Fprint(w, `{"tenants":[{"id":"TEN-1","name":"盛包","status":"active","created_at":"2026-01-01T00:00:00Z","wallet":{"balance_cents":100,"credit_cents":0,"credit_limit_cents":0,"reserved_cents":0,"available_cents":100,"billing_enabled":false,"billing_mode":"none"},"virtual_keys":{"total":1,"active":1,"revoked":0},"usage_30d":{"calls":2,"input_tokens":10,"output_tokens":5,"provider_cost_cents":1234,"platform_charge_cents":0},"pending_reconciliation_leases":0}],"total":1,"limit":50,"offset":0}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	plat := llmPanel("owner", true, srv.URL, srv.Client(), "TEN-1")
+	cosPlatformAdminSt = &cosPlatformAdminState{tab: "llm", loaded: true}
+	cosPlatformLlmSt = &cosPlatformLlmState{tab: "tenants"}
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1100).Children(func() { a.cosPlatformAdminContent(c, plat, themeLightForTest()) })
+	}, 1120, 1200)
+	tt.Frame()
+	cosWaitFor(t, "tenants loaded", func() bool {
+		st := cosPlatformLlmSt
+		return st != nil && st.tenantsLoaded && !st.tenantsLoading
+	})
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"近30天调用 2", "成本 ¥12.34", "仅记账，不向租户收费"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("platform tenants tab missing %q: %q", want, texts)
 		}
 	}
 }
