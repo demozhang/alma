@@ -15,8 +15,10 @@ func TestWb1PruneRemovesEarlierVersions(t *testing.T) {
 	files := map[string]string{
 		"index.html":                    page,
 		"alma.aabbccddeeff.wasm.gz":     "new",
+		"alma.aabbccddeeff.wasm.br":     "new br",
 		"wasm_exec.0a1b2c3d4e5f.js":     "loader",
 		"alma.112233445566.wasm.gz":     "old gz",
+		"alma.112233445566.wasm.br":     "old br",
 		"alma.112233445566.wasm":        "old plain",
 		"alma.998877665544.wasm":        "older plain",
 		"wasm_exec.ffeeddccbbaa.js":     "old loader",
@@ -33,10 +35,10 @@ func TestWb1PruneRemovesEarlierVersions(t *testing.T) {
 		}
 	}
 	n, freed := wb1Prune(dir)
-	if n != 6 {
-		t.Fatalf("removed %d, want 6", n)
+	if n != 7 {
+		t.Fatalf("removed %d, want 7", n)
 	}
-	if want := int64(len("old gz") + len("old plain") + len("older plain") + len("old loader") + len("old emoji") + len("old font")); freed != want {
+	if want := int64(len("old gz") + len("old br") + len("old plain") + len("older plain") + len("old loader") + len("old emoji") + len("old font")); freed != want {
 		t.Fatalf("freed %d, want %d", freed, want)
 	}
 	entries, _ := os.ReadDir(dir)
@@ -45,7 +47,7 @@ func TestWb1PruneRemovesEarlierVersions(t *testing.T) {
 		left = append(left, e.Name())
 	}
 	sort.Strings(left)
-	want := []string{"alma.aabbccddeeff.wasm.gz", "alma.notahash.wasm", "icon-192.png", "index.html", "manifest.webmanifest", "twemoji.0123456789ab.bin", "wasm_exec.0a1b2c3d4e5f.js"}
+	want := []string{"alma.aabbccddeeff.wasm.br", "alma.aabbccddeeff.wasm.gz", "alma.notahash.wasm", "icon-192.png", "index.html", "manifest.webmanifest", "twemoji.0123456789ab.bin", "wasm_exec.0a1b2c3d4e5f.js"}
 	if len(left) != len(want) {
 		t.Fatalf("left %q, want %q", left, want)
 	}
