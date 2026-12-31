@@ -254,14 +254,18 @@ func (c *cosClient) platformConfirmUnload(taskID int, proxy bool) error {
 	)
 }
 
-// cosOpsConfirmUnloadErrorText 卸货确认失败文案：500/未知回执显式提示人工核验（不盲重试）。
+// cosOpsConfirmUnloadErrorText 卸货确认失败文案：5xx/网络等未知回执显式提示人工核验（不盲重试）；
+// 4xx 是明确业务拒绝（不是未知），不追加人工核验提示。
 func cosOpsConfirmUnloadErrorText(err error) string {
 	if err == nil {
 		return ""
 	}
 	msg := "确认卸货失败：" + err.Error()
 	var he *cosHTTPError
-	if errors.As(err, &he) && he.Status >= 500 && !strings.Contains(msg, "人工核验") {
+	if errors.As(err, &he) && he.Status < 500 {
+		return msg
+	}
+	if !strings.Contains(msg, "人工核验") {
 		msg += "（结果未知：请人工核验平台卸货状态，勿重复点击）"
 	}
 	return msg

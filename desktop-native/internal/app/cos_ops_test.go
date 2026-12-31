@@ -5,6 +5,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -339,5 +340,9 @@ func TestCosOpsConfirmUnloadIdempotencyKeyAndErrorText(t *testing.T) {
 	msg400 := cosOpsConfirmUnloadErrorText(cosErrf(400, "失败（HTTP 400 PLATFORM_REJECTED）：不能代点卸货"))
 	if strings.Contains(msg400, "人工核验") {
 		t.Fatalf("4xx 业务拒绝不应提示人工核验/盲重试：%q", msg400)
+	}
+	msgNet := cosOpsConfirmUnloadErrorText(errors.New("dial tcp: i/o timeout"))
+	if !strings.Contains(msgNet, "人工核验") || !strings.Contains(msgNet, "结果未知") {
+		t.Fatalf("网络错误（非 HTTP）也应提示人工核验：%q", msgNet)
 	}
 }

@@ -998,7 +998,7 @@ func (a *App) cosOpsAlertsConfirmUnload(s *cosPanel, item *cosOpsPendingUnload) 
 			cosOpsAlertsSt.mu.Lock()
 			cosOpsAlertsSt.unloadBusy = ""
 			if err != nil {
-				cosOpsAlertsSt.unloadMsg = "确认卸货失败：" + err.Error()
+				cosOpsAlertsSt.unloadMsg = cosOpsConfirmUnloadErrorText(err)
 			} else {
 				cosOpsAlertsSt.unloadMsg = "已确认卸货：" + item.TaskNo
 			}
