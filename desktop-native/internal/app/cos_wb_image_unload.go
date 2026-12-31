@@ -546,7 +546,8 @@ func (a *App) cosWBUnloadCard(c *ui.Context, s *cosPanel, p *theme.Palette, uc *
 			if uc.State == cosWBUnloadStateLocating || uc.State == cosWBUnloadStateRunning {
 				ui.Spinner(c).FontSize(textXs)
 			}
-			ui.Text(c, "卸货确认").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+			// 这些是 COS 卸货确认动作的状态/回执，不是源平台任务状态（与源平台“已卸货”分开）。
+			ui.Text(c, "卸货确认（COS 动作）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Text(c, stateLabel).FontSize(textXs).FontWeight(600).TextColor(stateInk).Shrink(0)
 		})
 		if msg := strings.TrimSpace(uc.Message); msg != "" {

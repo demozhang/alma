@@ -138,10 +138,11 @@ func cosUVDThreadSubtitle() string {
 		return ""
 	}
 	t := st.tasks
+	counts, _ := cosUVDTaskDisplayCounts(t)
 	parts := []string{
 		fmt.Sprintf("任务 %d", t.Total),
-		fmt.Sprintf("在途 %d", t.Counts["enroute"]),
-		fmt.Sprintf("待发 %d", t.Counts["planned"]),
+		fmt.Sprintf("在途 %d", cosUVDTaskStatusCount(counts, "enroute")),
+		fmt.Sprintf("待发 %d", cosUVDTaskStatusCount(counts, "planned")),
 	}
 	if v := st.veh; v != nil {
 		parts = append(parts, fmt.Sprintf("车辆 %d", v.Total))
@@ -219,8 +220,19 @@ func (a *App) cosUVDWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palett
 			ui.Text(c, "今日运营数据尚未就绪").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
 		default:
 			t := st.tasks
-			body := fmt.Sprintf("今日任务 %d 件（完成 %d · 取消 %d · 在途 %d · 计划待发 %d）",
-				t.Total, t.Counts["completed"], t.Counts["cancelled"], t.Counts["enroute"], t.Counts["planned"])
+			counts, usedEff := cosUVDTaskDisplayCounts(t)
+			body := fmt.Sprintf("今日任务 %d 件（源平台已完成 %d · 已取消 %d · 在途 %d · 待发 %d）",
+				t.Total, cosUVDTaskStatusCount(counts, "completed"), cosUVDTaskStatusCount(counts, "cancelled"),
+				cosUVDTaskStatusCount(counts, "enroute"), cosUVDTaskStatusCount(counts, "planned"))
+			if n := cosUVDTaskStatusCount(counts, "arrived"); n > 0 {
+				body += fmt.Sprintf(" · 到站待卸 %d", n)
+			}
+			if n := cosUVDTaskStatusCount(counts, "abnormal"); n > 0 {
+				body += fmt.Sprintf(" · 异常 %d", n)
+			}
+			if usedEff {
+				body += "（按有效状态计）"
+			}
 			if v := st.veh; v != nil {
 				body += fmt.Sprintf("；车辆 %d 台（在线 %d · 充电 %d · 离线 %d）",
 					v.Total, v.Counts["online"], v.Counts["charging"], v.Counts["offline"])

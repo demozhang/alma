@@ -214,41 +214,23 @@ func cosUnmannedAvailable() bool {
 
 // ---- 纯函数 ----
 
-// cosPlatformTaskStatusLabel 平台任务状态中文（counts 键真值：planned/enroute/completed/cancelled）。
+// cosPlatformTaskStatusLabel 平台任务状态中文（统一走 cos_uvd_task_status.go 的 9 态映射）。
+// 保留旧函数名供既有测试/调用方使用；未知状态原样 raw、空值「—」。
 func cosPlatformTaskStatusLabel(st string) string {
-	switch st {
-	case "planned":
-		return "计划"
-	case "enroute":
-		return "在途"
-	case "completed":
-		return "已完成"
-	case "cancelled":
-		return "已取消"
-	case "":
-		return "—"
-	}
-	return st
+	return cosUVDTaskStatusLabel(st)
 }
 
-// cosPlatformTaskStatusInk 任务状态语义色：在途=Primary；计划=琥珀；完成=绿；取消=灰。
+// cosPlatformTaskStatusInk 任务状态语义色（统一走 9 态映射的 Tone）。
 func cosPlatformTaskStatusInk(p *theme.Palette, st string) ui.Color {
-	switch st {
-	case "completed":
-		return cosIndGreen(p)
-	case "cancelled":
-		return p.MutedForeground
-	case "planned":
-		return cvIndAmber(p)
-	}
-	return p.Primary
+	return cosUVDTaskStatusInk(p, st)
 }
 
 // cosPlatformTaskMatchesSearch 任务本地搜索：任务号/任务 ID/车牌/车辆编号/起终点/状态中文/状态原值。
 // 后端 platform/tasks 没有关键词参数 → 只在当前已加载的今日任务里过滤（UI 如实标注）。纯函数，测试靶。
 func cosPlatformTaskMatchesSearch(t cosPlatformTask, q string) bool {
 	hay := []string{t.TaskNo, t.PlateNo, t.VehicleCode, t.Origin, t.Dest,
-		t.Status, t.EffectiveStatus, cosPlatformTaskStatusLabel(t.Status), cosPlatformTaskStatusLabel(t.EffectiveStatus)}
+		t.Status, t.EffectiveStatus, cosPlatformTaskStatusLabel(t.Status), cosPlatformTaskStatusLabel(t.EffectiveStatus),
+		cosUVDTaskStatusGroupLabel(t.Status), cosUVDTaskStatusGroupLabel(t.EffectiveStatus)}
 	if t.TaskID > 0 {
 		hay = append(hay, itoa(t.TaskID))
 	}
@@ -269,23 +251,7 @@ func cosSearchTasks(items []cosPlatformTask, q string) []cosPlatformTask {
 			out = append(out, tk)
 		}
 	}
-	rank := func(t cosPlatformTask) int {
-		st := t.EffectiveStatus
-		if st == "" {
-			st = t.Status
-		}
-		switch st {
-		case "enroute":
-			return 0
-		case "planned":
-			return 1
-		case "completed":
-			return 2
-		case "cancelled":
-			return 3
-		}
-		return 4
-	}
+	rank := func(t cosPlatformTask) int { return cosUVDTaskStatusRank(cosUVDTaskEffectiveStatus(t)) }
 	sort.SliceStable(out, func(i, j int) bool {
 		if rank(out[i]) != rank(out[j]) {
 			return rank(out[i]) < rank(out[j])
@@ -295,29 +261,17 @@ func cosSearchTasks(items []cosPlatformTask, q string) []cosPlatformTask {
 	return out
 }
 
-// cosActiveTasks 从平台任务里挑「进行中/待发」（enroute 在前、planned 次之），
-// 每类按计划发车时间升序；最多 n 条。纯函数，测试靶。
+// cosActiveTasks 从平台任务里挑「进行中与待发」：统一 9 态映射里所有非终态
+// （待发车/已发车/在途/已到站/已卸货/异常）+ 未知态（不藏信息），按状态 Rank
+// 再按计划发车时间升序；最多 n 条。纯函数，测试靶。
 func cosActiveTasks(items []cosPlatformTask, n int) []cosPlatformTask {
 	var act []cosPlatformTask
 	for _, t := range items {
-		st := t.EffectiveStatus
-		if st == "" {
-			st = t.Status
-		}
-		if st == "enroute" || st == "planned" {
+		if cosUVDTaskStatusInDefaultList(cosUVDTaskEffectiveStatus(t)) {
 			act = append(act, t)
 		}
 	}
-	rank := func(t cosPlatformTask) int {
-		st := t.EffectiveStatus
-		if st == "" {
-			st = t.Status
-		}
-		if st == "enroute" {
-			return 0
-		}
-		return 1
-	}
+	rank := func(t cosPlatformTask) int { return cosUVDTaskStatusRank(cosUVDTaskEffectiveStatus(t)) }
 	sort.SliceStable(act, func(i, j int) bool {
 		if rank(act[i]) != rank(act[j]) {
 			return rank(act[i]) < rank(act[j])
@@ -376,11 +330,26 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 		vehCharging = v.Counts["charging"]
 		vehOffline = v.Counts["offline"]
 	}
+	// 顶部计数一律走有效状态口径（effective_counts 优先；缺字段退回落库 counts），
+	// 文案写明“源平台已完成”，避免与 COS 派工/审批/履约的“完成”混淆。
+	counts, _ := cosUVDTaskDisplayCounts(t)
+	activeN := cosUVDTaskActiveCount(counts)
+	activeDelta := fmt.Sprintf("待发车 %d · 在途 %d · 到站 %d",
+		cosUVDTaskStatusCount(counts, "planned"), cosUVDTaskStatusCount(counts, "enroute"), cosUVDTaskStatusCount(counts, "arrived"))
+	if n := cosUVDTaskStatusCount(counts, "abnormal"); n > 0 {
+		activeDelta += fmt.Sprintf(" · 异常 %d", n)
+	}
+	if n := cosUVDTaskStatusCount(counts, "dispatched"); n > 0 {
+		activeDelta += fmt.Sprintf(" · 已发车 %d", n)
+	}
+	if n := cosUVDTaskStatusCount(counts, "unloaded"); n > 0 {
+		activeDelta += fmt.Sprintf(" · 已卸货 %d", n)
+	}
 	m := []cosMetric{
 		{Label: "今日任务", Value: fmt.Sprintf("%d", t.Total),
-			Delta: fmt.Sprintf("完成 %d · 取消 %d", t.Counts["completed"], t.Counts["cancelled"])},
-		{Label: "进行中", Value: fmt.Sprintf("%d", t.Counts["enroute"]),
-			Delta: fmt.Sprintf("计划待发 %d", t.Counts["planned"])},
+			Delta: fmt.Sprintf("源平台已完成 %d · 已取消 %d",
+				cosUVDTaskStatusCount(counts, "completed"), cosUVDTaskStatusCount(counts, "cancelled"))},
+		{Label: "进行中与待发", Value: fmt.Sprintf("%d", activeN), Delta: activeDelta},
 	}
 	if v != nil {
 		m = append(m,
@@ -394,6 +363,10 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
+			// 计数口径可解释：按有效状态统计；与落库差异列出来（不藏原始计数）。
+			if basis := cosUVDTaskCountsBasis(t); basis != "" {
+				ui.Text(c, basis).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			}
 			// 值班解释（screen-brief lines；tone 语义色点 + 原文）
 			if sc := st.screen; sc != nil && len(sc.Lines) > 0 {
 				a.cosBriefCard(c, p, func() {
@@ -435,13 +408,17 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 				}
 				ui.Text(c, fmt.Sprintf("进行中与待发任务 · %d 条（今日共 %d）", len(act), t.Total)).
 					FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+				ui.Text(c, "含待发车/已发车/在途/已到站/已卸货/异常；已完成、已取消、已结算可在搜索里查看。").
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
 				if len(act) == 0 {
-					ui.Text(c, "当前没有在途或待发任务").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+					ui.Text(c, "当前没有进行中或待发的任务（已完成/已取消/已结算可搜索查看）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 					return
 				}
 				for _, tk := range act {
 					a.cosUnmannedBriefTaskRow(c, s, p, tk, false)
 				}
+				ui.Text(c, cosUVDTaskStatusLegend).FontSize(textXs).TextColor(p.MutedForeground).
+					Margin(6, 0, 0, 0).Wrap()
 			})
 			// 排车 / 派车 / 换车 / 装卸确认（2026-12-28 创始人「在客户端实现排车、派车、换车和装卸确认」）
 			a.cosOpsCard(c, s, p, t)
@@ -451,12 +428,12 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 }
 
 // cosUnmannedBriefTaskRow 今日运营任务行（原「进行中/待发」与搜索结果共用）：
-// 任务号、状态徽标、车牌、起终点；搜索时对已完成任务优先展示完成时间。
+// 任务号 + 统一 9 态状态徽标（图标+中文+语义色+可访问文本）+ 车牌 + 起终点；
+// 搜索时对已完成任务优先展示完成时间。
+// 落库态与有效态不同时，用非可点小字展示「落库状态：…（raw）」；任务号/ID/raw 状态
+// 通过行内小复制按钮可复制（可点容器文字不可拖选，复制走内嵌按钮）。
 func (a *App) cosUnmannedBriefTaskRow(c *ui.Context, s *cosPanel, p *theme.Palette, tk cosPlatformTask, searchResult bool) {
-	stt := tk.EffectiveStatus
-	if stt == "" {
-		stt = tk.Status
-	}
+	stt := cosUVDTaskEffectiveStatus(tk)
 	timeRaw := tk.PlannedDepartAt
 	if searchResult && stt == "completed" && tk.CompletedAt != "" {
 		timeRaw = tk.CompletedAt
@@ -467,11 +444,17 @@ func (a *App) cosUnmannedBriefTaskRow(c *ui.Context, s *cosPanel, p *theme.Palet
 			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Text(c, orDash(tk.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-					g2Badge(c, cosPlatformTaskStatusLabel(stt), cosPlatformTaskStatusInk(p, stt), ui.Color{}, p.Border)
+					if (ghostIcon{w: 18, radius: radiusMd, icon: 11, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, "复制任务号/ID/状态").Clicked() {
+						c.WriteClipboard(cosUVDTaskCopyText(tk))
+					}
+					cosUVDTaskStatusBadge(c, p, stt)
 					ui.Text(c, orDash(tk.PlateNo)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 				})
 				ui.Text(c, orDash(tk.Origin)+" → "+orDash(tk.Dest)).FontSize(textXs).TextColor(p.MutedForeground).
 					MaxLines(1).Ellipsis("…")
+				if diag := cosUVDTaskStatusDiagLine(tk); diag != "" {
+					ui.Text(c, diag).Selectable().FontSize(textXs).TextColor(p.MutedForeground).MaxLines(2).Wrap()
+				}
 			})
 			if timeRaw != "" {
 				ui.Text(c, cosalertsTime(timeRaw)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
