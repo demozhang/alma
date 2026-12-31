@@ -142,8 +142,13 @@ func TestCosWBChatQueueDrainsInOrder(t *testing.T) {
 			t.Errorf("队列 UI 缺 %q\n%s", want, texts)
 		}
 	}
-	if strings.Contains(texts, "发送下一条") {
-		t.Errorf("忙碌时不应出现「发送下一条」（不能假称立即发送）\n%s", texts)
+	if !strings.Contains(texts, "停止并发送下一条") || !strings.Contains(texts, "编辑") {
+		t.Errorf("忙碌且队列非空时应提供「停止并发送下一条」与每项「编辑」\n%s", texts)
+	}
+	for _, line := range strings.Split(texts, "\n") {
+		if strings.TrimSpace(line) == "发送下一条" {
+			t.Errorf("忙碌时不应出现普通「发送下一条」（只能停止并发送下一条，不能假称立即发送）\n%s", texts)
+		}
 	}
 	close(releaseFirst)
 	cosWBChatWait(t, "三轮按序完成", func() bool {

@@ -377,6 +377,7 @@ func (a *App) cosWBNotifyOpenChat(s *cosPanel, it cosMention) {
 		cosWBDraftStore(wb, oldRoleKey, oldSession)
 	}
 	wb.sessionID = newSession
+	wb.stopThenSend, wb.stopThenSendRole = false, ""
 	wb.selQuote, wb.selScopes = cosWBSelQuoteState{}, nil
 	wb.sessionTitle = ""
 	if wb.sessionID != "" {
@@ -415,6 +416,7 @@ func (a *App) cosWBSessionGoHome(s *cosPanel) {
 		cosWBDraftStore(wb, roleKey, oldSession)
 	}
 	wb.sessionID, wb.sessionTitle, wb.notice = "", "", nil
+	wb.stopThenSend, wb.stopThenSendRole = false, ""
 	wb.selQuote, wb.selScopes = cosWBSelQuoteState{}, nil
 	cosWBThreadsEnsure(s, wb)
 	cosWBDraftRestore(wb, roleKey, wb.sessionID)

@@ -1,8 +1,11 @@
 package app
 
-// 工作台聊天的本地队列 + 失败重试（2026-12-31 第 2 批，Orca queue / retry 模式）：
+// 工作台聊天的本地队列 + 失败重试（2026-12-31 第 2 批 / 第 5 批，Orca queue / retry 模式）：
 //   - 忙碌时输入排入本岗位会话队列（仅文本，不含图片/附件）；本轮真实成功（非失败/非空）后自动发下一条。
-//   - 后端没有并发 / Steer / Stop 协议：不显示「立即发送」「停止」，只做本轮结束后的串行队列。
+//   - 后端已有真 Stop（取消当前 turn、保留半截回答）：不新增并发/运行中插话；普通「停止」不自动发，
+//     「停止并发送下一条」等当前 turn 真正结束（busy=false）后才发送队首，始终串行。
+//   - 队列项可「编辑」：只有输入框为空时才把该项放回输入框并从队列移除；输入框已有内容则拒绝并提示，
+//     队列与输入均不变，避免覆盖草稿或绕过 2000 字预检。
 //   - 失败消息 / 空回答提供「重试」：仅最后一轮且纯文本（无图片）可重试，重发同一问题；
 //     重试不是平台续写，图片请求需重新选图。
 
@@ -65,6 +68,46 @@ func (a *App) cosWBQueueRemove(roleKey string, idx int) {
 	wb.queue[roleKey] = next
 }
 
+// cosWBQueueEdit 把队列里的一条放回输入框并从队列移除（不自动发送）。
+// 交互约定：仅当输入框为空（或全空白）时才搬运，不覆盖/不拼接用户正在写的草稿；
+// 输入框已有内容时拒绝并提示，输入与队列都保持不变。队列项本身仍受 2000 字上限校验
+// （入队时已校验，这里再防御一次）；编辑只会减少队列，不会绕过队列上限。
+func (a *App) cosWBQueueEdit(s *cosPanel, roleKey string, idx int) bool {
+	wb := cosWBGet()
+	if wb == nil || s == nil || cosWBChatRoleKey(s) != roleKey {
+		return false
+	}
+	q := wb.queue[roleKey]
+	if idx < 0 || idx >= len(q) {
+		return false
+	}
+	item := q[idx]
+	if strings.TrimSpace(item) == "" {
+		wb.attachErr = "这条排队消息为空，无法放回输入框；请移除后重写"
+		return false
+	}
+	if len([]rune(item)) > cosWBQueueTextMax {
+		wb.attachErr = fmt.Sprintf("这条排队消息超过 %d 字上限，无法放回输入框；请先移除后重写", cosWBQueueTextMax)
+		return false
+	}
+	if strings.TrimSpace(wb.input) != "" {
+		wb.attachErr = "输入框已有内容：请先发送或清空输入框，再点「编辑」放回排队消息（队列与输入均未改动）"
+		return false
+	}
+	next := make([]string, 0, len(q)-1)
+	next = append(next, q[:idx]...)
+	next = append(next, q[idx+1:]...)
+	if len(next) == 0 {
+		delete(wb.queue, roleKey)
+	} else {
+		wb.queue[roleKey] = next
+	}
+	wb.input = item
+	wb.attachErr = ""
+	wb.focusComposer = true
+	return true
+}
+
 // cosWBQueueSendNext 发送当前岗位队列的第一条（仅非忙碌时；岗位必须仍是当前岗位）。
 func (a *App) cosWBQueueSendNext(s *cosPanel, roleKey string) {
 	wb := cosWBGet()
@@ -92,10 +135,51 @@ func (a *App) cosWBQueueSendNext(s *cosPanel, roleKey string) {
 	} else {
 		wb.queue[roleKey] = append([]string(nil), q[1:]...)
 	}
-	a.cosWBSend(s, text)
+	if !a.cosWBSend(s, text) {
+		// 同步发送失败（竞态忙/未登录/预检变化等）：把队首放回原处，不静默丢消息，并给出可重试提示。
+		cur := wb.queue[roleKey]
+		wb.queue[roleKey] = append([]string{text}, cur...)
+		if strings.TrimSpace(wb.attachErr) == "" && strings.TrimSpace(wb.chatErr) == "" {
+			wb.attachErr = "下一条发送失败，消息已保留在队首，可稍后重试"
+		}
+	}
 }
 
-// cosWBQueueList 输入区上方的队列条：仅文本；忙碌时只可移除，非忙碌时可发送下一条。
+// cosWBQueueAfterTurn 本轮真正结束（busy 已置 false、终态已落盘）后统一处理队列：
+//   - 点过「停止并发送下一条」：清掉标志后只发当前岗位队首一条；预检超限/发送失败时保留消息并提示；
+//   - 否则沿用旧行为：仅本轮真实成功（非失败/非取消/非空）才自动发下一条；普通停止不自动发。
+//
+// gen 守卫防止旧 turn 的迟到回调影响新会话/新 turn；roleKey 守卫防止串岗位。
+func (a *App) cosWBQueueAfterTurn(s *cosPanel, roleKey string, gen int, err error) {
+	wb := cosWBGet()
+	if wb == nil || wb.gen != gen || wb.busy {
+		return
+	}
+	armed, armedRole := wb.stopThenSend, wb.stopThenSendRole
+	wb.stopThenSend, wb.stopThenSendRole = false, ""
+	if armed {
+		if armedRole != roleKey || cosWBChatRoleKey(s) != roleKey {
+			return
+		}
+		a.cosWBQueueSendNext(s, roleKey)
+		return
+	}
+	if err != nil {
+		return
+	}
+	msgs := wb.chat[roleKey]
+	if len(msgs) == 0 {
+		return
+	}
+	last := msgs[len(msgs)-1]
+	if last.Role == "assistant" && last.WorkedSeconds > 0 && !last.Failed && !last.Cancelled &&
+		strings.TrimSpace(last.Text) != "" {
+		a.cosWBQueueSendNext(s, roleKey)
+	}
+}
+
+// cosWBQueueList 输入区上方的队列条：仅文本；忙碌时只可移除/编辑/停止并发送下一条，
+// 非忙碌时可发送下一条。普通「停止」不自动发；「停止并发送下一条」只在 busy 且队列非空时出现。
 func (a *App) cosWBQueueList(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, roleKey string) {
 	if wb == nil {
 		return
@@ -108,12 +192,24 @@ func (a *App) cosWBQueueList(c *ui.Context, s *cosPanel, p *theme.Palette, wb *c
 		Border(1, p.Border).Background(p.Muted.Alpha(0.28)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			hint := fmt.Sprintf("排队中 %d 条 · 本轮结束后自动发送（仅文本，不含图片/附件）", len(q))
+			if wb.busy && wb.stopThenSend && wb.stopThenSendRole == roleKey {
+				hint = fmt.Sprintf("正在停止并发送下一条：当前回答真正结束后只发队首（排队 %d 条，仅文本，不含图片/附件）", len(q))
+			}
 			ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 			if !wb.busy {
 				if mgBtn(c.Key(s.key("wb-queue-send")), p, btnOpt{
 					V: btnGhost, Sm: true, Label: "发送下一条",
 				}).Shrink(0).Clicked() {
 					a.cosWBQueueSendNext(s, roleKey)
+				}
+			} else {
+				st := mgBtn(c.Key(s.key("wb-queue-stop-send")), p, btnOpt{
+					V: btnGhost, Sm: true, Label: "停止并发送下一条", Disabled: wb.cancelRequested,
+				})
+				st.Shrink(0)
+				st.Tooltip("先停止当前回答（保留已生成的部分），等本轮真正结束后只发送队首；队列其余保持不变")
+				if st.Clicked() && !wb.cancelRequested {
+					a.cosWBStopAndSendNext(s)
 				}
 			}
 		})
@@ -122,6 +218,14 @@ func (a *App) cosWBQueueList(c *ui.Context, s *cosPanel, p *theme.Palette, wb *c
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
 				ui.Text(c, fmt.Sprintf("%d.", i+1)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 				ui.Text(c, item).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
+				ed := mgBtn(c.Key(s.key(fmt.Sprintf("wb-queue-edit-%d", i))), p, btnOpt{
+					V: btnGhost, Sm: true, Label: "编辑",
+				})
+				ed.Shrink(0)
+				ed.Tooltip("把这条放回输入框并从队列移除（输入框为空时才可搬运；不会自动发送）")
+				if ed.Clicked() {
+					a.cosWBQueueEdit(s, roleKey, i)
+				}
 				if mgBtn(c.Key(s.key(fmt.Sprintf("wb-queue-del-%d", i))), p, btnOpt{
 					V: btnGhost, Sm: true, Label: "移除",
 				}).Shrink(0).Clicked() {

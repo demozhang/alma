@@ -46,6 +46,7 @@ func (a *App) cosWBThreadSwitchLocal(s *cosPanel, sessionID string) {
 	cosWBDraftStore(wb, roleKey, wb.sessionID)
 	wb.sessionID, wb.sessionTitle, wb.notice = sessionID, "", nil
 	wb.queue = map[string][]string{}
+	wb.stopThenSend, wb.stopThenSendRole = false, ""
 	wb.rewindPending, wb.rewindAt, wb.rewindRole = false, 0, ""
 	wb.chatErr = ""
 	wb.findJumpKey = ""
@@ -92,6 +93,7 @@ func (a *App) cosWBThreadFork(s *cosPanel, roleKey string, upTo int) {
 	cosWBDraftStore(wb, roleScopeKey, wb.sessionID)
 	wb.sessionID, wb.sessionTitle, wb.notice = newSID, "", nil
 	wb.queue = map[string][]string{}
+	wb.stopThenSend, wb.stopThenSendRole = false, ""
 	wb.rewindPending, wb.rewindAt, wb.rewindRole = false, 0, ""
 	wb.chatErr = ""
 	wb.scrollToEnd = true
@@ -205,6 +207,7 @@ func (a *App) cosWBConfirmRewind(s *cosPanel, roleKey string) {
 	if wb.queue != nil {
 		delete(wb.queue, roleKey)
 	}
+	wb.stopThenSend, wb.stopThenSendRole = false, ""
 	wb.rewindPending, wb.rewindAt, wb.rewindRole = false, 0, ""
 	wb.focusComposer = true
 	wb.scrollToEnd = true

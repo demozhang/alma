@@ -228,6 +228,7 @@ func cosWBThreadsEnsure(s *cosPanel, wb *cosWBState) {
 			wb.input = ""
 			wb.pendingMentions = nil
 			wb.notice = nil
+			wb.stopThenSend, wb.stopThenSendRole = false, ""
 		}
 		wb.chat = map[string][]cosWorkChatMsg{}
 		// 待发图片/附件同样属于旧身份旧会话，切走即清空，避免下一轮误发到新身份。
@@ -241,6 +242,7 @@ func cosWBThreadsEnsure(s *cosPanel, wb *cosWBState) {
 		wb.attachments = nil
 		wb.attachErr = ""
 		wb.selQuote, wb.selScopes = cosWBSelQuoteState{}, nil
+		wb.stopThenSend, wb.stopThenSendRole = false, ""
 	}
 	wb.threadTenant, wb.threadUser, wb.threadSession = tenant, user, sess
 	cosWBThreadsLoadIntoSession(wb, tenant, user, sess)

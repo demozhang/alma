@@ -181,10 +181,14 @@ type cosWBState struct {
 	turnID          string
 	streamCancel    context.CancelFunc
 	cancelRequested bool
-	gen             int
-	scroll          *ui.ScrollState
-	scrollToEnd     bool
-	lastRoleSent    string
+	// 第5项：用户点「停止并发送下一条」后置位；只在本轮真正结束（busy=false）后发当前岗位队首。
+	// 普通「停止」不置位、不自动发；stopThenSendRole 防止切岗位/会话后串发。仅本机内存，不落盘。
+	stopThenSend     bool
+	stopThenSendRole string
+	gen              int
+	scroll           *ui.ScrollState
+	scrollToEnd      bool
+	lastRoleSent     string
 	// 线程持久化：当前 wb.chat 所属的租户/账号（空=尚未绑定身份）。
 	// 切租户/切账号时先按旧身份存盘再清空，避免把旧线程写给新身份。
 	threadTenant     string
@@ -375,6 +379,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.approvalBusy = map[string]bool{}
 		wb.approvalErrors = map[string]string{}
 		wb.queue = map[string][]string{}
+		wb.stopThenSend, wb.stopThenSendRole = false, ""
 		wb.findOpen, wb.findQuery, wb.findLastQuery, wb.findJumpKey, wb.findIdx = false, "", "", "", 0
 		wb.rewindPending, wb.rewindAt, wb.rewindRole = false, 0, ""
 		wb.toolOpen = map[string]bool{}
@@ -477,6 +482,7 @@ func cosWBSelectRole(s *cosPanel, key string) {
 	wb.showPlanned = false
 	wb.showClosed = false
 	wb.chatErr = ""
+	wb.stopThenSend, wb.stopThenSendRole = false, ""
 	wb.selQuote, wb.selScopes = cosWBSelQuoteState{}, nil
 	cosWBDraftRestore(wb, cosWBChatRoleKey(s), wb.sessionID)
 }
@@ -1913,6 +1919,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 	startedAt := time.Now()
 	streamCtx, streamCancel := context.WithCancel(context.Background())
 	wb.turnID, wb.streamCancel, wb.cancelRequested = "", streamCancel, false
+	wb.stopThenSend, wb.stopThenSendRole = false, ""
 	wb.chat[roleKey] = append(old,
 		cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text, Quote: quote, SentAt: startedAt.UnixMilli(),
 			Images: sentImages, imageViews: sentImageViews, Attachments: sentAttachments},
@@ -2140,17 +2147,9 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 		if s.section == cosSecInbox && cosWorkbenchSidebarActive() {
 			a.cosWIFetch(s)
 		}
-		// 第2批：只有本轮真实成功（无错误、非失败/非空回答）才自动发队列下一条；失败/空回答保留队列等你处理。
-		if err == nil {
-			wbNow := cosWBGet()
-			if msgsNow := wbNow.chat[roleKey]; len(msgsNow) > 0 {
-				lastNow := msgsNow[len(msgsNow)-1]
-				if lastNow.Role == "assistant" && lastNow.WorkedSeconds > 0 && !lastNow.Failed && !lastNow.Cancelled &&
-					strings.TrimSpace(lastNow.Text) != "" {
-					a.cosWBQueueSendNext(s, roleKey)
-				}
-			}
-		}
+		// 第2批/第5项：本轮真正结束后统一处理队列——普通成功才自动发下一条；
+		// 点过「停止并发送下一条」则等 busy=false 后只发队首。失败/停止保留队列可重试。
+		a.cosWBQueueAfterTurn(s, roleKey, gen, err)
 	}()
 	return true
 }
