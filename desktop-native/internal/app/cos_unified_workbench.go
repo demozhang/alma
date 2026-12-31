@@ -164,6 +164,9 @@ type cosWBState struct {
 	// focusComposer 「常见咨询」里含占位符的问法填入输入框后，下一帧把焦点交给输入框
 	// （一次性；渲染时消费后清掉，不写进持久化线程）。
 	focusComposer bool
+	// 选中回答片段引用：当前帧助手正文 Selectable 容器 ID → 消息信息；划词浮层状态（见 cos_wb_sel_quote.go）。
+	selScopes map[uint64]cosWBQuoteScope
+	selQuote  cosWBSelQuoteState
 	// composer 待发图片（Orca 对齐：+ 选图，发送走 ChatIn.images；≤3 张、≤5MB）。
 	images      []string
 	imageNames  []string
@@ -377,6 +380,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.toolOpen = map[string]bool{}
 		wb.toolItemOpen = map[string]bool{}
 		wb.answerOpen = map[string]bool{}
+		wb.selQuote, wb.selScopes = cosWBSelQuoteState{}, nil
 		wb.summaryH = 0
 	}
 	// 切租户/首次拿到租户+账号时加载对应线程（同租户账号变化时由 ensure 内部处理存旧/清空/加载）。
@@ -472,6 +476,7 @@ func cosWBSelectRole(s *cosPanel, key string) {
 	wb.showPlanned = false
 	wb.showClosed = false
 	wb.chatErr = ""
+	wb.selQuote, wb.selScopes = cosWBSelQuoteState{}, nil
 	cosWBDraftRestore(wb, cosWBChatRoleKey(s), wb.sessionID)
 }
 
@@ -847,6 +852,10 @@ func (a *App) cosUnifiedWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Pa
 }
 
 func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState, wb *cosWBState, d *cosWorkInboxResp) {
+	if wb != nil {
+		// 每帧重建助手正文的选区 scope 表；不在当前线程里的旧消息不会命中划词引用。
+		wb.selScopes = map[uint64]cosWBQuoteScope{}
+	}
 	isUVD := cosTenantIsUnmanned(s)
 	role := cosWBRoleKey(wi)
 	roleLabel := cosWBRoleLabel(s, wi)
@@ -1247,6 +1256,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 			})
 		})
 	})
+	a.cosWBSelQuoteToolbar(c, s, p, wb)
 }
 
 func roleKeyForChat(role string) string {
@@ -1554,10 +1564,21 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 				show = preview
 			}
 			ui.Column(c).FillWidth().Margin(1, 0, 0, 0).Children(func() {
+				// 助手正文用 markdown 自带的 Selectable 根（保留 Copy as Markdown 菜单）；按返回元素 ID
+				// 记下该根属于哪条消息，划词浮层据此把选区定位回消息并发起引用。
+				var mdEl ui.Element
 				if live {
-					markdown.Stream(c, show, &md)
+					mdEl = markdown.Stream(c, show, &md)
 				} else {
-					markdown.View(c, show, &md)
+					mdEl = markdown.View(c, show, &md)
+				}
+				if wb != nil && mdEl.ID() != 0 {
+					if wb.selScopes == nil {
+						wb.selScopes = map[uint64]cosWBQuoteScope{}
+					}
+					wb.selScopes[mdEl.ID()] = cosWBQuoteScope{
+						msgKey: msgKey, chatRole: chatRole, sender: cosWBChatRoleLabel(s), atMS: m.StartedAt,
+					}
 				}
 				if collapsible {
 					label := fmt.Sprintf("展开全文（共 %d 字）", total)

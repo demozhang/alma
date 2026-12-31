@@ -234,11 +234,13 @@ func cosWBThreadsEnsure(s *cosPanel, wb *cosWBState) {
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
 		wb.attachments = nil
 		wb.attachErr = ""
+		wb.selQuote, wb.selScopes = cosWBSelQuoteState{}, nil
 	} else if sess != "" && oldSession != sess {
 		wb.chat = map[string][]cosWorkChatMsg{}
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
 		wb.attachments = nil
 		wb.attachErr = ""
+		wb.selQuote, wb.selScopes = cosWBSelQuoteState{}, nil
 	}
 	wb.threadTenant, wb.threadUser, wb.threadSession = tenant, user, sess
 	cosWBThreadsLoadIntoSession(wb, tenant, user, sess)
