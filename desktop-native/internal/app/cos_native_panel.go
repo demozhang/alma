@@ -659,8 +659,10 @@ type cosPanel struct {
 	section string // "approvals"（默认）| "todo" | "brief"
 	// settingsFrom 进入设置中心前的 COS 分区：设置页走旧壳时按返回，回这里而不是退到旧 Alma 页面。
 	settingsFrom string
-	inbox        *cosInbox
-	inboxErr     string
+	// settingsQuery 设置中心/无人车设置首页的设置项搜索词（仅当前面板；点击设置项后清空）。
+	settingsQuery string
+	inbox         *cosInbox
+	inboxErr      string
 	// 无人车「通知」独立页（旧控制台同款：/inbox?limit=200 过滤 待回复/接力闸/待复核）。
 	notify        *cosInbox
 	notifyErr     string

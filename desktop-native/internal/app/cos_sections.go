@@ -303,7 +303,7 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		a.cosAvailEnsure(s)
 		cosConsoleDrillClear() // 退出控制台模式即清「目标租户」选择（cos_console_drill.go）
 	}
-	a.cosPaletteKey(c) // ⌘K 命令面板（cos_palette.go）
+	a.cosPaletteKey(c, s) // ⌘K 搜索/命令面板（cos_palette.go）
 	ui.Column(c).Fill().Children(func() {
 		// 顶栏对齐 Alma 标题带（度量参考 mainpane.go topBar/topBarH，不搬它的结构）：
 		// 同高、垂直居中，文字走标题带字阶（textSm/500/Foreground）。
@@ -331,6 +331,9 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 			})
 			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
+				cosTopGhostButton(c, s.key("topbar-search"), "搜索", false, luSearch, p, func() {
+					a.cosPaletteOpen(s)
+				})
 				cosTopRefreshButton(c, s.key("refresh"), "刷新", s.loading, p, func() { a.cosRefreshMain(s) })
 				settingsActive := s.section == cosSecSettings || cosSettingsContains(s.section)
 				cosTopGhostButton(c, s.key("settings"), "设置", settingsActive, cosSectionIcon(cosSecSettings), p, func() {

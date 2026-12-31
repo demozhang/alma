@@ -80,6 +80,9 @@ type cosFollowState struct {
 	tenant  string
 	roleSig string
 	view    string
+	// q 跟单列表本地搜索词：后端 followups 没有 q 参数 → 只过滤当前视图已加载的 ≤200 条；
+	// 切视图/切租户/切账号时清空。客户/父单聚合与摘要计数仍按服务端全量口径，不随搜索变化。
+	q       string
 	loading bool
 	err     string
 	data    *cosFollowupList
@@ -179,6 +182,9 @@ func (a *App) cosFollowEnsure(s *cosPanel) {
 	if cur == "" || st.loading {
 		return
 	}
+	if st.tenant != cur || (st.roleSig != "" && st.roleSig != sig) {
+		st.q = ""
+	}
 	if st.data != nil && st.tenant == cur && st.roleSig == sig && st.data.View == st.view {
 		return
 	}
@@ -206,6 +212,8 @@ func (a *App) cosFollowSwitchView(s *cosPanel, view string) {
 		return
 	}
 	st.view = view
+	st.q = ""
+	cosListSyncPrev(&st.q)
 	st.tenant = "" // 强制重拉
 	a.cosFollowEnsure(s)
 }
@@ -518,6 +526,26 @@ func cosFollowBoardRows(it *cosFollowupItem) [][2]string {
 	return rows
 }
 
+// cosFollowSearchItems 在当前视图已加载的跟单里做多词 AND 本地过滤（cosMatchText）：
+// 匹配单号/客户/货品/负责人/状态/紧急度/下一步/最近联系结果/证据等接口已返回字段；不发请求。
+func cosFollowSearchItems(items []cosFollowupItem, q string) []cosFollowupItem {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return items
+	}
+	out := make([]cosFollowupItem, 0, len(items))
+	for _, it := range items {
+		urgency, _ := cosFollowUrgencyLabel(it.Urgency)
+		if cosMatchText(q, it.OrderNo, it.ExternalID, it.ParentOrderNo, it.Customer, it.Goods,
+			it.FulfillmentStatus, cosFSStatusLabel(it.FulfillmentStatus), it.WarehouseMode,
+			it.OwnerLabel, it.NextStep, it.NextFollowAt, it.LastContactResult, it.Evidence,
+			it.Status, cosFollowStatusText(it.Status), it.Priority, urgency) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 func (a *App) cosFollowContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	a.cosFollowEnsure(s)
 	a.cosBoardSyncEnsure(s, false)
@@ -591,8 +619,26 @@ func (a *App) cosFollowContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			cosLoadingLine(c, p)
 			return
 		}
+		q := strings.TrimSpace(st.q)
+		items := d.Items
+		if q != "" {
+			items = cosFollowSearchItems(d.Items, q)
+		}
 		// 提示带：真实摘要。
 		cosOrcaNotice(c, p, cosFollowSummaryText(d))
+		// 关键词搜索：仅当前视图已加载（最多 200 条）；聚合/摘要计数仍是全量口径（下方标注）。
+		ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Padding(0, 24, 6, 8).Children(func() {
+			cosListSearchInput(c, p, s.key("follow"), "搜索", "搜单号 / 客户 / 货品 / 负责人 / 下一步 / 证据", &st.q, nil)
+			if strings.TrimSpace(st.q) != "" {
+				if mgBtn(c.Key(s.key("follow-search-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清空搜索"}).Shrink(0).Clicked() {
+					st.q = ""
+					cosListSyncPrev(&st.q)
+				}
+			}
+		})
+		if q != "" {
+			cosLocalFilterNote(c, p, fmt.Sprintf("仅搜当前视图已加载的跟单（最多 200 条）；客户/父单聚合与摘要计数仍为全量口径，不随搜索变化。匹配 %d / 已加载 %d 条。", len(items), len(d.Items)))
+		}
 		// 聚合提示（按客户 / 父单，各前 5）：非卡片的紧凑通栏信息行，可收起（默认展开）。
 		if len(d.Groups.Customers) > 0 || len(d.Groups.Parents) > 0 {
 			lbl := "聚合提示：按客户 Top 5 · 按父单 Top 5（点击收起）"
@@ -618,6 +664,10 @@ func (a *App) cosFollowContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			cosEmptyLine(c, p, "这一视图下没有跟单记录。可从「今日工作」重点订单行点「跟单」，或点上方「新建跟单」。")
 			return
 		}
+		if len(items) == 0 {
+			cosEmptyLine(c, p, "当前视图已加载的跟单里没有匹配；清空搜索或切换视图看更多。")
+			return
+		}
 		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
 				cosOrcaListHead(c, p, func() {
@@ -626,8 +676,8 @@ func (a *App) cosFollowContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					ui.Text(c, "下次跟进").Width(92).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
 					ui.Text(c, "负责人").Width(84).FontSize(11).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
 				})
-				for i := range d.Items {
-					a.cosFollowRow(c, s, p, st, d.Items[i])
+				for i := range items {
+					a.cosFollowRow(c, s, p, st, items[i])
 				}
 			})
 		})

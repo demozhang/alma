@@ -4,6 +4,7 @@ package app
 // 5 组 18 个设置成员页；与侧栏顶层 8 项 + 两个折叠组 12 项合计覆盖全部既有分区。
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -91,6 +92,61 @@ func cosSettingsCount() int {
 	return n
 }
 
+// cosSettingsSearchGroups 返回本租户可见且匹配 query 的设置分组（保持原组/项顺序）。
+// 匹配范围：分组标题、设置项名称、说明、section key；多词按空白分隔、全部命中才算匹配（cosMatchText）。
+// 空 query = 全部可见项；不修改原表，供设置中心（盛包/旧壳）与无人车设置首页共用。
+func cosSettingsSearchGroups(curT, query string) []cosSettingsGroup {
+	q := strings.TrimSpace(query)
+	out := make([]cosSettingsGroup, 0, len(cosSettingsGroups()))
+	for _, g := range cosSettingsGroups() {
+		items := make([]cosSettingsItem, 0, len(g.Items))
+		for _, it := range g.Items {
+			if cosNavEntryHidden(curT, it.Sec) {
+				continue
+			}
+			if q != "" && !cosMatchText(q, g.Title, it.Label, it.Desc, it.Sec) {
+				continue
+			}
+			items = append(items, it)
+		}
+		if len(items) == 0 {
+			continue
+		}
+		out = append(out, cosSettingsGroup{Key: g.Key, Title: g.Title, Items: items})
+	}
+	return out
+}
+
+// cosSettingsSearchField 设置项搜索框：真实绑定 s.settingsQuery，过滤当前设置分组（纯前端、无网络请求）。
+func cosSettingsSearchField(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	frame := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 8, 0)
+	frame.Children(func() {
+		ui.TextInput(c.Key(s.key("settings-search")), &s.settingsQuery).Grow(1).MinWidth(0).Height(32).Radius(6).
+			Placeholder("搜索设置项：名称 / 说明（如 成员、审计、模型）")
+	})
+}
+
+// cosSettingsSearchSummary 非空查询时显示命中数/总数与「清空搜索」，让用户知道这是过滤后的目录。
+func cosSettingsSearchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, curT string, groups []cosSettingsGroup) {
+	if strings.TrimSpace(s.settingsQuery) == "" {
+		return
+	}
+	matched, total := 0, 0
+	for _, g := range groups {
+		matched += len(g.Items)
+	}
+	for _, g := range cosSettingsSearchGroups(curT, "") {
+		total += len(g.Items)
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 4, 0).Children(func() {
+		ui.Text(c, fmt.Sprintf("找到 %d 项（共 %d 项）", matched, total)).FontSize(textXs).
+			TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+		if mgBtn(c.Key(s.key("settings-search-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清空搜索"}).Shrink(0).Clicked() {
+			s.settingsQuery = ""
+		}
+	})
+}
+
 // cosSettingsContent 设置中心页（纯前端无网络请求）。
 func (a *App) cosSettingsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	ui.Column(c.Key("cos-settings")).Grow(1).MinHeight(0).FillWidth().Children(func() {
@@ -101,24 +157,17 @@ func (a *App) cosSettingsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
 				curT, _ := s.client.tenantInfo()
-				for _, g := range cosSettingsGroups() {
-					// 2026-12-29 创始人「不可用的就不要显示了」：本租户不可用的设置项不渲染；
-					// 组内全部不可用连组标题一起不渲染。
-					shown := 0
-					for _, it := range g.Items {
-						if !cosNavEntryHidden(curT, it.Sec) {
-							shown++
-						}
-					}
-					if shown == 0 {
-						continue
-					}
+				cosSettingsSearchField(c, s, p)
+				groups := cosSettingsSearchGroups(curT, s.settingsQuery)
+				cosSettingsSearchSummary(c, s, p, curT, groups)
+				if len(groups) == 0 {
+					cosEmptyLine(c, p, "没有匹配的设置项；试试：成员、模型、审计、规则、连接器")
+					return
+				}
+				for _, g := range groups {
 					ui.Text(c, g.Title).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).Margin(8, 0, 4, 0)
 					for _, it := range g.Items {
 						sec := it.Sec
-						if cosNavEntryHidden(curT, sec) {
-							continue
-						}
 						b := ui.ButtonBase(c.Key(s.key("settings-item-"+sec))).FillWidth().Shrink(0).
 							Padding(8, 10).Margin(0, 0, 5, 0).Radius(radiusSm).Border(1, p.Border).
 							AlignItems(ui.Center).Gap(8)
@@ -130,7 +179,7 @@ func (a *App) cosSettingsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 							})
 							ui.Text(c, "›").FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
 						})
-						b.OnClick(func() { a.cosEnterSection(s, sec) })
+						b.OnClick(func() { s.settingsQuery = ""; a.cosEnterSection(s, sec) })
 					}
 				}
 			})

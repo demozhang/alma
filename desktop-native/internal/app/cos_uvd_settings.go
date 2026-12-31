@@ -52,16 +52,14 @@ func (a *App) cosUVDSettingsContent(c *ui.Context, s *cosPanel, p *theme.Palette
 			ui.Column(c).FillWidth().MaxWidth(920).AlignSelf(ui.Center).Padding(18, 20, 28, 20).Children(func() {
 				ui.Text(c, "以下为当前无人车租户可用的设置项；设置成员页沿用既有页面与权限。").
 					FontSize(textXs).TextColor(p.MutedForeground).Wrap()
-				for _, g := range cosSettingsGroups() {
-					visible := make([]cosSettingsItem, 0, len(g.Items))
-					for _, it := range g.Items {
-						if !cosNavEntryHidden(curT, it.Sec) {
-							visible = append(visible, it)
-						}
-					}
-					if len(visible) == 0 {
-						continue // 整组不可用：连组标题一起不渲染
-					}
+				ui.Row(c).FillWidth().Margin(10, 0, 0, 0).Children(func() { cosSettingsSearchField(c, s, p) })
+				groups := cosSettingsSearchGroups(curT, s.settingsQuery)
+				cosSettingsSearchSummary(c, s, p, curT, groups)
+				if len(groups) == 0 {
+					cosEmptyLine(c, p, "没有匹配的设置项；试试：成员、模型、审计、规则、连接器")
+				}
+				for _, g := range groups {
+					visible := g.Items
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(16, 0, 8, 0).Children(func() {
 						ui.Text(c, g.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MaxLines(1)
 						ui.Text(c, fmt.Sprintf("%d 项", len(visible))).FontSize(textXs).
@@ -107,5 +105,5 @@ func (a *App) cosUVDSettingsCard(c *ui.Context, s *cosPanel, p *theme.Palette, i
 			ui.Text(c, "›").FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
 		})
 	})
-	card.OnClick(func() { a.cosEnterSection(s, it.Sec) })
+	card.OnClick(func() { s.settingsQuery = ""; a.cosEnterSection(s, it.Sec) })
 }

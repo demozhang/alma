@@ -10,9 +10,11 @@ package app
 // 仅无人车租户有平台对账数据源（盛包 403 FEATURE_NOT_AVAILABLE → 导航隐藏）。
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -72,6 +74,72 @@ type cosReconcileData struct {
 	Ops      *cosOpsCompareResp
 }
 
+// ---- 单号只读查询（POST /reconcile/order-query，后端已就绪）----
+// 输入任务号/订单号，只读核对承诺台账、当日平台行程与当前对账差异；返回的 actions 只是
+// 处理建议，原生页只展示不执行（处置/补录仍走各自带权限与审计的入口）。
+
+type cosReconcileOrderQueryAction struct {
+	ID             string `json:"id"`
+	Label          string `json:"label"`
+	Description    string `json:"description"`
+	RequiresReason bool   `json:"requires_reason"`
+	Day            string `json:"day"`
+	Kind           string `json:"kind"`
+	OrderID        string `json:"order_id"`
+}
+
+type cosReconcileOrderQueryLedger struct {
+	Found          bool    `json:"found"`
+	CommitmentID   string  `json:"commitment_id"`
+	OrderID        string  `json:"order_id"`
+	ExternalTaskNo string  `json:"external_task_no"`
+	AmountCents    int     `json:"amount_cents"`
+	Status         string  `json:"status"`
+	StatusLabel    string  `json:"status_label"`
+	Title          string  `json:"title"`
+	OriginCode     string  `json:"origin_code"`
+	DestCode       string  `json:"dest_code"`
+	CreatedBy      string  `json:"created_by"`
+	ClosedAt       *string `json:"closed_at"`
+}
+
+type cosReconcileOrderQueryPlatform struct {
+	Found        bool   `json:"found"`
+	TaskNo       string `json:"task_no"`
+	Status       string `json:"status"`
+	StatusLabel  string `json:"status_label"`
+	AmountCents  *int   `json:"amount_cents"`
+	Billing      int    `json:"billing"`
+	Billable     bool   `json:"billable"`
+	BillingLabel string `json:"billing_label"`
+	TaskKind     string `json:"task_kind"`
+	PlateNo      string `json:"plate_no"`
+	Origin       string `json:"origin"`
+	Dest         string `json:"dest"`
+	CompletedAt  string `json:"completed_at"`
+}
+
+type cosReconcileOrderQueryDiff struct {
+	Kind        string `json:"kind"`
+	OrderID     string `json:"order_id"`
+	AmountCents *int   `json:"amount_cents"`
+}
+
+type cosReconcileOrderQueryResp struct {
+	Q             string                          `json:"q"`
+	Day           string                          `json:"day"`
+	Found         bool                            `json:"found"`
+	Summary       string                          `json:"summary"`
+	Attention     bool                            `json:"attention"`
+	Operation     string                          `json:"operation"`
+	Actions       []cosReconcileOrderQueryAction  `json:"actions"`
+	Ledger        *cosReconcileOrderQueryLedger   `json:"ledger"`
+	Platform      *cosReconcileOrderQueryPlatform `json:"platform"`
+	Diff          *cosReconcileOrderQueryDiff     `json:"diff"`
+	PlatformError string                          `json:"platform_error"`
+	ReadOnly      bool                            `json:"read_only"`
+}
+
 // ---- 拉取 ----
 
 func (c *cosClient) cosReconcileDataFor(tenant string) (*cosReconcileData, error) {
@@ -110,6 +178,33 @@ func (c *cosClient) cosReconcileAvailableProbe() error {
 	c.mu.Unlock()
 	_, err := c.cosTenantGetBytesFor(tenant, "/reconcile/platform-compare")
 	return err
+}
+
+// cosReconcileOrderQueryFor 单号只读查询：POST /v1/tenants/{t}/reconcile/order-query。
+// day 为空时由后端取最新对账报告日（否则取今天）；传了业务日就按该日查平台行程。
+// 只读，不调用任何处置/补录/写接口。
+func (c *cosClient) cosReconcileOrderQueryFor(tenant, q, day string) (*cosReconcileOrderQueryResp, error) {
+	tenant = strings.TrimSpace(tenant)
+	q = strings.TrimSpace(q)
+	if tenant == "" {
+		return nil, fmt.Errorf("未登录或没有可用租户")
+	}
+	if q == "" {
+		return nil, fmt.Errorf("请输入任务号/订单号")
+	}
+	body := map[string]any{"q": q}
+	if d := strings.TrimSpace(day); d != "" {
+		body["day"] = d
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	var out cosReconcileOrderQueryResp
+	if err := c.cosJSONDoFor(tenant, "POST", "/reconcile/order-query", raw, &out, 30*time.Second); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // ---- 纯函数（测试靶）----
@@ -210,6 +305,14 @@ type cosreconcileState struct {
 	fixTaskNos string
 	fixIdem    string
 	fixResult  *cosReconcileFixSubmitResp
+	// 单号只读查询（POST /reconcile/order-query）：输入、请求态、结果与所属租户。
+	// orderSeq 用于丢弃过期响应（重新查询/清空/切租户/切业务日后旧响应不覆盖新态）。
+	orderQ         string
+	orderBusy      bool
+	orderErr       string
+	orderResp      *cosReconcileOrderQueryResp
+	orderForTenant string
+	orderSeq       int
 }
 
 var cosreconcileSt *cosreconcileState
@@ -261,8 +364,56 @@ func (a *App) cosreconcileFetch(s *cosPanel) {
 				// 换租户清对账旧页态（漏单预览/处置草稿不跨租户残留）。
 				st.fixPreview, st.fixResult, st.fixErr, st.fixNote, st.fixTaskNos = nil, nil, "", "", ""
 				st.fixConfirm, st.fixBusy = false, ""
+				// 单号查询结果同样不跨租户/跨业务日残留；在途旧查询响应按 orderSeq 作废。
+				st.orderQ, st.orderBusy, st.orderErr, st.orderResp, st.orderForTenant = "", false, "", nil, ""
+				st.orderSeq++
 			}
 			st.tenant, st.data, st.err, st.fetchedDay = cur, data, "", day
+		})
+	}()
+}
+
+// cosReconcileOrderQuery 执行单号只读查询（按钮/Enter 共用）。
+// 只读 POST；不执行返回的 actions；新旧响应按 orderSeq 保护，切租户/清空后旧结果不回填。
+func (a *App) cosReconcileOrderQuery(s *cosPanel) {
+	st := cosreconcileGetState()
+	q := strings.TrimSpace(st.orderQ)
+	if q == "" {
+		st.orderErr, st.orderResp = "请输入任务号/订单号（如 OP-48645029）", nil
+		return
+	}
+	if s == nil || s.client == nil {
+		st.orderErr, st.orderResp = "未登录或没有可用租户", nil
+		return
+	}
+	cur, _ := cosConsoleDrillTenant(s)
+	if strings.TrimSpace(cur) == "" {
+		st.orderErr, st.orderResp = "未登录或没有可用租户", nil
+		return
+	}
+	if st.orderBusy {
+		return
+	}
+	day := ""
+	if st.day.cosListActive() {
+		day = st.day.cosListFilterDay()
+	}
+	st.orderBusy, st.orderErr = true, ""
+	st.orderSeq++
+	seq := st.orderSeq
+	client := s.client
+	go func() {
+		resp, err := client.cosReconcileOrderQueryFor(cur, q, day)
+		a.cosMutateState(s, func() {
+			if seq != st.orderSeq {
+				return // 已有更新的查询/清空/切租户：旧响应作废
+			}
+			st.orderBusy = false
+			if err != nil {
+				st.orderErr, st.orderResp = cosHumanError(err), nil
+				return
+			}
+			st.orderForTenant, st.orderResp, st.orderErr = cur, resp, ""
 		})
 	}()
 }
@@ -300,9 +451,13 @@ func (a *App) cosreconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	ui.Column(c.Key("cos-reconcile")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		cosOrcaHeader(c, s, p, "reconcile", "财务对账", fmt.Sprintf("平台账对比系统账 · 运营对账 %d 天", len(oc.Days)), "", nil, nil, "", nil, nil)
 		// 业务日筛选（后端 day 真参数；平台账/运营账都按该日口径）
+		resetOrderResult := func() {
+			st.orderResp, st.orderErr, st.orderBusy = nil, "", false
+			st.orderSeq++
+		}
 		ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Center).Padding(0, 12, 4, 4).Children(func() {
-			cosDateRangeBar(c, p, s.key("reconcile"), &st.day, cosDayPresets(), nil)
-			cosClearFiltersLink(c, p, s.key("reconcile-day-clear"), &st.day, nil)
+			cosDateRangeBar(c, p, s.key("reconcile"), &st.day, cosDayPresets(), resetOrderResult)
+			cosClearFiltersLink(c, p, s.key("reconcile-day-clear"), &st.day, resetOrderResult)
 		})
 		if st.day.cosListActive() {
 			cosLocalFilterNote(c, p, "对账日走后端参数（平台账与运营账都按该业务日口径）。")
@@ -311,6 +466,8 @@ func (a *App) cosreconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
+				// 零、单号只读查询（任务号/订单号 → 承诺台账 / 当日平台行程 / 当前对账差异）
+				a.cosReconcileOrderQueryCard(c, s, p, st, cur)
 				// 一、平台账 vs 系统账（运费完成账）
 				ui.Text(c, "平台账对比系统账（运费完成账）").FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 0)
 				a.cosPlatformCompareCard(c, p, pc)
@@ -335,6 +492,201 @@ func (a *App) cosreconcileContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 				// 四、处置 / 追价催办 / 申诉草案 / 月结对账单
 				a.cosReconOpsSection(c, s, p)
 			})
+		})
+	})
+}
+
+// cosReconcileOrderAmountText 查询结果里的可空金额（分）→ 「¥…」；nil = 后端未提供金额。
+func cosReconcileOrderAmountText(cents *int) string {
+	if cents == nil {
+		return "金额未提供"
+	}
+	return cosMoneyCentsText(*cents)
+}
+
+// cosReconcileDiffKindLabel 对账差异类型英文枚举 → 中文（主文案不露 raw kind）。
+func cosReconcileDiffKindLabel(kind string) string {
+	switch strings.TrimSpace(kind) {
+	case "missing_in_source":
+		return "源单缺失"
+	case "missing_in_os":
+		return "台账缺少这一单（漏单）"
+	case "status_mismatch":
+		return "状态不一致"
+	case "amount_mismatch":
+		return "金额不一致"
+	case "unknown_source_status":
+		return "来源状态未知"
+	case "unmanned_source_unavailable":
+		return "无人车平台数据不可用"
+	case "unmanned_fetch_failed":
+		return "无人车平台读取失败"
+	case "unmanned_missing_in_os":
+		return "无人车平台有单、台账没有（漏单）"
+	case "unmanned_fare_stale":
+		return "无人车运费过期"
+	case "":
+		return ""
+	}
+	return "当前对账差异"
+}
+
+// cosReconcileOrderQueryLedgerText 承诺台账结果行文案（nil/未找到返回空）。
+func cosReconcileOrderQueryLedgerText(l *cosReconcileOrderQueryLedger) string {
+	if l == nil || !l.Found {
+		return ""
+	}
+	parts := []string{"状态 " + orDash(l.StatusLabel), "金额 " + cosMoneyCentsText(l.AmountCents)}
+	if v := strings.TrimSpace(l.OrderID); v != "" {
+		parts = append(parts, "单号 "+v)
+	}
+	if v := strings.TrimSpace(l.ExternalTaskNo); v != "" && v != strings.TrimSpace(l.OrderID) {
+		parts = append(parts, "外部任务号 "+v)
+	}
+	if v := strings.TrimSpace(l.Title); v != "" {
+		parts = append(parts, "标题 "+v)
+	}
+	if o, d := strings.TrimSpace(l.OriginCode), strings.TrimSpace(l.DestCode); o != "" || d != "" {
+		parts = append(parts, "行程 "+orDash(o)+" → "+orDash(d))
+	}
+	if v := strings.TrimSpace(l.CreatedBy); v != "" {
+		parts = append(parts, "创建人 "+v)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cosReconcileOrderQueryPlatformText 当日平台行程结果行文案（nil/未找到返回空）。
+func cosReconcileOrderQueryPlatformText(pf *cosReconcileOrderQueryPlatform) string {
+	if pf == nil || !pf.Found {
+		return ""
+	}
+	amountText := "金额未提供"
+	if pf.AmountCents != nil {
+		amountText = "金额 " + cosMoneyCentsText(*pf.AmountCents)
+	}
+	parts := []string{"状态 " + orDash(pf.StatusLabel), amountText}
+	if v := strings.TrimSpace(pf.BillingLabel); v != "" {
+		parts = append(parts, v)
+	}
+	if v := strings.TrimSpace(pf.TaskKind); v != "" {
+		parts = append(parts, v)
+	}
+	if v := strings.TrimSpace(pf.PlateNo); v != "" {
+		parts = append(parts, "车牌 "+v)
+	}
+	if o, d := strings.TrimSpace(pf.Origin), strings.TrimSpace(pf.Dest); o != "" || d != "" {
+		parts = append(parts, orDash(o)+" → "+orDash(d))
+	}
+	if v := strings.TrimSpace(pf.CompletedAt); v != "" {
+		parts = append(parts, "完成时间 "+cosalertsTime(v))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cosReconcileOrderQueryDiffText 当前对账差异结果行文案（nil 返回空）。
+func cosReconcileOrderQueryDiffText(df *cosReconcileOrderQueryDiff) string {
+	if df == nil {
+		return ""
+	}
+	var parts []string
+	if v := cosReconcileDiffKindLabel(df.Kind); v != "" {
+		parts = append(parts, v)
+	}
+	if v := strings.TrimSpace(df.OrderID); v != "" {
+		parts = append(parts, "单号 "+v)
+	}
+	if df.AmountCents != nil {
+		parts = append(parts, "金额 "+cosMoneyCentsText(*df.AmountCents))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cosReconcileOrderQueryCard 财务对账单号只读查询卡：输入任务号/订单号 → 查承诺台账/当日平台/当前差异。
+// 显式标注只读与范围；后端返回的 actions 只作为建议文字展示，不渲染可执行按钮、不自动执行。
+func (a *App) cosReconcileOrderQueryCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosreconcileState, cur string) {
+	if st == nil {
+		return
+	}
+	ui.Column(c).FillWidth().Margin(0, 0, 0, 10).Padding(10, 12).Radius(radiusMd).
+		Border(1, p.Border.Alpha(0.75)).Background(p.Card).Children(func() {
+		ui.Text(c, "单号查询（只读）").FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+		ui.Text(c, "输入任务号 / 订单号，只读核对承诺台账、当日平台行程与当前对账差异；不会改账或自动执行处置。").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 6, 0).Wrap()
+		q := strings.TrimSpace(st.orderQ)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ti := ui.TextInput(c.Key(s.key("reconcile-order-q")), &st.orderQ).Grow(1).MinWidth(0).Height(32).Radius(6).
+				Placeholder("任务号 / 订单号，如 OP-48645029")
+			ti.OnTextKey(func(k ui.TextKey) bool {
+				if k.Mods != 0 || k.Composing() || k.Key != ui.KeyEnter {
+					return false
+				}
+				a.cosReconcileOrderQuery(s)
+				return true
+			})
+			if mgBtn(c.Key(s.key("reconcile-order-go")), p, btnOpt{V: btnPrimary, Sm: true, Label: "查询", Disabled: st.orderBusy}).Clicked() {
+				a.cosReconcileOrderQuery(s)
+			}
+			if q != "" || st.orderResp != nil || st.orderErr != "" {
+				if mgBtn(c.Key(s.key("reconcile-order-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清空"}).Clicked() {
+					st.orderQ, st.orderErr, st.orderResp, st.orderForTenant, st.orderBusy = "", "", nil, "", false
+					st.orderSeq++
+				}
+			}
+		})
+		if st.orderBusy {
+			ui.Text(c, "查询中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
+		}
+		if st.orderErr != "" {
+			cosErrLine(c, p, "查询失败："+st.orderErr)
+		}
+		resp := st.orderResp
+		if resp == nil || st.orderForTenant != cur || q == "" {
+			return
+		}
+		if resp.Q != q {
+			ui.Text(c, "输入已修改，点击「查询」更新结果。").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
+			return
+		}
+		ui.Column(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, fmt.Sprintf("查询「%s」· 业务日 %s", resp.Q, orDash(resp.Day))).FontSize(textXs).
+					TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+				switch {
+				case resp.Attention:
+					g2Badge(c, "需关注", cvIndAmber(p), ui.Color{}, p.Border)
+				case resp.Found:
+					g2Badge(c, "已找到", cosIndGreen(p), ui.Color{}, p.Border)
+				default:
+					g2Badge(c, "未找到", p.MutedForeground, ui.Color{}, p.Border)
+				}
+			})
+			if sm := strings.TrimSpace(resp.Summary); sm != "" {
+				ui.Text(c, sm).FontSize(textSm).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
+			}
+			if line := cosReconcileOrderQueryLedgerText(resp.Ledger); line != "" {
+				ui.Text(c, "承诺台账："+line).FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
+			}
+			if line := cosReconcileOrderQueryPlatformText(resp.Platform); line != "" {
+				ui.Text(c, "平台行程："+line).FontSize(textXs).TextColor(p.Foreground).Margin(3, 0, 0, 0).Wrap()
+			}
+			if line := cosReconcileOrderQueryDiffText(resp.Diff); line != "" {
+				ui.Text(c, "当前对账差异："+line).FontSize(textXs).TextColor(p.Foreground).Margin(3, 0, 0, 0).Wrap()
+			}
+			if len(resp.Actions) > 0 {
+				ui.Text(c, "参考处理方式（仅查询，不会自动执行；需处理请到对应差异/处置流程）：").
+					FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
+				for _, act := range resp.Actions {
+					line := strings.TrimSpace(act.Label)
+					if d := strings.TrimSpace(act.Description); d != "" {
+						line = strings.TrimSpace(line + "：" + d)
+					}
+					if line != "" {
+						ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+					}
+				}
+			}
+			ui.Text(c, "范围：单号精确匹配；平台行程按查询业务日（未选业务日时取最新对账报告日，否则今天）；只读查询不改账。").
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 		})
 	})
 }

@@ -158,6 +158,10 @@ func cosUnmannedGet() *cosUnmannedState {
 func (a *App) cosUnmannedEnsure(s *cosPanel) {
 	st := cosUnmannedGet()
 	cur, _ := s.client.tenantInfo()
+	// 换租户清掉旧租户的任务搜索词；cosUnmannedReload 会把 tenant 置空再重拉，此时不清。
+	if st.tenant != "" && st.tenant != cur {
+		st.search = ""
+	}
 	if st.loading {
 		return
 	}
@@ -240,11 +244,55 @@ func cosPlatformTaskStatusInk(p *theme.Palette, st string) ui.Color {
 	return p.Primary
 }
 
-// cosPlatformTaskMatchesSearch 任务本地搜索：任务号/车牌/车辆编号/起终点/状态。
-// 后端 platform/tasks 没有关键词参数 → 仅当前页本地过滤（UI 如实标注）。纯函数，测试靶。
+// cosPlatformTaskMatchesSearch 任务本地搜索：任务号/任务 ID/车牌/车辆编号/起终点/状态中文/状态原值。
+// 后端 platform/tasks 没有关键词参数 → 只在当前已加载的今日任务里过滤（UI 如实标注）。纯函数，测试靶。
 func cosPlatformTaskMatchesSearch(t cosPlatformTask, q string) bool {
-	hay := []string{t.TaskNo, t.PlateNo, t.VehicleCode, t.Origin, t.Dest, cosPlatformTaskStatusLabel(t.Status), cosPlatformTaskStatusLabel(t.EffectiveStatus)}
+	hay := []string{t.TaskNo, t.PlateNo, t.VehicleCode, t.Origin, t.Dest,
+		t.Status, t.EffectiveStatus, cosPlatformTaskStatusLabel(t.Status), cosPlatformTaskStatusLabel(t.EffectiveStatus)}
+	if t.TaskID > 0 {
+		hay = append(hay, itoa(t.TaskID))
+	}
 	return cosMatchText(q, hay...)
+}
+
+// cosSearchTasks 在当日全部已加载任务里按关键词过滤（不再只看「进行中/待发」前 10 条）：
+// 已完成/已取消任务也能被搜到；结果按 在途→待发→已完成→已取消→其它 排序，同状态按计划发车时间升序。
+// 空查询返回 nil（调用方保留原「进行中与待发」视图）。纯函数，测试靶。
+func cosSearchTasks(items []cosPlatformTask, q string) []cosPlatformTask {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return nil
+	}
+	out := make([]cosPlatformTask, 0, len(items))
+	for _, tk := range items {
+		if cosPlatformTaskMatchesSearch(tk, q) {
+			out = append(out, tk)
+		}
+	}
+	rank := func(t cosPlatformTask) int {
+		st := t.EffectiveStatus
+		if st == "" {
+			st = t.Status
+		}
+		switch st {
+		case "enroute":
+			return 0
+		case "planned":
+			return 1
+		case "completed":
+			return 2
+		case "cancelled":
+			return 3
+		}
+		return 4
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if rank(out[i]) != rank(out[j]) {
+			return rank(out[i]) < rank(out[j])
+		}
+		return out[i].PlannedDepartAt < out[j].PlannedDepartAt
+	})
+	return out
 }
 
 // cosActiveTasks 从平台任务里挑「进行中/待发」（enroute 在前、planned 次之），
@@ -359,25 +407,32 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 					}
 				})
 			}
-			// 整体任务进行情况：进行中/待发任务（enroute 在前、计划发车升序；最多 10 条）
+			// 整体任务进行情况：无搜索词时 = 进行中/待发任务（enroute 在前、计划发车升序；最多 10 条）；
+			// 有搜索词时 = 当日全部已加载任务里匹配项（含已完成/已取消），不再先截前 10 条。
 			act := cosActiveTasks(t.Items, 10)
-			// 本地搜索（后端没有关键词参数 → 仅当前页本地过滤）
+			q := strings.TrimSpace(st.search)
+			// 本地搜索（后端没有关键词参数 → 仅当日已加载任务本地过滤）
 			ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Margin(8, 0, 0, 0).Children(func() {
-				cosListSearchInput(c, p, s.key("unmanned"), "搜索", "搜任务号 / 车牌 / 起终点", &st.search, nil)
-				if strings.TrimSpace(st.search) != "" {
-					cosLocalFilterNote(c, p, "后端任务接口没有关键词参数——仅当前页本地过滤。")
+				cosListSearchInput(c, p, s.key("unmanned"), "搜索", "搜任务号 / 车牌 / 起终点 / 状态", &st.search, nil)
+				if q != "" {
+					cosLocalFilterNote(c, p, fmt.Sprintf("后端任务接口没有关键词参数——仅搜今日已加载任务（数据日 %s）；不搜历史/跨日。", orDash(t.Day)))
 				}
 			})
-			if q := strings.TrimSpace(st.search); q != "" {
-				kept := act[:0]
-				for _, tk := range act {
-					if cosPlatformTaskMatchesSearch(tk, q) {
-						kept = append(kept, tk)
-					}
-				}
-				act = kept
-			}
 			a.cosBriefCard(c, p, func() {
+				if q != "" {
+					matched := cosSearchTasks(t.Items, q)
+					ui.Text(c, fmt.Sprintf("今日任务 · 匹配 %d 条（今日共 %d）", len(matched), t.Total)).
+						FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+					if len(matched) == 0 {
+						ui.Text(c, fmt.Sprintf("今日任务里没有匹配“%s”（已搜今日全部 %d 条）", q, t.Total)).
+							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+						return
+					}
+					for _, tk := range matched {
+						a.cosUnmannedBriefTaskRow(c, s, p, tk, true)
+					}
+					return
+				}
 				ui.Text(c, fmt.Sprintf("进行中与待发任务 · %d 条（今日共 %d）", len(act), t.Total)).
 					FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
 				if len(act) == 0 {
@@ -385,32 +440,42 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 					return
 				}
 				for _, tk := range act {
-					stt := tk.EffectiveStatus
-					if stt == "" {
-						stt = tk.Status
-					}
-					ui.Column(c.Key(s.key("unmanned-act-"+tk.TaskNo))).FillWidth().Padding(7, 9).Margin(0, 4, 0, 0).
-						Radius(radiusSm).Border(1, p.Border.Alpha(0.75)).Background(p.Card).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-							ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-									ui.Text(c, orDash(tk.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-									g2Badge(c, cosPlatformTaskStatusLabel(stt), cosPlatformTaskStatusInk(p, stt), ui.Color{}, p.Border)
-									ui.Text(c, orDash(tk.PlateNo)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-								})
-								ui.Text(c, orDash(tk.Origin)+" → "+orDash(tk.Dest)).FontSize(textXs).TextColor(p.MutedForeground).
-									MaxLines(1).Ellipsis("…")
-							})
-							if tk.PlannedDepartAt != "" {
-								ui.Text(c, cosalertsTime(tk.PlannedDepartAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-							}
-						})
-					})
+					a.cosUnmannedBriefTaskRow(c, s, p, tk, false)
 				}
 			})
 			// 排车 / 派车 / 换车 / 装卸确认（2026-12-28 创始人「在客户端实现排车、派车、换车和装卸确认」）
 			a.cosOpsCard(c, s, p, t)
 
+		})
+	})
+}
+
+// cosUnmannedBriefTaskRow 今日运营任务行（原「进行中/待发」与搜索结果共用）：
+// 任务号、状态徽标、车牌、起终点；搜索时对已完成任务优先展示完成时间。
+func (a *App) cosUnmannedBriefTaskRow(c *ui.Context, s *cosPanel, p *theme.Palette, tk cosPlatformTask, searchResult bool) {
+	stt := tk.EffectiveStatus
+	if stt == "" {
+		stt = tk.Status
+	}
+	timeRaw := tk.PlannedDepartAt
+	if searchResult && stt == "completed" && tk.CompletedAt != "" {
+		timeRaw = tk.CompletedAt
+	}
+	ui.Column(c.Key(s.key("unmanned-act-"+tk.TaskNo))).FillWidth().Padding(7, 9).Margin(0, 4, 0, 0).
+		Radius(radiusSm).Border(1, p.Border.Alpha(0.75)).Background(p.Card).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					ui.Text(c, orDash(tk.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+					g2Badge(c, cosPlatformTaskStatusLabel(stt), cosPlatformTaskStatusInk(p, stt), ui.Color{}, p.Border)
+					ui.Text(c, orDash(tk.PlateNo)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				})
+				ui.Text(c, orDash(tk.Origin)+" → "+orDash(tk.Dest)).FontSize(textXs).TextColor(p.MutedForeground).
+					MaxLines(1).Ellipsis("…")
+			})
+			if timeRaw != "" {
+				ui.Text(c, cosalertsTime(timeRaw)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			}
 		})
 	})
 }
