@@ -301,10 +301,13 @@ func cosToneInk(p *theme.Palette, tone string) ui.Color {
 func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	a.cosUnmannedEnsure(s)
 	st := cosUnmannedGet()
-	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 0, 12).Children(func() {
-		ui.Text(c, "今日运营 · 任务与车辆（无人车）").FontSize(textXs).TextColor(p.MutedForeground).
-			Grow(1).MinWidth(0).MaxLines(1)
-	})
+	meta := ""
+	if st != nil && st.tasks != nil {
+		meta = "数据日 " + orDash(st.tasks.Day) + " · 来源 " + orDash(st.tasks.Source) + "（只读）"
+	}
+	// 右栏嵌入态由 activity bar 胶囊显示模块名，这里用盛包同款 cosOrcaHeader（44px）只显示
+	// 数据日/来源，避免「今日运营」标题重复；独立页仍显示完整标题。
+	cosOrcaHeader(c, s, p, "uvd-brief", "今日运营 · 任务与车辆（无人车）", meta, "", nil, nil, "", nil, nil)
 	if st.err != "" {
 		ui.Column(c).Padding(12).Children(func() {
 			cosErrLine(c, p, st.err)
@@ -408,9 +411,6 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 			// 排车 / 派车 / 换车 / 装卸确认（2026-12-28 创始人「在客户端实现排车、派车、换车和装卸确认」）
 			a.cosOpsCard(c, s, p, t)
 
-			// 数据新鲜度小字尾行
-			ui.Text(c, fmt.Sprintf("数据日 %s · 来源 %s（只读）", orDash(t.Day), orDash(t.Source))).
-				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 8)
 		})
 	})
 }

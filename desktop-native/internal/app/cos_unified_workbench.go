@@ -585,9 +585,8 @@ func (a *App) cosWorkbenchSidebarHeader(c *ui.Context, p *theme.Palette) {
 					Background(p.Foreground).Shrink(0).Children(func() {
 					ui.Text(c, "车").FontSize(textXs).FontWeight(600).TextColor(p.Background)
 				})
-				ui.Text(c, "无人车运营").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				ui.Text(c, "无人车运营").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
 					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				ui.Text(c, "真实功能").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			})
 		})
 		return
@@ -1240,11 +1239,11 @@ func cosWBThreadAsOf(s *cosPanel, d *cosWorkInboxResp) string {
 	return ""
 }
 
-// cosWBThreadSubtitle 工作台标题带右侧副文案：无人车指向右栏真实功能模块（不显示盛包 0/0 计数），
+// cosWBThreadSubtitle 工作台标题带右侧副文案：无人车显示真实任务/车辆计数（不显示盛包 0/0），
 // 盛包显示真实的「需要你选择/进行中/等待中/已关闭」计数。
 func cosWBThreadSubtitle(s *cosPanel, cards, active, waiting, done int) string {
 	if s != nil && cosTenantIsUnmanned(s) {
-		return "今日运营 · 任务与车辆、报警待卸、财务对账等真实功能在右栏"
+		return cosUVDThreadSubtitle()
 	}
 	return fmt.Sprintf("需要你选择 %d · 进行中 %d · 等待中 %d · 已关闭 %d", cards, active, waiting, done)
 }

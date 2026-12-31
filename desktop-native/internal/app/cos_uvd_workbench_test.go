@@ -26,7 +26,12 @@ func TestCosUVDWorkbenchShellRendersUnifiedTemplate(t *testing.T) {
 		veh:    &cosVehicleSummary{Total: 98, Counts: map[string]int{"online": 1, "charging": 20, "offline": 29}, LowBattery: 13, Maintenance: 2},
 		screen: &cosScreenBrief{Title: "值班解释", Lines: []cosScreenBriefLine{{Tone: "warn", Text: "待你拍板的审批 2 条、未结任务 3 条"}}},
 	}
-	cosOpsAlertsSt = &cosOpsAlertsState{tenant: "TEN-UVD", data: &cosOpsAlerts{}, at: time.Now()}
+	alerts := &cosOpsAlerts{}
+	alerts.Counts.LowBattery = 17
+	alerts.Counts.LowBatteryExecuting = 5
+	alerts.Counts.TaskDelay = 1
+	alerts.Counts.PendingUnload = 6
+	cosOpsAlertsSt = &cosOpsAlertsState{tenant: "TEN-UVD", data: alerts, at: time.Now()}
 	c := &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "owner", userID: "USR-UVD"}
 	panel := &cosPanel{client: c, prefix: "uvd-", section: cosSecWorkbench}
 	cosMainSt = panel
@@ -40,24 +45,108 @@ func TestCosUVDWorkbenchShellRendersUnifiedTemplate(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	// 主区 = 无人车运营 Agent 会话（值班摘要 + 真实计数 + 建议问法）。
 	for _, want := range []string{
-		"无人车运营 Agent", "值班摘要 · 今日运营", "今日任务 463 件", "车辆 98 台",
+		"无人车运营 Agent", "任务 463 · 在途 1 · 待发 6 · 车辆 98 · 低电 13",
+		"值班摘要 · 今日运营", "今日任务 463 件", "车辆 98 台",
+		"当前报警：低电车辆 17 台（在线执行 5 台） · 任务延误 1 条 · 待卸货 6 条；右栏「今日运营」可看明细。",
 		"今日有哪些在途任务？",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("无人车统一壳主区缺 %q\n%s", want, texts)
 		}
 	}
-	// 右栏默认模块「今日运营」真实内容（activity bar 胶囊 + 今日运营页）。
-	for _, want := range []string{"今日运营 · 任务与车辆", "待你拍板的审批 2 条、未结任务 3 条", "排车 / 派车 / 换车 / 装卸确认"} {
+	// 右栏默认模块「今日运营」真实内容（activity bar 胶囊 + 今日运营页）；嵌入态不再重复模块大标题。
+	for _, want := range []string{"今日运营", "数据日 2026-12-30 · 来源 platform（只读）", "待你拍板的审批 2 条、未结任务 3 条", "排车 / 派车 / 换车 / 装卸确认"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("无人车右栏默认今日运营模块缺 %q\n%s", want, texts)
 		}
+	}
+	if strings.Contains(texts, "今日运营 · 任务与车辆（无人车）") {
+		t.Errorf("右栏嵌入态不应重复模块大标题\n%s", texts)
 	}
 	// 不出现盛包专属/假零内容。
 	for _, bad := range []string{"岗位 Agent", "需要你 0", "流程看板", "订单中心", "自动调度", "运营经理", "供应经理", "常见咨询"} {
 		if strings.Contains(texts, bad) {
 			t.Errorf("无人车统一壳不应出现盛包专属 %q\n%s", bad, texts)
 		}
+	}
+}
+
+// ①b 顶部副文案与摘要报警计数只使用真实数据（与盛包模板一致的紧凑口径）。
+func TestCosUVDThreadSubtitleAndAlertsSummary(t *testing.T) {
+	oldUnmanned := cosUnmannedSt
+	t.Cleanup(func() { cosUnmannedSt = oldUnmanned })
+	cosUnmannedSt = &cosUnmannedState{
+		tenant: "TEN-UVD",
+		tasks: &cosPlatformTasks{
+			Total:  454,
+			Counts: map[string]int{"enroute": 24, "planned": 100, "completed": 172, "cancelled": 153},
+			Source: "platform live",
+		},
+		veh: &cosVehicleSummary{Total: 99, LowBattery: 17},
+	}
+	if got, want := cosUVDThreadSubtitle(), "任务 454 · 在途 24 · 待发 100 · 车辆 99 · 低电 17"; got != want {
+		t.Fatalf("header subtitle = %q, want %q", got, want)
+	}
+	d := &cosOpsAlerts{}
+	d.Counts.LowBattery = 17
+	d.Counts.LowBatteryExecuting = 5
+	d.Counts.TaskDelay = 1
+	d.Counts.PendingUnload = 6
+	if got, want := cosUVDAlertsSummary(d),
+		"当前报警：低电车辆 17 台（在线执行 5 台） · 任务延误 1 条 · 待卸货 6 条；右栏「今日运营」可看明细。"; got != want {
+		t.Fatalf("alerts summary = %q, want %q", got, want)
+	}
+	if got, want := cosUVDAlertsSummary(&cosOpsAlerts{}), "当前没有报警；右栏「今日运营」可查任务与车辆。"; got != want {
+		t.Fatalf("empty alerts summary = %q, want %q", got, want)
+	}
+	// 无数据时不编数字。
+	cosUnmannedSt.tasks, cosUnmannedSt.veh, cosUnmannedSt.loading = nil, nil, false
+	if got := cosUVDThreadSubtitle(); got != "" {
+		t.Fatalf("no data subtitle = %q, want empty", got)
+	}
+}
+
+// ①c 右栏嵌入态按盛包同款 Orca 标题带：不重复模块大标题；独立页仍保留标题。
+func TestCosUVDEmbeddedBriefHeaderAndStandaloneTitle(t *testing.T) {
+	oldUnmanned, oldOps := cosUnmannedSt, cosOpsAlertsSt
+	t.Cleanup(func() { cosUnmannedSt, cosOpsAlertsSt = oldUnmanned, oldOps })
+	cosUnmannedSt = &cosUnmannedState{
+		tenant: "TEN-UVD",
+		tasks: &cosPlatformTasks{
+			Day: "2026-12-29", Total: 2, Counts: map[string]int{"enroute": 1, "planned": 1},
+			Items:  []cosPlatformTask{{TaskNo: "T-1", Status: "enroute", Origin: "A", Dest: "B"}},
+			Source: "platform",
+		},
+		veh: &cosVehicleSummary{Total: 1, Counts: map[string]int{"online": 1}},
+	}
+	cosOpsAlertsSt = &cosOpsAlertsState{tenant: "TEN-UVD", data: &cosOpsAlerts{}}
+	c := &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "owner", userID: "USR-UVD"}
+	panel := &cosPanel{client: c, prefix: "uvd-brief-"}
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(480).Height(800).Children(func() {
+			a.cosUVDRightModuleContent(ctx, panel, themeLightForTest(), cosSecBrief)
+		})
+	}, 500, 820)
+	tt.Frame()
+	embedded := strings.Join(tt.Texts(), "\n")
+	if strings.Contains(embedded, "今日运营 · 任务与车辆（无人车）") {
+		t.Fatalf("嵌入态不应显示重复模块标题\n%s", embedded)
+	}
+	for _, want := range []string{"数据日 2026-12-29 · 来源 platform（只读）", "进行中与待发任务", "排车 / 派车 / 换车 / 装卸确认"} {
+		if !strings.Contains(embedded, want) {
+			t.Errorf("嵌入态今日运营缺 %q\n%s", want, embedded)
+		}
+	}
+	tt2 := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(480).Height(800).Children(func() {
+			a.cosUnmannedBriefContent(ctx, panel, themeLightForTest())
+		})
+	}, 500, 820)
+	tt2.Frame()
+	standalone := strings.Join(tt2.Texts(), "\n")
+	if !strings.Contains(standalone, "今日运营 · 任务与车辆（无人车）") {
+		t.Fatalf("独立页应保留模块标题\n%s", standalone)
 	}
 }
 
@@ -176,6 +265,7 @@ func TestCosUVDNoLegacyNavAndNoOldAskBar(t *testing.T) {
 func TestCosUVDModuleTitlesUseOrcaHeader(t *testing.T) {
 	files := map[string]string{
 		"cos_uvd_alerts_notify.go": "cos_uvd_alerts_notify.go",
+		"cos_unmanned_brief.go":    "cos_unmanned_brief.go",
 		"cos_reconcile.go":         "cos_reconcile.go",
 		"cos_vehicles.go":          "cos_vehicles.go",
 		"cos_plan.go":              "cos_plan.go",

@@ -415,13 +415,19 @@ func TestCosUnifiedWorkbenchUVDNavUsesRealFunctions(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"无人车运营", "工作台", "今日运营 · 任务与车辆", "报警 / 待卸确认", "通知",
+		"无人车运营", "真实功能", "11 项", "工作台", "与运营 Agent 对话",
+		"今日运营 · 任务与车辆", "任务、车辆与今日运营看板", "报警 / 待卸确认", "通知",
 		"财务对账", "车辆", "排布", "计费", "线路车效", "工作账本", "工作区文件",
-		"不显示假的 0",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("无人车侧栏缺真实功能 %q\n%s", want, texts)
 		}
+	}
+	if got := strings.Count(texts, "真实功能"); got != 1 {
+		t.Errorf("无人车侧栏应只出现一次真实功能分组标题，实际 %d 次\n%s", got, texts)
+	}
+	if strings.Contains(texts, "不显示假的 0") {
+		t.Errorf("侧栏不应再显示开发口径的免责声明\n%s", texts)
 	}
 	for _, bad := range []string{"运营经理", "供应经理", "财务经理", "自动调度", "需要你 0", "流程看板", "客户", "库存", "分析", "订单 / 任务"} {
 		if strings.Contains(texts, bad) {
@@ -557,12 +563,15 @@ func TestCosWorkbenchHomeContentUnmannedUsesBrief(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"无人车运营 Agent", "今日运营 · 任务与车辆", "463", "98", "13", "进行中与待发任务",
+		"无人车运营 Agent", "当前没有报警；右栏「今日运营」可查任务与车辆。", "463", "98", "13", "进行中与待发任务",
 		"待你拍板的审批 2 条、未结任务 3 条", "排车 / 派车 / 换车 / 装卸确认",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("无人车工作台缺真实今日运营内容 %q\n%s", want, texts)
 		}
+	}
+	if strings.Contains(texts, "今日运营 · 任务与车辆（无人车）") {
+		t.Errorf("无人车右栏嵌入态不应重复模块大标题\n%s", texts)
 	}
 	for _, bad := range []string{"订单任务", "流程看板", "岗位 Agent", "需要你 0", "当前租户没有该数据源"} {
 		if strings.Contains(texts, bad) {

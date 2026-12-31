@@ -122,6 +122,23 @@ func cosOpsAlertsSnapshot() *cosOpsAlerts {
 	return cosOpsAlertsSt.data
 }
 
+// cosOpsAlertsSnapshotFor 只返回当前登录租户的报警缓存，避免切租户首帧误用上一租户数据。
+func cosOpsAlertsSnapshotFor(s *cosPanel) *cosOpsAlerts {
+	if s == nil || s.client == nil {
+		return nil
+	}
+	id, _ := s.client.tenantInfo()
+	if id == "" {
+		return nil
+	}
+	cosOpsAlertsSt.mu.Lock()
+	defer cosOpsAlertsSt.mu.Unlock()
+	if cosOpsAlertsSt.tenant != id {
+		return nil
+	}
+	return cosOpsAlertsSt.data
+}
+
 func cosOpsAlertsErr() string {
 	cosOpsAlertsSt.mu.Lock()
 	defer cosOpsAlertsSt.mu.Unlock()

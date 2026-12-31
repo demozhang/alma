@@ -17,6 +17,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -124,10 +125,80 @@ func (a *App) cosUVDChatWorkbench(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	})
 }
 
+// cosUVDThreadSubtitle 无人车工作台标题带副文案：按盛包模板显示当前真实计数（不显示盛包 0/0）。
+// 数据尚未加载时不编数字，返回空串由调用方自然省略。
+func cosUVDThreadSubtitle() string {
+	st := cosUnmannedGet()
+	if st == nil || st.tasks == nil {
+		if st != nil && st.loading {
+			return "今日运营读取中…"
+		}
+		return ""
+	}
+	t := st.tasks
+	parts := []string{
+		fmt.Sprintf("任务 %d", t.Total),
+		fmt.Sprintf("在途 %d", t.Counts["enroute"]),
+		fmt.Sprintf("待发 %d", t.Counts["planned"]),
+	}
+	if v := st.veh; v != nil {
+		parts = append(parts, fmt.Sprintf("车辆 %d", v.Total))
+		if v.LowBattery > 0 {
+			parts = append(parts, fmt.Sprintf("低电 %d", v.LowBattery))
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cosUVDAlertsSummary 把右栏今日运营的真实报警计数压成一行摘要（数量为 0 的项不写，不造假）。
+func cosUVDAlertsSummary(d *cosOpsAlerts) string {
+	if d == nil {
+		return ""
+	}
+	low := d.Counts.LowBattery
+	if low == 0 {
+		low = len(d.LowBattery)
+	}
+	exec := d.Counts.LowBatteryExecuting
+	if exec == 0 {
+		for _, x := range d.LowBattery {
+			if x.Executing {
+				exec++
+			}
+		}
+	}
+	delay := d.Counts.TaskDelay
+	if delay == 0 {
+		delay = len(d.TaskDelay)
+	}
+	parts := make([]string, 0, 3)
+	if low > 0 {
+		part := fmt.Sprintf("低电车辆 %d 台", low)
+		if exec > 0 {
+			part += fmt.Sprintf("（在线执行 %d 台）", exec)
+		}
+		parts = append(parts, part)
+	} else if exec > 0 {
+		parts = append(parts, fmt.Sprintf("在线执行低电 %d 台", exec))
+	}
+	if delay > 0 {
+		parts = append(parts, fmt.Sprintf("任务延误 %d 条", delay))
+	}
+	if unloadN := cosOpsUnloadCount(d); unloadN > 0 {
+		parts = append(parts, fmt.Sprintf("待卸货 %d 条", unloadN))
+	}
+	if len(parts) == 0 {
+		return "当前没有报警；右栏「今日运营」可查任务与车辆。"
+	}
+	return "当前报警：" + strings.Join(parts, " · ") + "；右栏「今日运营」可看明细。"
+}
+
 // cosUVDWorkbenchSummary 无人车会话顶部值班摘要：只报真实今日运营计数（任务/车辆/低电），
 // 缺数据如实「—/就绪中」，不编、不显示盛包 work-inbox 的 0/0。
 func (a *App) cosUVDWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState) {
 	st := cosUnmannedGet()
+	// 提前拉取报警，摘要与右栏共用同一真实数据源；没有数据时由右栏显示加载态，不编数字。
+	a.cosOpsAlertsEnsure(s, false)
 	ui.Column(c).FillWidth().Margin(2, 0, 16, 0).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(0, 0, 3, 0).Children(func() {
 			ui.Column(c).Width(26).Height(26).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
@@ -156,8 +227,12 @@ func (a *App) cosUVDWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palett
 				}
 			}
 			ui.Text(c, body).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
-			ui.Text(c, "报警待卸、通知、财务对账、车辆、排布、计费、线路车效、工作账本、工作区文件在右栏切换查看。").
-				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6).Wrap()
+			if ad := cosOpsAlertsSnapshotFor(s); ad != nil {
+				if line := cosUVDAlertsSummary(ad); line != "" {
+					ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).
+						Margin(4, 0, 0, 6).Wrap()
+				}
+			}
 		}
 		if st != nil && st.tasks != nil {
 			ui.Row(c).Gap(5).Margin(2, 0, 0, 0).Children(func() {
