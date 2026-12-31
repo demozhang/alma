@@ -51,6 +51,15 @@ type cosWorkChatMsg struct {
 	Quote *cosWBChatQuote
 	// 用户消息发送时刻（UTC 毫秒）；助手消息用 StartedAt 当时间。旧线程没有该字段时省略。
 	SentAt int64
+	// 已发送图片的缩略预览（真实选图生成；随线程落盘；原图只随本轮请求发后端）。
+	Images []cosWBChatImage
+	// 预览解码缓存（不落盘；由 Images 在发送/载入时一次性解码）。
+	imageViews []ui.ImageSource
+}
+
+type cosWBChatImage struct {
+	Name    string `json:"name,omitempty"`
+	Preview string `json:"preview,omitempty"` // data:image/...;base64,（小尺寸预览）
 }
 
 // cosWBChatQuote 通知→对话的上下文：来源/时间/节选，角色只在当前待发态有效（不落盘）。
@@ -115,6 +124,13 @@ type cosWBState struct {
 	showClosed  bool
 	chat        map[string][]cosWorkChatMsg
 	input       string
+	// 聊天模型：租户可用模型（GET /model 的 available_models）+ 用户选择的下一轮模型。
+	// 空 choice = 用租户默认；实际本轮模型仍以响应 model 展示（不把选择器当已生效）。
+	modelOptions    []string
+	modelChoice     string
+	modelFetchedFor string
+	modelLoading    bool
+	modelErr        string
 	// sessionID / sessionTitle：当前对话所在的来源会话（空 = 岗位主会话）。
 	// 通知「对话」按来源会话 session_id 切到对应本地线程；sessionTitle 只作顶部来源条展示。
 	sessionID    string
@@ -266,6 +282,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.threadSession = ""
 		wb.sessionID, wb.sessionTitle = "", ""
 		wb.input = ""
+		wb.modelChoice, wb.modelOptions, wb.modelFetchedFor, wb.modelErr, wb.modelLoading = "", nil, "", "", false
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
 		wb.attachErr = ""
 		wb.busy = false
@@ -875,6 +892,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 					Border(1, p.Border).Background(p.ComposerBg).Children(func() {
 					a.cosWBComposerQuoteStrip(c, s, p, wb)
 					a.cosWBComposerImages(c, s, p, wb)
+					a.cosWBSlashMenu(c, s, p, wb)
 					ta := ui.TextAreaBase(c.Key(s.key("wb-chat-in")), &wb.input)
 					ta.FillWidth().MinWidth(0).Lines(1, 8).MinHeight(48).Padding(4, 6, 2, 6).
 						FontSize(float32(cosWBChatFontSize(wb))).LineHeight(cosWBChatLineHeight(wb)).TextColor(p.Foreground).
@@ -908,28 +926,31 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							build(c, p, cosICPlus, "添加图片").Clicked() && !attachDisabled {
 							a.cosWBPickImages(s)
 						}
+						refBtn := mgBtn(c.Key(s.key("wb-ref-mention")), p, btnOpt{
+							V: btnGhost, Sm: true, Icon: luAtSign, Label: "引用待办",
+						})
+						refBtn.Tooltip("插入当前真实待办的 @ 引用（不会通知他人）")
+						refBtn.PopoverMenuButton(a.cosWBMentionMenu(s, wb))
 						consult := mgBtn(c.Key(s.key("wb-consult-menu")), p, btnOpt{
 							V: btnGhost, Sm: true, Icon: luMessageSquare, Label: "常见咨询",
 						})
 						consult.Tooltip("客户常见咨询问法（来自运营梳理：客户咨询场景）")
 						consult.PopoverMenuButton(a.cosWBConsultMenu(s, wb))
 						ui.Box(c).Grow(1)
-						mt := ui.Text(c, modelLabel).FontSize(cosWBChatMetaSize(wb)).TextColor(p.MutedForeground).
-							Shrink(0).MaxWidth(240).MaxLines(1).Ellipsis("…")
-						if modelActual {
-							// Orca composer.answeringModel：实际回答的模型。
-							mt.Tooltip("实际回答的模型：" + modelLabel)
-						} else {
-							mt.Tooltip("发送后显示本轮实际使用的模型")
-						}
+						// 模型名仍展示本轮真实响应值；点击打开真实可选模型菜单（下一轮生效）。
+						a.cosWBModelButton(c, s, p, wb, modelLabel, modelActual)
 						sendDisabled := wb.busy || strings.TrimSpace(wb.input) == ""
 						sendLabel := "发送"
+						sendTip := sendLabel
 						if wb.busy {
 							// 后端没有取消接口；对应 Orca 的停止位只如实显示「正在回答」，不放假停止键。
 							sendLabel = "正在回答"
+							sendTip = sendLabel
+						} else if sendDisabled && len(wb.images) > 0 {
+							sendTip = "请先输入一句问题再发送图片"
 						}
 						sb := ui.ButtonBase(c.Key(s.key("wb-chat-send"))).Size(32, 32).Radius(16).
-							Justify(ui.Center).AlignItems(ui.Center).Label(sendLabel).Tooltip(sendLabel).Disabled(sendDisabled)
+							Justify(ui.Center).AlignItems(ui.Center).Label(sendLabel).Tooltip(sendTip).Disabled(sendDisabled)
 						sb.M3DisabledUndimmed()
 						bg, fg := p.Primary, p.PrimaryForeground
 						switch {
@@ -1125,6 +1146,9 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			bubble := ui.Column(c).MaxWidthPercent(80).Shrink(0).Padding(10, 14).Radius(12).Background(p.ChatUserBg)
 			bubble.Children(func() {
 				a.cosWBUserQuoteChip(c, p, m.Quote, cosWBChatMetaSize(wb))
+				if len(m.Images) > 0 {
+					a.cosWBUserImages(c, m)
+				}
 				a.applyMarkdownTheme(p)
 				md := a.cosWBMarkdownOptionsFor(wb, false)
 				if md.Theme != nil {
@@ -1307,7 +1331,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 // 首字前只有 StartedAt（无正文、无卡片/工具）也必须画「正在工作」，不能被当空消息跳过。
 func cosWBMsgRenderable(m cosWorkChatMsg) bool {
 	if strings.TrimSpace(m.Text) != "" || len(m.Cards) > 0 || len(m.Items) > 0 ||
-		len(m.Tools) > 0 || len(m.ToolCalls) > 0 {
+		len(m.Tools) > 0 || len(m.ToolCalls) > 0 || len(m.Images) > 0 {
 		return true
 	}
 	return m.StartedAt > 0 && m.WorkedSeconds == 0
@@ -1367,6 +1391,23 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	if len(images) > cosWBMaxImages {
 		images = images[:cosWBMaxImages]
 	}
+	sendModel := strings.TrimSpace(wb.modelChoice)
+	if len(images) > 0 {
+		sendModel = "" // 带图只能走租户默认模型（后端 MODEL_VISION_UNSUPPORTED 一致）
+	}
+	sentImages := make([]cosWBChatImage, 0, len(images))
+	for i := range images {
+		preview := cosWBImagePreview(images[i])
+		if preview == "" {
+			continue
+		}
+		name := ""
+		if i < len(wb.imageNames) {
+			name = wb.imageNames[i]
+		}
+		sentImages = append(sentImages, cosWBChatImage{Name: name, Preview: preview})
+	}
+	sentImageViews := cosWBChatImageViews(sentImages)
 	history := make([]map[string]string, 0, 6)
 	for i := len(old) - 1; i >= 0 && len(history) < 6; i-- {
 		m := old[i]
@@ -1391,7 +1432,8 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	gen := wb.gen
 	startedAt := time.Now()
 	wb.chat[roleKey] = append(old,
-		cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text, Quote: quote, SentAt: startedAt.UnixMilli()},
+		cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text, Quote: quote, SentAt: startedAt.UnixMilli(),
+			Images: sentImages, imageViews: sentImageViews},
 		cosWorkChatMsg{RoleKey: roleKey, Role: "assistant", StartedAt: startedAt.UnixMilli()},
 	)
 	wb.busy, wb.status, wb.scrollToEnd, wb.followEnd = true, "正在连接 Agent…", true, true
@@ -1479,7 +1521,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 		})
 	}
 	go func() {
-		resp, err := client.aiChatStreamContextImages("", "", question, history, ctxMap, images, "other", onEvent)
+		resp, err := client.aiChatStreamContextImages("", "", question, history, ctxMap, images, "other", sendModel, onEvent)
 		a.cosMutateState(s, func() {
 			if c2, _ := client.tenantInfo(); c2 != cur {
 				return

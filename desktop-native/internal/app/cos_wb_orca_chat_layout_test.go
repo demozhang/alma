@@ -141,6 +141,11 @@ func TestCosWBRightWidthPersistsInUIState(t *testing.T) {
 func TestCosWBComposerOrcaLayoutAndImages(t *testing.T) {
 	got := make(chan map[string]any, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 同一面板还会拉 /work-inbox 等只读接口（假面板共用 base）；只把 /chat/stream 当发送断言。
+		if !strings.HasSuffix(r.URL.Path, "/chat/stream") {
+			http.NotFound(w, r)
+			return
+		}
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		select {

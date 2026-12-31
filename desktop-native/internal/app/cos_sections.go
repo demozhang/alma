@@ -2633,6 +2633,12 @@ func (a *App) cosBriefRiskRow(c *ui.Context, s *cosPanel, p *theme.Palette, idx 
 }
 
 func (a *App) cosBriefCard(c *ui.Context, p *theme.Palette, children func()) ui.Element {
+	if cosWBEmbeddedModule {
+		card := ui.Column(c).FillWidth().Padding(4, 0, 7, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.45))
+		card.Margin(0, 0, 8, 0)
+		card.Children(children)
+		return card
+	}
 	card := ui.Column(c).Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).Background(p.Card).Padding(12)
 	card.Margin(0, 0, 10, 0)
 	card.Children(children)

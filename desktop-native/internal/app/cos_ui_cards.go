@@ -61,8 +61,14 @@ func cosStatTile(c *ui.Context, p *theme.Palette, label, value string, accent ui
 // cosSectionCard 分区卡片：标题行（sm 600）+ 右侧操作区（可选，nil 不画）+ 内容；
 // 同 cosBriefCard 惯用法（radiusMd、Card 底、Border 0.85），多一个标题/操作行。
 func cosSectionCard(c *ui.Context, p *theme.Palette, title string, actions func(), children func()) {
-	card := ui.Column(c).Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).Background(p.Card).Padding(12)
-	card.Margin(0, 0, 10, 0)
+	var card ui.Element
+	if cosWBEmbeddedModule {
+		card = ui.Column(c).FillWidth().Padding(4, 0, 7, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.45))
+		card.Margin(0, 0, 8, 0)
+	} else {
+		card = ui.Column(c).Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).Background(p.Card).Padding(12)
+		card.Margin(0, 0, 10, 0)
+	}
 	card.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).

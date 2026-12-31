@@ -105,7 +105,7 @@ func TestCosWorkbenchCustomersViewMasterDetail(t *testing.T) {
 	tt.Frame()
 	textsD := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"← 客户", "二胖家 · W0036", "身份与结算", "启用（源端 status=1）",
+		"← 客户", "二胖家", "W0036", "身份与结算", "启用（源端 status=1）",
 		"最近订单", "SO-20001", "乙的商品", "已签收",
 	} {
 		if !strings.Contains(textsD, want) {
@@ -130,11 +130,11 @@ func TestCosWorkbenchCustomersViewMasterDetail(t *testing.T) {
 	})
 	tt.Frame()
 	texts2 := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts2, "← 客户") || !strings.Contains(texts2, "客户乙 · W0037") ||
+	if !strings.Contains(texts2, "← 客户") || !strings.Contains(texts2, "客户乙") || !strings.Contains(texts2, "W0037") ||
 		!strings.Contains(texts2, "SO-20001") || !strings.Contains(texts2, "乙的商品") {
 		t.Errorf("客户乙详情应显示其真实订单\n%s", texts2)
 	}
-	if strings.Contains(texts2, "二胖家 · W0036") {
+	if strings.Contains(texts2, "二胖家") {
 		t.Errorf("详情页不应还显示旧客户详情\n%s", texts2)
 	}
 	if len(gotCustomers) == 0 || gotCustomers[len(gotCustomers)-1] != "客户乙" {

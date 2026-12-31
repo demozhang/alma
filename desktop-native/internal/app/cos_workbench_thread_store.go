@@ -87,6 +87,7 @@ type cosWBStoredMsg struct {
 	Failed        bool                    `json:"failed,omitempty"`
 	Quote         *cosWBChatQuote         `json:"quote,omitempty"`
 	SentAt        int64                   `json:"sent_at,omitempty"`
+	Images        []cosWBChatImage        `json:"images,omitempty"` // 已发送图片的小预览（≤3；原图不落盘）
 }
 
 // cosWBStoredThread 单个岗位线程（键已包含租户+账号+岗位+线程 key）。
@@ -317,7 +318,7 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 		len(m.Tools) == 0 && len(m.ToolCalls) == 0 {
 		return cosWBStoredMsg{}, false
 	}
-	if role == "user" && strings.TrimSpace(text) == "" {
+	if role == "user" && strings.TrimSpace(text) == "" && len(m.Images) == 0 {
 		return cosWBStoredMsg{}, false
 	}
 	out := cosWBStoredMsg{
@@ -354,6 +355,20 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 	}
 	if len(m.Cards) > 0 {
 		out.Cards = append([]cosWorkStructuredCard(nil), m.Cards...)
+	}
+	if len(m.Images) > 0 {
+		imgs := make([]cosWBChatImage, 0, min(len(m.Images), cosWBMaxImages))
+		for _, im := range m.Images {
+			if len(imgs) >= cosWBMaxImages {
+				break
+			}
+			// 防御坏/超长预览：单条预览上限 256 KiB，超过不落盘（原图仍已发给后端）。
+			if len(im.Preview) > 256<<10 {
+				continue
+			}
+			imgs = append(imgs, im)
+		}
+		out.Images = imgs
 	}
 	// m.View 为 SSE 瞬时协议载荷，显式丢弃不落盘。
 	return out, true
@@ -407,6 +422,10 @@ func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
 		}
 		if len(m.Cards) > 0 {
 			cm.Cards = append([]cosWorkStructuredCard(nil), m.Cards...)
+		}
+		if len(m.Images) > 0 {
+			cm.Images = append([]cosWBChatImage(nil), m.Images...)
+			cm.imageViews = cosWBChatImageViews(cm.Images)
 		}
 		out = append(out, cm)
 	}

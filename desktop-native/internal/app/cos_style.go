@@ -100,6 +100,9 @@ func (a *App) cosMetricStrip(c *ui.Context, p *theme.Palette, metrics []cosMetri
 		return
 	}
 	row := ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(10).Padding(12, 12, 6, 12)
+	if cosWBEmbeddedModule {
+		row = ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(7).Padding(2, 0, 4, 0)
+	}
 	row.Children(func() {
 		for i, m := range metrics {
 			m := m
@@ -115,6 +118,12 @@ func (a *App) cosMetricStrip(c *ui.Context, p *theme.Palette, metrics []cosMetri
 			} else {
 				card = ui.Column(c).MinWidth(180).Grow(1).Basis(0).Padding(12).Radius(radiusMd).
 					Border(1, p.Border.Alpha(0.85)).Background(p.Card)
+			}
+			if cosWBEmbeddedModule {
+				card.Radius(0).Border(0, ui.Transparent).Background(ui.Transparent).Padding(7, 6, 7, 2)
+				if clickable && card.Hovered() {
+					card.Background(rowHover(p))
+				}
 			}
 			card.Children(func() {
 				// 统计卡统一纵向三段：标签（muted 小字）→ 大数字 → 次要说明（最多两行），

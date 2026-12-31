@@ -199,8 +199,10 @@ func (a *App) cosRoleGoalsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		ui.Row(c).FillWidth().Shrink(0).Padding(4, 12, 2, 12).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, d.Note).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 				Grow(1).MinWidth(0).MaxLines(3).Wrap()
-			if mgBtn(c.Key(s.key("role-goals-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-				a.cosRoleGoalsRefresh(s)
+			if !cosWBEmbeddedModule {
+				if mgBtn(c.Key(s.key("role-goals-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosRoleGoalsRefresh(s)
+				}
 			}
 		})
 		ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(8).Padding(4, 12, 4, 12).Children(func() {

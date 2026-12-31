@@ -41,8 +41,12 @@ func (a *App) cosWLContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 
 func (a *App) cosWLListView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosWLState, canWrite bool) {
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "工作账本").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MaxLines(1)
-		ui.Button(c, "刷新").Key(s.key("wl-refresh")).Shrink(0).OnClick(func() { a.cosWLFetch(s) })
+		if !cosWBEmbeddedModule {
+			ui.Text(c, "工作账本").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MaxLines(1)
+			ui.Button(c, "刷新").Key(s.key("wl-refresh")).Shrink(0).OnClick(func() { a.cosWLFetch(s) })
+		} else {
+			ui.Box(c).Grow(1)
+		}
 		if canWrite {
 			ui.Button(c, "新建工作项").Key(s.key("wl-create-open")).Shrink(0).OnClick(func() {
 				st.form = "create"

@@ -141,6 +141,11 @@ func cosWBOHitTone(severity string) string {
 // ---- 真实数据摘要（纯函数，测试靶）----
 
 func cosWBOAsOf(st *cosOrderCenterState) string {
+	if st != nil && st.list != nil {
+		if v := strings.TrimSpace(st.list.generatedAt); v != "" {
+			return cosalertsTime(v)
+		}
+	}
 	if st == nil || st.tenant == "" || cosordersSt == nil || cosordersSt.board == nil {
 		return ""
 	}
@@ -170,6 +175,9 @@ func cosWBOFilterSummary(lst *cosOrderListState) string {
 	}
 	if dt := strings.TrimSpace(lst.dateTo); dt != "" {
 		parts = append(parts, "止 "+dt)
+	}
+	if lst.onlyBlocked {
+		parts = append(parts, "只看有规则命中")
 	}
 	if len(parts) == 0 {
 		return "筛选：全部"
@@ -416,15 +424,57 @@ func (a *App) cosWorkbenchOrdersView(c *ui.Context, s *cosPanel, p *theme.Palett
 				a.cosOrderListKickNow(s, lst)
 			}
 			if strings.TrimSpace(lst.q) != "" || strings.TrimSpace(lst.status) != "" ||
-				strings.TrimSpace(lst.dateFrom) != "" || strings.TrimSpace(lst.dateTo) != "" {
+				strings.TrimSpace(lst.dateFrom) != "" || strings.TrimSpace(lst.dateTo) != "" || lst.onlyBlocked {
 				if mgBtn(c.Key(s.key("wbo-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清除"}).Shrink(0).Clicked() {
-					lst.q, lst.status, lst.dateFrom, lst.dateTo = "", "", "", ""
+					lst.q, lst.status, lst.dateFrom, lst.dateTo, lst.onlyBlocked = "", "", "", "", false
 					cosListSyncPrev(&lst.q)
+					cosListSyncPrev(&lst.dateFrom)
+					cosListSyncPrev(&lst.dateTo)
 					a.cosOrderListReload(s, lst)
 				}
 			}
 			if h := cosOrderQMultiHint(lst.q); h != "" {
 				_ = h
+			}
+		})
+		// 业务日范围 + 只看有规则命中：都是后端 order-progress 已支持的真参数（不造假筛选）。
+		ui.Row(c).FillWidth().Shrink(0).Padding(4, 24, 4, 24).AlignItems(ui.Center).Gap(6).Children(func() {
+			dfPrev, dfSeen := cosListTextPrev[&lst.dateFrom]
+			ui.Box(c).Width(112).Shrink(0).Children(func() {
+				ui.TextInput(c.Key(s.key("wbo-df")), &lst.dateFrom).Height(28).Radius(6).
+					Border(1, p.Input).Background(p.Background).Padding(0, 8).Placeholder("业务日 起")
+			})
+			if dfSeen && dfPrev != lst.dateFrom {
+				cosListTextPrev[&lst.dateFrom] = lst.dateFrom
+				if cosOrderDatesOK(lst) {
+					a.cosOrderListKickNow(s, lst)
+				}
+			} else if !dfSeen {
+				cosListTextPrev[&lst.dateFrom] = lst.dateFrom
+			}
+			ui.Text(c, "至").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			dtPrev, dtSeen := cosListTextPrev[&lst.dateTo]
+			ui.Box(c).Width(112).Shrink(0).Children(func() {
+				ui.TextInput(c.Key(s.key("wbo-dt")), &lst.dateTo).Height(28).Radius(6).
+					Border(1, p.Input).Background(p.Background).Padding(0, 8).Placeholder("业务日 止")
+			})
+			if dtSeen && dtPrev != lst.dateTo {
+				cosListTextPrev[&lst.dateTo] = lst.dateTo
+				if cosOrderDatesOK(lst) {
+					a.cosOrderListKickNow(s, lst)
+				}
+			} else if !dtSeen {
+				cosListTextPrev[&lst.dateTo] = lst.dateTo
+			}
+			cosOrcaChip(c, s, p, "wbo-only-blocked", "只看有规则命中", lst.onlyBlocked, func() {
+				lst.onlyBlocked = !lst.onlyBlocked
+				a.cosOrderListKickNow(s, lst)
+			})
+			if !cosOrderDatesOK(lst) {
+				ui.Text(c, "日期格式 YYYY-MM-DD").FontSize(textXs).TextColor(p.Destructive).Shrink(0)
+			}
+			if h := cosOrderQMultiHint(lst.q); h != "" {
+				ui.Text(c, h).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			}
 		})
 		// 提示带：真实计数/加载/错误（不是总结横幅）。
@@ -458,8 +508,9 @@ func (a *App) cosWorkbenchOrdersView(c *ui.Context, s *cosPanel, p *theme.Palett
 					})
 				default:
 					cosOrcaListHead(c, p, func() {
-						ui.Text(c, "单号").Width(150).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-						ui.Text(c, "客户").Width(110).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+						ui.Text(c, "单号").Width(140).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+						ui.Text(c, "客户").Width(96).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+						ui.Text(c, "商品").Width(96).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
 						ui.Text(c, "状态").Width(72).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
 						ui.Text(c, "命中规则 / 异常").Grow(1).MinWidth(0).FontSize(cosTextMeta).FontWeight(600).
 							TextColor(p.MutedForeground).MaxLines(1)
@@ -550,9 +601,11 @@ func (a *App) cosWBOTableRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *c
 	})
 	b.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, orderNo).Width(150).FontSize(cosTextTable).FontWeight(600).TextColor(p.Foreground).
+			ui.Text(c, orderNo).Width(140).FontSize(cosTextTable).FontWeight(600).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…")
-			ui.Text(c, orDash(o.Customer)).Width(110).FontSize(cosTextTable).TextColor(p.MutedForeground).
+			ui.Text(c, orDash(o.Customer)).Width(96).FontSize(cosTextTable).TextColor(p.MutedForeground).
+				MaxLines(1).Ellipsis("…")
+			ui.Text(c, orDash(o.Goods)).Width(96).FontSize(cosTextTable).TextColor(p.MutedForeground).
 				MaxLines(1).Ellipsis("…")
 			ui.Column(c).Width(72).AlignItems(ui.Start).Children(func() {
 				cosOrcaPill(c, p, cosFSLabel(o.FulfillmentStatus), cosWBOStatusTone(o.FulfillmentStatus))
@@ -570,6 +623,10 @@ func (a *App) cosWBOTableRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *c
 				cosOrcaPill(c, p, label, cosWBOHitTone(h.Severity))
 				if len(o.RuleHits) > 1 {
 					ui.Text(c, fmt.Sprintf("+%d", len(o.RuleHits)-1)).FontSize(10.5).
+						TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				}
+				if o.BlockerCount > 0 {
+					ui.Text(c, fmt.Sprintf("阻断 %d", o.BlockerCount)).FontSize(10.5).
 						TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 				}
 			})

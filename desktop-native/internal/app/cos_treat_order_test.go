@@ -163,7 +163,7 @@ func TestCosTreatLoadOrderFetchesExistingOrder(t *testing.T) {
 	joined := strings.Join(paths, "\n")
 	for _, want := range []string{
 		"/alerts/order-progress?", "q=SO-10001",
-		"/orders/order/895/lifecycle?", "/objects/order?", "q=895",
+		"/orders/order/895/lifecycle?", "/objects/order?", "external_id=895",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("订单详情取数缺请求 %q\n%s", want, joined)

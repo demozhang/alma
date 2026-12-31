@@ -223,7 +223,10 @@ func cosOCNewMock() (*cosOCMock, *httptest.Server) {
 				fmt.Fprint(w, `{"code":"NOT_FOUND"}`)
 			}
 		case strings.HasSuffix(path, "/objects/order"):
-			id := strings.TrimSpace(q.Get("q"))
+			id := strings.TrimSpace(q.Get("external_id"))
+			if id == "" {
+				id = strings.TrimSpace(q.Get("q"))
+			}
 			fields := map[string]any{}
 			switch {
 			case strings.Contains(id, "2187949303009118"):
@@ -411,7 +414,7 @@ func TestCosOrderCenterRenderAndDetail(t *testing.T) {
 		}
 	}
 	// 默认折叠：原因/完整步骤/口径边界不铺在首屏。
-	for _, bad := range []string{"完整处理步骤：", "口径与边界", "单笔金额字段当前接口未提供", "原因：缺客户名：源端订单客户名为空"} {
+	for _, bad := range []string{"完整处理步骤：", "口径与边界", "单笔金额/应收/单价取对象接口真实字段", "原因：缺客户名：源端订单客户名为空"} {
 		if strings.Contains(texts, bad) {
 			t.Fatalf("首屏不该铺开 %q\n%s", bad, texts)
 		}
@@ -427,7 +430,7 @@ func TestCosOrderCenterRenderAndDetail(t *testing.T) {
 		"收起过程与规则明细", "原因：缺客户名：源端订单客户名为空",
 		"完整处理步骤：核对客户归属并通知数据运维在源端补名；回读后自动销项",
 		"规则命中", "R5 · 警告", "节点明细", "✓ 下单", "回读闭单 · 当前 · 规则 R5",
-		"口径与边界", "单笔金额字段当前接口未提供",
+		"口径与边界", "单笔金额/应收/单价取对象接口真实字段",
 	} {
 		if !strings.Contains(opened, want) {
 			t.Fatalf("展开过程与规则明细缺 %q\n%s", want, opened)
@@ -828,7 +831,7 @@ func TestCosOrderCenterPureHelpers(t *testing.T) {
 	}
 	lc := lifecycleR10ForTest(t)
 	lines := strings.Join(cosOCEvidenceLines(lc), "\n")
-	for _, want := range []string{"原因：", "完整处理步骤：", "规则命中", "节点明细", "口径与边界", "单笔金额字段当前接口未提供"} {
+	for _, want := range []string{"原因：", "完整处理步骤：", "规则命中", "节点明细", "口径与边界", "单笔金额/应收/单价取对象接口真实字段"} {
 		if !strings.Contains(lines, want) {
 			t.Fatalf("证据折叠缺 %q：\n%s", want, lines)
 		}

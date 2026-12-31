@@ -33,10 +33,11 @@ import (
 // ---- 数据模型 ----
 
 type cosOrderHit struct {
-	Rule        string `json:"rule"`
-	Title       string `json:"title"`
-	Severity    string `json:"severity"`
-	OverdueDays *int   `json:"overdue_days"`
+	Rule          string `json:"rule"`
+	Title         string `json:"title"`
+	Severity      string `json:"severity"`
+	OverdueDays   *int   `json:"overdue_days"`
+	ThresholdDays *int   `json:"threshold_days"`
 }
 
 type cosOrderRow struct {
@@ -50,16 +51,20 @@ type cosOrderRow struct {
 	WarehouseMode     string        `json:"warehouse_mode"`
 	RuleHits          []cosOrderHit `json:"rule_hits"`
 	RuleCount         int           `json:"rule_count"`
+	BlockerCount      int           `json:"blocker_count"`
 	MaxOverdueDays    int           `json:"max_overdue_days"`
 }
 
 type cosOrderProgress struct {
-	TotalOrders   int           `json:"total_orders"`
-	FilteredTotal int           `json:"filtered_total"`
-	Limit         int           `json:"limit"`
-	Offset        int           `json:"offset"`
-	BusinessDay   string        `json:"business_day"`
-	Orders        []cosOrderRow `json:"orders"`
+	TotalOrders     int           `json:"total_orders"`
+	FilteredTotal   int           `json:"filtered_total"`
+	Limit           int           `json:"limit"`
+	Offset          int           `json:"offset"`
+	BusinessDay     string        `json:"business_day"`
+	GeneratedAt     string        `json:"generated_at"`
+	BusinessDateMin string        `json:"business_date_min"`
+	BusinessDateMax string        `json:"business_date_max"`
+	Orders          []cosOrderRow `json:"orders"`
 }
 
 type cosLifecycleNode struct {
@@ -206,7 +211,7 @@ func (c *cosClient) cosOrderObjectOf(externalID string) (map[string]any, error) 
 		return nil, fmt.Errorf("未登录")
 	}
 	path := "/v1/tenants/" + tenant + "/app-plugins/" + cosAlertsPlugin +
-		"/objects/order?limit=20&q=" + urlQueryEscape(strings.TrimSpace(externalID))
+		"/objects/order?limit=1&external_id=" + urlQueryEscape(strings.TrimSpace(externalID))
 	resp, err := c.do("GET", path, nil)
 	if err != nil {
 		return nil, err
@@ -444,6 +449,8 @@ type cosOrderListState struct {
 	dateFrom      string // 业务日筛选起（后端 date_from 真参数）
 	dateTo        string // 业务日筛选止（后端 date_to 真参数）
 	rule          string // 非空 → 前端按 rule_hits 筛（A 场景）
+	onlyBlocked   bool   // 只看有规则命中（后端 only_blocked=true 真参数）
+	generatedAt   string // 列表数据生成时间（服务端 generated_at）
 	scanned       int
 	exhausted     bool
 	busy          bool // 加载中（首次/翻页/筛选）
@@ -548,7 +555,7 @@ func (a *App) cosOrderListReload(s *cosPanel, st *cosOrderListState) {
 		return
 	}
 	tenant, _ := c.tenantInfo()
-	rule, status, q, limit, df, dt := st.rule, st.status, strings.TrimSpace(st.q), st.limit, st.dateFrom, st.dateTo
+	rule, status, q, limit, df, dt, onlyBlocked := st.rule, st.status, strings.TrimSpace(st.q), st.limit, st.dateFrom, st.dateTo, st.onlyBlocked
 	// 代次/租户守卫：响应回来时先看还是不是「这一轮」、还在不在「这个租户」。
 	fresh := func() bool {
 		if seq != st.reqSeq {
@@ -561,7 +568,7 @@ func (a *App) cosOrderListReload(s *cosPanel, st *cosOrderListState) {
 	}
 	go func() {
 		if rule == "" {
-			pv, err := c.orderProgressFiltered(limit, 0, status, q, df, dt, false)
+			pv, err := c.orderProgressFiltered(limit, 0, status, q, df, dt, onlyBlocked)
 			a.cosMutateState(s, func() {
 				if !fresh() {
 					return
@@ -573,6 +580,7 @@ func (a *App) cosOrderListReload(s *cosPanel, st *cosOrderListState) {
 				}
 				st.rows = pv.Orders
 				st.total, st.filteredTotal = pv.TotalOrders, pv.FilteredTotal
+				st.generatedAt = pv.GeneratedAt
 			})
 			return
 		}
@@ -580,9 +588,10 @@ func (a *App) cosOrderListReload(s *cosPanel, st *cosOrderListState) {
 		var hits []cosOrderRow
 		scanned := 0
 		filteredTotal, total := 0, 0
+		generatedAt := ""
 		exhausted := false
 		for round := 0; round < 5 && len(hits) < limit; round++ {
-			pv, err := c.orderProgressFiltered(200, scanned, status, q, df, dt, true)
+			pv, err := c.orderProgressFiltered(200, scanned, status, q, df, dt, onlyBlocked)
 			if err != nil {
 				a.cosMutateState(s, func() {
 					if !fresh() {
@@ -594,6 +603,7 @@ func (a *App) cosOrderListReload(s *cosPanel, st *cosOrderListState) {
 				return
 			}
 			total, filteredTotal = pv.TotalOrders, pv.FilteredTotal
+			generatedAt = pv.GeneratedAt
 			scanned += len(pv.Orders)
 			hits = append(hits, cosOrderFilterRule(pv.Orders, rule)...)
 			if len(pv.Orders) == 0 || scanned >= pv.FilteredTotal {
@@ -608,6 +618,7 @@ func (a *App) cosOrderListReload(s *cosPanel, st *cosOrderListState) {
 			st.busy = false
 			st.rows = hits
 			st.total, st.filteredTotal = total, filteredTotal
+			st.generatedAt = generatedAt
 			st.scanned, st.exhausted = scanned, exhausted
 		})
 	}()
@@ -626,7 +637,7 @@ func (a *App) cosOrderListMore(s *cosPanel, st *cosOrderListState) {
 	st.busy = true
 	seq := st.reqSeq
 	tenant, _ := c.tenantInfo()
-	rule, status, q, df, dt := st.rule, st.status, strings.TrimSpace(st.q), st.dateFrom, st.dateTo
+	rule, status, q, df, dt, onlyBlocked := st.rule, st.status, strings.TrimSpace(st.q), st.dateFrom, st.dateTo, st.onlyBlocked
 	fresh := func() bool {
 		if seq != st.reqSeq {
 			return false
@@ -639,7 +650,7 @@ func (a *App) cosOrderListMore(s *cosPanel, st *cosOrderListState) {
 	if rule == "" {
 		next := st.offset + st.limit
 		go func() {
-			pv, err := c.orderProgressFiltered(st.limit, next, status, q, df, dt, false)
+			pv, err := c.orderProgressFiltered(st.limit, next, status, q, df, dt, onlyBlocked)
 			a.cosMutateState(s, func() {
 				if !fresh() {
 					return
@@ -652,6 +663,7 @@ func (a *App) cosOrderListMore(s *cosPanel, st *cosOrderListState) {
 				st.offset = next
 				st.rows = pv.Orders
 				st.total, st.filteredTotal = pv.TotalOrders, pv.FilteredTotal
+				st.generatedAt = pv.GeneratedAt
 			})
 		}()
 		return
@@ -660,9 +672,10 @@ func (a *App) cosOrderListMore(s *cosPanel, st *cosOrderListState) {
 	go func() {
 		var hits []cosOrderRow
 		filteredTotal, total := st.filteredTotal, st.total
+		generatedAt := st.generatedAt
 		exhausted := false
 		for round := 0; round < 5 && len(hits) < st.limit; round++ {
-			pv, err := c.orderProgressFiltered(200, scanned, status, q, df, dt, true)
+			pv, err := c.orderProgressFiltered(200, scanned, status, q, df, dt, onlyBlocked)
 			if err != nil {
 				a.cosMutateState(s, func() {
 					if !fresh() {
@@ -674,6 +687,7 @@ func (a *App) cosOrderListMore(s *cosPanel, st *cosOrderListState) {
 				return
 			}
 			total, filteredTotal = pv.TotalOrders, pv.FilteredTotal
+			generatedAt = pv.GeneratedAt
 			scanned += len(pv.Orders)
 			hits = append(hits, cosOrderFilterRule(pv.Orders, rule)...)
 			if len(pv.Orders) == 0 || scanned >= pv.FilteredTotal {
@@ -688,6 +702,7 @@ func (a *App) cosOrderListMore(s *cosPanel, st *cosOrderListState) {
 			st.busy = false
 			st.rows = append(st.rows, hits...)
 			st.total, st.filteredTotal = total, filteredTotal
+			st.generatedAt = generatedAt
 			st.scanned, st.exhausted = scanned, exhausted
 		})
 	}()
@@ -887,9 +902,9 @@ func (a *App) cosOrderRowsView(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 						st.busy = true
 						seq := st.reqSeq
 						tenant, _ := c2.tenantInfo()
-						off, status, q, df, dt := st.offset, st.status, strings.TrimSpace(st.q), st.dateFrom, st.dateTo
+						off, status, q, df, dt, onlyBlocked := st.offset, st.status, strings.TrimSpace(st.q), st.dateFrom, st.dateTo, st.onlyBlocked
 						go func() {
-							pv, err := c2.orderProgressFiltered(st.limit, off, status, q, df, dt, false)
+							pv, err := c2.orderProgressFiltered(st.limit, off, status, q, df, dt, onlyBlocked)
 							a.cosMutateState(s, func() {
 								if seq != st.reqSeq {
 									return
@@ -904,6 +919,7 @@ func (a *App) cosOrderRowsView(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 								}
 								st.rows = pv.Orders
 								st.total, st.filteredTotal = pv.TotalOrders, pv.FilteredTotal
+								st.generatedAt = pv.GeneratedAt
 							})
 						}()
 					}

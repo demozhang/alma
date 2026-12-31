@@ -94,13 +94,13 @@ type cosChatStreamEnvelope struct {
 // aiChatStreamContext 走 COS 流式对话端点，逐个事件回调，返回 done.response。
 // 见文件头对半截流的约定。
 func (c *cosClient) aiChatStreamContext(agentID, domain, question string, history []map[string]string, context map[string]any, onEvent func(cosChatStreamEvent)) (*cosAIChatResp, error) {
-	return c.aiChatStreamContextImages(agentID, domain, question, history, context, nil, "", onEvent)
+	return c.aiChatStreamContextImages(agentID, domain, question, history, context, nil, "", "", onEvent)
 }
 
 // aiChatStreamContextImages 同 aiChatStreamContext，额外携带本轮图片与用途
 // （ChatIn.images 最多 3 张 base64 data URL；image_purpose 走既有字段，空则兜底 other）。
 // 历史消息里的图片不会重发；后端在有图片时也不把 history 拼进模型上下文。
-func (c *cosClient) aiChatStreamContextImages(agentID, domain, question string, history []map[string]string, context map[string]any, images []string, imagePurpose string, onEvent func(cosChatStreamEvent)) (*cosAIChatResp, error) {
+func (c *cosClient) aiChatStreamContextImages(agentID, domain, question string, history []map[string]string, context map[string]any, images []string, imagePurpose, model string, onEvent func(cosChatStreamEvent)) (*cosAIChatResp, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
@@ -130,6 +130,9 @@ func (c *cosClient) aiChatStreamContextImages(agentID, domain, question string, 
 		}
 		body["images"] = images
 		body["image_purpose"] = imagePurpose
+	}
+	if s := strings.TrimSpace(model); s != "" {
+		body["model"] = s
 	}
 	raw, _ := json.Marshal(body)
 	resp, err := c.doChatStream(fmt.Sprintf("/v1/tenants/%s/chat/stream", tenant), raw)

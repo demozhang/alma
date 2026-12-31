@@ -315,7 +315,7 @@ func (a *App) cosWorkbenchCustomersView(c *ui.Context, s *cosPanel, p *theme.Pal
 			})
 			ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 				ui.Column(c).FillWidth().Padding(8, 24, 24, 24).Children(func() {
-					a.cosCustomerDetail(c, s, p)
+					a.cosCustomerDetailOrca(c, s, p)
 				})
 			})
 		})

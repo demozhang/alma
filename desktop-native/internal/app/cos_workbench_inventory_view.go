@@ -461,6 +461,9 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 	mtype := st.mtype
 	recCategory := st.recCategory
 	recQ := st.recQ
+	qInput := st.qInput
+	reason := st.reason
+	warehouse := st.warehouse
 	data := st.data
 	rows := append([]cosInvRow(nil), st.rows...)
 	recData := st.recData
@@ -611,6 +614,34 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 			}
 		}, func() {
 			if view != "reconcile" {
+				in := ui.TextInput(c.Key(s.key("wbi-q")), &st.qInput).Width(200).Height(28).Radius(6).
+					Border(1, p.Input).Background(p.Background).Padding(0, 8).
+					Placeholder("搜商品 / SKU / 单号 / 原因 / 仓库")
+				in.OnTextKey(func(k ui.TextKey) bool {
+					if k.Composing() {
+						return false
+					}
+					if kbSFormat(k.Mods, k.Key) != "Enter" {
+						return false
+					}
+					if text := strings.TrimSpace(k.Text()); text != "" {
+						st.qInput = text
+					}
+					a.cosInventoryApplyFilters(s)
+					return true
+				})
+				if in.Submitted() {
+					a.cosInventoryApplyFilters(s)
+				}
+				if mgBtn(c.Key(s.key("wbi-q-search")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "搜索"}).Shrink(0).Clicked() {
+					a.cosInventoryApplyFilters(s)
+				}
+				if strings.TrimSpace(qInput) != "" {
+					if mgBtn(c.Key(s.key("wbi-q-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清除搜索"}).Shrink(0).Clicked() {
+						st.qInput = ""
+						a.cosInventoryApplyFilters(s)
+					}
+				}
 				return
 			}
 			in := ui.TextInput(c.Key(s.key("wbi-rec-q")), &st.recQInput).Width(200).Height(28).Radius(6).
@@ -642,6 +673,87 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 				}
 			}
 		})
+		if view == "balance" || view == "movement" {
+			// 第二行：真实仓库/原因/日期筛选（后端 /inventory 已支持；余额无 reason/日期）。
+			ui.Row(c).FillWidth().Shrink(0).Padding(4, 24, 4, 24).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
+				var whs []string
+				if data != nil {
+					if view == "balance" {
+						whs = data.Summary.Balance.Warehouses
+					} else if data.Summary.Movement != nil {
+						whs = data.Summary.Movement.Warehouses
+					}
+				}
+				if len(whs) > 0 {
+					ui.Text(c, "仓库").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					cosOrcaChip(c, s, p, "wbi-wh-all", "全部", warehouse == "", func() {
+						st.warehouse = ""
+						a.cosInventoryApplyFilters(s)
+					})
+					for i, wh := range whs {
+						wh := wh
+						cosOrcaChip(c, s, p, "wbi-wh-"+itoa(i), wh, warehouse == wh, func() {
+							st.warehouse = wh
+							a.cosInventoryApplyFilters(s)
+						})
+					}
+				}
+				if view == "movement" && data != nil && data.Summary.Movement != nil {
+					ui.Text(c, "原因").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					cosOrcaChip(c, s, p, "wbi-reason-all", "全部", reason == "", func() {
+						st.reason = ""
+						a.cosInventoryApplyFilters(s)
+					})
+					shown := 0
+					for i, rs := range data.Summary.Movement.ByReason {
+						if shown >= 8 {
+							break
+						}
+						rs := rs
+						shown++
+						code := strings.TrimSpace(rs.Code)
+						label := strings.TrimSpace(rs.Label)
+						if label == "" {
+							label = orDash(code)
+						}
+						label += " " + itoa(rs.Count)
+						cosOrcaChip(c, s, p, "wbi-reason-"+itoa(i), label, reason == code, func() {
+							st.reason = code
+							a.cosInventoryApplyFilters(s)
+						})
+					}
+					dfPrev, dfSeen := cosListTextPrev[&st.dateFrom]
+					ui.Box(c).Width(108).Shrink(0).Children(func() {
+						ui.TextInput(c.Key(s.key("wbi-df")), &st.dateFrom).Height(28).Radius(6).
+							Border(1, p.Input).Background(p.Background).Padding(0, 8).Placeholder("日期起")
+					})
+					if dfSeen && dfPrev != st.dateFrom {
+						cosListTextPrev[&st.dateFrom] = st.dateFrom
+						if cosInventoryDatesOK(st) {
+							a.cosInventoryApplyFilters(s)
+						}
+					} else if !dfSeen {
+						cosListTextPrev[&st.dateFrom] = st.dateFrom
+					}
+					dtPrev, dtSeen := cosListTextPrev[&st.dateTo]
+					ui.Box(c).Width(108).Shrink(0).Children(func() {
+						ui.TextInput(c.Key(s.key("wbi-dt")), &st.dateTo).Height(28).Radius(6).
+							Border(1, p.Input).Background(p.Background).Padding(0, 8).Placeholder("日期止")
+					})
+					if dtSeen && dtPrev != st.dateTo {
+						cosListTextPrev[&st.dateTo] = st.dateTo
+						if cosInventoryDatesOK(st) {
+							a.cosInventoryApplyFilters(s)
+						}
+					} else if !dtSeen {
+						cosListTextPrev[&st.dateTo] = st.dateTo
+					}
+					if !cosInventoryDatesOK(st) {
+						ui.Text(c, "日期格式 YYYY-MM-DD").FontSize(textXs).TextColor(p.Destructive).Shrink(0)
+					}
+				}
+			})
+		}
 		if view == "reconcile" {
 			a.cosInventoryAgentStrip(c, s, p)
 		}

@@ -625,14 +625,16 @@ func (a *App) cosProprietaryContent(c *ui.Context, s *cosPanel, p *theme.Palette
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, "专有智能账 · 决策与真实结果对应关系（只读 + 所有者或运营可回写结果）").
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
-			ui.Button(c, "刷新").Key(s.key("prop-refresh")).Shrink(0).OnClick(func() {
-				if st.tab == "dictionary" {
-					st.dict = nil
-					st.dictErr = ""
-					a.cosPropFetchDict(s)
-				}
-				a.cosPropFetch(s)
-			})
+			if !cosWBEmbeddedModule {
+				ui.Button(c, "刷新").Key(s.key("prop-refresh")).Shrink(0).OnClick(func() {
+					if st.tab == "dictionary" {
+						st.dict = nil
+						st.dictErr = ""
+						a.cosPropFetchDict(s)
+					}
+					a.cosPropFetch(s)
+				})
+			}
 		})
 		ui.Row(c).FillWidth().Shrink(0).Gap(6).Margin(0, 12, 2, 6).Children(func() {
 			for _, tb := range []struct{ id, label string }{{"decisions", "决策列表"}, {"dictionary", "对象字典"}} {

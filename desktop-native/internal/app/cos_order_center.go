@@ -26,8 +26,9 @@ package app
 //   GET .../workflows?limit=50&offset=0&q={单号或父单号}（流程实例；客户端按
 //        object_id / order.order_no 精确匹配该单——order-progress.external_id 与 workflows
 //        object_id 同源 1:1，2026-12-28 对账回执钉死；绝不按父单号前缀乱挂同父其他行）
-//   ⚠️ 订单列表接口没有数量/金额字段；单笔金额当前无任何可获得 API → 如实显示「未提供」，
-//      绝不用汇总金额冒充单笔金额。数量来自 objects/order.fields.quantity（拿不到也写「未提供」）。
+//   ⚠️ 订单列表接口（order-progress）没有数量/金额字段；详情从 objects/order.fields 取
+//      quantity/amount_cents/receivable_amount_cents/unit_price_cents；字段缺失或当前角色被掩码时
+//      如实显示「未提供」，绝不用汇总金额冒充单笔金额。
 //
 // 权限：只读角色（viewer）不出现任何写按钮：＋下单（cosQuickOrderBtn 自带闸）、卸货确认
 // （本页再按 cosCanOperate 把闸）、照这单再下一单（本页按 cosCanOperate 把闸）；「去流程
@@ -762,6 +763,22 @@ func cosOCObjStr(obj map[string]any, key string) string {
 	return strings.TrimSpace(cosStrField(obj, key))
 }
 
+// cosOCObjMoneyText 对象金额字段（分）→ 人读金额；字段不存在/空→未提供；
+// 非 owner 可能收到掩码串（***），如实说无权限，不把 *** 当 0 元。
+func cosOCObjMoneyText(obj map[string]any, key string) string {
+	if len(obj) == 0 {
+		return "未提供"
+	}
+	raw, ok := obj[key]
+	if !ok || raw == nil {
+		return "未提供"
+	}
+	if s, ok := raw.(string); ok && strings.Contains(s, "*") {
+		return "未显示（无权限）"
+	}
+	return cosMoneyCentsText(cosDataCents(obj, key))
+}
+
 // cosOCSummaryLine 拼「复制摘要」的一行摘要（单号 · 客户 · 商品 · 业务日）：
 // 空段与占位值（未提供/客户名缺失）跳过；全空返回 ""，调用方据此不复制。
 // 纯函数，测试靶。
@@ -964,11 +981,17 @@ func (a *App) cosOrderCenterDetailBody(c *ui.Context, s *cosPanel, p *theme.Pale
 			qty = "未提供"
 		}
 	}
+	amountText := "未提供"
+	if st.objLoading {
+		amountText = "加载中…"
+	} else if obj != nil {
+		amountText = cosOCObjMoneyText(obj, "amount_cents")
+	}
 	ui.Row(c).FillWidth().Gap(8).Margin(8, 0, 0, 0).Children(func() {
 		cosOCMetaCell(c, p, "客户", custText)
 		cosOCMetaCell(c, p, "数量", qty)
 		cosOCMetaCell(c, p, "业务日", bizDate)
-		cosOCMetaCell(c, p, "金额", "未提供")
+		cosOCMetaCell(c, p, "金额", amountText)
 	})
 	var chips []cosIssueParam
 	if ono := cosOCObjStr(obj, "order_no"); ono != "" && ono != displayNo && ono != titleNo {
@@ -991,6 +1014,27 @@ func (a *App) cosOrderCenterDetailBody(c *ui.Context, s *cosPanel, p *theme.Pale
 	}
 	for _, kv := range [][2]string{{"planned_qty", "计划数量"}, {"picked_qty", "已拣数量"}, {"shipped_qty", "已发数量"}} {
 		if v := cosOCQuantity(obj, kv[0]); v != "" {
+			chips = append(chips, cosIssueParam{Label: kv[1], Value: v})
+		}
+	}
+	for _, kv := range [][2]string{
+		{"receivable_amount_cents", "应收金额"},
+		{"unit_price_cents", "单价"},
+		{"order_total_amount_cents", "订单合计"},
+	} {
+		if v := cosOCObjMoneyText(obj, kv[0]); v != "未提供" {
+			chips = append(chips, cosIssueParam{Label: kv[1], Value: v})
+		}
+	}
+	for _, kv := range [][2]string{
+		{"goods_spec", "商品规格"},
+		{"planned_picking_date", "计划拣货"},
+		{"order_time", "下单时间"},
+		{"receiver_name", "收货人"},
+		{"receiver_phone", "电话"},
+		{"dropoff_address", "收货地址"},
+	} {
+		if v := cosOCObjStr(obj, kv[0]); v != "" {
 			chips = append(chips, cosIssueParam{Label: kv[1], Value: v})
 		}
 	}
@@ -1508,7 +1552,7 @@ func cosOCEvidenceLines(lc *cosOrderLifecycle) []string {
 	lines = append(lines, "口径与边界",
 		"• 数据来自 order-progress / orders/order/{id}/lifecycle / workflows 只读接口；生命周期节点与时间以源端回读为准。",
 		"• 订单状态是同步快照非流水；源端无真实发货/签收时刻。",
-		"• 单笔金额字段当前接口未提供（订单监控仅提供今日金额汇总，不等同单笔金额）。")
+		"• 单笔金额/应收/单价取对象接口真实字段；缺失或当前角色被掩码时显示未提供，不使用汇总金额冒充。")
 	return lines
 }
 

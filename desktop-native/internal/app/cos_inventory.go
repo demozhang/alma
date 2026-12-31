@@ -197,6 +197,12 @@ type cosInventoryState struct {
 	recCategory string // ""=全部 / inbound_still_negative / opening_negative / opening_insufficient / missing_opening
 	recQInput   string // 核账搜索输入框当前值
 	recQ        string // 已提交的核账搜索词
+	qInput      string // 余额/流水搜索输入框当前值
+	q           string // 已提交的余额/流水搜索词
+	reason      string // 流水原因筛选（真实 reason 参数；""=全部）
+	warehouse   string // 仓库筛选（余额/流水真实 warehouse 参数；""=全部）
+	dateFrom    string // 流水日期起（create_time[:10]）
+	dateTo      string // 流水日期止
 	data        *cosInvResp
 	rows        []cosInvRow
 	recData     *cosInvRecResp
@@ -220,8 +226,13 @@ func cosInventoryGet() *cosInventoryState {
 	return cosInventorySt
 }
 
-// cosInventoryList 拉一页库存余额/流水（只读）。
+// cosInventoryList 拉一页库存余额/流水（只读；旧签名兼容，等价于不带 q/reason/仓库/日期筛选）。
 func (c *cosClient) cosInventoryList(view, risk, mtype string, limit, offset int) (*cosInvResp, error) {
+	return c.cosInventoryListFiltered(view, risk, mtype, "", "", "", "", "", limit, offset)
+}
+
+// cosInventoryListFiltered 拉一页库存余额/流水（只读；全部走既有 /inventory 真参数）。
+func (c *cosClient) cosInventoryListFiltered(view, risk, mtype, q, reason, warehouse, dateFrom, dateTo string, limit, offset int) (*cosInvResp, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
@@ -243,6 +254,23 @@ func (c *cosClient) cosInventoryList(view, risk, mtype string, limit, offset int
 	}
 	if view == "movement" && strings.TrimSpace(mtype) != "" {
 		vals.Set("movement_type", strings.TrimSpace(mtype))
+	}
+	if s := strings.TrimSpace(q); s != "" {
+		vals.Set("q", s)
+	}
+	if view == "movement" && strings.TrimSpace(reason) != "" {
+		vals.Set("reason", strings.TrimSpace(reason))
+	}
+	if s := strings.TrimSpace(warehouse); s != "" {
+		vals.Set("warehouse", s)
+	}
+	if view == "movement" {
+		if s := strings.TrimSpace(dateFrom); s != "" {
+			vals.Set("date_from", s)
+		}
+		if s := strings.TrimSpace(dateTo); s != "" {
+			vals.Set("date_to", s)
+		}
 	}
 	path := "/v1/tenants/" + url.PathEscape(tenant) + "/app-plugins/" + cosAlertsPlugin + "/inventory?" + vals.Encode()
 	resp, err := c.do(http.MethodGet, path, nil)
@@ -363,6 +391,7 @@ func (a *App) cosInventoryLoadMode(s *cosPanel, reset, keep bool) {
 	st.gen++
 	gen := st.gen
 	view, risk, mtype := st.view, st.risk, st.mtype
+	q, reason, warehouse, dateFrom, dateTo := st.q, st.reason, st.warehouse, st.dateFrom, st.dateTo
 	if reset {
 		st.loading, st.err, st.moreErr = true, "", ""
 		st.tenant = cur
@@ -374,7 +403,7 @@ func (a *App) cosInventoryLoadMode(s *cosPanel, reset, keep bool) {
 	}
 	client := s.client
 	go func() {
-		d, err := client.cosInventoryList(view, risk, mtype, 50, offset)
+		d, err := client.cosInventoryListFiltered(view, risk, mtype, q, reason, warehouse, dateFrom, dateTo, 50, offset)
 		a.cosMutateState(s, func() {
 			if cur2, _ := client.tenantInfo(); cur2 != cur || st.gen != gen {
 				return
@@ -481,6 +510,7 @@ func (a *App) cosInventorySetView(s *cosPanel, view string) {
 	}
 	st.view, st.risk, st.mtype = view, "", ""
 	st.recCategory, st.recQ, st.recQInput = "", "", ""
+	st.qInput, st.q, st.reason, st.warehouse, st.dateFrom, st.dateTo = "", "", "", "", "", ""
 	st.tenant, st.data, st.rows, st.recData, st.recRows, st.err, st.moreErr = "", nil, nil, nil, nil, "", ""
 	a.cosInventoryLoad(s, true)
 }
@@ -520,6 +550,24 @@ func (a *App) cosInventorySetRecSearch(s *cosPanel) {
 	st.recQ = strings.TrimSpace(st.recQInput)
 	st.tenant, st.recData, st.recRows, st.err, st.moreErr = "", nil, nil, "", ""
 	a.cosInventoryLoadReconcile(s, true)
+}
+
+// cosInventoryDatesOK 流水日期筛选格式校验：空或 YYYY-MM-DD（与订单日筛选同口径）。
+func cosInventoryDatesOK(st *cosInventoryState) bool {
+	if st == nil {
+		return true
+	}
+	df, dt := strings.TrimSpace(st.dateFrom), strings.TrimSpace(st.dateTo)
+	return (df == "" || cosDateIsValid(df)) && (dt == "" || cosDateIsValid(dt))
+}
+
+// cosInventoryApplyFilters 应用余额/流水搜索 + 仓库 + 原因 + 日期筛选（全部是既有后端真参数）。
+func (a *App) cosInventoryApplyFilters(s *cosPanel) {
+	st := cosInventoryGet()
+	st.q = strings.TrimSpace(st.qInput)
+	st.tenant, st.data, st.rows, st.err, st.moreErr = "", nil, nil, "", ""
+	cosWBISel.id = ""
+	a.cosInventoryLoad(s, true)
 }
 
 func (a *App) cosInventoryRefresh(s *cosPanel) {
@@ -617,8 +665,13 @@ func cosInvMovementTypeLabel(r cosInvRow) string {
 }
 
 func (a *App) cosInvCard(c *ui.Context, s *cosPanel, p *theme.Palette, key, label, value, sub string, danger bool) {
-	ui.Column(c.Key(s.key("inv-card-"+key))).Shrink(0).MinWidth(150).Padding(8, 10).Gap(2).
-		Radius(radiusSm).Border(1, p.Border).Background(p.Card).Children(func() {
+	card := ui.Column(c.Key(s.key("inv-card-"+key))).Shrink(0).MinWidth(150).Padding(8, 10).Gap(2)
+	if !cosWBEmbeddedModule {
+		card.Radius(radiusSm).Border(1, p.Border).Background(p.Card)
+	} else {
+		card.Padding(5, 6, 6, 2)
+	}
+	card.Children(func() {
 		ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
 		ink := p.Foreground
 		if danger {
