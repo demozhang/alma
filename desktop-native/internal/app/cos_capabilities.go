@@ -388,6 +388,7 @@ func (a *App) coscapabilitiesContent(c *ui.Context, s *cosPanel, p *theme.Palett
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 			head := fmt.Sprintf("能力版本 · 插件 %d 个", len(d.Plugins))
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			a.cosAdminGuideLinkButton(c, s, p, "caps-guide")
 		})
 		ui.Text(c, "状态逐级推进：草稿 → 已验证 → 已批准 → 已发布；验收与回滚以服务端校验为准；写操作需所有者或运营，只读成员仅查看。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 6).Wrap()

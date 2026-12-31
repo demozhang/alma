@@ -919,7 +919,7 @@ func (a *App) cosPlatformLlmTab(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if st.tab == "" {
 		st.tab = "overview"
 	}
-	ui.Text(c, "LLM 网关（仅平台管理员）：概览 / 模型目录 / 路由别名 / 上游密钥 / 租户概览；写操作二次确认并写审计。成本价仅平台可见。").
+	ui.Text(c, "LLM 网关（仅平台管理员）：概览 / 模型目录 / 路由别名 / 上游密钥 / 租户概览；写操作二次确认并写审计。成本价仅平台可见。配置口径与权限分工见「使用指南」第②/④章（顶部「查看使用指南」）。").
 		FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 	ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Margin(4, 0, 2, 6).Children(func() {
 		for _, tb := range []struct{ id, label string }{
@@ -977,7 +977,7 @@ func (a *App) cosPlatformLlmOverviewTab(c *ui.Context, s *cosPanel, p *theme.Pal
 	}
 	if st.overview == nil {
 		if st.ovLoaded {
-			cosEmptyLine(c, p, "暂无网关概览。")
+			cosEmptyLine(c, p, "暂无网关概览；首次配置可对照「使用指南」第④章与顶部「查看使用指南」入口。")
 		}
 		return
 	}

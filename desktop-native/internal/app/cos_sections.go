@@ -2726,6 +2726,7 @@ func cosClearSections(s *cosPanel) {
 	cosReconOpsSt = nil
 	cosSystemSt = nil
 	cosPlatformAdminSt = nil
+	cosAdminGuideSt = nil
 	cosSysExtraSt = nil
 	cosSsoGroupsSt = nil
 	cosNavGroupOpen = map[string]bool{}

@@ -950,6 +950,7 @@ func (a *App) cosConfigCenterContent(c *ui.Context, s *cosPanel, p *theme.Palett
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, "映射与权限 · 字段映射 / 权限约束（保存后写入审计；所有者或运营可改，只读成员仅查看）").
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			a.cosAdminGuideLinkButton(c, s, p, "cfg-guide")
 			ui.Button(c, "刷新").Key(s.key("cfg-refresh")).Shrink(0).OnClick(func() { a.cosConfigCenterFetch(s) })
 		})
 		// 插件 chips
