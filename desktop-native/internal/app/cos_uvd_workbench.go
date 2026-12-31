@@ -73,12 +73,15 @@ func cosUVDRightActiveTab(s *cosPanel) string {
 
 // cosUVDRightState 无人车右栏 UI 态（收起/宽度/菜单/拖拽）。与盛包 cosWBState 分离，避免串状态。
 type cosUVDRightState struct {
-	collapsed bool
-	width     float32
-	menuOpen  bool
-	resizing  bool
-	dragFrom  float32
-	dragMoved float32
+	collapsed  bool
+	width      float32
+	menuOpen   bool
+	resizing   bool
+	dragFrom   float32
+	dragMoved  float32
+	drawer     bool   // 当前窗口宽下右栏是否为抽屉形态（仅本帧由布局计算得出）
+	drawerOpen bool   // 窄屏抽屉是否打开
+	lastSec    string // 上一帧分区：侧栏点模块时窄屏自动打开抽屉
 }
 
 var cosUVDRightSt *cosUVDRightState
@@ -115,15 +118,36 @@ func (a *App) cosUVDChatWorkbench(c *ui.Context, s *cosPanel, p *theme.Palette) 
 	// 成员目录（@通知/指派）：按真实数据检验；未部署/无成员目录时菜单里如实提示，不假成员。
 	a.cosWBMentionMembersEnsure(s)
 	wb := cosWBGet()
+	// 响应式（UP0-11）：宽屏右栏固定并排；中/窄屏（390/768 等）右栏改抽屉，
+	// 主区会话占满窗口，标题带「模块」按钮打开/收起，不再把聊天列挤没。
+	winW := float32(0)
+	if c != nil {
+		winW, _ = c.Size()
+	}
+	sidebarOcc := float32(0)
+	if a != nil {
+		sidebarOcc = a.artSidebarOccupied()
+	}
+	rs := cosUVDRightGet()
+	rs.drawer = cosUVDLayoutFor(winW, sidebarOcc) == cosUVDLayoutDrawer
+	if rs.drawer {
+		// 窄屏从侧栏点进具体模块（如巡检/报警）时自动打开抽屉；主会话区（工作台）不自动弹。
+		if s.section != rs.lastSec && s.section != "" && s.section != cosSecWorkbench && cosUVDRightTabBySec(s.section) != nil {
+			rs.drawerOpen = true
+		}
+		rs.lastSec = s.section
+	}
 	ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		// 主区：无人车运营 Agent 会话（复用盛包 cosWorkbenchThread 全链路）。
 		a.cosWorkbenchThread(c, s, p, nil, wb, nil)
-		// 右栏：无人车真实功能模块。
-		rs := cosUVDRightGet()
-		if !rs.collapsed {
+		// 右栏：无人车真实功能模块（仅宽屏并排；抽屉在 Row 之后以 Overlay 画）。
+		if !rs.drawer && !rs.collapsed {
 			a.cosUVDRightPanel(c, s, p, rs)
 		}
 	})
+	if rs.drawer && rs.drawerOpen {
+		a.cosUVDDrawerOverlay(c, s, p, rs)
+	}
 }
 
 // cosUVDThreadSubtitle 无人车工作台标题带副文案：按盛包模板显示当前真实计数（不显示盛包 0/0）。
@@ -139,8 +163,8 @@ func cosUVDThreadSubtitle() string {
 	t := st.tasks
 	parts := []string{
 		fmt.Sprintf("任务 %d", t.Total),
-		fmt.Sprintf("在途 %d", t.Counts["enroute"]),
-		fmt.Sprintf("待发 %d", t.Counts["planned"]),
+		fmt.Sprintf("在途 %d", cosTaskCount(t, "enroute")),
+		fmt.Sprintf("待发 %d", cosTaskCount(t, "planned")),
 	}
 	if v := st.veh; v != nil {
 		parts = append(parts, fmt.Sprintf("车辆 %d", v.Total))
@@ -213,13 +237,13 @@ func (a *App) cosUVDWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palett
 		case st == nil || (st.loading && st.tasks == nil):
 			ui.Text(c, "正在读取今日运营…").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
 		case st.err != "":
-			ui.Text(c, st.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Wrap()
+			ui.Text(c, cosUnmannedErrSummary(st.err)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Wrap()
 		case st.tasks == nil:
 			ui.Text(c, "今日运营数据尚未就绪").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
 		default:
 			t := st.tasks
-			body := fmt.Sprintf("今日任务 %d 件（完成 %d · 取消 %d · 在途 %d · 计划待发 %d）",
-				t.Total, t.Counts["completed"], t.Counts["cancelled"], t.Counts["enroute"], t.Counts["planned"])
+			body := fmt.Sprintf("今日任务 %d 件（任务完成 %d · 任务取消 %d · 在途 %d · 计划待发 %d）",
+				t.Total, cosTaskCount(t, "completed"), cosTaskCount(t, "cancelled"), cosTaskCount(t, "enroute"), cosTaskCount(t, "planned"))
 			if v := st.veh; v != nil {
 				body += fmt.Sprintf("；车辆 %d 台（在线 %d · 充电 %d · 离线 %d）",
 					v.Total, v.Counts["online"], v.Counts["charging"], v.Counts["offline"])
@@ -393,9 +417,68 @@ func (a *App) cosUVDRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, rs
 			ui.Icon(c, luPanelLeftDashed).Size(15, 15).TextColor(p.MutedForeground)
 		})
 		if cl.Clicked() {
-			rs.collapsed = true
+			if rs.drawer {
+				rs.drawerOpen = false
+			} else {
+				rs.collapsed = true
+			}
 			rs.menuOpen = false
 		}
+	})
+}
+
+// cosUVDDrawerOverlay 窄屏右栏抽屉（UP0-11）：覆盖在会话之上，遮罩点击/关闭按钮/Esc 均可关；
+// 抽屉内复用同一右栏 header（activity bar/模块菜单）与模块内容，不另起一套页面。
+func (a *App) cosUVDDrawerOverlay(c *ui.Context, s *cosPanel, p *theme.Palette, rs *cosUVDRightState) {
+	if c == nil || s == nil || rs == nil {
+		return
+	}
+	tab := cosUVDRightActiveTab(s)
+	label := "模块"
+	if def := cosUVDRightTabBySec(tab); def != nil {
+		label = def.label
+	}
+	ui.Overlay(c, func() {
+		back := ui.ButtonBase(c.Key(s.key("uvd-drawer-back"))).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+			Label("关闭右栏").Background(p.Foreground.Alpha(0.18))
+		if back.Clicked() {
+			rs.drawerOpen = false
+			rs.menuOpen = false
+			return
+		}
+		w := float32(cosUVDRightMaxW)
+		if winW, _ := c.Size(); winW > 0 {
+			if m := winW - 24; m < w {
+				w = m
+			}
+		}
+		if w < 280 {
+			w = 280
+		}
+		panel := ui.Column(c.Key(s.key("uvd-drawer"))).Absolute().Top(0).Right(0).Bottom(0).Width(w).
+			Background(p.Background).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).
+			Shadow(-18, 0, 44, 0, ui.RGBA(15, 23, 42, 0.18)).Modal()
+		if panel.OverlayShortcut(0, ui.KeyEscape) {
+			rs.drawerOpen = false
+			rs.menuOpen = false
+			return
+		}
+		panel.Children(func() {
+			ui.Row(c).FillWidth().Shrink(0).Padding(8, 12, 2, 12).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, "模块 · "+label).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				if mgBtn(c.Key(s.key("uvd-drawer-close")), p, btnOpt{V: btnGhost, Sm: true, Label: "关闭"}).Shrink(0).Clicked() {
+					rs.drawerOpen = false
+					rs.menuOpen = false
+				}
+			})
+			ui.Column(c).Grow(1).MinHeight(0).FillWidth().Padding(0, 10, 8, 10).Children(func() {
+				a.cosUVDRightHeader(c, s, p, rs, tab)
+				ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+					a.cosUVDRightModuleContent(c, s, p, tab)
+				})
+			})
+		})
 	})
 }
 

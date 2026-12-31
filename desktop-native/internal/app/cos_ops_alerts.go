@@ -657,7 +657,14 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	d := cosOpsAlertsSnapshot()
 	if d == nil {
 		if err := cosOpsAlertsErr(); err != "" {
-			ui.Text(c, "无人车运营报警读取失败："+err).FontSize(textXs).TextColor(p.Destructive).Wrap().Margin(0, 0, 6, 0)
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Margin(0, 0, 6, 0).Children(func() {
+				ui.Text(c, "无人车运营报警读取失败："+cosHumanErrorText(err)).FontSize(textXs).TextColor(p.Destructive).Grow(1).MinWidth(0).Wrap()
+				if cosUXErrRetryable(err) {
+					if mgBtn(c.Key(s.key("ops-alerts-banner-retry")), p, btnOpt{V: btnGhost, Sm: true, Label: "重试"}).Shrink(0).Clicked() {
+						a.cosOpsAlertsEnsure(s, true)
+					}
+				}
+			})
 		}
 		return
 	}
