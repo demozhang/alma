@@ -131,3 +131,21 @@ func TestCosWBStopUIAndCancelledMessage(t *testing.T) {
 		t.Fatal("已取消消息必须可渲染（保留半截/停止状态）")
 	}
 }
+
+func TestCosWBCancelledStatePersistsInThreadStore(t *testing.T) {
+	// 刷新/重载线程后仍应是「已停止生成」，不能退化成普通完成；无正文的停止占位也要保留。
+	m := cosWorkChatMsg{Role: "assistant", Text: "半截", StartedAt: 1, WorkedSeconds: 2, Cancelled: true}
+	sm, ok := cosWBMsgToStored(m)
+	if !ok || !sm.Cancelled {
+		t.Fatalf("stored cancelled = %+v ok=%v", sm, ok)
+	}
+	back := cosWBStoredToRuntime([]cosWBStoredMsg{sm})
+	if len(back) != 1 || !back[0].Cancelled || back[0].Text != "半截" {
+		t.Fatalf("runtime roundtrip = %+v", back)
+	}
+	empty := cosWorkChatMsg{Role: "assistant", StartedAt: 1, WorkedSeconds: 2, Cancelled: true}
+	sm2, ok2 := cosWBMsgToStored(empty)
+	if !ok2 || !sm2.Cancelled {
+		t.Fatalf("empty cancelled placeholder must persist: %+v ok=%v", sm2, ok2)
+	}
+}

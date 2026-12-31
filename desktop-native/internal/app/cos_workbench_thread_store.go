@@ -89,6 +89,7 @@ type cosWBStoredMsg struct {
 	StartedAt     int64                   `json:"started_at,omitempty"`
 	WorkedSeconds int                     `json:"worked_seconds,omitempty"`
 	Failed        bool                    `json:"failed,omitempty"`
+	Cancelled     bool                    `json:"cancelled,omitempty"`
 	Quote         *cosWBChatQuote         `json:"quote,omitempty"`
 	SentAt        int64                   `json:"sent_at,omitempty"`
 	Images        []cosWBChatImage        `json:"images,omitempty"` // 已发送图片的小预览（≤3；原图不落盘）
@@ -319,7 +320,7 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 	}
 	// 助手流式空占位（无正文、无结构化内容）是瞬时状态，不落盘。
 	if role == "assistant" && strings.TrimSpace(text) == "" && len(m.Items) == 0 && len(m.Cards) == 0 &&
-		len(m.Tools) == 0 && len(m.ToolCalls) == 0 && len(m.Choices) == 0 && len(m.Approvals) == 0 {
+		len(m.Tools) == 0 && len(m.ToolCalls) == 0 && len(m.Choices) == 0 && len(m.Approvals) == 0 && !m.Cancelled {
 		return cosWBStoredMsg{}, false
 	}
 	if role == "user" && strings.TrimSpace(text) == "" && len(m.Images) == 0 {
@@ -334,6 +335,7 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 		StartedAt:     m.StartedAt,
 		WorkedSeconds: m.WorkedSeconds,
 		Failed:        m.Failed,
+		Cancelled:     m.Cancelled,
 		SentAt:        m.SentAt,
 	}
 	if m.Quote != nil {
@@ -431,6 +433,7 @@ func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
 			StartedAt:     m.StartedAt,
 			WorkedSeconds: m.WorkedSeconds,
 			Failed:        m.Failed,
+			Cancelled:     m.Cancelled,
 			SentAt:        m.SentAt,
 		}
 		if m.Quote != nil {
