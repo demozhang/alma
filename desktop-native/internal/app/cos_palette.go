@@ -237,7 +237,10 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		filtered := make([]cosPalItem, 0, len(items))
 		for _, it := range items {
 			if sec, ok := cosPalSectionByKey[it.key]; ok {
-				if !cosPalSectionAllowedForUVD(sec) {
+				// 旧静态 UVD 白名单 + 能力注册表（只裁 UVD 会话可见入口）：
+				// 非 UVD 租户的 owner ⌘K 旧口径本来就不裁车辆/对账等 UVD 分区，
+				// 这里不额外隐藏，开/关能力门控前后外观与现网一致。
+				if !cosPalSectionAllowedForUVD(sec) || !cosTenantCapSectionAllowed(s, sec) {
 					continue
 				}
 			} else if cosPalUVDForbiddenLocalKeys[it.key] {
@@ -269,16 +272,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		}
 		items = filtered
 	}
-	// 能力注册表：能力表已加载时，按能力裁剪租户专属模块的 ⌘K 入口；
-	// 未加载/失败/旧后端 = 不裁剪（保持现网可达）。
-	filtered := make([]cosPalItem, 0, len(items))
-	for _, it := range items {
-		if sec, ok := cosPalSectionByKey[it.key]; ok && !cosTenantCapSectionAllowed(s, sec) {
-			continue
-		}
-		filtered = append(filtered, it)
-	}
-	return filtered
+	return items
 }
 
 // cosPalFilter 过滤（纯函数，测试靶）。

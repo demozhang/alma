@@ -219,8 +219,10 @@ var cosTenantCapSectionKey = map[string]string{
 	cosSecProprietary:    cosCapKeyAnalysis,
 	cosSecAlerts:         cosCapKeyAlerts,
 	cosSecRules:          cosCapKeyRules,
+	// 注意：cosSecBoard（全部任务/流程看板）→ workflows；cosSecWorkflows（工作流程管理页）
+	// 不映射：旧 UVD ⌘K 白名单允许它（共享管理类），映射到盛包业务 workflows 会把 UVD
+	// 现网入口藏掉（能力注册表一期评审修正）。
 	cosSecBoard:          cosCapKeyWorkflows,
-	cosSecWorkflows:      cosCapKeyWorkflows,
 	cosSecFollow:         cosCapKeyOrders,
 	cosSecOrderMonitor:   cosCapKeyOrders,
 	cosSecAutomations:    cosCapKeyAutomations,

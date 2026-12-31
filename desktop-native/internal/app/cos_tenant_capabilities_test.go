@@ -160,7 +160,7 @@ func TestCosTenantCapabilityUVDOverridesLegacyName(t *testing.T) {
 	}, 360, 940)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"无人车运营", "真实功能", "11 项", "报警 / 待卸确认", "财务对账", "车辆", "工作账本"} {
+	for _, want := range []string{"无人车运营", "真实功能", "12 项", "巡检", "报警 / 待卸确认", "财务对账", "车辆", "工作账本"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("UVD 能力生效后侧栏缺 %q\n%s", want, texts)
 		}
@@ -557,5 +557,92 @@ func TestCosTenantCapabilityGuard(t *testing.T) {
 		if strings.Contains(stripGoComments(string(raw)), `"无人车"`) {
 			t.Errorf("%s 不应再含裸租户名判定", f)
 		}
+	}
+}
+
+// TestCosTenantCapabilityParityWithLegacyForUVDAndShengbao 守卫「开启能力门控前后，UVD / 盛包
+// 现网页面外观与功能入口一致」：以租户真实展示名（无人车运营台账 / 盛包运营）分别跑
+// COS_CAPABILITY_GATE=off（旧判定）与 on（能力表已加载），比较侧栏文字、⌘K 键集合、
+// 右栏 tab / UVD 侧栏与右栏模块集合、以及 cosTenantIsUnmanned 判定。
+func TestCosTenantCapabilityParityWithLegacyForUVDAndShengbao(t *testing.T) {
+	type snap struct {
+		unmanned bool
+		nav      string
+		palKeys  string
+		right    string
+	}
+	capture := func(t *testing.T, a *App, s *cosPanel, kind string) snap {
+		t.Helper()
+		var nav string
+		oldMain := cosMainSt
+		cosMainSt = s
+		defer func() { cosMainSt = oldMain }()
+		tt := ui.NewTester(func(ctx *ui.Context) {
+			ui.Column(ctx).Width(340).Height(920).Children(func() {
+				if kind == "uvd" {
+					a.cosWorkbenchSidebarHeader(ctx, themeLightForTest())
+					a.cosWorkbenchSidebarNav(ctx, themeLightForTest())
+				} else {
+					a.cosNavListRows(ctx, s, themeLightForTest())
+				}
+			})
+		}, 360, 940)
+		tt.Frame()
+		nav = strings.Join(tt.Texts(), "\n")
+		pal := a.cosPaletteItems(s)
+		keys := make([]string, 0, len(pal))
+		for _, it := range pal {
+			keys = append(keys, it.key)
+		}
+		var right []string
+		if kind == "uvd" {
+			for _, d := range cosUVDRightVisibleDefs(s) {
+				right = append(right, d.sec)
+			}
+		} else {
+			for _, d := range cosWBRightVisibleTabDefs(s) {
+				right = append(right, d.id)
+			}
+		}
+		return snap{unmanned: cosTenantIsUnmanned(s), nav: nav, palKeys: strings.Join(keys, ","), right: strings.Join(right, ",")}
+	}
+
+	for _, tc := range []struct {
+		name, kind, tid, legacyName, domain string
+	}{
+		{"UVD", "uvd", "TEN-CAP-PARITY-UVD", "无人车运营台账", "uvd"},
+		{"盛包", "shengbao", "TEN-CAP-PARITY-SB", "盛包运营", "shengbao"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cosCapTestSetup(t)
+			srv := cosCapTestServer(t, map[string]map[string]bool{tc.tid: cosCapTestCaps(tc.domain, nil)}, nil, nil)
+			c := cosCapTestClient(srv, tc.tid, tc.legacyName, "owner")
+			s := &cosPanel{client: c, prefix: "cap-parity-"}
+			a := &App{}
+			// 旧口径（门控关闭）
+			t.Setenv("COS_CAPABILITY_GATE", "off")
+			cosTenantCapReset()
+			legacy := capture(t, a, s, tc.kind)
+			// 新口径（门控开启 + 能力表已加载）
+			cosCapTestSetup(t)
+			a.cosTenantCapEnsure(s)
+			e := cosCapTestWait(t, tc.tid)
+			if !e.ok {
+				t.Fatal("能力表加载失败")
+			}
+			capGate := capture(t, a, s, tc.kind)
+			if legacy.unmanned != capGate.unmanned {
+				t.Errorf("cosTenantIsUnmanned 门控前后不一致: legacy=%v cap=%v", legacy.unmanned, capGate.unmanned)
+			}
+			if legacy.nav != capGate.nav {
+				t.Errorf("侧栏外观门控前后不一致\n--- legacy ---\n%s\n--- capability ---\n%s", legacy.nav, capGate.nav)
+			}
+			if legacy.palKeys != capGate.palKeys {
+				t.Errorf("⌘K 入口门控前后不一致\nlegacy=%s\ncap=%s", legacy.palKeys, capGate.palKeys)
+			}
+			if legacy.right != capGate.right {
+				t.Errorf("右栏模块门控前后不一致: legacy=%s cap=%s", legacy.right, capGate.right)
+			}
+		})
 	}
 }
