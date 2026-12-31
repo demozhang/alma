@@ -1475,20 +1475,25 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 				// 与右栏去重：同一条事项右栏已露出（待办 tab 展开）时，中间不再重复画意见卡；
 				// 右栏收起/切到别的模块，或该条不在右栏当前可见范围内时，中间照常画。
 				rightVisible := cosWBRightVisibleItemSet(s, wb, wi, d)
-				suppressed := 0
+				suppressed := make([]cosWorkStructuredItem, 0, len(m.Items))
 				for _, it := range m.Items {
 					item := it
 					if item.Type == "card" && len(m.Cards) > 0 {
 						continue
 					}
 					if rightVisible[item.ID] {
-						suppressed++
+						suppressed = append(suppressed, item)
 						continue
 					}
 					a.cosWBItemRow(c, s, p, wb, d, item)
 				}
-				if suppressed > 0 {
-					ui.Text(c, fmt.Sprintf("已在右侧待办列出这 %d 项；点右栏条目直接处理（中间不重复列卡片）。", suppressed)).
+				if len(suppressed) > 0 {
+					labels := make([]string, 0, len(suppressed))
+					for _, it := range suppressed {
+						labels = append(labels, cosWBSuppressedItemLabel(d, it))
+					}
+					ui.Text(c, fmt.Sprintf("本批附带的 %d 条工作台待办已列在右侧「待办」：%s。点右栏条目直接处理（中间不重复显示）。",
+						len(suppressed), strings.Join(labels, "；"))).
 						FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 2, 2).Wrap()
 				}
 			})
@@ -2084,6 +2089,44 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 // 后端委托标题是「核查 <单号> 的 R10「部分发货未发齐」，给出处理建议」这类长模板，
 // 142 条铺在 342px 栏里全是同一句话；行里只留「单号/对象」+「规则名 · 客户」，
 // 完整标题留在上方「当前事项」和点击后的明细里，不删数据、不改动作。
+// cosWBSuppressedItemLabel 把「已在右侧展示」的待办用和右栏一致的短标签点名，
+// 避免只写「这 3 项」让人误以为是 AI 查到的订单；右栏列表才是这些事项的处理面。
+func cosWBSuppressedItemLabel(d *cosWorkInboxResp, it cosWorkStructuredItem) string {
+	if wi, ok := cosWBFindInboxItem(d, it.ID); ok {
+		primary, secondary := cosWIRowDisplay(wi)
+		primary = strings.TrimSpace(primary)
+		if primary == "" {
+			primary = strings.TrimSpace(it.Title)
+		}
+		switch wi.Kind {
+		case "delegation":
+			if id := strings.TrimSpace(wi.ObjectID); id != "" && !strings.Contains(primary, id) {
+				primary = strings.TrimSpace(primary + " #" + id)
+			}
+			if secondary != "" {
+				primary = strings.TrimSpace(primary + " " + cosChatStreamClip(secondary, 24))
+			}
+		case "flow":
+			if secondary != "" {
+				primary = strings.TrimSpace(primary + " " + cosChatStreamClip(secondary, 24))
+			}
+		}
+		if primary != "" {
+			return primary
+		}
+	}
+	if title := strings.TrimSpace(it.Title); title != "" {
+		return cosChatStreamClip(title, 36)
+	}
+	if rid := strings.TrimSpace(it.RuleID); rid != "" && strings.TrimSpace(it.Object.OrderNo) != "" {
+		return rid + " " + strings.TrimSpace(it.Object.OrderNo)
+	}
+	if id := strings.TrimSpace(it.ID); id != "" {
+		return id
+	}
+	return "未命名待办"
+}
+
 func cosWIRowDisplay(it cosWorkInboxItem) (primary, secondary string) {
 	title := strings.TrimSpace(it.Title)
 	ruleLabel := ""
