@@ -2149,7 +2149,12 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 		}
 		// 第2批/第5项：本轮真正结束后统一处理队列——普通成功才自动发下一条；
 		// 点过「停止并发送下一条」则等 busy=false 后只发队首。失败/停止保留队列可重试。
-		a.cosWBQueueAfterTurn(s, roleKey, gen, err)
+		// 终态闭包经 Window.Update/a.update 是「投递到主线程后立即返回」的异步调度：
+		// 若在流 goroutine 里直接调用，这里读到的 busy 仍是 true，会提前返回——
+		// 真机表现：当前回答已停止，队列却不自动发下一条。再投递一次，保证排在终态之后。
+		a.cosMutateState(s, func() {
+			a.cosWBQueueAfterTurn(s, roleKey, gen, err)
+		})
 	}()
 	return true
 }

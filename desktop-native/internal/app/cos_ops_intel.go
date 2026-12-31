@@ -1390,8 +1390,12 @@ func (a *App) cosOpsIntelHealthTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 	}
 	if st.usage != nil {
 		ui.Text(c, "模型用量（近 7 天）：").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 0, 0)
-		for _, line := range cosMapLines(st.usage, 12) {
-			ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+		lines := cosModelUsageLines(st.usage, 12)
+		if len(lines) == 0 {
+			lines = []string{"近 7 天暂无模型调用记录。"}
+		}
+		for _, line := range lines {
+			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
 		}
 		cosHumanTechFold(c, p, "oi-usage", cosHumanJSON(st.usage))
 	}
