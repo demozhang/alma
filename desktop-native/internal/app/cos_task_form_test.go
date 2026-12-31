@@ -338,6 +338,54 @@ func TestCosTaskFormReadbackAndStatusText(t *testing.T) {
 	if got := cosTaskFormResultStatusText(&cosTaskFormUnitResult{Status: cosTaskFormStatusConflict}); !strings.Contains(got, "单号已存在") {
 		t.Errorf("conflict 状态文案 = %q", got)
 	}
+	// 无回执时：task.context.vehicle 是报价车型（X6）、plate_hint 是指定提示，都不是实际车辆。
+	noReceipt := &cosTaskFormDispatchOut{
+		Commitment: cosTaskFormCommitmentOut{ID: "CMT-31", Status: "active"},
+		Task: &cosTaskFormTaskOut{ID: "TSK-31", Status: "queued",
+			Context: map[string]any{"vehicle": "X6", "plate_hint": "X6T31EE"}},
+		Received: 0,
+	}
+	got := cosTaskFormReadbackText(noReceipt)
+	if strings.Contains(got, "实际车辆") {
+		t.Errorf("无回执不能显示「实际车辆」：%s", got)
+	}
+	if strings.Contains(got, "实际车辆 X6") || strings.Contains(got, "实际车辆 X6T31EE") {
+		t.Errorf("不能把车型/指定车写成实际车辆：%s", got)
+	}
+	if !strings.Contains(got, "指定 X6T31EE（未派）") {
+		t.Errorf("无回执可展示指定提示（未派），got：%s", got)
+	}
+	// 只有 context.vehicle（报价车型，且不是 plate_hint）：既没有实际车辆，也不编指定车
+	onlyModel := &cosTaskFormDispatchOut{
+		Commitment: cosTaskFormCommitmentOut{ID: "CMT-32", Status: "active"},
+		Task:       &cosTaskFormTaskOut{ID: "TSK-32", Status: "queued", Context: map[string]any{"vehicle": "X6"}},
+		Received:   0,
+	}
+	gotModel := cosTaskFormReadbackText(onlyModel)
+	if strings.Contains(gotModel, "实际车辆") || strings.Contains(gotModel, "X6") {
+		t.Errorf("只剩报价车型时不能把它显示成车辆/实际车辆：%s", gotModel)
+	}
+	// 有回执时以回执车牌为实际车辆（即使 context.vehicle 是报价车型）
+	withReceipt := &cosTaskFormDispatchOut{
+		Commitment: cosTaskFormCommitmentOut{ID: "CMT-33", Status: "active"},
+		Task: &cosTaskFormTaskOut{ID: "TSK-33", Status: "done",
+			Context: map[string]any{"vehicle": "X6", "plate_hint": "X6T31EE"}},
+		Received: 1,
+		Receipts: []cosTaskFormReceiptOut{{TripNo: 1, PlateNo: "冀A10001"}},
+	}
+	gotReceipt := cosTaskFormReadbackText(withReceipt)
+	if !strings.Contains(gotReceipt, "实际车辆 冀A10001") {
+		t.Errorf("有回执应显示回执车牌为实际车辆：%s", gotReceipt)
+	}
+	if strings.Contains(gotReceipt, "实际车辆 X6") || strings.Contains(gotReceipt, "指定 ") {
+		t.Errorf("有回执时不应把车型/指定提示写进实际车辆：%s", gotReceipt)
+	}
+	if p := cosTaskFormDispatchPlate(noReceipt); p != "" {
+		t.Errorf("无回执时 DispatchPlate 应为空，got %q", p)
+	}
+	if p := cosTaskFormDispatchPlate(withReceipt); p != "冀A10001" {
+		t.Errorf("有回执时 DispatchPlate 应为回执车牌，got %q", p)
+	}
 	// 后端实际 blocked_reason 全量映射（含 retire/台账缺失/实时状态未知等）
 	blocked := []string{"offline", "charging", "maintenance", "retired", "db_status_unavailable", "db_not_registered", "dormant", "in_transit", "over_trip_limit", "live_status_unknown"}
 	for _, r := range blocked {

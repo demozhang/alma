@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 type cosTaskFormRow struct {
@@ -116,6 +118,10 @@ type cosTaskFormState struct {
 	resultOrder   []string
 	submitErr     string
 
+	// 结果区滚动（粘性进度/结果条的「查看结果」与提交开始时自动滚到底；关闭重开保留位置）
+	scroll      *ui.ScrollState
+	scrollToEnd bool
+
 	bypassText string // 预筛拦截解析失败后：同文下一次直接照常发 AI
 }
 
@@ -153,6 +159,7 @@ func cosTaskFormClose(st *cosTaskFormState) {
 	st.pickFor = ""
 	st.pickQuery = ""
 	st.vehiclePicker = 0
+	st.scrollToEnd = false
 }
 
 // cosTaskFormCanUse 入口权限：无人车租户 + 可写角色（owner/ops；与控制台写动作同口径）。
@@ -1100,6 +1107,9 @@ func (a *App) cosTaskFormSubmit(s *cosPanel, retry bool) {
 	st.progressTotal = len(units)
 	st.progressCur = 0
 	st.progressDone = 0
+	// 提交开始自动滚到结果区/底部一次：真机上确认页切回表单后内容在滚动区最底部，
+	// 不滚的话顶部看不到进度（另有固定粘性进度/结果条兜底）。
+	st.scrollToEnd = true
 	prior := map[string]cosTaskFormUnitResult{}
 	if st.results == nil {
 		st.results = map[string]*cosTaskFormUnitResult{}

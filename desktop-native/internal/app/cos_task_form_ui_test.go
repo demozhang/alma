@@ -514,3 +514,126 @@ func TestCosTaskFormOriginOnlyParseOpensFormToCompleteDestinations(t *testing.T)
 		}
 	}
 }
+
+// 粘性进度/结果条：固定在标题与滚动区之间，提交中显示「正在建单 x/N…」、结束后显示
+// 「建单完成：已派车 A · 未派车 B · 失败/冲突 C」，附「查看结果」滚到底部；关闭重开仍在。
+func TestCosTaskFormStickyProgressBarAndViewResults(t *testing.T) {
+	cosTaskFormTestReset(t)
+	f := newCosTaskFormFixture(t)
+	panel := f.panel("ops")
+	a := &App{}
+	st := cosTaskFormSeedForm(t, a, panel, []cosTaskFormRow{
+		{Site: "316FN", Quantity: 1}, {Site: "316Z036", Quantity: 1}, {Site: "316BH", Quantity: 1},
+	})
+	a.cosTaskFormPlanRun(panel)
+	cosTaskFormWait(t, "测算完成", func() bool { return st.plan != nil && !st.planLoading })
+	if len(st.plan.Units) != 3 {
+		t.Fatalf("units = %d，want 3", len(st.plan.Units))
+	}
+	// 3 台结果：1 已派车、1 未派车（no_vehicle）、1 单号冲突（409）
+	f.autoFn = func(body map[string]any, n int) (int, string) {
+		if n == 2 {
+			taskID := cosTaskFormStr(body, "task_id")
+			f.mu.Lock()
+			if rec := f.recByTask[taskID]; rec != nil {
+				rec.AutoDone = true
+				rec.AutoSkipped = "no_vehicle"
+			}
+			f.mu.Unlock()
+			return 200, `{"dispatched":[],"skipped":[{"task_id":"` + taskID + `","reason":"no_vehicle"}],"run_id":"ADR-1"}`
+		}
+		return f.defaultAuto(body, n)
+	}
+	f.dispatchFn = func(body map[string]any, n int) (int, string) {
+		if n == 3 {
+			return 409, `{"code":"ORDER_ALREADY_DISPATCHED","detail":"客户单号已派过车，不要重复派。"}`
+		}
+		return f.defaultDispatch(body, n)
+	}
+	cosTaskFormConfirmOpen(st)
+	if !st.confirming {
+		t.Fatal("应进入确认区")
+	}
+	// 窗口较矮：内容超出滚动区，验证粘性条始终可见 + 查看结果真的滚到底
+	tt := cosTaskFormTestTester(t, a, panel, 1200, 900)
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "确认建单并调车") {
+		t.Fatal("确认区未渲染")
+	}
+	st.scroll = &ui.ScrollState{} // 从顶部开始
+	if err := tt.Click("确认建单并调车"); err != nil {
+		t.Fatalf("点击确认建单并调车失败：%v", err)
+	}
+	cosTaskFormWait(t, "提交完成", func() bool {
+		return !st.submitting && len(st.resultOrder) == 3 &&
+			st.results[st.resultOrder[2]] != nil && st.results[st.resultOrder[2]].Status != cosTaskFormStatusPending
+	})
+	tt.Frame()
+	if st.scroll == nil || st.scroll.MaxY <= 0 {
+		t.Fatalf("结果内容应超出可视区（有滚动空间）：%+v", st.scroll)
+	}
+	// 提交开始时自动滚到结果区/底部一次
+	if st.scroll.Y <= 0 {
+		t.Errorf("提交开始应自动滚到底部一次：Y=%v MaxY=%v", st.scroll.Y, st.scroll.MaxY)
+	}
+	wantSummary := "建单完成：已派车 1 · 未派车 1 · 失败/冲突 1"
+	if got := cosTaskFormProgressText(st); got != wantSummary {
+		t.Errorf("进度/结果条文案 = %q，want %q", got, wantSummary)
+	}
+	cnt := cosTaskFormResultCounts(st)
+	if cnt.Dispatched != 1 || cnt.Skipped != 1 || cnt.Conflict != 1 || cnt.Failed != 0 || cnt.Created != 0 {
+		t.Errorf("结果计数不对：%+v", cnt)
+	}
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, wantSummary) {
+		t.Errorf("粘性结果条缺 %q\n%s", wantSummary, texts)
+	}
+	// 粘性条在可视窗口内（不随内容滚动消失）
+	barRect, ok := tt.Find(wantSummary)
+	if !ok {
+		t.Fatal("找不到粘性结果条文案")
+	}
+	if barRect.Y < 0 || barRect.Y > 900 {
+		t.Errorf("粘性结果条不在可视窗口内：%+v", barRect)
+	}
+	// 「查看结果」：先人为滚回顶部，再点按钮应滚到底
+	st.scroll.Y = 0
+	tt.Frame()
+	if err := tt.Click("查看结果"); err != nil {
+		t.Fatalf("点击查看结果失败：%v", err)
+	}
+	tt.Frame()
+	if st.scroll.Y <= 0 {
+		t.Errorf("点查看结果应滚到底部：Y=%v MaxY=%v", st.scroll.Y, st.scroll.MaxY)
+	}
+	// 关闭 overlay 再重开：结果条仍在（results 保留）
+	cosTaskFormClose(st)
+	tt.Frame()
+	if _, ok := tt.Find("查看结果"); ok {
+		t.Errorf("关闭浮层后不应再画进度/结果条")
+	}
+	a.cosTaskFormOpen(panel)
+	tt.Frame()
+	reTexts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{wantSummary, "查看结果"} {
+		if !strings.Contains(reTexts, want) {
+			t.Errorf("重开浮层后缺 %q\n%s", want, reTexts)
+		}
+	}
+	// 提交中：顶部显示「正在建单 x/N…」，不显示完成汇总
+	st.submitting = true
+	st.progressCur = 2
+	st.progressTotal = 3
+	tt.Frame()
+	progTexts := strings.Join(tt.Texts(), "\n")
+	if _, ok := tt.Find("正在建单 2/3…"); !ok {
+		t.Errorf("提交中顶部缺「正在建单 2/3…」\n%s", progTexts)
+	}
+	if strings.Contains(progTexts, wantSummary) {
+		t.Errorf("提交中不应显示完成汇总\n%s", progTexts)
+	}
+	if err := tt.Click("查看结果"); err != nil {
+		t.Errorf("提交中「查看结果」也应可点：%v", err)
+	}
+	st.submitting = false
+}

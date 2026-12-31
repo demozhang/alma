@@ -5,6 +5,7 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -72,7 +73,16 @@ func (a *App) cosTaskFormPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 			}
 		})
 		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(p.Border)
-		ui.Scroll(c).FillWidth().MaxHeight(scrollH).Children(func() {
+		// 粘性进度/结果条：固定在标题与滚动区之间，始终可见（不随内容滚走）。
+		a.cosTaskFormProgressBar(c, s, p, st)
+		if st.scroll == nil {
+			st.scroll = &ui.ScrollState{}
+		}
+		if st.scrollToEnd {
+			st.scroll.Y = math.MaxFloat32
+			st.scrollToEnd = false
+		}
+		ui.Scroll(c).FillWidth().MaxHeight(scrollH).TrackScroll(st.scroll).Children(func() {
 			ui.Column(c).FillWidth().Padding(12, 14, 18, 14).Children(func() {
 				if st.confirming {
 					a.cosTaskFormConfirmView(c, s, p, st)
@@ -82,6 +92,97 @@ func (a *App) cosTaskFormPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 			})
 		})
 	})
+}
+
+type cosTaskFormCounts struct {
+	Dispatched int
+	Skipped    int
+	Failed     int
+	Conflict   int
+	Created    int
+	Pending    int
+}
+
+// cosTaskFormResultCounts 统计当前结果（按 status；粘性条与结果区共用，避免口径漂移）。
+func cosTaskFormResultCounts(st *cosTaskFormState) cosTaskFormCounts {
+	var c cosTaskFormCounts
+	if st == nil {
+		return c
+	}
+	for _, no := range st.resultOrder {
+		r := st.results[no]
+		if r == nil {
+			continue
+		}
+		switch r.Status {
+		case cosTaskFormStatusDispatched:
+			c.Dispatched++
+		case cosTaskFormStatusSkipped:
+			c.Skipped++
+		case cosTaskFormStatusFailed:
+			c.Failed++
+		case cosTaskFormStatusConflict:
+			c.Conflict++
+		case cosTaskFormStatusCreated:
+			c.Created++
+		case cosTaskFormStatusPending:
+			c.Pending++
+		}
+	}
+	return c
+}
+
+// cosTaskFormProgressText 粘性条主文案：提交中「正在建单 x/N…」；结束后汇总
+// 「建单完成：已派车 A · 未派车 B · 失败/冲突 C」（有调车未完成时追加，不隐藏）。
+func cosTaskFormProgressText(st *cosTaskFormState) string {
+	if st == nil {
+		return ""
+	}
+	if st.submitting {
+		cur := st.progressCur
+		if cur < 1 {
+			cur = 1
+		}
+		total := st.progressTotal
+		if total < cur {
+			total = cur
+		}
+		return fmt.Sprintf("正在建单 %d/%d…", cur, total)
+	}
+	c := cosTaskFormResultCounts(st)
+	text := fmt.Sprintf("建单完成：已派车 %d · 未派车 %d · 失败/冲突 %d", c.Dispatched, c.Skipped, c.Failed+c.Conflict)
+	if c.Created > 0 {
+		text += fmt.Sprintf(" · 调车未完成 %d", c.Created)
+	}
+	return text
+}
+
+// cosTaskFormProgressBar 固定进度/结果条（st.submitting 或有 results 时显示；关闭重开仍在）。
+// 「查看结果」把滚动区滚到底部（TrackScroll + ScrollState.Y=MaxFloat32，同工作台会话滚动）。
+func (a *App) cosTaskFormProgressBar(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTaskFormState) {
+	if st == nil || (!st.submitting && len(st.resultOrder) == 0) {
+		return
+	}
+	ui.Row(c).FillWidth().Shrink(0).Padding(6, 14, 6, 14).AlignItems(ui.Center).Gap(8).
+		Background(p.Muted.Alpha(0.35)).Children(func() {
+		ink := p.Foreground
+		if st.submitting {
+			ink = cosWBOrangeInk(p)
+		} else {
+			cnt := cosTaskFormResultCounts(st)
+			if cnt.Failed+cnt.Conflict+cnt.Created > 0 {
+				ink = cvIndAmber(p)
+			} else {
+				ink = cosIndGreen(p)
+			}
+		}
+		ui.Text(c, cosTaskFormProgressText(st)).FontSize(cosTextRow).FontWeight(600).
+			TextColor(ink).Grow(1).MinWidth(0).Wrap()
+		if mgBtn(c.Key(s.key("tf-bar-view")), p, btnOpt{V: btnGhost, Sm: true, Label: "查看结果"}).Shrink(0).Clicked() {
+			st.scrollToEnd = true
+		}
+	})
+	ui.Box(c).FillWidth().Height(1).Shrink(0).Background(p.Border)
 }
 
 func cosTaskFormWarnText(c *ui.Context, p *theme.Palette, text string) {
@@ -808,25 +909,43 @@ func cosTaskFormResultInk(p *theme.Palette, r *cosTaskFormUnitResult) ui.Color {
 	}
 }
 
-// cosTaskFormDispatchPlate 回读里的实际车辆（任务 context 或最新回执；没有不编）。
+// cosTaskFormDispatchPlate 回读里的「实际车辆」只认回执（TripReceipt.plate_no）。
+// 真实后端 task.context.vehicle 是报价车型（如 X6），plate_hint 只是提交时的指定提示，
+// 都不是实际派车证据——没有回执就返回空，绝不把它们写成「实际车辆」。
 func cosTaskFormDispatchPlate(d *cosTaskFormDispatchOut) string {
 	if d == nil {
 		return ""
 	}
-	// 回执里的车牌是最接近「实际车辆」的证据；没有再退回任务 context 的 plate_hint/vehicle。
 	for i := len(d.Receipts) - 1; i >= 0; i-- {
 		if s := strings.TrimSpace(d.Receipts[i].PlateNo); s != "" {
 			return s
 		}
 	}
-	if d.Task != nil && d.Task.Context != nil {
-		for _, k := range []string{"plate_no", "plate", "vehicle_code", "vehicle"} {
-			if s, ok := d.Task.Context[k].(string); ok && strings.TrimSpace(s) != "" {
-				return strings.TrimSpace(s)
-			}
-		}
+	return ""
+}
+
+// cosTaskFormDispatchHint 回读任务 context 里的指定提示（plate_hint；仅作「指定 X（未派）」，
+// 不是实际车辆）。
+func cosTaskFormDispatchHint(d *cosTaskFormDispatchOut) string {
+	if d == nil || d.Task == nil || d.Task.Context == nil {
+		return ""
+	}
+	if s, ok := d.Task.Context["plate_hint"].(string); ok {
+		return strings.TrimSpace(s)
 	}
 	return ""
+}
+
+// cosTaskFormTaskQueuedLike 任务仍处于待发/排队（无回执时可如实说「指定 X（未派）」）。
+func cosTaskFormTaskQueuedLike(d *cosTaskFormDispatchOut) bool {
+	if d == nil || d.Task == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(d.Task.Status)) {
+	case "queued", "planned", "pending", "draft", "todo", "待发", "待派":
+		return true
+	}
+	return false
 }
 
 // cosTaskFormReadbackText 回读摘要（承诺/任务状态/回执/实际车辆）。
@@ -850,6 +969,9 @@ func cosTaskFormReadbackText(d *cosTaskFormDispatchOut) string {
 		}
 		if plate := cosTaskFormDispatchPlate(d); plate != "" {
 			parts = append(parts, "实际车辆 "+plate)
+		} else if hint := cosTaskFormDispatchHint(d); hint != "" && cosTaskFormTaskQueuedLike(d) {
+			// 指定提示不是实际车辆：明确写「未派」，避免把车型/车号当成已派车
+			parts = append(parts, "指定 "+hint+"（未派）")
 		}
 	} else {
 		parts = append(parts, "任务 —（回读未返回 task）")
@@ -874,15 +996,9 @@ func (a *App) cosTaskFormResultsView(c *ui.Context, s *cosPanel, p *theme.Palett
 				ui.Text(c, fmt.Sprintf("正在建单 %d/%d…", cur, st.progressTotal)).FontSize(cosTextRow).
 					TextColor(cosWBOrangeInk(p)).Shrink(0)
 			} else if len(st.resultOrder) > 0 {
-				counts := map[string]int{}
-				for _, no := range st.resultOrder {
-					if r := st.results[no]; r != nil {
-						counts[r.Status]++
-					}
-				}
+				cnt := cosTaskFormResultCounts(st)
 				summary := fmt.Sprintf("已处理 %d 台：已派车 %d · 未派车 %d · 调车未完成 %d · 失败 %d · 单号冲突 %d",
-					len(st.resultOrder), counts[cosTaskFormStatusDispatched], counts[cosTaskFormStatusSkipped],
-					counts[cosTaskFormStatusCreated], counts[cosTaskFormStatusFailed], counts[cosTaskFormStatusConflict])
+					len(st.resultOrder), cnt.Dispatched, cnt.Skipped, cnt.Created, cnt.Failed, cnt.Conflict)
 				ui.Text(c, summary).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 			}
 			if !st.submitting {
