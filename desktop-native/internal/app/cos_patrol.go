@@ -248,7 +248,7 @@ func (a *App) cosPatrolTrigger(s *cosPanel, kind string) {
 			case pl == nil:
 				actionErr = fmt.Errorf("AI 摘要失败：接口未返回 plan")
 			case !strings.EqualFold(strings.TrimSpace(pl.Status), "ok"):
-				actionErr = fmt.Errorf("AI 摘要未成功：%s", cosPatrolErrText(pl.Error, "模型未返回最终建议"))
+				actionErr = fmt.Errorf("AI 摘要未成功：%s", cosPatrolErrText(cosPatrolPlanReadableError(pl.Error), "模型未返回最终建议"))
 			}
 		default:
 			rn, err := s.client.cosPatrolRunNowFor(cur)
@@ -345,6 +345,38 @@ func cosPatrolReadableError(raw string) string {
 		return "平台服务暂时不可用，请稍后重试"
 	}
 	return "巡检未完成，详情见技术详情"
+}
+
+// cosPatrolPlanReadableError 把 AI 摘要（模型规划器）的原始错误转成人话；
+// 原始 error 仍完整保留在底部「查看 AI 摘要原始数据（JSON）」折叠里，排查不丢证据。
+func cosPatrolPlanReadableError(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	low := strings.ToLower(s)
+	switch {
+	case strings.Contains(low, "attributeerror"), strings.Contains(low, "traceback"),
+		strings.Contains(low, "modulenotfounderror"), strings.Contains(low, "importerror"),
+		strings.Contains(low, "nameerror"), strings.Contains(low, "typeerror"), strings.Contains(low, "keyerror"):
+		return "AI 摘要后台服务出错，未生成建议（详情见技术详情）"
+	case strings.Contains(low, "invalid token"):
+		return "平台访问令牌无效或已过期，请刷新平台凭据后重试"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	switch {
+	case strings.Contains(low, "timeout") || strings.Contains(low, "timed out"):
+		return "AI 摘要超时，未生成建议，请稍后重试"
+	case strings.Contains(low, "http 401"):
+		return "AI 摘要请求未授权（HTTP 401），请检查模型配置"
+	case strings.Contains(low, "http 429"):
+		return "AI 摘要请求过于频繁（HTTP 429），请稍后重试"
+	case strings.Contains(low, "http 5") || strings.Contains(low, "bad gateway") || strings.Contains(low, "service unavailable"):
+		return "AI 摘要后台服务暂时不可用，请稍后重试"
+	}
+	return "AI 摘要未完成，详情见技术详情"
 }
 
 func cosPatrolRunIsOK(run cosProactiveRun) bool {
@@ -1120,7 +1152,7 @@ func (a *App) cosPatrolPlansSection(c *ui.Context, s *cosPanel, p *theme.Palette
 			fmt.Sprintf("证据步骤 %d", latest.EvidenceCount),
 		}
 		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(5, 0, 0, 0).Wrap()
-		if errText := strings.TrimSpace(latest.Error); errText != "" {
+		if errText := cosPatrolPlanReadableError(latest.Error); errText != "" {
 			ui.Text(c, "失败原因："+errText).FontSize(textXs).TextColor(p.Destructive).Margin(5, 0, 0, 0).Wrap()
 		}
 		if txt := strings.TrimSpace(latest.Text); txt != "" {
@@ -1161,7 +1193,7 @@ func (a *App) cosPatrolPlansSection(c *ui.Context, s *cosPanel, p *theme.Palette
 			line := fmt.Sprintf("%s · %s · 耗时 %s", cosPatrolTimeText(pl.CreatedAt, pl.FinishedAt),
 				cosPatrolRunStatusLabel(pl.Status), cosPatrolDurationText(pl.DurationMs))
 			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
-			if errText := strings.TrimSpace(pl.Error); errText != "" {
+			if errText := cosPatrolPlanReadableError(pl.Error); errText != "" {
 				ui.Text(c, "失败原因："+errText).FontSize(textXs).TextColor(p.Destructive).Wrap()
 			}
 		}

@@ -984,3 +984,46 @@ func TestCosPatrolTechnicalErrorsHumanized(t *testing.T) {
 		}
 	}
 }
+
+// ⑰ AI 摘要失败原因人话化：后台 AttributeError 不在主视图裸露，原始 error 仍在 AI 摘要 JSON 折叠。
+func TestCosPatrolPlanErrorsHumanized(t *testing.T) {
+	attrErr := "AttributeError: 'dict' object has no attribute 'payload_model'"
+	latest := cosProactivePlan{
+		ID: "PLA-FAIL", Status: "failed", Trigger: "manual", DurationMs: cosPatrolPtr64(4), EvidenceCount: 0,
+		CreatedAt: "2026-12-31T20:39:00+08:00", Error: attrErr,
+	}
+	older := cosProactivePlan{
+		ID: "PLA-FAIL-2", Status: "failed", Trigger: "manual", DurationMs: cosPatrolPtr64(4),
+		CreatedAt: "2026-12-31T20:38:00+08:00", Error: attrErr,
+	}
+	noTools := cosProactivePlan{
+		ID: "PLA-NOTOOL", Status: "failed", Trigger: "scheduler", DurationMs: cosPatrolPtr64(1200),
+		CreatedAt: "2026-12-31T20:37:00+08:00", Error: "模型没有调用任何只读工具；无证据的建议不采用",
+	}
+	st := &cosPatrolState{tenant: "TEN-UVD", loaded: true, plans: []cosProactivePlan{latest, older, noTools}}
+	texts, tt := cosPatrolTestRender(t, "owner", st)
+	for _, want := range []string{
+		"AI 摘要后台服务出错，未生成建议（详情见技术详情）",
+		"模型没有调用任何只读工具；无证据的建议不采用",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("AI 摘要错误未人话化，缺 %q\n%s", want, texts)
+		}
+	}
+	for _, hidden := range []string{"AttributeError", "payload_model"} {
+		if strings.Contains(texts, hidden) {
+			t.Errorf("AI 摘要主视图不应裸露原始技术错误 %q\n%s", hidden, texts)
+		}
+	}
+	// 展开 AI 摘要原始 JSON：原始 error 仍可查（历史失败也不隐藏）。
+	if err := tt.Click("查看 AI 摘要原始数据（JSON）"); err != nil {
+		t.Fatalf("click plan JSON fold: %v", err)
+	}
+	tt.Frame()
+	raw := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"AttributeError", "payload_model"} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("AI 摘要原始数据折叠缺原始错误 %q\n%s", want, raw)
+		}
+	}
+}
