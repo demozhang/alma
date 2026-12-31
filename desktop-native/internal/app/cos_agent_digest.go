@@ -408,15 +408,19 @@ func (a *App) cosAgentDigestSectionTitle(c *ui.Context, p *theme.Palette, title 
 		Margin(8, 0, 0, 0)
 }
 
-func (a *App) cosAgentDigestToggle(c *ui.Context, s *cosPanel, p *theme.Palette, key, label string, expanded map[string]bool) {
+func (a *App) cosAgentDigestToggle(c *ui.Context, s *cosPanel, p *theme.Palette, key, label string, expanded map[string]bool, readID ...string) {
 	if mgBtn(c.Key(s.key(key)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() {
 		expanded[key] = !expanded[key]
+		// 展开更多正文（说明/原文/其余条目）也算真正查看了这条通知：只标这一条已读。
+		if expanded[key] && len(readID) > 0 {
+			a.cosMentionMarkRead(s, readID[0])
+		}
 	}
 }
 
 // cosAgentDigestItemRow 需要你处理 / 等源端回读的一行：muted 规则号 + 13px 任务标题 +
 // 12px meta（单号/当前/下一步/负责人/业务日）；有真实单号时整行可点，跳订单中心按单号定位。
-func (a *App) cosAgentDigestItemRow(c *ui.Context, s *cosPanel, p *theme.Palette, keyPrefix string, idx int, it cosAgentDigestItem, wait bool) {
+func (a *App) cosAgentDigestItemRow(c *ui.Context, s *cosPanel, p *theme.Palette, keyPrefix string, idx int, it cosAgentDigestItem, wait bool, mentionID ...string) {
 	rule, title := cosAgentDigestTaskParts(it.Task)
 	if title == "" {
 		title = "待处理任务"
@@ -477,6 +481,9 @@ func (a *App) cosAgentDigestItemRow(c *ui.Context, s *cosPanel, p *theme.Palette
 			ui.Column(c).FillWidth().MinWidth(0).Children(func() { draw(c) })
 		})
 		if b.Clicked() {
+			if len(mentionID) > 0 {
+				a.cosMentionMarkRead(s, mentionID[0])
+			}
 			a.cosOpenOrderByNo(s, it.OrderNo)
 		}
 		return
@@ -484,7 +491,7 @@ func (a *App) cosAgentDigestItemRow(c *ui.Context, s *cosPanel, p *theme.Palette
 	ui.Column(c).FillWidth().Shrink(0).Padding(4, 6).Margin(2, 0, 0, 0).Children(func() { draw(c) })
 }
 
-func (a *App) cosAgentDigestReadOnlyRow(c *ui.Context, s *cosPanel, p *theme.Palette, keyPrefix string, idx int, it cosAgentDigestItem) {
+func (a *App) cosAgentDigestReadOnlyRow(c *ui.Context, s *cosPanel, p *theme.Palette, keyPrefix string, idx int, it cosAgentDigestItem, mentionID ...string) {
 	orderOK := cosAgentDigestValidOrder(it.OrderNo)
 	draw := func(c *ui.Context) {
 		meta := make([]string, 0, 3)
@@ -513,6 +520,9 @@ func (a *App) cosAgentDigestReadOnlyRow(c *ui.Context, s *cosPanel, p *theme.Pal
 		}
 		b.Children(func() { draw(c) })
 		if b.Clicked() {
+			if len(mentionID) > 0 {
+				a.cosMentionMarkRead(s, mentionID[0])
+			}
 			a.cosOpenOrderByNo(s, it.OrderNo)
 		}
 		return
@@ -560,7 +570,7 @@ func (a *App) cosAgentDigestMentionBody(c *ui.Context, s *cosPanel, p *theme.Pal
 			shown = shown[:limit]
 		}
 		for i, item := range shown {
-			a.cosAgentDigestItemRow(c, s, p, keyPrefix+"-need", i, item, false)
+			a.cosAgentDigestItemRow(c, s, p, keyPrefix+"-need", i, item, false, it.ID)
 		}
 		if len(d.Need) > limit {
 			lbl := fmt.Sprintf("展开其余 %d 条", len(d.Need)-limit)
@@ -568,7 +578,7 @@ func (a *App) cosAgentDigestMentionBody(c *ui.Context, s *cosPanel, p *theme.Pal
 				lbl = "收起"
 			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(2, 0, 0, 0).Children(func() {
-				a.cosAgentDigestToggle(c, s, p, keyPrefix+"-need", lbl, exp)
+				a.cosAgentDigestToggle(c, s, p, keyPrefix+"-need", lbl, exp, it.ID)
 			})
 		}
 		if d.NeedOverflow != "" {
@@ -586,7 +596,7 @@ func (a *App) cosAgentDigestMentionBody(c *ui.Context, s *cosPanel, p *theme.Pal
 			shown = shown[:limit]
 		}
 		for i, item := range shown {
-			a.cosAgentDigestItemRow(c, s, p, keyPrefix+"-wait", i, item, true)
+			a.cosAgentDigestItemRow(c, s, p, keyPrefix+"-wait", i, item, true, it.ID)
 		}
 		if len(d.Wait) > limit {
 			lbl := fmt.Sprintf("展开其余 %d 条", len(d.Wait)-limit)
@@ -594,7 +604,7 @@ func (a *App) cosAgentDigestMentionBody(c *ui.Context, s *cosPanel, p *theme.Pal
 				lbl = "收起"
 			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(2, 0, 0, 0).Children(func() {
-				a.cosAgentDigestToggle(c, s, p, keyPrefix+"-wait", lbl, exp)
+				a.cosAgentDigestToggle(c, s, p, keyPrefix+"-wait", lbl, exp, it.ID)
 			})
 		}
 		if d.WaitOverflow != "" {
@@ -613,7 +623,7 @@ func (a *App) cosAgentDigestMentionBody(c *ui.Context, s *cosPanel, p *theme.Pal
 			shown = shown[:limit]
 		}
 		for i, item := range shown {
-			a.cosAgentDigestReadOnlyRow(c, s, p, key, i, item)
+			a.cosAgentDigestReadOnlyRow(c, s, p, key, i, item, it.ID)
 		}
 		if len(sec.Items) > limit {
 			lbl := fmt.Sprintf("展开其余 %d 条", len(sec.Items)-limit)
@@ -621,7 +631,7 @@ func (a *App) cosAgentDigestMentionBody(c *ui.Context, s *cosPanel, p *theme.Pal
 				lbl = "收起"
 			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(2, 0, 0, 0).Children(func() {
-				a.cosAgentDigestToggle(c, s, p, key, lbl, exp)
+				a.cosAgentDigestToggle(c, s, p, key, lbl, exp, it.ID)
 			})
 		}
 		if sec.Overflow != "" {
@@ -637,7 +647,7 @@ func (a *App) cosAgentDigestMentionBody(c *ui.Context, s *cosPanel, p *theme.Pal
 			lbl = "收起说明"
 		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(4, 0, 0, 0).Children(func() {
-			a.cosAgentDigestToggle(c, s, p, keyPrefix+"-notes", lbl, exp)
+			a.cosAgentDigestToggle(c, s, p, keyPrefix+"-notes", lbl, exp, it.ID)
 		})
 		if nopen {
 			for _, note := range d.Notes {
@@ -653,7 +663,7 @@ func (a *App) cosAgentDigestMentionBody(c *ui.Context, s *cosPanel, p *theme.Pal
 		rawLbl = "收起通知原文"
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(4, 0, 0, 0).Children(func() {
-		a.cosAgentDigestToggle(c, s, p, keyPrefix+"-raw", rawLbl, exp)
+		a.cosAgentDigestToggle(c, s, p, keyPrefix+"-raw", rawLbl, exp, it.ID)
 	})
 	if rawOpen {
 		ui.Text(c, it.Text).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).

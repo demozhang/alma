@@ -105,7 +105,7 @@ func (a *App) cosPollTick(s *cosPanel) {
 	}
 	in, _ := s.client.inbox() // 待办计数尽力而为：失败只是待办角标不动，不拖累审批侧
 	// 提及我也拉（未读角标保鲜，5 分钟一轮）：失败静默（角标不动）；已读只
-	// 发生在打开分区时（cosmentionsContent），轮询不碰已读。
+	// 发生在用户查看/操作某条时（cosMentionLocalRead），轮询不碰已读。
 	m, mErr := s.client.mentions(100)
 	a.cosMutateState(s, func() {
 		if cur, _ := s.client.tenantInfo(); !cosPollApplyAllowed(cur, id) {

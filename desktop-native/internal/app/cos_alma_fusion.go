@@ -123,7 +123,8 @@ func cosWorkbenchBadgeTotal(s *cosPanel) int {
 	return cosWbVisibleApprovalCount(s, time.Now()) + todoBadge + cosMentionsUnread(s)
 }
 
-// cosMentionsUnread 当前账号未读提及数（打开通知归档即全部记为已读）。
+// cosMentionsUnread 当前账号未读提及数：本地已读记忆 + 当前已加载条目计数，
+// 进入通知归档不再自动清零；只有用户查看/操作某条或点「全部标为已读」才变。
 func cosMentionsUnread(s *cosPanel) int {
 	if s == nil || s.client == nil {
 		return 0
