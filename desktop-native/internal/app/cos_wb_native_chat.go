@@ -24,6 +24,25 @@ const cosWBScrollMessageRoom = 13
 const cosWBQuoteMaxRunes = 1000
 const cosWBQuestionMaxRunes = 2000
 
+// cosWBThreadSubject 当前会话的真实首条用户消息（Orca 代理消息头里的 Re: 主题）。
+// 没有用户文字（如仅图片/空会话）返回空串，不编造主题。
+func cosWBThreadSubject(wb *cosWBState, chatRole string, idx int) string {
+	if wb == nil {
+		return ""
+	}
+	msgs := wb.chat[chatRole]
+	for i := 0; i < len(msgs) && i <= idx; i++ {
+		if msgs[i].Role != "user" {
+			continue
+		}
+		s := strings.Join(strings.Fields(msgs[i].Text), " ")
+		if s != "" {
+			return cosChatStreamClip(s, 120)
+		}
+	}
+	return ""
+}
+
 // Orca NativeChatReplyAction / NativeChatForkAction 使用 Reply、GitFork 线条图标。
 // 本项目图标表里没有这两枚，按 lucide 原始路径补上，消息操作行统一为 24px 图标钮，
 // 不再把「分叉」画成文字按钮（与 Orca NativeChatAgentControls 对齐）。

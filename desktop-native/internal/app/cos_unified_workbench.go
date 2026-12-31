@@ -1132,11 +1132,17 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 					if !isUVD {
 						a.cosWBSlashMenu(c, s, p, wb)
 					}
+					inputPlaceholder := "有问题尽管问，@ 或 /"
+					if isUVD {
+						// 无人车工作台没有 / 常见咨询菜单（那是盛包运营场景的常用问法），
+						// 不提示一个不存在的快捷键；@ 引用/通知真实可用。
+						inputPlaceholder = "有问题尽管问，@ 引用/通知"
+					}
 					ta := ui.TextAreaBase(c.Key(s.key("wb-chat-in")), &wb.input)
 					ta.FillWidth().MinWidth(0).Lines(1, 8).MinHeight(48).Padding(4, 6, 2, 6).
 						FontSize(float32(cosWBChatFontSize(wb))).LineHeight(cosWBChatLineHeight(wb)).TextColor(p.Foreground).
 						Background(ui.Transparent).BorderWidth(0).
-						Placeholder("有问题尽管问…").
+						Placeholder(inputPlaceholder).
 						OnPaste(a.cosWBOnPaste(c, s)).
 						OnTextKey(func(k ui.TextKey) bool {
 							if k.Composing() {
@@ -1567,6 +1573,28 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		}
 	}
 	row.Children(func() {
+		// Orca 代理消息头：头像 + 代理名 + 「Re: 会话主题」。主题只取真实首条用户消息，
+		// 没有就只显示代理名；不编造 Orca 截图里的 bot-mail 主题。
+		agentName := strings.TrimSpace(cosWBChatRoleLabel(s))
+		if agentName != "" {
+			agentName += " Agent"
+		}
+		subject := cosWBThreadSubject(wb, chatRole, idx)
+		if agentName != "" {
+			ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(6).Margin(0, 0, 8, 0).Children(func() {
+				ui.Box(c).Size(22, 22).Radius(7).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+					Background(p.Muted.Alpha(0.65)).Children(func() {
+					ui.Icon(c, cosWBRoleIcon(role)).Size(12, 12).TextColor(p.Foreground.Alpha(0.75))
+				})
+				ui.Text(c, agentName).FontSize(float32(cosWBChatFontSize(wb))).FontWeight(500).
+					TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				if subject != "" {
+					ui.Text(c, "Re: "+subject).FontSize(float32(cosWBChatFontSize(wb))).
+						TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…").
+						Tooltip("Re: " + subject)
+				}
+			})
+		}
 		drawHead := func() {
 			ui.Column(c).Width(24).Height(24).Radius(7).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 				Background(p.Muted.Alpha(0.65)).Children(func() {
@@ -1711,8 +1739,13 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			a.cosWBApprovalCards(c, s, p, wb, m.Approvals)
 		}
 		if m.Mentions != nil && strings.TrimSpace(m.Mentions.Notice) != "" {
-			ui.Text(c, m.Mentions.Notice).FontSize(textXs).TextColor(p.MutedForeground).
-				Margin(5, 0, 0, 0).Wrap()
+			// Orca 代理消息的「已交给/交接」行：纸飞机图标 + 单行/wrap 说明。
+			// 文本仍是后端真实 mentions.notice（站内通知/待办），不改写语义。
+			ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Start).Gap(6).Margin(5, 0, 0, 0).Children(func() {
+				ui.Icon(c, luSend).Size(13, 13).TextColor(p.MutedForeground).Shrink(0).Margin(1, 0, 0, 0)
+				ui.Text(c, m.Mentions.Notice).FontSize(textXs).TextColor(p.MutedForeground).
+					Grow(1).MinWidth(0).Wrap()
+			})
 		}
 		// Orca NativeChatAgentControls：回答完成后的轻量操作行（复制、置顶、时刻）。
 		// 流式 frontier 不显示；Reply/Fork/Rewind 等没有协议的能力不放假按钮。
