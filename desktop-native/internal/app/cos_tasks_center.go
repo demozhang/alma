@@ -128,12 +128,13 @@ type cosTasksCenterState struct {
 	mine      bool   // 只看我的（服务端 mine=true + 本地 cosBoardMineMatch 兜底）
 	seenRules map[string]bool
 
-	openID       string // 详情态打开的任务 ID（空=列表态；列表态不自动选中第一条）
-	teamTab      string // session | start | team
-	evidenceOpen map[string]bool
-	sessionLog   map[string][]cosTasksSessionEntry // 本页本地动作记录（不冒充持久化）
-	adv          map[string]*cosboardAdv
-	mention      map[string]*cosboardMention
+	openID        string          // 详情态打开的任务 ID（空=列表态；列表态不自动选中第一条）
+	teamTab       string          // session | start | team
+	tasksFoldOpen map[string]bool // 列表里「同类多条」的展开态（key=可见字段折叠键；默认折叠）
+	evidenceOpen  map[string]bool
+	sessionLog    map[string][]cosTasksSessionEntry // 本页本地动作记录（不冒充持久化）
+	adv           map[string]*cosboardAdv
+	mention       map[string]*cosboardMention
 }
 
 var cosTasksSt *cosTasksCenterState
@@ -155,6 +156,9 @@ func cosTasksGet() *cosTasksCenterState {
 	if st.mention == nil {
 		st.mention = map[string]*cosboardMention{}
 	}
+	if st.tasksFoldOpen == nil {
+		st.tasksFoldOpen = map[string]bool{}
+	}
 	if st.seenRules == nil {
 		st.seenRules = map[string]bool{}
 	}
@@ -175,6 +179,7 @@ func cosTasksResetView(st *cosTasksCenterState) {
 	st.fetchedSig = ""
 	st.q, st.rule, st.status, st.mine = "", "", "", false
 	st.openID, st.teamTab = "", "session"
+	st.tasksFoldOpen = map[string]bool{}
 	st.evidenceOpen = map[string]bool{}
 	st.sessionLog = map[string][]cosTasksSessionEntry{}
 	st.adv = map[string]*cosboardAdv{}
@@ -1271,6 +1276,92 @@ func cosTasksGroupRows(list []cosBoardInstance) []cosTasksRowGroup {
 	return out
 }
 
+// cosTasksFoldKey 是列表「同类多条」的折叠键：按可见的任务类型字段聚合
+// （状态、规则、标题、账龄、下一步），跨单号/客户合并，默认不逐单刷屏；
+// 隐藏的实例差异（单号/客户/参数/记录数/负责人/步骤）不参与，展开后子行再显示。
+func cosTasksFoldKey(in cosBoardInstance, now time.Time) string {
+	rule := strings.TrimSpace(in.RuleID)
+	if rule == "" {
+		rule = "流程"
+	}
+	return strings.Join([]string{
+		cosTasksStatusLabel(in),
+		rule,
+		cosTasksRowTitle(rule, in),
+		strings.TrimSpace(cosBoardAgeText(cosBoardAgeDays(in, now))),
+		strings.TrimSpace(cosTasksNextText(in)),
+	}, "\x1f")
+}
+
+type cosTasksFoldGroup struct {
+	Key   string
+	Items []cosBoardInstance
+}
+
+// cosTasksFoldGroups 保持输入顺序，把折叠键相同的任务汇聚成一组（首条决定组位置）。
+// 单条也成组（Items 长度 1），调用方照常渲染为直接可点的行。
+func cosTasksFoldGroups(list []cosBoardInstance, now time.Time) []cosTasksFoldGroup {
+	out := make([]cosTasksFoldGroup, 0, len(list))
+	idx := make(map[string]int, len(list))
+	for _, in := range list {
+		k := cosTasksFoldKey(in, now)
+		if i, ok := idx[k]; ok {
+			out[i].Items = append(out[i].Items, in)
+			continue
+		}
+		idx[k] = len(out)
+		out = append(out, cosTasksFoldGroup{Key: k, Items: []cosBoardInstance{in}})
+	}
+	return out
+}
+
+// cosTasksFoldMeta 折叠头的第二行：多个单号只报数量，不拿首条单号冒充全部；
+// 同组只有一个单号（同单多条实例）时显示该单号；再接共同的下一步。
+func cosTasksFoldMeta(fg cosTasksFoldGroup) string {
+	if len(fg.Items) == 0 {
+		return ""
+	}
+	seen := make(map[string]bool, len(fg.Items))
+	for _, in := range fg.Items {
+		if subj := strings.TrimSpace(cosTasksSubject(in)); subj != "" {
+			seen[subj] = true
+		}
+	}
+	parts := make([]string, 0, 2)
+	if len(seen) == 1 {
+		for subj := range seen {
+			parts = append(parts, subj)
+		}
+	} else if len(seen) > 1 {
+		parts = append(parts, fmt.Sprintf("%d 个单号", len(seen)))
+	}
+	if next := strings.TrimSpace(cosTasksNextText(fg.Items[0])); next != "" {
+		parts = append(parts, next)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cosTasksFoldLabel 折叠头的读屏/测试标签；与可见的标题/条数/下一步/账龄一致，
+// 不含被折叠掉的具体单号，避免读屏误以为这行只代表首条任务。
+func cosTasksFoldLabel(fg cosTasksFoldGroup, now time.Time) string {
+	if len(fg.Items) == 0 {
+		return ""
+	}
+	in := fg.Items[0]
+	rule := strings.TrimSpace(in.RuleID)
+	if rule == "" {
+		rule = "流程"
+	}
+	parts := []string{cosTasksRowTitle(rule, in), fmt.Sprintf("%d 条", len(fg.Items))}
+	if next := strings.TrimSpace(cosTasksNextText(in)); next != "" {
+		parts = append(parts, next)
+	}
+	if age := strings.TrimSpace(cosBoardAgeText(cosBoardAgeDays(in, now))); age != "" {
+		parts = append(parts, age)
+	}
+	return strings.Join(parts, " · ")
+}
+
 // cosTasksListPanel 通栏列表：真实计数提示带 + 表头 + 行（hairline）+ 加载更多。
 func (a *App) cosTasksListPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState, list []cosBoardInstance) {
 	total := cosTasksTotal(st)
@@ -1299,6 +1390,17 @@ func (a *App) cosTasksListPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st
 		return
 	}
 	now := time.Now()
+	foldCount := 0
+	for _, g := range cosTasksGroupRows(list) {
+		for _, fg := range cosTasksFoldGroups(g.Items, now) {
+			if len(fg.Items) > 1 {
+				foldCount++
+			}
+		}
+	}
+	if foldCount > 0 {
+		cosOrcaNotice(c, p, "同类任务已合并显示：点带「▸ N 条」的行展开；点单行看详情。")
+	}
 	ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().Padding(2, 16, 12, 16).Children(func() {
 			// Orca BotItemsList：按状态分组，组头 28px/12px semibold muted + 计数；组内为
@@ -1313,8 +1415,21 @@ func (a *App) cosTasksListPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st
 					ui.Text(c, fmt.Sprintf("%d", len(g.Items))).FontSize(cosTextMeta).
 						TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 				})
-				for i := range g.Items {
-					a.cosTasksRow(c, s, p, st, g.Items[i], now)
+				for _, fg := range cosTasksFoldGroups(g.Items, now) {
+					if len(fg.Items) == 1 {
+						a.cosTasksRow(c, s, p, st, fg.Items[0], now)
+						continue
+					}
+					open := st.tasksFoldOpen[fg.Key]
+					a.cosTasksFoldRow(c, s, p, st, fg, now, open)
+					if !open {
+						continue
+					}
+					for i := range fg.Items {
+						// 子行名带序号，供读屏/测试区分同一组的实例；点开仍是该实例详情。
+						label := fmt.Sprintf("%s 同类第 %d 条", cosTasksSubject(fg.Items[i]), i+1)
+						a.cosTasksRowDetail(c, s, p, st, fg.Items[i], now, label)
+					}
 				}
 			}
 			if total > st.loaded && !st.moreDone {
@@ -1384,18 +1499,100 @@ func cosTasksRowTitle(rule string, in cosBoardInstance) string {
 	return title
 }
 
-// cosTasksRow 一行（Orca BotItemRow）：状态图标 + muted 编号列 + 13px 标题 + 右侧 12px 账龄，
-// 下方两行 12px muted 元信息（身份/客户商品/参数；下一步/负责人/当前步骤）。
-// 整行可点进入详情页；不再用六列表格六套列宽，窄栏也不截断主线标题。
+// cosTasksCompactMeta 列表默认两行版的第二行：单号 · 客户 · 下一步。
+// 商品/业务日/阈值/参数/记录数/负责人/当前步骤不进默认列表，避免密密麻麻；
+// 它们仍在详情页和折叠组展开后的子行里，信息不丢。
+func cosTasksCompactMeta(in cosBoardInstance) string {
+	parts := make([]string, 0, 3)
+	if subj := strings.TrimSpace(cosTasksSubject(in)); subj != "" {
+		parts = append(parts, subj)
+	}
+	if in.Order != nil {
+		if v := strings.TrimSpace(in.Order.Customer); v != "" {
+			parts = append(parts, "客户 "+v)
+		}
+	}
+	if next := strings.TrimSpace(cosTasksNextText(in)); next != "" {
+		parts = append(parts, next)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cosTasksRow 默认两行行（Orca BotItemRow 精简）：状态图标 + 编号 + 13px 标题 + 右侧账龄，
+// 第二行只留「单号 · 客户 · 下一步」。整行可点进入详情页。
 func (a *App) cosTasksRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState,
 	in cosBoardInstance, now time.Time) {
+	a.cosTasksRowLayout(c, s, p, st, in, now, cosTasksSubject(in), false)
+}
+
+// cosTasksRowDetail 折叠组展开后的子行：保留完整两行 meta（含商品/业务日/阈值/参数/
+// 记录数/负责人/当前步骤），用来区分同组里参数不同的实例；点开仍是该实例详情。
+func (a *App) cosTasksRowDetail(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState,
+	in cosBoardInstance, now time.Time, label string) {
+	a.cosTasksRowLayout(c, s, p, st, in, now, label, true)
+}
+
+// cosTasksFoldRow 「同类多条」折叠头：显示首条标题/精简 meta + 「▸ N 条 / ▾ N 条」。
+// 点整行只展开/收起，不进入详情；默认折叠，状态分组计数仍是真实条数。
+func (a *App) cosTasksFoldRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState,
+	fg cosTasksFoldGroup, now time.Time, open bool) {
+	in := fg.Items[0]
+	rule := strings.TrimSpace(in.RuleID)
+	if rule == "" {
+		rule = "流程"
+	}
+	statusLabel := cosTasksStatusLabel(in)
+	chevron := "▸"
+	if open {
+		chevron = "▾"
+	}
+	b := ui.ButtonBase(c.Key(s.key("tasks-fold-"+fg.Key))).FillWidth().Shrink(0).Radius(4).
+		Padding(5, 8).Margin(0, 0, 1, 0).AlignItems(ui.Start).Label(cosTasksFoldLabel(fg, now))
+	if b.Hovered() {
+		b.Background(rowHover(p))
+	}
+	b.Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8).Children(func() {
+			ui.Row(c).Width(16).Height(20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				cosTasksStatusGlyph(c, p, statusLabel)
+			})
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+					ui.Text(c, rule).Width(30).Shrink(0).FontSize(cosTextRow).TextColor(p.MutedForeground).
+						MaxLines(1)
+					ui.Text(c, cosTasksRowTitle(rule, in)).FontSize(cosTextRow).TextColor(p.Foreground).
+						Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+					ui.Text(c, fmt.Sprintf("%s %d 条", chevron, len(fg.Items))).Shrink(0).
+						FontSize(cosTextMeta).TextColor(p.Primary).MaxLines(1)
+					ui.Text(c, strings.TrimSpace(cosBoardAgeText(cosBoardAgeDays(in, now)))).Shrink(0).
+						FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1)
+				})
+				ui.Text(c, cosTasksFoldMeta(fg)).FontSize(cosTextMeta).TextColor(p.MutedForeground).
+					MaxLines(1).Ellipsis("…").Margin(2, 0, 0, 0)
+			})
+		})
+	})
+	if b.Clicked() {
+		if st.tasksFoldOpen == nil {
+			st.tasksFoldOpen = map[string]bool{}
+		}
+		if open {
+			delete(st.tasksFoldOpen, fg.Key)
+		} else {
+			st.tasksFoldOpen[fg.Key] = true
+		}
+	}
+}
+
+func (a *App) cosTasksRowLayout(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState,
+	in cosBoardInstance, now time.Time, label string, detail bool) {
 	rule := strings.TrimSpace(in.RuleID)
 	if rule == "" {
 		rule = "流程"
 	}
 	statusLabel := cosTasksStatusLabel(in)
 	b := ui.ButtonBase(c.Key(s.key("tasks-row-"+in.ID))).FillWidth().Shrink(0).Radius(4).
-		Padding(5, 8).Margin(0, 0, 1, 0).AlignItems(ui.Start).Label(cosTasksSubject(in))
+		Padding(5, 8).Margin(0, 0, 1, 0).AlignItems(ui.Start).Label(label)
 	if b.Hovered() {
 		b.Background(rowHover(p))
 	}
@@ -1415,7 +1612,15 @@ func (a *App) cosTasksRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosT
 					ui.Text(c, strings.TrimSpace(cosBoardAgeText(cosBoardAgeDays(in, now)))).Shrink(0).
 						FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1)
 				})
-				// 第二行：身份 + 客户/商品 + 业务日/阈值 + 真实参数；列表不出现详情页专属的「单号 」前缀。
+				if !detail {
+					// 默认两行版：第二行只留「单号 · 客户 · 下一步」。
+					if meta := cosTasksCompactMeta(in); meta != "" {
+						ui.Text(c, meta).FontSize(cosTextMeta).TextColor(p.MutedForeground).
+							MaxLines(1).Ellipsis("…").Margin(2, 0, 0, 0)
+					}
+					return
+				}
+				// 展开子行：身份 + 客户/商品 + 业务日/阈值 + 真实参数（区分同组实例用）。
 				meta2 := make([]string, 0, 6)
 				if subj := strings.TrimSpace(cosTasksSubject(in)); subj != "" {
 					meta2 = append(meta2, subj)

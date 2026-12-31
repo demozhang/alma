@@ -25,17 +25,18 @@ func cosTasksTestState(tenant, uid, role string, platform bool, insts []cosBoard
 		total = len(insts)
 	}
 	st := &cosTasksCenterState{
-		tenant:       tenant,
-		identity:     tenant + "|" + uid + "|" + role,
-		data:         &cosBoardResp{Instances: insts, Total: total, Limit: 50, Counts: map[string]int{}},
-		loaded:       len(insts),
-		nextOff:      len(insts),
-		evidenceOpen: map[string]bool{},
-		sessionLog:   map[string][]cosTasksSessionEntry{},
-		adv:          map[string]*cosboardAdv{},
-		mention:      map[string]*cosboardMention{},
-		seenRules:    map[string]bool{},
-		teamTab:      "session",
+		tenant:        tenant,
+		identity:      tenant + "|" + uid + "|" + role,
+		data:          &cosBoardResp{Instances: insts, Total: total, Limit: 50, Counts: map[string]int{}},
+		loaded:        len(insts),
+		nextOff:       len(insts),
+		tasksFoldOpen: map[string]bool{},
+		evidenceOpen:  map[string]bool{},
+		sessionLog:    map[string][]cosTasksSessionEntry{},
+		adv:           map[string]*cosboardAdv{},
+		mention:       map[string]*cosboardMention{},
+		seenRules:     map[string]bool{},
+		teamTab:       "session",
 	}
 	for i := range insts {
 		if r := strings.TrimSpace(insts[i].RuleID); r != "" {
@@ -394,7 +395,7 @@ func TestCosTasksCenterRenderAndFilters(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 
 	// 列表态断言：Orca 工具条（状态下划线视图/搜索/刷新）、紧凑筛选行、真实计数提示带、
-	// Orca BotItemsList 式状态分组 + BotItemRow 式行（状态图标/编号列/标题/账龄/两行 meta）；
+	// Orca BotItemsList 式状态分组 + 精简 BotItemRow 式行（状态图标/编号列/标题/账龄 + 一行 meta）；
 	// 不再画六列表头。不自动选中第一条，也不同屏画详情。
 	for _, want := range []string{
 		"全部规则", "R10", "R4", "R11",
@@ -402,13 +403,20 @@ func TestCosTasksCenterRenderAndFilters(t *testing.T) {
 		"范围", "全部", "我的",
 		"已加载 5 / 共 5 条 · 当前可见 4 条",
 		"SO-101", "SO-102", "SO-103", "SO-105",
-		"部分发货未发齐闭环", "计划 4 件", "尚差 1 件", "账龄 ", "记录 1 条",
+		"部分发货未发齐闭环", "账龄 ", "客户 客户甲",
 		"下一步：确认剩余发出时间", "等「等签收回读」回读",
 		"待你处理", "Agent 跟进中", "已回读闭单", "已替代",
 		"口径：Agent 已自动建流程/催办/回读；进行中 = 待你确认（人工步骤，Agent 不代批）+ Agent 跟进中（等回读）；已关闭 / 已替代按流程状态；闭单只认源端回读。",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("任务中心渲染缺 %q\n--- texts ---\n%s", want, texts)
+		}
+	}
+	// 默认行只保留「标题 + 单号 · 客户 · 下一步」：商品/业务日/阈值/参数/记录数/
+	// 负责人/当前步骤不进默认列表（详情和折叠展开子行仍保留，分别由其它测试守卫）。
+	for _, gone := range []string{"商品 餐盒", "业务日 2026-12-28", "阈值 ", "记录 1 条", "计划 4 件", "尚差 1 件", "负责人：", "当前："} {
+		if strings.Contains(texts, gone) {
+			t.Errorf("精简列表不应显示详情级字段 %q：\n%s", gone, texts)
 		}
 	}
 	// Orca BotItemsList 不画表头列：旧的六列表头必须消失，改由状态分组 + 行内层级表达。
@@ -1006,4 +1014,117 @@ func cosTasksWaitFor(t *testing.T, cond func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("等待条件超时")
+}
+
+func TestCosTasksFoldGroupsByVisibleFields(t *testing.T) {
+	now := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	base := cosTasksTestInstances()[0]
+	hidden := base
+	hidden.ID = "W-201"
+	hidden.BreakInfo = &cosBoardBreak{Rule: "R10", Reason: "另一条参数不同：记录 3 条"}
+	hidden.OwnerAccount = &cosBoardOwnerAcct{ID: "USR-OTHER", DisplayName: "另一位运营"}
+	otherCustomer := base
+	otherCustomer.ID = "W-202"
+	otherCustomer.Order = &cosBoardOrderBrief{OrderNo: "SO-202", Customer: "客户乙", Goods: "餐盒", BusinessDate: "2026-12-27"}
+	otherNext := base
+	otherNext.ID = "W-204"
+	otherNext.AdvanceLabel = "确认其他动作"
+	closed := base
+	closed.ID = "W-203"
+	closed.Status = "closed"
+	closed.CanAdvance = false
+
+	if cosTasksFoldKey(base, now) != cosTasksFoldKey(hidden, now) {
+		t.Fatalf("隐藏的参数/负责人不同不应拆开折叠组：\nbase=%q\nhidden=%q", cosTasksFoldKey(base, now), cosTasksFoldKey(hidden, now))
+	}
+	if cosTasksFoldKey(base, now) != cosTasksFoldKey(otherCustomer, now) {
+		t.Fatalf("不同单号/客户但同规则同标题同下一步应同组：\nbase=%q\nother=%q", cosTasksFoldKey(base, now), cosTasksFoldKey(otherCustomer, now))
+	}
+	groups := cosTasksFoldGroups([]cosBoardInstance{base, otherCustomer, hidden, otherNext, closed}, now)
+	if len(groups) != 3 {
+		t.Fatalf("折叠组数 = %d，want 3：%+v", len(groups), groups)
+	}
+	if len(groups[0].Items) != 3 || groups[0].Items[0].ID != "W-101" || groups[0].Items[1].ID != "W-202" || groups[0].Items[2].ID != "W-201" {
+		t.Fatalf("首组应跨单号合并 W-101+W-202+W-201 并保持出现顺序：%+v", groups[0].Items)
+	}
+	if got := cosTasksFoldMeta(groups[0]); !strings.Contains(got, "2 个单号") || !strings.Contains(got, "下一步：确认剩余发出时间") {
+		t.Fatalf("折叠头 meta = %q，应报 2 个单号 + 共同下一步", got)
+	}
+	if len(groups[1].Items) != 1 || groups[1].Items[0].ID != "W-204" {
+		t.Fatalf("下一步不同应单独成组：%+v", groups[1].Items)
+	}
+	if len(groups[2].Items) != 1 || groups[2].Items[0].ID != "W-203" {
+		t.Fatalf("状态不同应单独成组：%+v", groups[2].Items)
+	}
+}
+
+func TestCosTasksFoldRowsExpandAndOpenChild(t *testing.T) {
+	panel := cosTasksTestPanel("ops", "运营经理", "USR-OPS")
+	insts := cosTasksTestInstances()
+	extra1 := insts[0]
+	extra1.ID = "W-201"
+	extra1.Order = &cosBoardOrderBrief{OrderNo: "SO-201", Customer: "客户乙", Goods: "餐盒", BusinessDate: "2026-12-28", FulfillmentStatus: "SHIPPED"}
+	extra1.BreakInfo = &cosBoardBreak{Rule: "R10", Reason: "另一条参数不同"}
+	extra2 := insts[0]
+	extra2.ID = "W-202"
+	extra2.OwnerAccount = &cosBoardOwnerAcct{ID: "USR-OTHER", DisplayName: "另一位运营"}
+	insts = append(insts, extra1, extra2)
+	st := cosTasksTestState("TEN-X", "USR-OPS", "ops", false, insts, 0)
+	tt := cosTasksRenderTester(t, panel, st)
+	texts := strings.Join(tt.Texts(), "\n")
+
+	for _, want := range []string{"同类任务已合并显示", "▸ 3 条", "2 个单号", "已加载 7 / 共 7 条 · 当前可见 6 条"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("默认折叠列表缺 %q\n%s", want, texts)
+		}
+	}
+	if strings.Contains(texts, "SO-101 同类第 1 条") {
+		t.Errorf("同类组默认应折叠，不应显示子行：\n%s", texts)
+	}
+	if st.openID != "" {
+		t.Fatalf("默认折叠不应打开详情：openID=%q", st.openID)
+	}
+
+	// 点折叠头只展开/收起，不进入详情。
+	if err := tt.Click("部分发货未发齐闭环"); err != nil {
+		t.Fatalf("click fold row title: %v", err)
+	}
+	tt.Frame()
+	if st.openID != "" {
+		t.Fatalf("点折叠头不应进入详情：openID=%q", st.openID)
+	}
+	if len(st.tasksFoldOpen) != 1 {
+		t.Fatalf("展开态应记下 1 组：%+v", st.tasksFoldOpen)
+	}
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"▾ 3 条", "SO-101 同类第 1 条", "SO-101 同类第 3 条",
+		"SO-201 同类第 2 条", "商品 餐盒", "业务日 2026-12-28", "负责人：", "当前："} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("展开子行缺 %q\n%s", want, texts)
+		}
+	}
+
+	// 展开后的子行点开，进入该实例详情（不是组首条）。
+	if err := tt.Click("SO-201 同类第 2 条"); err != nil {
+		t.Fatalf("click child row: %v", err)
+	}
+	tt.Frame()
+	if st.openID != "W-201" {
+		t.Fatalf("子行详情 openID = %q，want W-201", st.openID)
+	}
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "单号 SO-201") {
+		t.Errorf("子行应进入 SO-201 详情页：\n%s", strings.Join(tt.Texts(), "\n"))
+	}
+
+	// 返回列表后折叠展开态保留（人展开看过，不应被重置）。
+	if err := tt.Click("← 全部任务"); err != nil {
+		t.Fatalf("click back: %v", err)
+	}
+	tt.Frame()
+	if st.openID != "" || len(st.tasksFoldOpen) != 1 {
+		t.Fatalf("返回列表后应保留折叠展开态：openID=%q fold=%+v", st.openID, st.tasksFoldOpen)
+	}
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "SO-101 同类第 1 条") {
+		t.Errorf("返回列表后应仍展开同组子行：\n%s", strings.Join(tt.Texts(), "\n"))
+	}
 }
