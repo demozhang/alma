@@ -474,6 +474,12 @@ func (a *App) cosUVDReadonlyDetailTab(c *ui.Context, s *cosPanel, p *theme.Palet
 		ui.Text(c, "正在读取任务详情…").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
 		return
 	}
+	// 兜底：即使状态被外部误置，也不把与标题 detailID 不一致的旧任务正文渲染出来（A1）。
+	if d.Task.TaskID != 0 && st.detailID != 0 && d.Task.TaskID != st.detailID {
+		ui.Text(c, "详情响应与当前任务不一致（可能为过期响应），请重新打开任务详情。").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
+		return
+	}
 	a.cosUVDReadonlyDetailBody(c, s, p, d)
 }
 
