@@ -269,7 +269,16 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		}
 		items = filtered
 	}
-	return items
+	// 能力注册表：能力表已加载时，按能力裁剪租户专属模块的 ⌘K 入口；
+	// 未加载/失败/旧后端 = 不裁剪（保持现网可达）。
+	filtered := make([]cosPalItem, 0, len(items))
+	for _, it := range items {
+		if sec, ok := cosPalSectionByKey[it.key]; ok && !cosTenantCapSectionAllowed(s, sec) {
+			continue
+		}
+		filtered = append(filtered, it)
+	}
+	return filtered
 }
 
 // cosPalFilter 过滤（纯函数，测试靶）。

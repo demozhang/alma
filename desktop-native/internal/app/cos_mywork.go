@@ -459,10 +459,13 @@ func (a *App) cosMyWorkFetch(s *cosPanel, sig string) (*cosMyWorkData, error) {
 		d.Inbox = in
 	}
 
-	// 无人车：按租户名识别（无人车运营台账 / 旧演示）；名称缺失/改名时再以
-	// platform/tasks 可用性兜底（uvd 200 / 盛包 403），避免顶栏租户名没加载到就误报
-	// 「当前租户没有盛包运营数据源」。
-	if strings.Contains(tname, "无人车") {
+	// 无人车：能力注册表（unmanned_workspace）优先；未加载/旧后端回退旧展示名。
+	// 能力明确说「不是无人车」时不再用 platform/tasks 可用性兜底，避免把别的租户误认成无人车。
+	uvdKnown := false
+	if _, ok := cosTenantCapEnabled(s, cosCapKeyUnmannedWorkspace); ok {
+		uvdKnown = true
+	}
+	if cosTenantIsUnmanned(s) {
 		d.Scope = "unmanned"
 		t, errT := c.platformTasks()
 		v, errV := c.vehicleSummary()
@@ -473,12 +476,14 @@ func (a *App) cosMyWorkFetch(s *cosPanel, sig string) (*cosMyWorkData, error) {
 		d.UnmannedTasks, d.UnmannedVeh, d.UnmannedScreen = t, v, sb
 		return d, nil
 	}
-	if t, errT := c.platformTasks(); errT == nil {
-		d.Scope = "unmanned"
-		d.UnmannedTasks = t
-		d.UnmannedVeh, _ = c.vehicleSummary()
-		d.UnmannedScreen, _ = c.screenBrief()
-		return d, nil
+	if !uvdKnown {
+		if t, errT := c.platformTasks(); errT == nil {
+			d.Scope = "unmanned"
+			d.UnmannedTasks = t
+			d.UnmannedVeh, _ = c.vehicleSummary()
+			d.UnmannedScreen, _ = c.screenBrief()
+			return d, nil
+		}
 	}
 
 	// 盛包：订单全链路 + 报警 + 流程。

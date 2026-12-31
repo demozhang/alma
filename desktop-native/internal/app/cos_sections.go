@@ -39,6 +39,7 @@ func decodeJSONBody(r io.Reader, v any) error { return json.NewDecoder(r).Decode
 
 // cosAfterLoginMain 主栏视图登录/换租户后的后台拉取：角标数据（待办）与可切租户列表。
 func (a *App) cosAfterLoginMain(s *cosPanel) {
+	a.cosTenantCapEnsure(s) // 登录后先加载能力注册表（缓存命中同步生效）
 	// 登录/会话恢复后的默认落点走岗位契约 ProfileHome（只在用户尚未选分区时落，
 	// 不覆盖深链/已选分区；渲染刷新也不重设）。
 	if s != nil && strings.TrimSpace(s.section) == "" {
@@ -295,6 +296,8 @@ func cosApplyProfileLanding(s *cosPanel) bool {
 }
 
 func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	// 能力注册表（去租户硬分支）：缓存命中同步生效；未命中异步拉取，失败回退旧判定。
+	a.cosTenantCapEnsure(s)
 	// 首次进入/刷新空分区：按岗位契约落 ProfileHome（owner = 全局工作台分区，
 	// 平台管理员 = 系统管理台）；已有分区不覆盖（用户选择/详情路由保持）。
 	cosApplyProfileLanding(s)
@@ -836,7 +839,7 @@ func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	if cosTenantIsUnmanned(s) {
 		for _, it := range cosUVDNavItems {
-			if cosNavEntryHidden(curT, it.sec) {
+			if cosNavEntryHiddenFor(s, curT, it.sec) {
 				continue
 			}
 			a.cosNavRow(c, s, p, it.sec, it.label, cosNavItemBadge(s, it.sec))
@@ -1411,6 +1414,13 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 func (a *App) cosSwitchToShengbaoBtn(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	found := -1
 	for i, t := range s.tenants {
+		if v, ok := cosTenantCapForTenant(t.ID, cosCapKeyShengbaoWorkspace); ok {
+			if v {
+				found = i
+				break
+			}
+			continue
+		}
 		if strings.Contains(t.Name, "盛包") {
 			found = i
 			break
@@ -1437,11 +1447,18 @@ func (a *App) cosSwitchToShengbaoBtn(c *ui.Context, s *cosPanel, p *theme.Palett
 }
 
 // cosSwitchToUnmannedLedgerBtn 当前租户是空演示租户（如旧「无人车运营」TEN-AV…）时，
-// 空态给真动作按钮切到真实无人车台账（「无人车运营台账」/ TEN-2304A003CD164EDC）。
+// 空态给真动作按钮切到真实无人车台账（按能力表 unmanned_workspace 识别；未加载时回退旧展示名）。
 func (a *App) cosSwitchToUnmannedLedgerBtn(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	found := -1
 	for i, t := range s.tenants {
-		if t.ID == "TEN-2304A003CD164EDC" || strings.Contains(t.Name, "无人车运营台账") {
+		if v, ok := cosTenantCapByIDKnownUnmanned(t.ID); ok {
+			if v {
+				found = i
+				break
+			}
+			continue
+		}
+		if strings.Contains(t.Name, "无人车运营台账") {
 			found = i
 			break
 		}
@@ -1466,8 +1483,18 @@ func (a *App) cosSwitchToUnmannedLedgerBtn(c *ui.Context, s *cosPanel, p *theme.
 	}
 }
 
-// cosIsEmptyUnmannedDemo 当前租户名是无人车但无平台数据（真实台账名含「台账」；旧演示租户没有数据源）。
+// cosIsEmptyUnmannedDemo 当前租户是无人车但无平台数据（真实台账名含「台账」；旧演示租户没有数据源）。
+// 能力表已加载优先按 unmanned_workspace；未加载/旧后端回退旧展示名。
 func cosIsEmptyUnmannedDemo(id, name string) bool {
+	if v, ok := cosTenantCapForTenant(id, cosCapKeyUnmannedWorkspace); ok {
+		if !v {
+			return false
+		}
+		if strings.Contains(name, "台账") {
+			return false
+		}
+		return cosAvailHiddenFor(id, cosSecBrief)
+	}
 	if strings.Contains(name, "台账") {
 		return false
 	}
@@ -1493,8 +1520,9 @@ func (a *App) cosSetTenant(s *cosPanel, next cosTenant) {
 		// 换租户清空分区数据，避免拿旧租户的账当新的看。
 		s.approvals, s.inbox, s.inboxErr, s.brief, s.briefErr, s.note = nil, nil, "", nil, "", "已切到 "+next.Name
 		// 审批分工缓存按租户隔离（approvalSettings() 只在 apprCfgTenant==tenant 时生效）。
-		s.client.saveSession() // 任务 A.2：选中租户持久化
-		a.cosAvailEnsure(s)    // 新租户首次进入探一次数据源可用性（cos_avail.go，幂等）
+		s.client.saveSession()  // 任务 A.2：选中租户持久化
+		a.cosTenantCapEnsure(s) // 新租户能力表（按租户缓存；未缓存时拉取，失败回退旧判定）
+		a.cosAvailEnsure(s)     // 新租户首次进入探一次数据源可用性（cos_avail.go，幂等）
 		// 拉新租户数据必须等租户切换落定后再起 goroutine：cosMutateState 是异步更新队列，
 		// 此前在队列外立刻起 goroutine 会读到旧 c.tenant，把旧租户待批写进新租户视图
 		// （2026-12-28 真机：管理员切到盛包后工作台仍挂无人车「对账补漏」审批）。

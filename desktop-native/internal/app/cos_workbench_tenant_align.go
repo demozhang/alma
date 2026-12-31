@@ -70,7 +70,7 @@ func (a *App) cosUVDWorkbenchSidebarNav(c *ui.Context, s *cosPanel, p *theme.Pal
 	curT, _ := s.client.tenantInfo()
 	items := make([]cosUVDNavItem, 0, len(cosUVDNavItems))
 	for _, it := range cosUVDNavItems {
-		if cosNavEntryHidden(curT, it.sec) {
+		if cosNavEntryHiddenFor(s, curT, it.sec) {
 			continue
 		}
 		items = append(items, it)

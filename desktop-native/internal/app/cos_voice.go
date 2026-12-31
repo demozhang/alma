@@ -226,6 +226,9 @@ func (a *App) cosVoiceMicButton(c *ui.Context, s *cosPanel, p *theme.Palette, ta
 	if !cosVoiceSupported() {
 		return
 	}
+	if v, ok := cosTenantCapEnabled(s, cosCapKeyVoice); ok && !v {
+		return
+	}
 	st := cosVoiceGet()
 	recording := st.target == target && (st.phase == cosVoiceStarting || st.phase == cosVoiceRecording || st.phase == cosVoiceRecognizing)
 	label := "语音输入"

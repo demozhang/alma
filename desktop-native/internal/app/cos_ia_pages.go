@@ -196,7 +196,7 @@ func (a *App) cosIANavRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 		visible := false
 		for k := i; k < j; k++ {
-			if !cosNavEntryHidden(curT, entries[k].sec) {
+			if !cosNavEntryHiddenFor(s, curT, entries[k].sec) {
 				visible = true
 				break
 			}
@@ -206,7 +206,7 @@ func (a *App) cosIANavRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 		for k := i; k < j; k++ {
 			e := entries[k]
-			if cosNavEntryHidden(curT, e.sec) {
+			if cosNavEntryHiddenFor(s, curT, e.sec) {
 				continue
 			}
 			a.cosNavRow(c, s, p, e.sec, e.label, e.badge)
