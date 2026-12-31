@@ -48,7 +48,7 @@ type Backend struct {
 	clipData transfer.Data
 	// source is the appearance the app asked for: "light", "dark" or
 	// "system".
-	source string
+	source     string
 	mac        bool
 	funcs      []js.Func
 	openSeq    int
@@ -366,6 +366,52 @@ func (c clipboard) ReadText() string {
 	return c.b.clip
 }
 
+// refreshClipboard reads the browser's system clipboard after a user gesture
+// (the right-click that opens the text input's context menu). The synchronous
+// ReadText below serves the app's own last copy; browsers expose the system
+// clipboard only to a paste event or to navigator.clipboard.readText. Without
+// this pre-read, the context menu's Paste inserts stale app text (or nothing)
+// while Cmd/Ctrl+V, which goes through the DOM paste event, works.
+func (b *Backend) refreshClipboard() {
+	defer func() {
+		// Browsers without the async clipboard API, or a denied permission,
+		// leave the app's own last copy in place.
+		_ = recover()
+	}()
+	navigator := js.Global().Get("navigator")
+	if navigator.IsUndefined() || navigator.IsNull() {
+		return
+	}
+	api := navigator.Get("clipboard")
+	if api.IsUndefined() || api.IsNull() {
+		return
+	}
+	read := api.Get("readText")
+	if read.IsUndefined() || read.IsNull() || read.Type() != js.TypeFunction {
+		return
+	}
+	var then, fail js.Func
+	then = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		then.Release()
+		fail.Release()
+		if len(args) == 0 || args[0].Type() != js.TypeString {
+			return nil
+		}
+		text := args[0].String()
+		b.mu.Lock()
+		b.clip = text
+		b.clipData = transfer.TextData(text)
+		b.mu.Unlock()
+		return nil
+	})
+	fail = js.FuncOf(func(js.Value, []js.Value) any {
+		then.Release()
+		fail.Release()
+		return nil
+	})
+	api.Call("readText").Call("then", then, fail)
+}
+
 func (c clipboard) WriteText(text string) {
 	c.b.mu.Lock()
 	c.b.clip = text
@@ -451,10 +497,10 @@ func (c clipboard) Formats() []transfer.Format {
 	return c.b.clipData.Formats()
 }
 
-func (clipboard) Flush() error                 { return nil }
-func (clipboard) Close()                       {}
-func (clipboard) ReadHTML() string             { return "" }
-func (clipboard) WriteHTML(string)             {}
+func (clipboard) Flush() error     { return nil }
+func (clipboard) Close()           {}
+func (clipboard) ReadHTML() string { return "" }
+func (clipboard) WriteHTML(string) {}
 func (c clipboard) ReadImage() []byte {
 	c.b.mu.Lock()
 	d := c.b.clipData

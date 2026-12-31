@@ -24,6 +24,14 @@ const cosWBScrollMessageRoom = 13
 const cosWBQuoteMaxRunes = 1000
 const cosWBQuestionMaxRunes = 2000
 
+// Orca NativeChatReplyAction / NativeChatForkAction 使用 Reply、GitFork 线条图标。
+// 本项目图标表里没有这两枚，按 lucide 原始路径补上，消息操作行统一为 24px 图标钮，
+// 不再把「分叉」画成文字按钮（与 Orca NativeChatAgentControls 对齐）。
+var (
+	luWBReply = lucide(`<polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path>`)
+	luWBFork  = lucide(`<circle cx="12" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><circle cx="18" cy="6" r="3"></circle><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"></path><path d="M12 12v3"></path>`)
+)
+
 // cosWBWorkStatus 对应 Orca NativeChatWorkingStatus 的文案优先级：
 // pendingLabel（realtime 活动）> 实时耗时「已工作 X」>「工作了 X」> 失败「X 后失败」。
 // 第二个返回值表示是否需要逐秒重绘。
@@ -191,7 +199,7 @@ func (a *App) cosWBQuoteMessageAction(c *ui.Context, s *cosPanel, p *theme.Palet
 	}
 	btn := ghostIcon{w: 24, radius: 6, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground,
 		hoverBg: p.Muted.Alpha(0.5), dur: 200 * time.Millisecond}
-	if btn.build(c.Key(s.key("wb-quote-"+msgKey)), p, luMessageSquare, "引用这条消息").Clicked() {
+	if btn.build(c.Key(s.key("wb-quote-"+msgKey)), p, luWBReply, "引用这条消息").Clicked() {
 		at := ""
 		if atMS > 0 {
 			at = time.UnixMilli(atMS).Format("2006-01-02 15:04")

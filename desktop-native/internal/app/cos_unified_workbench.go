@@ -1729,10 +1729,12 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 					}
 					// 第2批：从此分叉新本地会话（复制到这条消息为止的前缀；原会话不动）。
 					if wb != nil && !wb.busy {
-						fk := mgBtn(c.Key(s.key("wb-fork-"+msgKey)), p, btnOpt{V: btnGhost, Sm: true, Label: "分叉"})
-						fk.Shrink(0)
-						fk.Tooltip("从此分叉新会话（仅本地；复制到这条消息为止）")
-						if fk.Clicked() {
+						// Orca NativeChatForkAction：与复制/引用/置顶同一枚 24px 图标钮，
+						// 悬停才出 tooltip；不再单画一个「分叉」文字按钮。
+						fk := ghostIcon{w: 24, radius: 6, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground,
+							hoverBg: p.Muted.Alpha(0.5), dur: 200 * time.Millisecond}
+						if fk.build(c.Key(s.key("wb-fork-"+msgKey)), p, luWBFork,
+							"从此分叉新会话（仅本地；复制到这条消息为止）").Clicked() {
 							a.cosWBThreadFork(s, chatRole, idx)
 						}
 					}

@@ -258,24 +258,29 @@ func (a *App) cosWBComposerImages(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	if wb == nil || len(wb.images) == 0 {
 		return
 	}
-	ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Padding(2, 4, 2, 4).AlignItems(ui.Center).Children(func() {
+	// Orca NativeChatComposerField 的 ComposerAttachmentRow：图片托盘在输入区上方、
+	// 56px 预览（size-14）+ 编号（#1…）+ 移除钮；这里保持真实上限 3 张，不自造上传/重排。
+	ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(8).Padding(4, 4, 4, 4).AlignItems(ui.End).Children(func() {
 		for i := range wb.images {
 			i := i
-			tile := ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(2)
+			tile := ui.Column(c).Shrink(0).AlignItems(ui.Center).Gap(2)
 			tile.Children(func() {
 				var thumb ui.ImageSource
 				if i < len(wb.imageThumbs) {
 					thumb = wb.imageThumbs[i]
 				}
 				if thumb != nil {
-					ui.Image(c, thumb).Size(44, 44).Fit(ui.Cover).Radius(6)
+					ui.Image(c, thumb).Size(56, 56).Fit(ui.Cover).Radius(8)
 				} else {
-					ui.Box(c).Size(44, 44).Radius(6).Background(p.Muted)
+					ui.Box(c).Size(56, 56).Radius(8).Background(p.Muted)
 				}
-				if (ghostIcon{w: 20, radius: 6, icon: 9, fg: p.MutedForeground,
-					hoverBg: p.Muted.Alpha(0.5)}).build(c, p, luX, "移除图片").Clicked() {
-					a.cosWBRemoveImage(i)
-				}
+				ui.Row(c).AlignItems(ui.Center).Gap(3).Children(func() {
+					ui.Text(c, fmt.Sprintf("图片 #%d", i+1)).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
+					if (ghostIcon{w: 18, radius: 5, icon: 9, fg: p.MutedForeground,
+						hoverBg: p.Muted.Alpha(0.5)}).build(c, p, luX, "移除图片").Clicked() {
+						a.cosWBRemoveImage(i)
+					}
+				})
 			})
 		}
 	})
