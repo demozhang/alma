@@ -179,9 +179,10 @@ func TestCosWBRightRailDedupesChatCardsAndSummary(t *testing.T) {
 	// 摘要与消息都只指向右栏，不重复事项/卡片。
 	for _, want := range []string{
 		"待办清单已在右侧按状态分组列出（待办 3 件 · 等待中 1 件）；点右栏一条直接打开处理窗口。",
-		"本批附带的 2 条工作台待办已列在右侧「待办」",
+		"工作台待办已列在右侧「待办」（本批 2 项）",
 		"SO-10001 第2件待确认 · R10 · 石器时代",
 		"SO-10002 #8116 R3 积压 · 客户乙",
+		"点右栏条目直接处理；中间不重复显示。",
 		"#8116", // 右栏委托行仍用对象号 8116 区分同订单多条委托
 	} {
 		if !strings.Contains(texts, want) {
@@ -202,7 +203,7 @@ func TestCosWBRightRailDedupesChatCardsAndSummary(t *testing.T) {
 			t.Errorf("右栏收起后中间应恢复意见卡 %q\n%s", want, texts)
 		}
 	}
-	for _, bad := range []string{"本批附带的 2 条工作台待办", "待办清单已在右侧按状态分组列出"} {
+	for _, bad := range []string{"工作台待办已列在右侧「待办」（本批 2 项）", "待办清单已在右侧按状态分组列出"} {
 		if strings.Contains(texts, bad) {
 			t.Errorf("右栏收起后不应再显示指向右栏的去重文案 %q\n%s", bad, texts)
 		}

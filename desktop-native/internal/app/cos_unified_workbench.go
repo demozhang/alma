@@ -1492,9 +1492,18 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 					for _, it := range suppressed {
 						labels = append(labels, cosWBSuppressedItemLabel(d, it))
 					}
-					ui.Text(c, fmt.Sprintf("本批附带的 %d 条工作台待办已列在右侧「待办」：%s。点右栏条目直接处理（中间不重复显示）。",
-						len(suppressed), strings.Join(labels, "；"))).
-						FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 2, 2).Wrap()
+					ui.Column(c).FillWidth().Shrink(0).Margin(2, 0, 2, 4).Padding(6, 8).Radius(7).
+						Background(p.Muted.Alpha(0.35)).Children(func() {
+						// 不要只写「已在右侧列出 N 项」：明确这是工作台待办、逐项点名，
+						// 避免被误读成 AI 查到的 N 个订单（2026-12-31 创始人截图反馈）。
+						ui.Text(c, fmt.Sprintf("工作台待办已列在右侧「待办」（本批 %d 项）", len(suppressed))).
+							FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).Wrap()
+						for _, label := range labels {
+							ui.Text(c, "· "+label).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+						}
+						ui.Text(c, "点右栏条目直接处理；中间不重复显示。").
+							FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+					})
 				}
 			})
 		}
