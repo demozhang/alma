@@ -144,9 +144,11 @@ var btnGuardAllow = map[string]bool{
 	"cos_unload.go:cosUnloadPanel":                     true,
 	"cos_unload_plate.go:cosUnloadPlateSection":        true,
 	"cos_uvd_alerts_notify.go:cosOpsAlertsContent":     true,
-	"cos_vehicles.go:cosvehiclesContent":               true,
-	"cos_wb_alerts.go:cosWbAlertsSection":              true,
-	"cos_work_ledger_ui.go:cosWLListView":              true,
+	// UVD 设置首页：整张设置卡（图标块 + 两行文字 + 箭头）是卡片，不是手写文字按钮。
+	"cos_uvd_settings.go:cosUVDSettingsCard": true,
+	"cos_vehicles.go:cosvehiclesContent":     true,
+	"cos_wb_alerts.go:cosWbAlertsSection":    true,
+	"cos_work_ledger_ui.go:cosWLListView":    true,
 	// 统一工作台：带头像/计数徽标的岗位列表行、带橙点的 Needs you 行，不是文本按钮。
 	"cos_unified_workbench.go:cosWorkbenchAgentRow":   true,
 	"cos_unified_workbench.go:cosWorkbenchNeedRow":    true,

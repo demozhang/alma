@@ -295,8 +295,13 @@ func cosWorkbenchSidebarActive() bool {
 	}
 	if cosTenantIsUnmanned(cosMainSt) {
 		// 无人车不出盛包的 6 岗位/自动调度（没有真实收件箱，显示全是 0 会误导）；
-		// 用真实功能列作统一侧栏。
-		return cosUVDWorkbenchSidebarActive(cosMainSt.section)
+		// 用真实功能列作统一侧栏：设置首页与设置成员页也留在统一壳里（左栏仍是真实功能），
+		// 不再切回旧「分区导航/小诺助理」侧栏。
+		sec := cosMainSt.section
+		if sec == cosSecSettings || cosSettingsContains(sec) {
+			return true
+		}
+		return cosUVDWorkbenchSidebarActive(sec)
 	}
 	if cosMainSt.section == cosSecInbox {
 		return true

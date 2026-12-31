@@ -395,14 +395,21 @@ func TestCosUnifiedWorkbenchUVDNavUsesRealFunctions(t *testing.T) {
 			t.Errorf("无人车 section %q 应保留统一侧栏", sec)
 		}
 	}
-	// 盛包专属的订单中心 / 设置页：无人车不进入统一侧栏（订单中心是 shengbao-waylink 数据源）。
+	// 盛包专属的订单中心：无人车不进入统一侧栏（订单中心是 shengbao-waylink 数据源）。
 	cosMainSt.section = cosSecOrders
 	if cosWorkbenchSidebarActive() {
 		t.Fatal("无人车订单中心不应由无人车统一侧栏接管（订单是盛包数据源）")
 	}
+	// 设置首页与设置成员页留在新统一壳（左侧仍是无人车「真实功能」列）。
 	cosMainSt.section = cosSecSettings
-	if cosWorkbenchSidebarActive() {
-		t.Fatal("设置页不应由无人车统一侧栏接管")
+	if !cosWorkbenchSidebarActive() {
+		t.Fatal("无人车设置首页应留在统一侧栏")
+	}
+	for _, sec := range []string{cosSecMembers, cosSecRules, cosSecMy2FA} {
+		cosMainSt.section = sec
+		if !cosWorkbenchSidebarActive() {
+			t.Errorf("无人车设置成员页 %q 应留在统一侧栏", sec)
+		}
 	}
 	cosMainSt.section = cosSecBrief
 	a := &App{}

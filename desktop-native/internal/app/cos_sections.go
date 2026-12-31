@@ -366,7 +366,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					a.cosCoachStrip(c, s, p)
 					switch s.section {
 					case cosSecSettings:
-						a.cosSettingsContent(c, s, p)
+						// 无人车进新统一壳设置首页；其它租户保持既有设置页。
+						a.cosSettingsHomeContent(c, s, p)
 					case cosSecPlatformAdmin:
 						a.cosPlatformAdminContent(c, s, p)
 					case cosSecWork:
