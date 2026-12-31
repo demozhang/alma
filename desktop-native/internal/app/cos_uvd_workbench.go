@@ -39,6 +39,7 @@ type cosUVDRightTabDef struct {
 
 var cosUVDRightTabDefs = []cosUVDRightTabDef{
 	{cosSecBrief, "今日运营"},
+	{cosSecPatrol, "巡检"},
 	{cosSecOpsAlerts, "报警"},
 	{cosSecNotify, "通知"},
 	{cosSecReconcile, "财务对账"},
@@ -416,6 +417,8 @@ func (a *App) cosUVDRightModuleContent(c *ui.Context, s *cosPanel, p *theme.Pale
 	switch sec {
 	case cosSecBrief:
 		a.cosUnmannedBriefContent(c, s, p)
+	case cosSecPatrol:
+		a.cosPatrolContent(c, s, p)
 	case cosSecOpsAlerts:
 		a.cosOpsAlertsContent(c, s, p)
 	case cosSecNotify:

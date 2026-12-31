@@ -386,7 +386,7 @@ func TestCosUnifiedWorkbenchUVDNavUsesRealFunctions(t *testing.T) {
 	panel := &cosPanel{client: c, prefix: "uvd-", section: cosSecBrief}
 	cosMainSt = panel
 	for _, sec := range []string{
-		cosSecWorkbench, cosSecBrief, cosSecOpsAlerts, cosSecNotify,
+		cosSecWorkbench, cosSecPatrol, cosSecBrief, cosSecOpsAlerts, cosSecNotify,
 		cosSecReconcile, cosSecVehicles, cosSecPlan, cosSecBilling, cosSecVehicleOps,
 		cosSecWorkLedger, cosSecWorkspaceFiles,
 	} {
@@ -415,7 +415,7 @@ func TestCosUnifiedWorkbenchUVDNavUsesRealFunctions(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"无人车运营", "真实功能", "11 项", "工作台", "与运营 Agent 对话",
+		"无人车运营", "真实功能", "12 项", "工作台", "巡检", "与运营 Agent 对话",
 		"今日运营 · 任务与车辆", "任务、车辆与今日运营看板", "报警 / 待卸确认", "通知",
 		"财务对账", "车辆", "排布", "计费", "线路车效", "工作账本", "工作区文件",
 	} {

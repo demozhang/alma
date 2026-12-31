@@ -44,25 +44,54 @@ type cosProactiveDraft struct {
 }
 
 type cosProactiveSummary struct {
-	Status       string              `json:"status"`
-	Day          string              `json:"day"`
-	Alerts       int                 `json:"alerts"`
-	Drafted      int                 `json:"drafted"`
-	Existing     int                 `json:"existing"`
-	Cooldown     int                 `json:"cooldown"`
-	Skipped      int                 `json:"skipped"`
-	Drafts       []cosProactiveDraft `json:"drafts"`
-	ManualAlerts []json.RawMessage   `json:"manual_alerts"`
+	Status          string                       `json:"status"`
+	Day             string                       `json:"day"`
+	Alerts          int                          `json:"alerts"`
+	Drafted         int                          `json:"drafted"`
+	Existing        int                          `json:"existing"`
+	Cooldown        int                          `json:"cooldown"`
+	Skipped         int                          `json:"skipped"`
+	Drafts          []cosProactiveDraft          `json:"drafts"`
+	ManualAlerts    []json.RawMessage            `json:"manual_alerts"`
+	CandidateSource string                       `json:"candidate_source"`
+	CandidateErrors []cosProactiveCandidateError `json:"candidate_errors"`
+}
+
+// cosProactiveStep 规则巡检的一步扫描证据（observe_plan_draft / verify_drafts / receipt）。
+type cosProactiveStep struct {
+	Seq     int                     `json:"seq"`
+	Name    string                  `json:"name"`
+	Status  string                  `json:"status"`
+	Summary string                  `json:"summary"`
+	Drafts  []cosProactiveStepDraft `json:"drafts"`
+}
+
+// cosProactiveStepDraft 回读草稿状态的一步（status=missing 表示未核实到审批）。
+type cosProactiveStepDraft struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+
+// cosProactiveCandidateError 候选未生成草稿的真实原因（未核实/跳过，不伪装成 0 异常）。
+type cosProactiveCandidateError struct {
+	OldVehicle string `json:"old_vehicle"`
+	Candidate  string `json:"candidate"`
+	Error      string `json:"error"`
 }
 
 type cosProactiveRun struct {
-	ID         string              `json:"id"`
-	Trigger    string              `json:"trigger"`
-	Goal       string              `json:"goal"`
-	Day        string              `json:"day"`
-	Status     string              `json:"status"`
-	DurationMs *int64              `json:"duration_ms"`
-	Summary    cosProactiveSummary `json:"summary"`
+	ID           string              `json:"id"`
+	Trigger      string              `json:"trigger"`
+	ControlledBy string              `json:"controlled_by"`
+	Goal         string              `json:"goal"`
+	Day          string              `json:"day"`
+	Status       string              `json:"status"`
+	Error        string              `json:"error"`
+	DurationMs   *int64              `json:"duration_ms"`
+	Summary      cosProactiveSummary `json:"summary"`
+	Steps        []cosProactiveStep  `json:"steps"`
+	CreatedAt    string              `json:"created_at"`
+	FinishedAt   string              `json:"finished_at"`
 }
 
 type cosProState struct {

@@ -80,6 +80,7 @@ var cosPalSectionByKey = map[string]string{
 	"vehicles":        cosSecVehicles,
 	"reconcile":       cosSecReconcile,
 	"plan":            cosSecPlan,
+	"patrol":          cosSecPatrol,
 	"billing":         cosSecBilling,
 	"sources":         cosSecSources,
 	"members":         cosSecMembers,
@@ -202,6 +203,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 	// 无人车旧控制台的两个独立入口（2026-12-29 用户反馈恢复）：报警、通知。
 	if cosTenantIsUnmanned(s) {
 		items = append(items,
+			cosPalItem{"patrol", "巡检（今日巡检/待确认草稿/AI 摘要）", func() { a.cosEnterSection(s, cosSecPatrol) }},
 			cosPalItem{"uvd-alerts", "报警（无人车低电量与任务延误）", func() { a.cosEnterSection(s, cosSecOpsAlerts) }},
 			cosPalItem{"notifications", "通知（待回复 / 接力闸 / 待复核）", func() { a.cosEnterSection(s, cosSecNotify) }},
 		)

@@ -173,6 +173,8 @@ func cosSectionIcon(sec string) *ui.SVG {
 		return cosIAI
 	case cosSecBrief:
 		return cosINavBrief
+	case cosSecPatrol:
+		return cosINavPatrol
 	case cosSecAlerts:
 		return cosINavAlerts
 	case cosSecOpsAlerts:

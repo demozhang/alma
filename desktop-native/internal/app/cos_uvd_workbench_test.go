@@ -173,7 +173,7 @@ func TestCosUVDRightTabDefsOnlyRealFunctions(t *testing.T) {
 		}
 		seen[td.sec] = true
 	}
-	for _, sec := range []string{cosSecBrief, cosSecOpsAlerts, cosSecNotify, cosSecReconcile, cosSecVehicles, cosSecPlan, cosSecBilling, cosSecVehicleOps, cosSecWorkLedger, cosSecWorkspaceFiles} {
+	for _, sec := range []string{cosSecBrief, cosSecPatrol, cosSecOpsAlerts, cosSecNotify, cosSecReconcile, cosSecVehicles, cosSecPlan, cosSecBilling, cosSecVehicleOps, cosSecWorkLedger, cosSecWorkspaceFiles} {
 		if !seen[sec] {
 			t.Errorf("无人车右栏缺真实模块 %q", sec)
 		}
@@ -187,6 +187,7 @@ func TestCosUVDRightActiveTabMapping(t *testing.T) {
 	}{
 		{cosSecWorkbench, cosSecBrief},
 		{cosSecBrief, cosSecBrief},
+		{cosSecPatrol, cosSecPatrol},
 		{cosSecOpsAlerts, cosSecOpsAlerts},
 		{cosSecNotify, cosSecNotify},
 		{cosSecReconcile, cosSecReconcile},
@@ -330,7 +331,7 @@ func TestCosUVDComposerRendersUnifiedInput(t *testing.T) {
 // ③（二期）⌘K 分区裁剪：无人车只留真实功能 + 共享设置类，盛包专属分区不显示。
 func TestCosPalSectionAllowedForUVD(t *testing.T) {
 	for _, sec := range []string{
-		cosSecWorkbench, cosSecBrief, cosSecOpsAlerts, cosSecNotify, cosSecReconcile,
+		cosSecWorkbench, cosSecBrief, cosSecPatrol, cosSecOpsAlerts, cosSecNotify, cosSecReconcile,
 		cosSecVehicles, cosSecPlan, cosSecBilling, cosSecVehicleOps, cosSecWorkLedger,
 		cosSecWorkspaceFiles, cosSecSettings, cosSecMembers, cosSecSources, cosSecAI,
 		cosSecApprovalCenter, cosSecMentions,

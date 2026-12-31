@@ -398,6 +398,8 @@ func (a *App) cosplanContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		cosOrcaHeader(c, s, p, "plan", "排布表", head, "", nil, nil, "", nil, nil)
 		ui.Text(c, "排布表只读展示（平台 plan-tune/tasks 代理）；整组换车在页底原生办理（预览 → 提交待审批，批准后调平台 by-car 写口并回读）。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
+		// 上传 Excel 预览入口（owner/ops；viewer 只读提示；只调固定 apply=false 的只读预览）。
+		a.cosPlanImportEntry(c, s, p)
 		// 筛选条：日期（后端 day 参数）+ 关键词（前端本地过滤）+ 清空
 		ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Center).Padding(0, 0, 4, 0).Children(func() {
 			cosDateRangeBar(c, p, s.key("plan"), &st.day, cosDayPresets(), nil) // day 变化由 cosplanEnsure 对照 fetched 重拉

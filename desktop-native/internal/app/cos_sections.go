@@ -263,6 +263,16 @@ func cosRoleCanManageConsole(s *cosPanel) bool {
 	return role == "owner" || role == "ops" || s.client.platform
 }
 
+// cosRoleCanWriteCard owner/ops（后端 require_card_writer 同口径）；viewer 只读。
+// 巡检触发 / AI 摘要 / 排布 Excel 预览入口都只对这一档显示。
+func cosRoleCanWriteCard(s *cosPanel) bool {
+	if s == nil || s.client == nil {
+		return false
+	}
+	role := strings.ToLower(strings.TrimSpace(s.client.role))
+	return role == "owner" || role == "ops"
+}
+
 // cosApplyProfileLanding 空分区时落岗位默认落点 ProfileHome（owner = 全域工作台分区，
 // 平台管理员 = 系统管理台）；已有分区不覆盖（用户已选分区/深链/详情路由不被刷新重置）。
 // 返回是否发生落点。
@@ -497,6 +507,12 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 							a.cosUVDWorkbenchContent(c, s, p)
 						} else {
 							a.cosplanContent(c, s, p)
+						}
+					case cosSecPatrol:
+						if cosTenantIsUnmanned(s) {
+							a.cosUVDWorkbenchContent(c, s, p)
+						} else {
+							cosEmptyLine(c, p, "「巡检」仅无人车租户可用。")
 						}
 					case cosSecBilling:
 						if cosTenantIsUnmanned(s) {
@@ -1151,6 +1167,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cosreconcileEnsure(s)
 	case cosSecPlan:
 		a.cosplanEnsure(s)
+	case cosSecPatrol:
+		a.cosPatrolEnsure(s)
 	case cosSecBilling:
 		a.cosbillingEnsure(s)
 	case cosSecVehicleOps:
@@ -1342,6 +1360,8 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		a.cosreconcileFetch(s)
 	case cosSecPlan:
 		a.cosplanFetch(s)
+	case cosSecPatrol:
+		a.cosPatrolReload(s)
 	case cosSecBilling:
 		a.cosbillingFetch(s)
 	case cosSecVehicleOps:

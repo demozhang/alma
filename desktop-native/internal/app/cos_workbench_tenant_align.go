@@ -27,6 +27,7 @@ type cosUVDNavItem struct {
 // 无人车的「任务跟踪」就在「今日运营 · 任务与车辆」里（platform/tasks）。
 var cosUVDNavItems = []cosUVDNavItem{
 	{cosSecWorkbench, "工作台", "与运营 Agent 对话"},
+	{cosSecPatrol, "巡检", "今日巡检、待确认草稿与 AI 摘要"},
 	{cosSecBrief, "今日运营 · 任务与车辆", "任务、车辆与今日运营看板"},
 	{cosSecOpsAlerts, "报警 / 待卸确认", "低电、任务延误、待卸确认"},
 	{cosSecNotify, "通知", "站内通知与待处理提醒"},
