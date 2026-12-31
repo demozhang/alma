@@ -405,6 +405,30 @@ func TestCosTaskFormVehicleOverrideConfirmAndProgress(t *testing.T) {
 	tt.Frame()
 }
 
+// 任务生成单是表单弹窗：点输入框/空白处不能关掉弹窗（否则鼠标定位、右键粘贴都无从谈起）。
+// DialogBase 把面板本身当可点击区，遮罩只接面板外点击；点遮罩/Esc 仍关闭。
+func TestCosTaskFormOverlayClicksInsideDoNotClose(t *testing.T) {
+	cosTaskFormTestReset(t)
+	f := newCosTaskFormFixture(t)
+	panel := f.panel("ops")
+	a := &App{}
+	st := cosTaskFormSeedForm(t, a, panel, []cosTaskFormRow{{Site: "316FN", Quantity: 1}})
+	tt := cosTaskFormTestTester(t, a, panel, 1200, 900)
+	tt.Frame()
+	// 面板居中 960 宽；点弹窗内上方的群消息文本框区域（标题 258、文本区约 300–390）。
+	tt.ClickAt(600, 340)
+	tt.Frame()
+	if !st.open {
+		t.Fatal("点击任务生成单内部输入区不应关闭弹窗")
+	}
+	// 点遮罩（面板外）仍应关闭。
+	tt.ClickAt(8, 8)
+	tt.Frame()
+	if st.open {
+		t.Fatal("点击遮罩应关闭任务生成单")
+	}
+}
+
 // 入口可见性：无人车租户 + 可写角色才出现 composer「建单」按钮（viewer 不出现，不新增按钮守卫项）。
 func TestCosTaskFormComposerEntryVisibility(t *testing.T) {
 	cases := []struct {

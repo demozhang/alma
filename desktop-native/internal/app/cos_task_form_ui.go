@@ -44,18 +44,21 @@ func (a *App) cosTaskFormOverlay(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if scrollH > 4000 {
 		scrollH = 4000
 	}
-	ui.Overlay(c, func() {
-		back := ui.ButtonBase(c.Key(s.key("tf-back"))).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-			Label("关闭任务生成单").Background(p.Foreground.Alpha(0.18)).Modal()
-		if back.Clicked() || back.OverlayShortcut(0, ui.KeyEscape) {
-			cosTaskFormClose(st)
-			return
-		}
-		back.Center()
-		back.Children(func() {
+	// 任务生成单是表单（有输入框、按钮组、表格行），必须用 DialogBase：
+	// 它把面板本身标成可点击区、遮罩只处理面板外点击。旧 ButtonBase 遮罩把
+	// 「点输入框/点空白」也当成 back.Clicked，导致一碰文本框就关掉弹窗，
+	// 鼠标右键菜单、光标定位、键盘粘贴都无从谈起（与 Orca Dialog/Dropdown 的
+	// 面板隔离点击一致）。Esc/点遮罩仍关闭。
+	open := st.open
+	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
+		backdrop.Background(p.Foreground.Alpha(0.18))
+		panel.Children(func() {
 			a.cosTaskFormPanel(c, s, p, st, width, scrollH)
 		})
 	})
+	if !open {
+		cosTaskFormClose(st)
+	}
 }
 
 // cosTaskFormPanel 面板本体：标题带 + 关闭 + 可滚动内容（确认态/表单态）。
