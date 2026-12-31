@@ -44,6 +44,7 @@ type cosConsoleNavEntry struct {
 // cosConsoleNav 控制台侧栏系统导航（纯表，测试靶）：三组深链聚合既有 section。
 func cosConsoleNav() []cosConsoleNavEntry {
 	return []cosConsoleNavEntry{
+		{Key: "guide", Group: "系统管理", Label: "使用指南", Sec: cosSecPlatformAdmin, Tab: "guide"},
 		{Key: "tenants", Group: "系统管理", Label: "租户管理", Sec: cosSecPlatformAdmin, Tab: "tenants"},
 		{Key: "governance", Group: "系统管理", Label: "平台治理 · 应用与权限", Sec: cosSecPlatformAdmin, Tab: "governance"},
 		{Key: "users", Group: "系统管理", Label: "账号与角色", Sec: cosSecPlatformAdmin, Tab: "users"},

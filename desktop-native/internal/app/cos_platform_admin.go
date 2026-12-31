@@ -660,6 +660,9 @@ func (a *App) cosPlatformAdminRefresh(s *cosPanel) {
 	}
 	st := cosPlatformAdminGetState()
 	st.confirm, st.actErr = "", ""
+	if st.tab == "guide" {
+		return // 使用指南是静态结构化内容，没有可刷新的远端数据
+	}
 	if st.tab == "users" {
 		st.usersLoaded = false
 		a.cosPlatformUsersFetch(s)
@@ -995,9 +998,12 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 		a.cosPlatformUsersEnsure(s) // 账号与角色 tab 首次进入拉全系统账号
 	}
 	ui.Column(c.Key("cos-platform-admin")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "系统管理 · 租户管理 / 平台治理 / 账号与角色 / LLM 网关（仅平台管理员）").
+		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, "系统管理 · 租户管理 / 平台治理 / 账号与角色 / LLM 网关 / 使用指南（仅平台管理员）").
 				FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			if st.tab != "guide" {
+				a.cosAdminGuideLinkButton(c, s, p, "plat-guide")
+			}
 			ui.Button(c, "刷新").Key(s.key("plat-refresh")).Shrink(0).OnClick(func() {
 				a.cosPlatformAdminRefresh(s)
 			})
@@ -1008,6 +1014,7 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 				{"governance", "平台治理（应用）"},
 				{"users", "账号与角色"},
 				{"llm", "LLM 网关"},
+				{"guide", "使用指南"},
 			} {
 				active := st.tab == tb.id
 				b := ui.ButtonBase(c.Key(s.key("plat-tab-"+tb.id))).Shrink(0).Radius(999).Padding(3.25, 9.75).
@@ -1043,6 +1050,8 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 					a.cosPlatformUsersTab(c, s, p, st)
 				case "llm":
 					a.cosPlatformLlmTab(c, s, p)
+				case "guide":
+					a.cosPlatformAdminGuideTab(c, s, p, st)
 				default:
 					a.cosPlatformTenantsTab(c, s, p, st)
 				}

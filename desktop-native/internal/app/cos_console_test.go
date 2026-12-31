@@ -62,8 +62,8 @@ func TestCosConsoleMode(t *testing.T) {
 
 func TestCosConsoleNavTable(t *testing.T) {
 	nav := cosConsoleNav()
-	if len(nav) != 9 {
-		t.Fatalf("console nav entries = %d, want 9", len(nav))
+	if len(nav) != 10 {
+		t.Fatalf("console nav entries = %d, want 10 (系统管理新增使用指南)", len(nav))
 	}
 	seen := map[string]bool{}
 	for _, e := range nav {
@@ -82,7 +82,7 @@ func TestCosConsoleNavTable(t *testing.T) {
 			tabs[e.Tab] = true
 		}
 	}
-	for _, want := range []string{"tenants", "governance", "users"} {
+	for _, want := range []string{"tenants", "governance", "users", "guide"} {
 		if !tabs[want] {
 			t.Errorf("console nav missing platform-admin tab %q", want)
 		}
@@ -135,7 +135,7 @@ func TestCosConsoleNavRendersAndClicks(t *testing.T) {
 	}, 320, 900)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"系统管理", "租户管理", "平台治理 · 应用与权限", "账号与角色", "应用上线", "能力版本", "应用市场", "数据对齐", "数据源", "映射与权限", "运维与智能", "对账"} {
+	for _, want := range []string{"系统管理", "使用指南", "租户管理", "平台治理 · 应用与权限", "账号与角色", "应用上线", "能力版本", "应用市场", "数据对齐", "数据源", "映射与权限", "运维与智能", "对账"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("console nav missing %q", want)
 		}
