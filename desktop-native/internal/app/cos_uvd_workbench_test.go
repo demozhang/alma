@@ -10,8 +10,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// ① 无人车统一 Orca 模板壳：主区=今日运营，右栏 activity bar 默认「报警」模块内容；
-// 不出现盛包岗位 Agent / 流程看板 / 需要你 0 / 订单中心 / 客户 / 库存 / 自动调度。
+// ① 无人车统一工作台：主区=无人车运营 Agent 会话（值班摘要+统一 composer），右栏 activity bar
+// 默认「今日运营」模块；不出现盛包岗位 Agent / 流程看板 / 需要你 0 / 订单中心 / 客户 / 库存 / 自动调度。
 func TestCosUVDWorkbenchShellRendersUnifiedTemplate(t *testing.T) {
 	oldUnmanned, oldOps, oldMain := cosUnmannedSt, cosOpsAlertsSt, cosMainSt
 	t.Cleanup(func() { cosUnmannedSt, cosOpsAlertsSt, cosMainSt = oldUnmanned, oldOps, oldMain })
@@ -38,22 +38,23 @@ func TestCosUVDWorkbenchShellRendersUnifiedTemplate(t *testing.T) {
 	}, 1420, 1220)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	// 主区 = 无人车真实今日运营。
+	// 主区 = 无人车运营 Agent 会话（值班摘要 + 真实计数 + 建议问法）。
 	for _, want := range []string{
-		"今日运营 · 任务与车辆", "463", "98", "待你拍板的审批 2 条、未结任务 3 条", "排车 / 派车 / 换车 / 装卸确认",
+		"无人车运营 Agent", "值班摘要 · 今日运营", "今日任务 463 件", "车辆 98 台",
+		"今日有哪些在途任务？",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("无人车统一壳主区缺 %q\n%s", want, texts)
 		}
 	}
-	// 右栏默认模块「报警」真实内容（activity bar 胶囊 + 报警页标题）。
-	for _, want := range []string{"无人车低电量与任务延误"} {
+	// 右栏默认模块「今日运营」真实内容（activity bar 胶囊 + 今日运营页）。
+	for _, want := range []string{"今日运营 · 任务与车辆", "待你拍板的审批 2 条、未结任务 3 条", "排车 / 派车 / 换车 / 装卸确认"} {
 		if !strings.Contains(texts, want) {
-			t.Errorf("无人车右栏默认报警模块缺 %q\n%s", want, texts)
+			t.Errorf("无人车右栏默认今日运营模块缺 %q\n%s", want, texts)
 		}
 	}
 	// 不出现盛包专属/假零内容。
-	for _, bad := range []string{"岗位 Agent", "需要你 0", "流程看板", "订单中心", "自动调度", "运营经理", "供应经理"} {
+	for _, bad := range []string{"岗位 Agent", "需要你 0", "流程看板", "订单中心", "自动调度", "运营经理", "供应经理", "常见咨询"} {
 		if strings.Contains(texts, bad) {
 			t.Errorf("无人车统一壳不应出现盛包专属 %q\n%s", bad, texts)
 		}
@@ -83,7 +84,7 @@ func TestCosUVDRightTabDefsOnlyRealFunctions(t *testing.T) {
 		}
 		seen[td.sec] = true
 	}
-	for _, sec := range []string{cosSecOpsAlerts, cosSecNotify, cosSecReconcile, cosSecVehicles, cosSecPlan, cosSecBilling, cosSecVehicleOps, cosSecWorkLedger, cosSecWorkspaceFiles} {
+	for _, sec := range []string{cosSecBrief, cosSecOpsAlerts, cosSecNotify, cosSecReconcile, cosSecVehicles, cosSecPlan, cosSecBilling, cosSecVehicleOps, cosSecWorkLedger, cosSecWorkspaceFiles} {
 		if !seen[sec] {
 			t.Errorf("无人车右栏缺真实模块 %q", sec)
 		}
@@ -95,8 +96,8 @@ func TestCosUVDRightActiveTabMapping(t *testing.T) {
 	for _, tc := range []struct {
 		sec, want string
 	}{
-		{cosSecWorkbench, cosSecOpsAlerts},
-		{cosSecBrief, cosSecOpsAlerts},
+		{cosSecWorkbench, cosSecBrief},
+		{cosSecBrief, cosSecBrief},
 		{cosSecOpsAlerts, cosSecOpsAlerts},
 		{cosSecNotify, cosSecNotify},
 		{cosSecReconcile, cosSecReconcile},
@@ -112,8 +113,8 @@ func TestCosUVDRightActiveTabMapping(t *testing.T) {
 			t.Errorf("cosUVDRightActiveTab(%q) = %q, want %q", tc.sec, got, tc.want)
 		}
 	}
-	if got := cosUVDRightActiveTab(nil); got != cosSecOpsAlerts {
-		t.Errorf("cosUVDRightActiveTab(nil) = %q, want %q", got, cosSecOpsAlerts)
+	if got := cosUVDRightActiveTab(nil); got != cosSecBrief {
+		t.Errorf("cosUVDRightActiveTab(nil) = %q, want %q", got, cosSecBrief)
 	}
 }
 
@@ -194,8 +195,8 @@ func TestCosUVDModuleTitlesUseOrcaHeader(t *testing.T) {
 	}
 }
 
-// ②（二期）无人车工作台底部统一 COS 助手输入区（对齐盛包 composer）：渲染统一壳时主区底部
-// 出现「COS 助手」输入标签（不再叠旧「问 COS 助手」单行底栏）。
+// ②（二期）无人车工作台底部统一 composer（复用盛包 Orca composer）：模型标签=无人车运营 Agent，
+// 建议问法=无人车真实问题（不含盛包客户咨询），不叠旧「问 COS 助手」单行底栏。
 func TestCosUVDComposerRendersUnifiedInput(t *testing.T) {
 	oldUnmanned, oldOps, oldMain := cosUnmannedSt, cosOpsAlertsSt, cosMainSt
 	t.Cleanup(func() { cosUnmannedSt, cosOpsAlertsSt, cosMainSt = oldUnmanned, oldOps, oldMain })
@@ -222,10 +223,16 @@ func TestCosUVDComposerRendersUnifiedInput(t *testing.T) {
 	}, 1420, 1220)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	// 统一输入区：COS 助手标签 + 发送按钮。
-	for _, want := range []string{"COS 助手"} {
+	// 统一 composer：无人车运营 Agent 模型标签 + 无人车建议问法。
+	for _, want := range []string{"无人车运营 Agent", "今日有哪些在途任务？", "待卸确认还剩多少？"} {
 		if !strings.Contains(texts, want) {
-			t.Errorf("无人车工作台底部应出现统一 COS 助手输入区 %q\n%s", want, texts)
+			t.Errorf("无人车工作台底部应出现统一 composer 元素 %q\n%s", want, texts)
+		}
+	}
+	// 不出现旧单行 COS 助手与盛包客户咨询问法。
+	for _, bad := range []string{"COS 助手", "今天最急的几单？", "我的货到哪了？", "R10 为什么卡住？", "常见咨询"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("无人车 composer 不应出现盛包专属/旧底栏 %q\n%s", bad, texts)
 		}
 	}
 }

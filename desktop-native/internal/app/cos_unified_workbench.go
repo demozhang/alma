@@ -387,6 +387,27 @@ func cosWBRoleLabel(s *cosPanel, wi *cosWorkInboxState) string {
 	return "全部岗位"
 }
 
+// cosUVDChatRoleKey 无人车聊天线程的角色键（固定单一身份：无人车运营 Agent）。
+const cosUVDChatRoleKey = "无人车运营"
+
+// cosWBChatRoleKey 当前租户的聊天线程角色键：无人车=无人车运营；盛包=当前岗位（空岗位=全部）。
+// 与 cosWBSend / cosWBQueueSendNext / cosWBRetryLast / cosWorkbenchThread 共用同一口径，
+// 避免无人车聊天线程键散成「全部」与「无人车运营」两个。
+func cosWBChatRoleKey(s *cosPanel) string {
+	if s != nil && cosTenantIsUnmanned(s) {
+		return cosUVDChatRoleKey
+	}
+	return roleKeyForChat(cosWBRoleKey(cosWIGet()))
+}
+
+// cosWBChatRoleLabel 当前租户的聊天角色显示名：无人车=无人车运营；盛包=当前岗位显示名。
+func cosWBChatRoleLabel(s *cosPanel) string {
+	if s != nil && cosTenantIsUnmanned(s) {
+		return cosUVDChatRoleKey
+	}
+	return cosWBRoleLabel(s, cosWIGet())
+}
+
 // cosWBInitRole 每个租户第一次拉到数据时，默认落在登录人的岗位；没该岗位或该岗位为空时回全部岗位。
 func cosWBInitRole(s *cosPanel, d *cosWorkInboxResp) {
 	if d == nil {
@@ -497,6 +518,8 @@ var (
 	cosWBIconFinance = lucide(`<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>`)
 	cosWBIconSales   = lucide(`<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>`)
 	cosWBIconOwner   = lucide(`<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>`)
+	// 无人车运营 Agent（Lucide car：车头/车身/双轮，与盛包岗位图标同族线条）。
+	cosWBIconUVD = lucide(`<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>`)
 )
 
 func cosWBRoleIcon(role string) *ui.SVG {
@@ -513,6 +536,8 @@ func cosWBRoleIcon(role string) *ui.SVG {
 		return luWrench
 	case "所有者":
 		return cosWBIconOwner
+	case cosUVDChatRoleKey:
+		return cosWBIconUVD
 	}
 	return luUsers
 }
@@ -762,13 +787,10 @@ func (a *App) cosUnifiedWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Pa
 	if s == nil || s.client == nil {
 		return
 	}
-	// 无人车租户没有盛包「岗位 Agent」收件箱（work-inbox 是盛包专属岗位体系）；侧栏已切
-	// 真实功能列（cosWorkbenchSidebarActive 对无人车返回 false / cosUVD…）。此分区只可能被
-	// 深链/命令面板误入，给一行说明即可——不拉盛包 work-inbox、不渲染一排「需要你 0」。
+	// 无人车：主区同样走统一工作台 AI 会话（无人车运营 Agent），右栏=无人车真实模块；
+	// 不拉盛包 work-inbox、不渲染盛包岗位 Agent 0/0/流程/404。
 	if cosTenantIsUnmanned(s) {
-		ui.Column(c).Padding(12).Children(func() {
-			cosEmptyLine(c, p, "当前租户（无人车）不使用盛包「岗位 Agent」收件箱；请从左侧「今日运营 / 报警 / 通知 / 财务对账 / 车辆」进入真实功能。")
-		})
+		a.cosUVDChatWorkbench(c, s, p)
 		return
 	}
 	a.cosWBSyncTenant(s)
@@ -806,8 +828,14 @@ func (a *App) cosUnifiedWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Pa
 }
 
 func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState, wb *cosWBState, d *cosWorkInboxResp) {
+	isUVD := cosTenantIsUnmanned(s)
 	role := cosWBRoleKey(wi)
 	roleLabel := cosWBRoleLabel(s, wi)
+	if isUVD {
+		// 无人车：单一「无人车运营 Agent」身份，聊天线程键与显示名一致；不套盛包岗位。
+		role = cosUVDChatRoleKey
+		roleLabel = cosUVDChatRoleKey
+	}
 	todo, waiting, done := cosWBTotals(s, d)
 	roleTodos := cosWBFilteredItems(d, role, "todo")
 	roleWaiting := cosWBFilteredItems(d, role, "waiting")
@@ -821,9 +849,9 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		ui.Row(c).FillWidth().Shrink(0).Padding(10, 14, 8, 14).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, roleLabel).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Row(c).AlignItems(ui.Center).Gap(5).Shrink(0).Children(func() {
-				ui.Text(c, "数据截至 "+orDash(d.AsOfLabel)).FontSize(cosTextMeta).TextColor(p.MutedForeground)
+				ui.Text(c, cosWBThreadAsOf(s, d)).FontSize(cosTextMeta).TextColor(p.MutedForeground)
 			})
-			ui.Text(c, fmt.Sprintf("需要你选择 %d · 进行中 %d · 等待中 %d · 已关闭 %d", cards, active, waiting, done)).
+			ui.Text(c, cosWBThreadSubtitle(s, cards, active, waiting, done)).
 				FontSize(cosTextMeta).TextColor(p.MutedForeground).Padding(0, 0, 0, 0).Grow(1).MinWidth(0).
 				MaxLines(1).Ellipsis("…")
 			// 第2批：本地会话列表/新建（仅本机对话；主会话与真实来源会话仍走原线程键）。
@@ -916,7 +944,11 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				ui.Column(c).FillWidth().MaxWidth(cosWBChatMaxWidth(wb)).AlignSelf(ui.Center).
 					Padding(0, 5, 0, 5).Children(func() {
 					sumEl := ui.Column(c).FillWidth().Children(func() {
-						a.cosWorkbenchSummary(c, s, p, wi, wb, roleLabel, todo, waiting, done, roleTodos, roleWaiting)
+						if isUVD {
+							a.cosUVDWorkbenchSummary(c, s, p, wb)
+						} else {
+							a.cosWorkbenchSummary(c, s, p, wi, wb, roleLabel, todo, waiting, done, roleTodos, roleWaiting)
+						}
 					})
 					if b := sumEl.Bounds(); b.H > 0 {
 						wb.summaryH = b.H
@@ -976,8 +1008,12 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		ui.Column(c).FillWidth().Shrink(0).Padding(8, 16, 16, 16).Children(func() {
 			ui.Column(c).FillWidth().MaxWidth(cosWBChatMaxWidth(wb)).AlignSelf(ui.Center).Children(func() {
 				if len(chatMsgs) == 0 {
+					suggestions := []string{"今天最急的几单？", "今天还有哪些需要我处理？", "R10 为什么卡住？"}
+					if isUVD {
+						suggestions = []string{"今日有哪些在途任务？", "今天有低电量车辆需要处理吗？", "待卸确认还剩多少？"}
+					}
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 8, 0).Children(func() {
-						for _, q := range []string{"今天最急的几单？", "今天还有哪些需要我处理？", "R10 为什么卡住？"} {
+						for _, q := range suggestions {
 							qq := q
 							if mgBtn(c.Key(s.key("wb-sug-"+qq)), p, btnOpt{V: btnGhost, Sm: true, Label: qq}).Shrink(0).Clicked() {
 								a.cosWBSend(s, qq)
@@ -1016,7 +1052,9 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				composerBox.Children(func() {
 					a.cosWBComposerQuoteStrip(c, s, p, wb)
 					a.cosWBComposerImages(c, s, p, wb)
-					a.cosWBSlashMenu(c, s, p, wb)
+					if !isUVD {
+						a.cosWBSlashMenu(c, s, p, wb)
+					}
 					ta := ui.TextAreaBase(c.Key(s.key("wb-chat-in")), &wb.input)
 					ta.FillWidth().MinWidth(0).Lines(1, 8).MinHeight(48).Padding(4, 6, 2, 6).
 						FontSize(float32(cosWBChatFontSize(wb))).LineHeight(cosWBChatLineHeight(wb)).TextColor(p.Foreground).
@@ -1063,11 +1101,13 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						})
 						refBtn.Tooltip("选择成员 @ 通知/指派（站内），或插入真实待办引用")
 						refBtn.PopoverMenuButton(a.cosWBMentionMenu(s, wb))
-						consult := mgBtn(c.Key(s.key("wb-consult-menu")), p, btnOpt{
-							V: btnGhost, Sm: true, Icon: luMessageSquare, Label: "常见咨询",
-						})
-						consult.Tooltip("客户常见咨询问法（来自运营梳理：客户咨询场景）")
-						consult.PopoverMenuButton(a.cosWBConsultMenu(s, wb))
+						if !isUVD {
+							consult := mgBtn(c.Key(s.key("wb-consult-menu")), p, btnOpt{
+								V: btnGhost, Sm: true, Icon: luMessageSquare, Label: "常见咨询",
+							})
+							consult.Tooltip("客户常见咨询问法（来自运营梳理：客户咨询场景）")
+							consult.PopoverMenuButton(a.cosWBConsultMenu(s, wb))
+						}
 						// 深度分析：真实 ChatIn.deep（后端 chat_deep 路由、更多工具轮次）；默认关，带图时不可用。
 						deepDisabled := wb.busy || len(wb.images) > 0
 						deepLabel := "深度分析"
@@ -1170,6 +1210,31 @@ func roleKeyForChat(role string) string {
 		return "全部"
 	}
 	return role
+}
+
+// cosWBThreadAsOf 工作台标题带「数据截至」文案：无人车用今日运营真实数据日/来源（不拉 work-inbox），
+// 盛包用收件箱 AsOfLabel；没有数据就空字符串，不编。
+func cosWBThreadAsOf(s *cosPanel, d *cosWorkInboxResp) string {
+	if s != nil && cosTenantIsUnmanned(s) {
+		st := cosUnmannedGet()
+		if st != nil && st.tasks != nil {
+			return "数据日 " + orDash(st.tasks.Day) + " · 来源 " + orDash(st.tasks.Source)
+		}
+		return ""
+	}
+	if d != nil {
+		return "数据截至 " + orDash(d.AsOfLabel)
+	}
+	return ""
+}
+
+// cosWBThreadSubtitle 工作台标题带右侧副文案：无人车指向右栏真实功能模块（不显示盛包 0/0 计数），
+// 盛包显示真实的「需要你选择/进行中/等待中/已关闭」计数。
+func cosWBThreadSubtitle(s *cosPanel, cards, active, waiting, done int) string {
+	if s != nil && cosTenantIsUnmanned(s) {
+		return "今日运营 · 任务与车辆、报警待卸、财务对账等真实功能在右栏"
+	}
+	return fmt.Sprintf("需要你选择 %d · 进行中 %d · 等待中 %d · 已关闭 %d", cards, active, waiting, done)
 }
 
 func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState, wb *cosWBState,
@@ -1373,8 +1438,8 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		return
 	}
 	// Orca NativeChatAssistantMessageRow：无气泡、无「Agent/台账问答」标题；
-	// 小头像（当前岗位） + 「工作了 X 分 Y 秒」状态行（真实本地耗时），正文从消息左缘开始。
-	role := cosWBRoleKey(wi)
+	// 小头像（当前岗位/无人车运营）+ 「工作了 X 分 Y 秒」状态行（真实本地耗时），正文从消息左缘开始。
+	role := cosWBChatRoleKey(s)
 	entries := cosWBToolEntries(m)
 	now := c.Now()
 	status, liveClock := cosWBWorkStatus(wb, m, now)
@@ -1539,7 +1604,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 						a.cosWBCopyAction(c, p, s.key("wb-copy-"+msgKey),
 							s.prefix+"wbmsg-copy:"+msgKey, m.Text)
 						a.cosWBQuoteMessageAction(c, s, p, wb, msgKey, chatRole,
-							cosWBRoleLabel(s, wi), m.StartedAt, m.Text)
+							cosWBChatRoleLabel(s), m.StartedAt, m.Text)
 					}
 					// 第2批：从此分叉新本地会话（复制到这条消息为止的前缀；原会话不动）。
 					if wb != nil && !wb.busy {
@@ -1648,9 +1713,8 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	}
 	uid, _, _, _, _ := client.myIdentity()
 	wi := cosWIGet()
-	role := cosWBRoleKey(wi)
-	roleKey := roleKeyForChat(role)
-	roleLabel := cosWBRoleLabel(s, wi)
+	roleKey := cosWBChatRoleKey(s)
+	roleLabel := cosWBChatRoleLabel(s)
 	old := wb.chat[roleKey]
 	// 从通知点「对话」带来的上下文只发给对应岗位的这一问；切了岗位就丢弃，不串给新 Agent。
 	quote := wb.notice
@@ -1724,6 +1788,9 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 		"screen":      cosSecInbox,
 		"screen_name": "工作台",
 		"role_label":  roleLabel,
+	}
+	if cosTenantIsUnmanned(s) {
+		ctxMap["screen_name"] = "无人车工作台"
 	}
 	// 第3批：把当前选中的真实事项作为对象上下文带给后端（entity_type/entity_id/title）。
 	// 只作指代提示；不改变工具权限/审批，后端仍用只读工具核实。没有真实选中项就不带。

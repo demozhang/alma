@@ -74,7 +74,7 @@ func (a *App) cosWBQueueSendNext(s *cosPanel, roleKey string) {
 	if cur, _ := s.client.tenantInfo(); cur == "" {
 		return
 	}
-	if roleKeyForChat(cosWBRoleKey(cosWIGet())) != roleKey {
+	if cosWBChatRoleKey(s) != roleKey {
 		return
 	}
 	q := wb.queue[roleKey]
@@ -160,7 +160,7 @@ func (a *App) cosWBRetryLast(s *cosPanel) {
 	if wb == nil || wb.busy || s == nil || s.client == nil || s.client.hc == nil {
 		return
 	}
-	roleKey := roleKeyForChat(cosWBRoleKey(cosWIGet()))
+	roleKey := cosWBChatRoleKey(s)
 	text, ok := cosWBRetryTarget(wb, roleKey)
 	if !ok {
 		return

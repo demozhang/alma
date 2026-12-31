@@ -1,24 +1,22 @@
 package app
 
-// 无人车统一工作台（2026-12-30 / 创始人「无人车 COS 改成盛包同款 Orca 统一工作台模板」）。
+// 无人车统一工作台（2026-12-31 / 创始人「UI 对齐盛包最新版本」：对话/Agent 会话为主场）。
 //
-// 盛包（非无人车）已经升级到 Orca 统一工作台壳：左 sidebar + 中间会话 + 右 activity bar 模块面板。
-// 无人车租户此前仍走旧 cosLegacyNavList 全量导航与旧独立页面外观（cosBriefContent 等）。
-// 本文件把无人车也套进同一套统一工作台壳，但填无人车真实内容、不套盛包业务：
-//   - 主区（中间）= 无人车真实「今日运营」（cosUnmannedBriefContent：报警横幅 / 今日任务 / 车辆 /
-//     值班解释 / 进行中与待发任务 / 排车·派车·换车·装卸确认，全部既有真实动作与权限闸不变）；
+// 盛包统一工作台（cosUnifiedWorkbenchContent + cosWorkbenchThread）主区已是 AI 会话主场：
+// 左 sidebar + 中间「岗位 Agent 会话」（标题带/值班摘要/消息流/底部统一 composer）+ 右 activity bar。
+// 无人车租户不再用旧「今日运营大页 + 底部旧单行 COS 助手」：主区同样走 AI 会话（无人车运营 Agent），
+// 直接复用 cosWorkbenchThread 全链路（真流式/停止/重试/choices/深度/usage/模型选择器/图片/引用/slash/
+// 会话查找/本地持久化），只把身份/摘要换成无人车真实数据，不另起一套 UVD 样式：
+//   - 主区（中间）= 无人车运营 Agent 会话（cosUVDChatWorkbench → cosWorkbenchThread，identity=无人车运营）；
 //   - 右栏 = 无人车真实功能模块（报警/待卸、通知、财务对账、车辆、排布、计费、线路车效、工作账本、
-//     工作区文件），点哪个右栏展示哪个模块的真实内容，主区保持今日运营；深链/侧栏切换同样可达；
+//     工作区文件；今日运营·任务与车辆也在右栏/侧栏真实入口）；
 //   - 左 sidebar = 无人车真实功能列（cos_workbench_tenant_align.go 的 cosUVDWorkbenchSidebarNav）。
 //
-// 不新增写口、不造假入口、不渲染盛包岗位 Agent/流程看板/订单中心/客户/库存/分析；
-// 右栏模块内容复用既有 cosSecOpsAlerts/cosSecNotify/cosSecReconcile/cosSecVehicles/cosSecPlan/
-// cosSecBilling/cosSecVehicleOps/cosSecWorkLedger/cosSecWorkspaceFiles 页面实现（只读/权限闸不变）。
+// 不新增写口、不造假入口、不渲染盛包岗位 Agent/流程看板/订单中心/客户/库存/分析/自动调度；
+// 写动作沿用 owner/ops/viewer/控制台只读 + 确认 + 审计；语音 TinyASR 保留、回填不自动发送。
 
 import (
 	"fmt"
-	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -39,6 +37,7 @@ type cosUVDRightTabDef struct {
 }
 
 var cosUVDRightTabDefs = []cosUVDRightTabDef{
+	{cosSecBrief, "今日运营"},
 	{cosSecOpsAlerts, "报警"},
 	{cosSecNotify, "通知"},
 	{cosSecReconcile, "财务对账"},
@@ -59,15 +58,15 @@ func cosUVDRightTabBySec(sec string) *cosUVDRightTabDef {
 	return nil
 }
 
-// cosUVDRightActiveTab 右栏当前模块：由 section 派生；工作台/今日运营（主区内容）默认「报警/待卸」。
+// cosUVDRightActiveTab 右栏当前模块：由 section 派生；工作台/会话（主区内容）默认「今日运营」。
 func cosUVDRightActiveTab(s *cosPanel) string {
 	if s == nil {
-		return cosSecOpsAlerts
+		return cosSecBrief
 	}
 	if cosUVDRightTabBySec(s.section) != nil {
 		return s.section
 	}
-	return cosSecOpsAlerts
+	return cosSecBrief
 }
 
 // cosUVDRightState 无人车右栏 UI 态（收起/宽度/菜单/拖拽）。与盛包 cosWBState 分离，避免串状态。
@@ -92,8 +91,16 @@ func cosUVDRightGet() *cosUVDRightState {
 	return cosUVDRightSt
 }
 
-// cosUVDWorkbenchContent 无人车统一工作台壳（三栏：左 sidebar 由 sidebar.go 画，这里画 主区+右栏）。
+// cosUVDWorkbenchContent 无人车统一工作台：主区=无人车运营 Agent 会话，右栏=无人车真实模块。
+// 直接委托 cosUnifiedWorkbenchContent（其内部按无人车租户分流到 cosUVDChatWorkbench），
+// 与盛包共用同一套 cosWorkbenchThread 会话壳，不另起 UVD 样式。
 func (a *App) cosUVDWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	a.cosUnifiedWorkbenchContent(c, s, p)
+}
+
+// cosUVDChatWorkbench 无人车主区 AI 会话 + 右栏真实模块（cosUnifiedWorkbenchContent 的无人车分支）。
+// 不拉盛包 work-inbox（nil wi/d），身份=无人车运营；成员目录按真实数据检验（404 菜单如实提示）。
+func (a *App) cosUVDChatWorkbench(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if s == nil || s.client == nil {
 		return
 	}
@@ -101,98 +108,63 @@ func (a *App) cosUVDWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Palett
 		cosEmptyLine(c, p, "当前租户不是无人车租户。")
 		return
 	}
-	rs := cosUVDRightGet()
+	a.cosWBSyncTenant(s)
+	a.cosUnmannedEnsure(s)
+	// 成员目录（@通知/指派）：按真实数据检验；未部署/无成员目录时菜单里如实提示，不假成员。
+	a.cosWBMentionMembersEnsure(s)
+	wb := cosWBGet()
 	ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		// 主区：无人车真实今日运营 + 底部统一 COS 助手输入区（对齐盛包 composer；点发送才发，不自动发）。
-		ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Children(func() {
-			if rs.collapsed {
-				ui.Row(c).FillWidth().Shrink(0).Padding(4, 8, 8, 0).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Grow(1)
-					if mgBtn(c.Key(s.key("uvd-right-expand")), p, btnOpt{V: btnGhost, Sm: true, Label: "展开右栏"}).Shrink(0).Clicked() {
-						rs.collapsed = false
-					}
-				})
-			}
-			a.cosUnmannedBriefContent(c, s, p)
-			if cosAskGet().open {
-				a.cosAskDrawerView(c, s, p)
-			} else {
-				a.cosUVDComposer(c, s, p)
-			}
-		})
-		// 右栏：activity bar + 模块内容。
+		// 主区：无人车运营 Agent 会话（复用盛包 cosWorkbenchThread 全链路）。
+		a.cosWorkbenchThread(c, s, p, nil, wb, nil)
+		// 右栏：无人车真实功能模块。
+		rs := cosUVDRightGet()
 		if !rs.collapsed {
 			a.cosUVDRightPanel(c, s, p, rs)
 		}
 	})
 }
 
-// cosUVDComposer 无人车工作台底部统一 COS 助手输入区（对齐盛包 composer：rounded-xl 卡片 + 多行
-// 输入 + 模型标签 + 圆形发送）。只在你点发送/回车后发送（不自动发）；走既有 COS 助手数据线程
-// （cosAskBarSend → cosAskOpenData → /chat），发送后抽屉展开显示回复；不恢复旧「问 COS 助手」单行底栏。
-func (a *App) cosUVDComposer(c *ui.Context, s *cosPanel, p *theme.Palette) {
-	st := cosAskGet()
-	submitKey := "Enter"
-	if sk, _ := a.settingAt("keybindings.sendMessage").(string); sk != "" {
-		submitKey = sk
-	}
-	ui.Column(c).FillWidth().Shrink(0).Padding(8, 16, 16, 16).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(736).AlignSelf(ui.Center).Children(func() {
-			ui.Column(c).FillWidth().Padding(6).Radius(12).
-				Border(1, p.Border).Background(p.ComposerBg).Children(func() {
-				ta := ui.TextAreaBase(c.Key(s.key("uvd-ask-in")), &st.input)
-				ta.FillWidth().MinWidth(0).Lines(1, 8).MinHeight(48).Padding(4, 6, 2, 6).
-					FontSize(14).LineHeight(1.5).TextColor(p.Foreground).
-					Background(ui.Transparent).BorderWidth(0).
-					Placeholder("问 COS 助手…（查无人车台账，只读）").
-					OnTextKey(func(k ui.TextKey) bool {
-						if k.Composing() {
-							return false
-						}
-						if kbSFormat(k.Mods, k.Key) == submitKey {
-							if st.busy {
-								return true // 查询中：不重复发送，也不插入换行
-							}
-							if strings.TrimSpace(k.Text()) != "" {
-								a.cosAskBarSend(s, k.Text())
-								k.SetText("")
-								st.input = ""
-							}
-							return true
-						}
-						return false
-					})
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(2, 0, 0, 0).Children(func() {
-					ui.Box(c).Grow(1)
-					ui.Text(c, "COS 助手").FontSize(textXs).TextColor(p.MutedForeground).
-						Shrink(0).MaxWidth(240).MaxLines(1).Ellipsis("…")
-					sendDisabled := st.busy || strings.TrimSpace(st.input) == ""
-					sb := ui.ButtonBase(c.Key(s.key("uvd-ask-send"))).Size(32, 32).Radius(16).
-						Justify(ui.Center).AlignItems(ui.Center).Label("发送").Tooltip("发送").Disabled(sendDisabled)
-					sb.M3DisabledUndimmed()
-					bg, fg := p.Primary, p.PrimaryForeground
-					switch {
-					case st.busy:
-						bg, fg = p.Muted, p.MutedForeground
-					case sendDisabled:
-						bg, fg = p.Muted, p.MutedForeground.Alpha(0.6)
-					case sb.Hovered():
-						bg = p.Primary.Alpha(0.9)
-					}
-					sb.Background(bg).Children(func() {
-						if st.busy {
-							mcIconSwap(c, "uvd-ask-busy", luLoaderCircle, 15, fg, 0, 0, 900*time.Millisecond)
-						} else {
-							ui.Icon(c, cosICArrowUp).Size(16, 16).TextColor(fg)
-						}
-					})
-					if sb.Clicked() && !sendDisabled {
-						a.cosAskBarSend(s, st.input)
-						st.input = ""
-					}
-				})
+// cosUVDWorkbenchSummary 无人车会话顶部值班摘要：只报真实今日运营计数（任务/车辆/低电），
+// 缺数据如实「—/就绪中」，不编、不显示盛包 work-inbox 的 0/0。
+func (a *App) cosUVDWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState) {
+	st := cosUnmannedGet()
+	ui.Column(c).FillWidth().Margin(2, 0, 16, 0).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(0, 0, 3, 0).Children(func() {
+			ui.Column(c).Width(26).Height(26).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+				Background(p.Muted.Alpha(0.65)).Children(func() {
+				ui.Icon(c, cosWBRoleIcon(cosUVDChatRoleKey)).Size(14, 14).TextColor(p.Foreground.Alpha(0.75))
 			})
+			ui.Text(c, cosUVDChatRoleKey+" Agent").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
+			ui.Text(c, "值班摘要 · 今日运营").FontSize(cosTextMeta).TextColor(p.MutedForeground)
 		})
+		switch {
+		case st == nil || (st.loading && st.tasks == nil):
+			ui.Text(c, "正在读取今日运营…").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
+		case st.err != "":
+			ui.Text(c, st.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Wrap()
+		case st.tasks == nil:
+			ui.Text(c, "今日运营数据尚未就绪").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
+		default:
+			t := st.tasks
+			body := fmt.Sprintf("今日任务 %d 件（完成 %d · 取消 %d · 在途 %d · 计划待发 %d）",
+				t.Total, t.Counts["completed"], t.Counts["cancelled"], t.Counts["enroute"], t.Counts["planned"])
+			if v := st.veh; v != nil {
+				body += fmt.Sprintf("；车辆 %d 台（在线 %d · 充电 %d · 离线 %d）",
+					v.Total, v.Counts["online"], v.Counts["charging"], v.Counts["offline"])
+				if v.LowBattery > 0 {
+					body += fmt.Sprintf("，低电 %d 台", v.LowBattery)
+				}
+			}
+			ui.Text(c, body).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
+			ui.Text(c, "报警待卸、通知、财务对账、车辆、排布、计费、线路车效、工作账本、工作区文件在右栏切换查看。").
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6).Wrap()
+		}
+		if st != nil && st.tasks != nil {
+			ui.Row(c).Gap(5).Margin(2, 0, 0, 0).Children(func() {
+				ui.Text(c, "数据日 "+orDash(st.tasks.Day)+" · 来源 "+orDash(st.tasks.Source)).FontSize(textXs).
+					TextColor(p.MutedForeground).Padding(2, 6).Radius(5).Background(p.Muted.Alpha(0.35))
+			})
+		}
 	})
 }
 
@@ -367,6 +339,8 @@ func (a *App) cosUVDRightModuleContent(c *ui.Context, s *cosPanel, p *theme.Pale
 	cosWBEmbeddedModule = true
 	defer func() { cosWBEmbeddedModule = false }()
 	switch sec {
+	case cosSecBrief:
+		a.cosUnmannedBriefContent(c, s, p)
 	case cosSecOpsAlerts:
 		a.cosOpsAlertsContent(c, s, p)
 	case cosSecNotify:

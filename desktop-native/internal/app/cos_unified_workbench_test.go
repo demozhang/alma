@@ -430,29 +430,52 @@ func TestCosUnifiedWorkbenchUVDNavUsesRealFunctions(t *testing.T) {
 	}
 }
 
-// ② 无人车深链/⌘K 误入「岗位 Agent」收件箱：不拉盛包 work-inbox、不渲染 0/0 岗位，给明确说明。
+// ② 无人车深链/⌘K 误入「岗位 Agent」收件箱：不拉盛包 work-inbox、不渲染 0/0 岗位/自动调度，
+// 主区=无人车运营 Agent 会话（真实今日运营在右栏）。
 func TestCosUnifiedWorkbenchContentUnmannedNoWorkInbox(t *testing.T) {
-	oldWI := cosWISt
-	t.Cleanup(func() { cosWISt = oldWI })
+	oldWI, oldUnmanned, oldOps := cosWISt, cosUnmannedSt, cosOpsAlertsSt
+	t.Cleanup(func() { cosWISt, cosUnmannedSt, cosOpsAlertsSt = oldWI, oldUnmanned, oldOps })
 	// 即使预先塞了盛包 work-inbox 数据，无人车也绝不渲染它。
 	cosWISt = &cosWorkInboxState{tenant: "TEN-UVD", data: cosWBTestData(3), role: "运营经理", busy: map[string]bool{}, actErr: map[string]string{}}
+	cosUnmannedSt = &cosUnmannedState{
+		tenant: "TEN-UVD",
+		tasks:  &cosPlatformTasks{Day: "2026-12-30", Total: 463, Counts: map[string]int{"enroute": 1, "completed": 227, "cancelled": 181, "planned": 6}, Source: "platform"},
+		veh:    &cosVehicleSummary{Total: 98, Counts: map[string]int{"online": 1, "charging": 20, "offline": 29}, LowBattery: 13},
+	}
+	cosOpsAlertsSt = &cosOpsAlertsState{tenant: "TEN-UVD", data: &cosOpsAlerts{}}
 	c := &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "owner", userID: "USR-UVD"}
 	panel := &cosPanel{client: c, prefix: "uvd-"}
 	a := &App{}
 	tt := ui.NewTester(func(ctx *ui.Context) {
-		ui.Column(ctx).Width(800).Height(600).Children(func() {
+		ui.Column(ctx).Width(1400).Height(900).Children(func() {
 			a.cosUnifiedWorkbenchContent(ctx, panel, themeLightForTest())
 		})
-	}, 820, 620)
+	}, 1420, 920)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "不使用盛包「岗位 Agent」收件箱") {
-		t.Errorf("无人车误入工作台应给明确说明\n%s", texts)
+	if !strings.Contains(texts, "无人车运营 Agent") {
+		t.Errorf("无人车工作台应渲染无人车运营 Agent 会话\n%s", texts)
 	}
-	for _, bad := range []string{"运营经理", "需要你", "自动调度", "10720 申请改期到 12-31"} {
+	for _, bad := range []string{"运营经理", "需要你", "自动调度", "10720 申请改期到 12-31", "岗位 Agent", "流程看板"} {
 		if strings.Contains(texts, bad) {
 			t.Errorf("无人车工作台不应渲染盛包岗位 Agent %q\n%s", bad, texts)
 		}
+	}
+}
+
+// ②b 无人车聊天线程身份：主区会话与发送共用「无人车运营」角色键/名，不落到盛包「全部」键；
+// 并有专属车图标（不回退到通用 users 图标）。
+func TestCosWBChatRoleKeyUVD(t *testing.T) {
+	c := &cosClient{tenant: "TEN-UVD", tenantName: "无人车运营台账", role: "owner", roleLabel: "运营", userID: "USR-UVD"}
+	panel := &cosPanel{client: c}
+	if got := cosWBChatRoleKey(panel); got != "无人车运营" {
+		t.Fatalf("无人车聊天角色键 = %q, want 无人车运营", got)
+	}
+	if got := cosWBChatRoleLabel(panel); got != "无人车运营" {
+		t.Fatalf("无人车聊天角色名 = %q, want 无人车运营", got)
+	}
+	if ic := cosWBRoleIcon("无人车运营"); ic == nil || ic == luUsers {
+		t.Fatalf("无人车运营应有专属图标（车），不得回退到通用 users 图标")
 	}
 }
 
@@ -502,7 +525,8 @@ func TestCosWBSyncTenantResetsOnSwitch(t *testing.T) {
 	}
 }
 
-// 无人车「工作台」(cosSecWorkbench) 渲染真实今日运营（任务与车辆），绝不渲染盛包订单任务闭环台。
+// 无人车「工作台」(cosSecWorkbench) = AI 会话主场（无人车运营 Agent）+ 右栏真实今日运营（任务与车辆），
+// 绝不渲染盛包订单任务闭环台。
 func TestCosWorkbenchHomeContentUnmannedUsesBrief(t *testing.T) {
 	oldUnmanned, oldOps := cosUnmannedSt, cosOpsAlertsSt
 	t.Cleanup(func() { cosUnmannedSt, cosOpsAlertsSt = oldUnmanned, oldOps })
@@ -533,7 +557,7 @@ func TestCosWorkbenchHomeContentUnmannedUsesBrief(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"今日运营 · 任务与车辆", "463", "98", "13", "进行中与待发任务",
+		"无人车运营 Agent", "今日运营 · 任务与车辆", "463", "98", "13", "进行中与待发任务",
 		"待你拍板的审批 2 条、未结任务 3 条", "排车 / 派车 / 换车 / 装卸确认",
 	} {
 		if !strings.Contains(texts, want) {

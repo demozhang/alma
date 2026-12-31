@@ -211,6 +211,10 @@ func (a *App) cosOpsAlertsEnsure(s *cosPanel, force bool) {
 	if id == "" || !strings.Contains(tname, "无人车") {
 		return
 	}
+	if s.client.hc == nil {
+		// 测试/未登录态没有 HTTP 客户端：不拉取，避免空指针；真实运行态必有 hc。
+		return
+	}
 	cosOpsAlertsSt.mu.Lock()
 	if cosOpsAlertsSt.loading {
 		cosOpsAlertsSt.mu.Unlock()

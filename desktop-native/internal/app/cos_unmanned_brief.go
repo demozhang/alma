@@ -168,6 +168,10 @@ func (a *App) cosUnmannedEnsure(s *cosPanel) {
 	if c == nil {
 		return
 	}
+	if c.hc == nil {
+		// 测试/未登录态没有 HTTP 客户端：不拉取，避免空指针；真实运行态必有 hc。
+		return
+	}
 	st.loading, st.err, st.tenant = true, "", cur
 	go func() {
 		tasks, e1 := c.platformTasks()
