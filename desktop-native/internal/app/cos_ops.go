@@ -17,6 +17,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -227,10 +228,57 @@ func (c *cosClient) platformConfirmUnloadTask(taskID int) error {
 	return c.platformConfirmUnload(taskID, false)
 }
 
-// platformConfirmUnload 卸货确认（写口服务端代理）：proxy=true 时有货单代点确认
-// （后端 own 判定，400 拒代点不重试）。返回错误已是人话（cosIntentErr）。
+// cosPlatformConfirmUnloadResp 写口真实回执（服务端代理透传平台结果；already_unloaded=幂等回读成功）。
+type cosPlatformConfirmUnloadResp struct {
+	OK              bool   `json:"ok"`
+	AlreadyUnloaded bool   `json:"already_unloaded"`
+	UnloadedAt      string `json:"unloaded_at"`
+	PlatformStatus  int    `json:"platform_status"`
+}
+
+// platformConfirmUnload 卸货确认（写口服务端代理）：proxy=true 时有货单代点确认。
+// 返回错误已是人话（cosIntentErr）；需读取幂等回执的调用方用 platformConfirmUnloadResult。
 func (c *cosClient) platformConfirmUnload(taskID int, proxy bool) error {
-	return c.opsPost(fmt.Sprintf("/platform/tasks/%d/confirm-unload", taskID), map[string]any{"proxy": proxy}, nil)
+	_, err := c.platformConfirmUnloadResult(taskID, proxy)
+	return err
+}
+
+// platformConfirmUnloadResult 调服务端代理 confirm-unload，并保留「有货单 400 代点重试一次」旧规则：
+// 平台 400「有货单只认网点小程序确认卸货 / Web 不代点」且本次 proxy=false 时，自动 proxy=true 重试一次
+// （新版服务端代理已内置同一重试；这里兼容旧后端/直连场景，仍只重试一次，其它 4xx 不重试）。
+// 其余错误原样中文透传（含服务端回读已卸货的幂等成功）。
+func (c *cosClient) platformConfirmUnloadResult(taskID int, proxy bool) (*cosPlatformConfirmUnloadResp, error) {
+	var out cosPlatformConfirmUnloadResp
+	path := fmt.Sprintf("/platform/tasks/%d/confirm-unload", taskID)
+	err := c.opsPost(path, map[string]any{"proxy": proxy}, &out)
+	if err == nil {
+		return &out, nil
+	}
+	var he *cosHTTPError
+	if !proxy && errors.As(err, &he) && he.Status == 400 &&
+		(strings.Contains(err.Error(), "有货单只认网点小程序确认卸货") || strings.Contains(err.Error(), "Web 不代点")) {
+		var retry cosPlatformConfirmUnloadResp
+		if err2 := c.opsPost(path, map[string]any{"proxy": true}, &retry); err2 == nil {
+			return &retry, nil
+		} else {
+			return nil, err2
+		}
+	}
+	return nil, err
+}
+
+// platformTasksForDay 读平台指定日（东八日）任务快照（只读；空 day 由服务端取今日）。
+// 与 platformTasks 同一端点，仅显式带 day=，供工作台贴图卸货按今日任务定位待卸任务。
+func (c *cosClient) platformTasksForDay(day string) (*cosPlatformTasks, error) {
+	var out cosPlatformTasks
+	path := "/platform/tasks"
+	if strings.TrimSpace(day) != "" {
+		path += "?day=" + url.QueryEscape(strings.TrimSpace(day))
+	}
+	if err := c.getTenantJSON(path, &out, "平台任务"); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 func (c *cosClient) platformVehicles() ([]cosOpsVehicle, error) {

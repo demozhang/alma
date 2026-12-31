@@ -22,6 +22,7 @@ type cosWBDraft struct {
 	Images          []string
 	ImageNames      []string
 	ImageThumbs     []ui.ImageSource
+	ImagePurpose    string
 	Attachments     []cosWBPendingAttachment
 	PendingMentions []cosWBMentionMember
 	Notice          *cosWBChatQuote
@@ -42,9 +43,10 @@ func cosWBCloneQuote(q *cosWBChatQuote) *cosWBChatQuote {
 
 func cosWBDraftCapture(wb *cosWBState) cosWBDraft {
 	d := cosWBDraft{
-		Input:     wb.input,
-		AttachErr: wb.attachErr,
-		Notice:    cosWBCloneQuote(wb.notice),
+		Input:        wb.input,
+		ImagePurpose: wb.imagePurpose,
+		AttachErr:    wb.attachErr,
+		Notice:       cosWBCloneQuote(wb.notice),
 	}
 	if len(wb.images) > 0 {
 		d.Images = append([]string(nil), wb.images...)
@@ -73,6 +75,7 @@ func (d cosWBDraft) empty() bool {
 func cosWBDraftClearFields(wb *cosWBState) {
 	wb.input = ""
 	wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+	wb.imagePurpose = ""
 	wb.attachments = nil
 	wb.pendingMentions = nil
 	wb.notice = nil
@@ -113,6 +116,7 @@ func cosWBDraftRestore(wb *cosWBState, roleKey, sessionID string) {
 		return
 	}
 	wb.input = d.Input
+	wb.imagePurpose = cosWBNormalizeImageChoice(d.ImagePurpose)
 	wb.attachErr = d.AttachErr
 	wb.notice = cosWBCloneQuote(d.Notice)
 	if len(d.Images) > 0 {
