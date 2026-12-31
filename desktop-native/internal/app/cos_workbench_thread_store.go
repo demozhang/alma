@@ -93,7 +93,8 @@ type cosWBStoredMsg struct {
 	Cancelled     bool                    `json:"cancelled,omitempty"`
 	Quote         *cosWBChatQuote         `json:"quote,omitempty"`
 	SentAt        int64                   `json:"sent_at,omitempty"`
-	Images        []cosWBChatImage        `json:"images,omitempty"` // 已发送图片的小预览（≤3；原图不落盘）
+	Images        []cosWBChatImage        `json:"images,omitempty"`      // 已发送图片的小预览（≤3；原图不落盘）
+	Attachments   []cosWBChatAttachment   `json:"attachments,omitempty"` // PDF/Excel 元数据（不存正文/base64）
 }
 
 // cosWBStoredThread 单个岗位线程（键已包含租户+账号+岗位+线程 key）。
@@ -221,8 +222,15 @@ func cosWBThreadsEnsure(s *cosPanel, wb *cosWBState) {
 		// 切租户/账号/会话：旧消息只能写回旧身份+旧会话，绝不写到新身份/新会话下。
 		cosWBThreadsSaveForSession(wb, oldTenant, oldUser, oldSession)
 		wb.chat = map[string][]cosWorkChatMsg{}
+		// 待发图片/附件同样属于旧身份旧会话，切走即清空，避免下一轮误发到新身份。
+		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+		wb.attachments = nil
+		wb.attachErr = ""
 	} else if sess != "" && oldSession != sess {
 		wb.chat = map[string][]cosWorkChatMsg{}
+		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+		wb.attachments = nil
+		wb.attachErr = ""
 	}
 	wb.threadTenant, wb.threadUser, wb.threadSession = tenant, user, sess
 	cosWBThreadsLoadIntoSession(wb, tenant, user, sess)
@@ -324,7 +332,7 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 		len(m.Tools) == 0 && len(m.ToolCalls) == 0 && len(m.Choices) == 0 && len(m.Approvals) == 0 && !m.Cancelled {
 		return cosWBStoredMsg{}, false
 	}
-	if role == "user" && strings.TrimSpace(text) == "" && len(m.Images) == 0 {
+	if role == "user" && strings.TrimSpace(text) == "" && len(m.Images) == 0 && len(m.Attachments) == 0 {
 		return cosWBStoredMsg{}, false
 	}
 	out := cosWBStoredMsg{
@@ -400,6 +408,9 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 		}
 		out.Images = imgs
 	}
+	if len(m.Attachments) > 0 {
+		out.Attachments = append([]cosWBChatAttachment(nil), m.Attachments...)
+	}
 	// m.View 为 SSE 瞬时协议载荷，显式丢弃不落盘。
 	return out, true
 }
@@ -469,6 +480,9 @@ func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
 		if len(m.Images) > 0 {
 			cm.Images = append([]cosWBChatImage(nil), m.Images...)
 			cm.imageViews = cosWBChatImageViews(cm.Images)
+		}
+		if len(m.Attachments) > 0 {
+			cm.Attachments = append([]cosWBChatAttachment(nil), m.Attachments...)
 		}
 		out = append(out, cm)
 	}

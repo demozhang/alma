@@ -127,8 +127,20 @@ func (c *cosClient) aiChatStreamContextImagesWithContext(ctx context.Context, ag
 	return c.aiChatStreamContextFull(ctx, agentID, domain, question, history, context, images, imagePurpose, model, deep, nil, onEvent)
 }
 
+// cosChatAttachmentIn 是 ChatIn.attachments 单项：原始 base64 只随本轮请求发出，前端不解析内容。
+type cosChatAttachmentIn struct {
+	Filename      string `json:"filename"`
+	ContentBase64 string `json:"content_base64"`
+}
+
 // aiChatStreamContextFull 在 aiChatStreamContextImagesWithContext 基础上带 ChatIn.mentions（@ 成员通知/指派）。
+// 兼容旧调用；带 PDF/Excel 附件用 aiChatStreamContextWithAttachments。
 func (c *cosClient) aiChatStreamContextFull(ctx context.Context, agentID, domain, question string, history []map[string]string, context map[string]any, images []string, imagePurpose, model string, deep bool, mentions []string, onEvent func(cosChatStreamEvent)) (*cosAIChatResp, error) {
+	return c.aiChatStreamContextWithAttachments(ctx, agentID, domain, question, history, context, images, imagePurpose, model, deep, mentions, nil, onEvent)
+}
+
+// aiChatStreamContextWithAttachments 同 aiChatStreamContextFull，额外带 ChatIn.attachments（PDF/Excel）。
+func (c *cosClient) aiChatStreamContextWithAttachments(ctx context.Context, agentID, domain, question string, history []map[string]string, context map[string]any, images []string, imagePurpose, model string, deep bool, mentions []string, attachments []cosChatAttachmentIn, onEvent func(cosChatStreamEvent)) (*cosAIChatResp, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
@@ -172,6 +184,23 @@ func (c *cosClient) aiChatStreamContextFull(ctx context.Context, agentID, domain
 		}
 		if len(clean) > 0 {
 			body["mentions"] = clean
+		}
+	}
+	if len(attachments) > 0 {
+		clean := make([]cosChatAttachmentIn, 0, len(attachments))
+		for _, at := range attachments {
+			name := strings.TrimSpace(at.Filename)
+			b64 := strings.TrimSpace(at.ContentBase64)
+			if name == "" || b64 == "" {
+				continue
+			}
+			clean = append(clean, cosChatAttachmentIn{Filename: name, ContentBase64: b64})
+			if len(clean) >= 3 {
+				break
+			}
+		}
+		if len(clean) > 0 {
+			body["attachments"] = clean
 		}
 	}
 	if s := strings.TrimSpace(model); s != "" {

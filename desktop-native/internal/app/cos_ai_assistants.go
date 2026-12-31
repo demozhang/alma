@@ -61,18 +61,19 @@ type cosAIToolTrace struct {
 }
 
 type cosAIChatResp struct {
-	Answer           string           `json:"answer"`
-	Model            string           `json:"model"`
-	TraceID          string           `json:"trace_id"`
-	ToolTrace        []cosAIToolTrace `json:"tool_trace"`
-	Suggestions      []string         `json:"suggestions"`
-	Choices          []cosAIChoice    `json:"choices"`
-	Usage            *cosAIUsage      `json:"usage"`
-	Deep             bool             `json:"deep"`
-	PendingApprovals []cosAIApproval  `json:"pending_approvals"`
-	Mentions         *cosChatMentions `json:"mentions"`
-	Domain           string           `json:"domain"`
-	ErrorMessage     string           `json:"-"`
+	Answer           string                `json:"answer"`
+	Model            string                `json:"model"`
+	TraceID          string                `json:"trace_id"`
+	ToolTrace        []cosAIToolTrace      `json:"tool_trace"`
+	Suggestions      []string              `json:"suggestions"`
+	Choices          []cosAIChoice         `json:"choices"`
+	Usage            *cosAIUsage           `json:"usage"`
+	Deep             bool                  `json:"deep"`
+	PendingApprovals []cosAIApproval       `json:"pending_approvals"`
+	Mentions         *cosChatMentions      `json:"mentions"`
+	Attachments      []cosWBChatAttachment `json:"attachments"`
+	Domain           string                `json:"domain"`
+	ErrorMessage     string                `json:"-"`
 }
 
 type cosAIMsg struct {

@@ -68,6 +68,8 @@ type cosWorkChatMsg struct {
 	Images []cosWBChatImage
 	// 预览解码缓存（不落盘；由 Images 在发送/载入时一次性解码）。
 	imageViews []ui.ImageSource
+	// 用户消息的 PDF/Excel 附件元数据（后端真实抽取结果；不保存正文/base64）。
+	Attachments []cosWBChatAttachment
 }
 
 type cosWBChatImage struct {
@@ -164,6 +166,8 @@ type cosWBState struct {
 	images      []string
 	imageNames  []string
 	imageThumbs []ui.ImageSource
+	// composer 待发 PDF/Excel 附件（发送走 ChatIn.attachments；≤3 个、单文件≤8MB；不随线程落盘）。
+	attachments []cosWBPendingAttachment
 	attachErr   string
 	busy        bool
 	status      string
@@ -202,7 +206,7 @@ type cosWBState struct {
 	approvalBusy   map[string]bool
 	approvalErrors map[string]string
 	// 第2批：忙碌时本地待发队列（按岗位会话 key 存文本；本轮成功后自动发下一条）。
-	// 仅文本、不含图片；本机内存，不落盘；后端没有并发/Steer 协议，绝不冒充「立即发送」。
+	// 仅文本、不含图片/附件；本机内存，不落盘；后端没有并发/Steer 协议，绝不冒充「立即发送」。
 	queue map[string][]string
 	// 第2批：会话内查找（只在当前岗位已加载的消息里找文本；不搜工具结果、不搜未加载历史）。
 	findOpen      bool
@@ -337,6 +341,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.modelChoice, wb.modelOptions, wb.modelFetchedFor, wb.modelErr, wb.modelLoading = "", nil, "", "", false
 		wb.deep = false
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+		wb.attachments = nil
 		wb.mentionMembers, wb.mentionMembersFor, wb.mentionMembersLoading, wb.mentionMembersErr = nil, "", false, ""
 		wb.pendingMentions = nil
 		wb.attachErr = ""
@@ -1042,7 +1047,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				}
 				composerBox := ui.Column(c).FillWidth().Padding(6).Radius(12).
 					Border(1, p.Border).Background(p.ComposerBg)
-				// 第2批：拖入图片走与 + 选图/粘贴相同口径；非图片如实提示（不做假文件附件）。
+				// 拖入图片/PDF/Excel 按扩展名分流到同一添加口径；其它类型如实提示。
 				if composerBox.FileDragOver() {
 					composerBox.Border(1, p.Primary).BorderStyle(ui.BorderDashed).Background(p.Primary.Alpha(0.05))
 				}
@@ -1052,6 +1057,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				composerBox.Children(func() {
 					a.cosWBComposerQuoteStrip(c, s, p, wb)
 					a.cosWBComposerImages(c, s, p, wb)
+					a.cosWBComposerAttachments(c, s, p, wb)
 					if !isUVD {
 						a.cosWBSlashMenu(c, s, p, wb)
 					}
@@ -1067,7 +1073,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							}
 							if kbSFormat(k.Mods, k.Key) == submitKey {
 								if wb.busy {
-									// 正在回答：Enter 把文本排入本地队列（仅文本，不含图片）；本轮成功后自动发下一条。
+									// 正在回答：Enter 把文本排入本地队列（仅文本，不含图片/附件）；本轮成功后自动发下一条。
 									if strings.TrimSpace(k.Text()) != "" &&
 										a.cosWBQueueEnqueue(s, chatRoleKey, k.Text()) {
 										k.SetText("")
@@ -1095,6 +1101,12 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							disabled: attachDisabled, hoverBg: p.Muted.Alpha(0.5)}).
 							build(c, p, cosICPlus, "添加图片").Clicked() && !attachDisabled {
 							a.cosWBPickImages(s)
+						}
+						attachFilesDisabled := wb.busy || len(wb.attachments) >= cosWBMaxAttachments
+						if (ghostIcon{w: 28, radius: 14, icon: 15, fg: p.MutedForeground,
+							disabled: attachFilesDisabled, hoverBg: p.Muted.Alpha(0.5)}).
+							build(c, p, luPaperclip, "添加 PDF / Excel 文件").Clicked() && !attachFilesDisabled {
+							a.cosWBPickFiles(s)
 						}
 						refBtn := mgBtn(c.Key(s.key("wb-ref-mention")), p, btnOpt{
 							V: btnGhost, Sm: true, Icon: luAtSign, Label: "引用 / 通知",
@@ -1146,15 +1158,15 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 								queueMode = true
 								sendDisabled = wb.cancelRequested
 								sendLabel = "排队"
-								sendTip = "加入队列；本轮回答结束后自动发送（仅文本，不含图片）"
+								sendTip = "加入队列；本轮回答结束后自动发送（仅文本，不含图片/附件）"
 							} else {
 								// 后端已有取消接口（turn_id + cancel）：忙时同键变成真「停止」。
 								sendDisabled = wb.cancelRequested
 								sendLabel = "停止"
 								sendTip = "停止生成（保留已生成的部分）"
 							}
-						} else if sendDisabled && len(wb.images) > 0 {
-							sendTip = "请先输入一句问题再发送图片"
+						} else if sendDisabled && (len(wb.images) > 0 || len(wb.attachments) > 0) {
+							sendTip = "请先输入一句问题再发送附件"
 						}
 						if wb.busy && queueMode {
 							st := mgBtn(c.Key(s.key("wb-chat-stop")), p, btnOpt{
@@ -1397,6 +1409,9 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			bubble := ui.Column(c).MaxWidthPercent(80).Shrink(0).Padding(10, 14).Radius(12).Background(p.ChatUserBg)
 			bubble.Children(func() {
 				a.cosWBUserQuoteChip(c, p, m.Quote, cosWBChatMetaSize(wb))
+				if len(m.Attachments) > 0 {
+					a.cosWBUserAttachments(c, p, m)
+				}
 				if len(m.Images) > 0 {
 					a.cosWBUserImages(c, m)
 				}
@@ -1666,7 +1681,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 // 首字前只有 StartedAt（无正文、无卡片/工具）也必须画「正在工作」，不能被当空消息跳过。
 func cosWBMsgRenderable(m cosWorkChatMsg) bool {
 	if strings.TrimSpace(m.Text) != "" || len(m.Cards) > 0 || len(m.Items) > 0 ||
-		len(m.Tools) > 0 || len(m.ToolCalls) > 0 || len(m.Images) > 0 || len(m.Choices) > 0 ||
+		len(m.Tools) > 0 || len(m.ToolCalls) > 0 || len(m.Images) > 0 || len(m.Attachments) > 0 || len(m.Choices) > 0 ||
 		len(m.Approvals) > 0 || m.Cancelled {
 		return true
 	}
@@ -1747,6 +1762,32 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 		sentImages = append(sentImages, cosWBChatImage{Name: name, Preview: preview})
 	}
 	sentImageViews := cosWBChatImageViews(sentImages)
+	// 待发 PDF/Excel 快照（真实 base64 只随本轮发出，不写线程）；清空在发请求前，避免重复带附件。
+	pendingAttachments := append([]cosWBPendingAttachment(nil), wb.attachments...)
+	if len(pendingAttachments) > cosWBMaxAttachments {
+		pendingAttachments = pendingAttachments[:cosWBMaxAttachments]
+	}
+	sentAttachments := make([]cosWBChatAttachment, 0, len(pendingAttachments))
+	attachmentReqs := make([]cosChatAttachmentIn, 0, len(pendingAttachments))
+	for _, at := range pendingAttachments {
+		name := strings.TrimSpace(at.Name)
+		if name == "" || at.Base64 == "" {
+			continue
+		}
+		ext := strings.TrimPrefix(cosWBAttachmentExt(name), ".")
+		typ := ""
+		if ext == "pdf" {
+			typ = "pdf"
+		} else if ext != "" {
+			typ = "excel"
+		}
+		sentAttachments = append(sentAttachments, cosWBChatAttachment{
+			Filename: name, Type: typ, Extension: ext, Bytes: at.Bytes,
+		})
+		attachmentReqs = append(attachmentReqs, cosChatAttachmentIn{
+			Filename: name, ContentBase64: at.Base64,
+		})
+	}
 	mentionIDs := cosWBMentionIDsForSend(wb, text)
 	history := make([]map[string]string, 0, 6)
 	for i := len(old) - 1; i >= 0 && len(history) < 6; i-- {
@@ -1767,6 +1808,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	}
 	wb.input, wb.chatErr, wb.attachErr = "", "", ""
 	wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+	wb.attachments = nil
 	wb.pendingMentions = nil
 	wb.notice = nil
 	wb.gen++
@@ -1776,7 +1818,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	wb.turnID, wb.streamCancel, wb.cancelRequested = "", streamCancel, false
 	wb.chat[roleKey] = append(old,
 		cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text, Quote: quote, SentAt: startedAt.UnixMilli(),
-			Images: sentImages, imageViews: sentImageViews},
+			Images: sentImages, imageViews: sentImageViews, Attachments: sentAttachments},
 		cosWorkChatMsg{RoleKey: roleKey, Role: "assistant", StartedAt: startedAt.UnixMilli()},
 	)
 	wb.busy, wb.status, wb.scrollToEnd, wb.followEnd = true, "正在连接 Agent…", true, true
@@ -1886,6 +1928,10 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 					if ev.Response.Mentions != nil {
 						msgs[idx].Mentions = cosWBCloneChatMentions(ev.Response.Mentions)
 					}
+					// 后端真实抽取元数据（页/表/字符/是否截断）回写到本轮用户消息；不覆盖正文。
+					if len(ev.Response.Attachments) > 0 && idx > 0 && msgs[idx-1].Role == "user" {
+						msgs[idx-1].Attachments = append([]cosWBChatAttachment(nil), ev.Response.Attachments...)
+					}
 					wb.chat[roleKey] = msgs
 				}
 				// 流式 done：回答已完整写入，落盘一次（避免按 delta 每帧写盘）。
@@ -1895,7 +1941,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	}
 	go func() {
 		defer streamCancel()
-		resp, err := client.aiChatStreamContextFull(streamCtx, "", "", question, history, ctxMap, images, "other", sendModel, sendDeep, mentionIDs, onEvent)
+		resp, err := client.aiChatStreamContextWithAttachments(streamCtx, "", "", question, history, ctxMap, images, "other", sendModel, sendDeep, mentionIDs, attachmentReqs, onEvent)
 		a.cosMutateState(s, func() {
 			if c2, _ := client.tenantInfo(); c2 != cur {
 				return
@@ -1974,6 +2020,10 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 				}
 				if resp.Mentions != nil {
 					last.Mentions = cosWBCloneChatMentions(resp.Mentions)
+				}
+				if len(resp.Attachments) > 0 && len(msgs) >= 2 && msgs[len(msgs)-2].Role == "user" {
+					msgs[len(msgs)-2].Attachments = append([]cosWBChatAttachment(nil), resp.Attachments...)
+					wb.chat[roleKey] = msgs
 				}
 				if strings.TrimSpace(resp.ErrorMessage) != "" {
 					last.Failed = true

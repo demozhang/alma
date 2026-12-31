@@ -10,7 +10,8 @@ package app
 //   - NativeChatComposerField 外层 mx-auto max-w-(--chat-content-max-width)（46rem=736）。
 //
 // 只做真实能力：+ 选图片 → ChatIn.images（后端上限 3 张；单张 ≤5MB，超限如实拒绝），
-// 发送时带 image_purpose=other（后端 ChatIn 既有字段，避免被当卸货照生成确认卡）。
+// 回形针选 PDF/Excel → ChatIn.attachments（≤3 个；单文件 ≤8MB，见 cos_wb_attachments.go）；
+// 发送图片时带 image_purpose=other（后端 ChatIn 既有字段，避免被当卸货照生成确认卡）。
 // 模型名只显示响应真实值（ChatIn 没有 per-request model，不做假下拉）。
 // 后端没有语音输入协议，本版不放麦克风假按钮。
 
@@ -138,8 +139,8 @@ func cosWBAddImageBytes(wb *cosWBState, name string, b []byte) bool {
 	return true
 }
 
-// cosWBAppendImageFiles 读取并添加若干本地图片文件（粘贴/拖入共用同一口径）；返回新增条数与警告。
-// 只接受图片；非图片/读失败/超上限写 warning，不把非图片当附件（ChatIn 没有文件协议）。
+// cosWBAppendImageFiles 读取并添加若干本地图片文件（仅图片）；返回新增条数与警告。
+// 拖入/粘贴的文件分流见 cos_wb_attachments.go 的 cosWBAppendFiles（图片 + PDF/Excel）。
 func cosWBAppendImageFiles(wb *cosWBState, files []string) (int, string) {
 	if wb == nil {
 		return 0, "会话未就绪"
@@ -169,8 +170,8 @@ func cosWBAppendImageFiles(wb *cosWBState, files []string) (int, string) {
 	return added, warn
 }
 
-// cosWBOnPaste 工作台输入框粘贴：剪贴板里的图片 → 待发图片（与 + 选图同一上限与格式）；
-// 纯文本返回 false 走默认粘贴。不做文件附件（ChatIn 没有文件协议），非图片文件如实提示。
+// cosWBOnPaste 工作台输入框粘贴：剪贴板里的文件/图片按扩展名分流到图片或 PDF/Excel 附件；
+// 纯文本返回 false 走默认粘贴；不支持的附件类型如实提示。
 func (a *App) cosWBOnPaste(c *ui.Context, s *cosPanel) func(string) bool {
 	return func(text string) bool {
 		if c == nil {
@@ -183,10 +184,10 @@ func (a *App) cosWBOnPaste(c *ui.Context, s *cosPanel) func(string) bool {
 		svc := c.Services()
 		if files, err := svc.ReadClipboardData(transfer.FileList, transfer.URIList).Files(); err == nil && len(files) > 0 {
 			if wb.busy {
-				wb.attachErr = "正在回答：图片请等本轮结束后再粘贴"
+				wb.attachErr = "正在回答：图片或附件请等本轮结束后再粘贴"
 				return true
 			}
-			added, warn := cosWBAppendImageFiles(wb, files)
+			added, warn := cosWBAppendFiles(wb, files)
 			if added > 0 {
 				wb.attachErr = ""
 			}
@@ -209,7 +210,7 @@ func (a *App) cosWBOnPaste(c *ui.Context, s *cosPanel) func(string) bool {
 	}
 }
 
-// cosWBDropFiles 工作台输入框拖入文件：图片走同一添加口径；非图片如实提示，不冒充附件。
+// cosWBDropFiles 工作台输入框拖入文件：图片与 PDF/Excel 按扩展名分流；其它类型如实提示。
 func (a *App) cosWBDropFiles(s *cosPanel, paths []string) {
 	if s == nil || len(paths) == 0 {
 		return
@@ -219,11 +220,11 @@ func (a *App) cosWBDropFiles(s *cosPanel, paths []string) {
 		return
 	}
 	if wb.busy {
-		wb.attachErr = "正在回答：图片请等本轮结束后再拖入"
+		wb.attachErr = "正在回答：图片或附件请等本轮结束后再拖入"
 		return
 	}
 	a.cosMutateState(s, func() {
-		added, warn := cosWBAppendImageFiles(wb, paths)
+		added, warn := cosWBAppendFiles(wb, paths)
 		if added > 0 {
 			wb.attachErr = ""
 		}

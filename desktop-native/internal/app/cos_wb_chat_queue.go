@@ -1,7 +1,7 @@
 package app
 
 // 工作台聊天的本地队列 + 失败重试（2026-12-31 第 2 批，Orca queue / retry 模式）：
-//   - 忙碌时输入排入本岗位会话队列（仅文本，不含图片）；本轮真实成功（非失败/非空）后自动发下一条。
+//   - 忙碌时输入排入本岗位会话队列（仅文本，不含图片/附件）；本轮真实成功（非失败/非空）后自动发下一条。
 //   - 后端没有并发 / Steer / Stop 协议：不显示「立即发送」「停止」，只做本轮结束后的串行队列。
 //   - 失败消息 / 空回答提供「重试」：仅最后一轮且纯文本（无图片）可重试，重发同一问题；
 //     重试不是平台续写，图片请求需重新选图。
@@ -102,7 +102,7 @@ func (a *App) cosWBQueueList(c *ui.Context, s *cosPanel, p *theme.Palette, wb *c
 	ui.Column(c).FillWidth().Shrink(0).Margin(0, 0, 8, 0).Padding(6, 8).Radius(8).
 		Border(1, p.Border).Background(p.Muted.Alpha(0.28)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			hint := fmt.Sprintf("排队中 %d 条 · 本轮结束后自动发送（仅文本，不含图片）", len(q))
+			hint := fmt.Sprintf("排队中 %d 条 · 本轮结束后自动发送（仅文本，不含图片/附件）", len(q))
 			ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 			if !wb.busy {
 				if mgBtn(c.Key(s.key("wb-queue-send")), p, btnOpt{
