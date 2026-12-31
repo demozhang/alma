@@ -110,6 +110,9 @@ func TestCosWBFindBarLocalSearch(t *testing.T) {
 	if !strings.Contains(texts, "1 / 2 条消息") {
 		t.Fatalf("查询后应显示 1 / 2 条消息\n%s", texts)
 	}
+	if !strings.Contains(texts, "范围：仅当前会话已加载消息") {
+		t.Fatalf("查找条应如实说明搜索范围\n%s", texts)
+	}
 	if wb.findJumpKey != "" {
 		t.Fatalf("首条匹配应已跳转并清掉 pending key: %q", wb.findJumpKey)
 	}
@@ -131,6 +134,9 @@ func TestCosWBFindBarLocalSearch(t *testing.T) {
 	tt.Frame()
 	if got := strings.Join(tt.Texts(), "\n"); !strings.Contains(got, "没有匹配") {
 		t.Fatalf("无匹配时应如实显示\n%s", got)
+	}
+	if got := strings.Join(tt.Texts(), "\n"); !strings.Contains(got, "已加载消息中没有匹配") {
+		t.Fatalf("无匹配文案应限定在已加载消息内\n%s", got)
 	}
 	if err := tt.Click("关闭查找"); err != nil {
 		t.Fatalf("找不到关闭查找: %v", err)
@@ -156,7 +162,7 @@ func TestCosWBFindMatchesUnit(t *testing.T) {
 	if len(cosWBFindMatches(msgs, "")) != 0 {
 		t.Fatal("空查询不应有匹配")
 	}
-	if cosWBFindCountLabel(0, 0, "库存") != "没有匹配" {
+	if cosWBFindCountLabel(0, 0, "库存") != "已加载消息中没有匹配" {
 		t.Errorf("无匹配文案不对: %q", cosWBFindCountLabel(0, 0, "库存"))
 	}
 	if cosWBFindCountLabel(2, 1, "库存") != "2 / 2 条消息" {

@@ -40,7 +40,7 @@ func cosWBFindCountLabel(n, idx int, query string) string {
 		return "输入文字查找"
 	}
 	if n == 0 {
-		return "没有匹配"
+		return "已加载消息中没有匹配"
 	}
 	if idx < 0 || idx >= n {
 		idx = 0
@@ -89,28 +89,33 @@ func (a *App) cosWBFindBar(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cos
 		wb.findIdx = 0
 	}
 	findDisabled := len(matches) == 0
-	ui.Row(c).FillWidth().Shrink(0).Padding(0, 14, 6, 14).AlignItems(ui.Center).Gap(6).Children(func() {
-		ti := ui.TextInput(c.Key(s.key("wb-find-input")), &wb.findQuery)
-		ti.Grow(1).MinWidth(0).Placeholder("在当前会话中查找…")
-		ui.Text(c, cosWBFindCountLabel(len(matches), wb.findIdx, wb.findQuery)).
-			FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-		if mgBtn(c.Key(s.key("wb-find-prev")), p, btnOpt{
-			V: btnGhost, Sm: true, Label: "上一个", Disabled: findDisabled,
-		}).Shrink(0).Clicked() && !findDisabled {
-			wb.findIdx = (wb.findIdx - 1 + len(matches)) % len(matches)
-			wb.findJumpKey = fmt.Sprintf("%s#%d", roleKey, matches[wb.findIdx])
-		}
-		if mgBtn(c.Key(s.key("wb-find-next")), p, btnOpt{
-			V: btnGhost, Sm: true, Label: "下一个", Disabled: findDisabled,
-		}).Shrink(0).Clicked() && !findDisabled {
-			wb.findIdx = (wb.findIdx + 1) % len(matches)
-			wb.findJumpKey = fmt.Sprintf("%s#%d", roleKey, matches[wb.findIdx])
-		}
-		if mgBtn(c.Key(s.key("wb-find-close")), p, btnOpt{
-			V: btnGhost, Sm: true, Label: "关闭查找",
-		}).Shrink(0).Clicked() {
-			wb.findOpen = false
-			wb.findQuery, wb.findLastQuery, wb.findJumpKey, wb.findIdx = "", "", "", 0
-		}
+	ui.Column(c).FillWidth().Shrink(0).Children(func() {
+		ui.Row(c).FillWidth().Shrink(0).Padding(0, 14, 2, 14).AlignItems(ui.Center).Gap(6).Children(func() {
+			ti := ui.TextInput(c.Key(s.key("wb-find-input")), &wb.findQuery)
+			ti.Grow(1).MinWidth(0).Placeholder("在当前会话已加载消息中查找…")
+			ui.Text(c, cosWBFindCountLabel(len(matches), wb.findIdx, wb.findQuery)).
+				FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			if mgBtn(c.Key(s.key("wb-find-prev")), p, btnOpt{
+				V: btnGhost, Sm: true, Label: "上一个", Disabled: findDisabled,
+			}).Shrink(0).Clicked() && !findDisabled {
+				wb.findIdx = (wb.findIdx - 1 + len(matches)) % len(matches)
+				wb.findJumpKey = fmt.Sprintf("%s#%d", roleKey, matches[wb.findIdx])
+			}
+			if mgBtn(c.Key(s.key("wb-find-next")), p, btnOpt{
+				V: btnGhost, Sm: true, Label: "下一个", Disabled: findDisabled,
+			}).Shrink(0).Clicked() && !findDisabled {
+				wb.findIdx = (wb.findIdx + 1) % len(matches)
+				wb.findJumpKey = fmt.Sprintf("%s#%d", roleKey, matches[wb.findIdx])
+			}
+			if mgBtn(c.Key(s.key("wb-find-close")), p, btnOpt{
+				V: btnGhost, Sm: true, Label: "关闭查找",
+			}).Shrink(0).Clicked() {
+				wb.findOpen = false
+				wb.findQuery, wb.findLastQuery, wb.findJumpKey, wb.findIdx = "", "", "", 0
+			}
+		})
+		// 诚实范围：只查当前岗位会话已加载的消息正文；不搜未加载历史、工具结果、附件正文。
+		ui.Text(c, "范围：仅当前会话已加载消息；不含未加载历史、工具结果、附件正文").
+			FontSize(textXs).TextColor(p.MutedForeground).Padding(0, 14, 6, 14)
 	})
 }

@@ -16,7 +16,7 @@ import (
 )
 
 const cosWBQueueMax = 5
-const cosWBQueueTextMax = 2000 // 与后端 ChatIn.question max_length 一致
+const cosWBQueueTextMax = cosWBQuestionMaxRunes // 与后端 ChatIn.question max_length 一致
 
 // cosWBQueueEnqueue 把一条文本加入当前岗位队列；满/超长时如实写入 attachErr 并返回 false。
 func (a *App) cosWBQueueEnqueue(s *cosPanel, roleKey, text string) bool {
@@ -82,6 +82,11 @@ func (a *App) cosWBQueueSendNext(s *cosPanel, roleKey string) {
 		return
 	}
 	text := q[0]
+	// 与发送同一口径预检：含引用/系统补充后超限时不要先把队首移出再失败，避免丢排队消息。
+	if msg := cosWBSendLimitError(s, wb, text); msg != "" {
+		wb.attachErr = msg
+		return
+	}
 	if len(q) == 1 {
 		delete(wb.queue, roleKey)
 	} else {
@@ -171,12 +176,13 @@ func (a *App) cosWBRetryLast(s *cosPanel) {
 	}
 	last := msgs[len(msgs)-1]
 	var quote *cosWBChatQuote
+	newMsgs := msgs
 	if last.Role == "user" {
 		if last.Quote != nil {
 			q := *last.Quote
 			quote = &q
 		}
-		wb.chat[roleKey] = msgs[:len(msgs)-1]
+		newMsgs = msgs[:len(msgs)-1]
 	} else {
 		if len(msgs) < 2 {
 			return
@@ -186,8 +192,18 @@ func (a *App) cosWBRetryLast(s *cosPanel) {
 			q := *u.Quote
 			quote = &q
 		}
-		wb.chat[roleKey] = msgs[:len(msgs)-2]
+		newMsgs = msgs[:len(msgs)-2]
 	}
+	// 和 cosWBSend 同一口径预检；超限时不删旧失败交换，保留重试和原问题。
+	previewQuote := quote
+	if previewQuote == nil {
+		previewQuote = wb.notice
+	}
+	if msg := cosWBQuestionLimitError(s, text, previewQuote); msg != "" {
+		wb.attachErr = msg
+		return
+	}
+	wb.chat[roleKey] = newMsgs
 	wb.chatErr = ""
 	if quote != nil {
 		wb.notice = quote

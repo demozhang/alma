@@ -706,10 +706,12 @@ func (a *App) cosAutomationFormView(c *ui.Context, s *cosPanel, p *theme.Palette
 		ui.TextInput(c.Key(s.key("auto-f-goal")), &f.GoalTemplate).FillWidth().Margin(4, 0, 0, 0).Placeholder("目标模板（可空，≤500 字）")
 		ui.TextInput(c.Key(s.key("auto-f-reply")), &f.ReplyTemplate).FillWidth().Margin(4, 0, 0, 0).Placeholder("回复模板（可空，≤500 字）")
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("auto-f-cond")), &f.ConditionJSON).Grow(1).MinWidth(0).Placeholder("触发条件（键值对象，默认空）")
-			ui.TextInput(c.Key(s.key("auto-f-rate")), &f.RateLimitJSON).Grow(1).MinWidth(0).Placeholder("频率限制（键值对象，每小时上限至少 1）")
-			ui.TextInput(c.Key(s.key("auto-f-out")), &f.OutputJSON).Grow(1).MinWidth(0).Placeholder("输出配置（键值对象，默认空）")
+			ui.TextInput(c.Key(s.key("auto-f-rate")), &f.RateLimitJSON).Grow(1).MinWidth(0).Placeholder("频率限制（键值对象，如 {\"max_per_hour\": 10}；每小时上限至少 1）")
 		})
+		// 诚实化：后端当前只评估 rate_limit.max_per_hour；condition/output 不参与匹配，
+		// 不再提供可填输入（避免“填了以为生效”）；编辑旧规则时已有值随表单状态原样回传，不会被清空。
+		ui.Text(c, "触发条件/输出配置当前不生效，已在表单中隐藏；编辑旧规则时已有值会原样保留。").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		ui.Row(c).FillWidth().Margin(5, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Box(c).Grow(1)
 			if st.busy == "save" {

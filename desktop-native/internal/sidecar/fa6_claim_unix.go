@@ -69,6 +69,14 @@ func fa6ListenPorts(pid int) []int {
 	return ports
 }
 
+// fa6LsofArgs 组装 lsof 参数：-nP 不做 DNS/服务名解析，-a 让后面条件取交集；
+// -b 避免 lsof 在死掉的网络挂载上做阻塞 stat（否则会留下杀不掉的 stat helper），
+// -w 关闭 warning。只用于无 file 参数的查询（调用方均为 -iTCP / -p）。
+func fa6LsofArgs(args ...string) []string {
+	out := []string{"-nP", "-a", "-b", "-w"}
+	return append(out, args...)
+}
+
 func fa6Lsof(args ...string) string {
 	lsof := "/usr/sbin/lsof"
 	if _, err := os.Stat(lsof); err != nil {
@@ -76,7 +84,7 @@ func fa6Lsof(args ...string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, lsof, append([]string{"-nP", "-a"}, args...)...).Output()
+	out, _ := exec.CommandContext(ctx, lsof, fa6LsofArgs(args...)...).Output()
 	return string(out)
 }
 

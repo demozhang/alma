@@ -218,9 +218,17 @@ func cosWBThreadsEnsure(s *cosPanel, wb *cosWBState) {
 		return
 	}
 	oldTenant, oldUser, oldSession := wb.threadTenant, wb.threadUser, wb.threadSession
+	identityChanged := (oldTenant != "" || oldUser != "") && (oldTenant != tenant || oldUser != user)
 	if oldTenant != "" || oldUser != "" {
 		// 切租户/账号/会话：旧消息只能写回旧身份+旧会话，绝不写到新身份/新会话下。
 		cosWBThreadsSaveForSession(wb, oldTenant, oldUser, oldSession)
+		if identityChanged {
+			// 换账号/租户时待发草稿不能跟着走；旧草稿池与输入区一并清空。
+			wb.drafts = map[string]cosWBDraft{}
+			wb.input = ""
+			wb.pendingMentions = nil
+			wb.notice = nil
+		}
 		wb.chat = map[string][]cosWorkChatMsg{}
 		// 待发图片/附件同样属于旧身份旧会话，切走即清空，避免下一轮误发到新身份。
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil

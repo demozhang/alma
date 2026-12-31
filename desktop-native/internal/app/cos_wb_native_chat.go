@@ -366,10 +366,17 @@ func (a *App) cosWBNotifyOpenChat(s *cosPanel, it cosMention) {
 	if wb == nil || wb.busy {
 		return
 	}
+	oldRoleKey := cosWBChatRoleKey(s)
+	oldSession := strings.TrimSpace(wb.sessionID)
+	newSession := strings.TrimSpace(it.SessionID)
 	if wi := cosWIGet(); wi != nil {
 		q.RoleKey = roleKeyForChat(cosWBRoleKey(wi))
 	}
-	wb.sessionID = strings.TrimSpace(it.SessionID)
+	if newSession != oldSession {
+		// 进出来源会话时也把待发草稿归到旧会话，避免把旧草稿/图片带进通知来源会话。
+		cosWBDraftStore(wb, oldRoleKey, oldSession)
+	}
+	wb.sessionID = newSession
 	wb.sessionTitle = ""
 	if wb.sessionID != "" {
 		parts := make([]string, 0, 2)
@@ -381,13 +388,17 @@ func (a *App) cosWBNotifyOpenChat(s *cosPanel, it cosMention) {
 		}
 		wb.sessionTitle = strings.Join(parts, " · ")
 	}
-	wb.notice = q
 	if s.section != cosSecInbox {
 		a.cosEnterSection(s, cosSecInbox)
 	}
 	wb.rightCollapsed = true
 	// 立刻存旧会话 / 载入目标来源会话，避免第一帧还把旧会话消息画在新会话标题下。
 	cosWBThreadsEnsure(s, wb)
+	if newSession != oldSession {
+		cosWBDraftRestore(wb, cosWBChatRoleKey(s), strings.TrimSpace(wb.sessionID))
+	}
+	// 本次入口明确要就这条通知提问：引用条盖在目标会话草稿之上。
+	wb.notice = q
 }
 
 // cosWBSessionGoHome 从来源会话返回当前岗位主会话（先存来源会话，再载入主会话）。
@@ -397,8 +408,14 @@ func (a *App) cosWBSessionGoHome(s *cosPanel) {
 	if wb == nil || wb.busy {
 		return
 	}
+	roleKey := cosWBChatRoleKey(s)
+	oldSession := strings.TrimSpace(wb.sessionID)
+	if oldSession != "" {
+		cosWBDraftStore(wb, roleKey, oldSession)
+	}
 	wb.sessionID, wb.sessionTitle, wb.notice = "", "", nil
 	cosWBThreadsEnsure(s, wb)
+	cosWBDraftRestore(wb, roleKey, wb.sessionID)
 }
 
 // cosWBComposerQuoteStrip 输入区上方的通知引用条（Orca NativeChatReplyStrip）：

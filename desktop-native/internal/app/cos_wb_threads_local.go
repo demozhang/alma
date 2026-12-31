@@ -42,6 +42,8 @@ func (a *App) cosWBThreadSwitchLocal(s *cosPanel, sessionID string) {
 	if strings.TrimSpace(wb.sessionID) == sessionID {
 		return
 	}
+	roleKey := cosWBChatRoleKey(s)
+	cosWBDraftStore(wb, roleKey, wb.sessionID)
 	wb.sessionID, wb.sessionTitle, wb.notice = sessionID, "", nil
 	wb.queue = map[string][]string{}
 	wb.rewindPending, wb.rewindAt, wb.rewindRole = false, 0, ""
@@ -49,6 +51,7 @@ func (a *App) cosWBThreadSwitchLocal(s *cosPanel, sessionID string) {
 	wb.findJumpKey = ""
 	wb.scrollToEnd = true
 	cosWBThreadsEnsure(s, wb)
+	cosWBDraftRestore(wb, roleKey, wb.sessionID)
 }
 
 // cosWBThreadNewLocal 新建一个空本地会话并切过去；首条消息发出时随既有线程存储落盘。
@@ -84,12 +87,22 @@ func (a *App) cosWBThreadFork(s *cosPanel, roleKey string, upTo int) {
 		wb.chatErr = "分叉保存失败：" + err.Error()
 		return
 	}
+	roleScopeKey := cosWBChatRoleKey(s)
+	cosWBDraftStore(wb, roleScopeKey, wb.sessionID)
 	wb.sessionID, wb.sessionTitle, wb.notice = newSID, "", nil
 	wb.queue = map[string][]string{}
 	wb.rewindPending, wb.rewindAt, wb.rewindRole = false, 0, ""
 	wb.chatErr = ""
 	wb.scrollToEnd = true
 	cosWBThreadsEnsure(s, wb)
+	cosWBDraftRestore(wb, roleScopeKey, wb.sessionID)
+}
+
+// cosWBThreadMenuLimitHint 会话菜单里的本机存储口径说明：把上限与超出后的后果提前告知，
+// 避免旧会话/旧消息被清理时用户毫不知情（存储常量见 cos_workbench_thread_store.go）。
+func cosWBThreadMenuLimitHint() string {
+	return fmt.Sprintf("本地记录仅存本机：最多 %d 个会话 / 每个最近 %d 条消息 / 总大小上限 1 MiB；超出会清理最早内容",
+		cosWBThreadsMaxThreads, cosWBThreadsMaxMessages)
 }
 
 // cosWBThreadMenu 会话菜单：主会话、本地会话列表（真实线程文件，按岗位）、新建本地会话。
@@ -136,6 +149,7 @@ func (a *App) cosWBThreadMenu(s *cosPanel, wb *cosWBState, roleKey string) func(
 		if len(threads) > 0 {
 			m.Item("本地会话仅保存在本机；不回滚审批/委托/订单").Disabled(true)
 		}
+		m.Item(cosWBThreadMenuLimitHint()).Disabled(true)
 	}
 }
 

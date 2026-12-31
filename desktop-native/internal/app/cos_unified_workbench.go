@@ -139,6 +139,8 @@ type cosWBState struct {
 	showClosed  bool
 	chat        map[string][]cosWorkChatMsg
 	input       string
+	// 待发草稿按「岗位 + 会话」隔离（见 cos_wb_draft.go）；只本机内存，不落盘。
+	drafts map[string]cosWBDraft
 	// 聊天模型：租户可用模型（GET /model 的 available_models）+ 用户选择的下一轮模型。
 	// 空 choice = 用租户默认；实际本轮模型仍以响应 model 展示（不把选择器当已生效）。
 	modelOptions    []string
@@ -256,6 +258,9 @@ func cosWBGet() *cosWBState {
 	if cosWBSt.queue == nil {
 		cosWBSt.queue = map[string][]string{}
 	}
+	if cosWBSt.drafts == nil {
+		cosWBSt.drafts = map[string]cosWBDraft{}
+	}
 	if cosWBSt.toolOpen == nil {
 		cosWBSt.toolOpen = map[string]bool{}
 	}
@@ -343,6 +348,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.threadSession = ""
 		wb.sessionID, wb.sessionTitle = "", ""
 		wb.input = ""
+		wb.drafts = map[string]cosWBDraft{}
 		wb.modelChoice, wb.modelOptions, wb.modelFetchedFor, wb.modelErr, wb.modelLoading = "", nil, "", "", false
 		wb.deep = false
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
@@ -450,6 +456,10 @@ func cosWBSelectRole(s *cosPanel, key string) {
 	if wb.busy {
 		return
 	}
+	oldRoleKey := cosWBChatRoleKey(s)
+	oldSession := strings.TrimSpace(wb.sessionID)
+	// 待发草稿归旧「岗位 + 会话」；切换后载入目标草稿（没有就清空），不把 A 岗位的草稿/图片/@ 带到 B 岗位。
+	cosWBDraftStore(wb, oldRoleKey, oldSession)
 	// 切岗位前保存当前会话（运行时按岗位分 key，各岗位线程互不覆盖）。
 	cosWBThreadsSavePanel(s, wb)
 	// 切岗位回到该岗位主会话（来源会话仍留在存储里，从对应通知再打开）。
@@ -462,7 +472,7 @@ func cosWBSelectRole(s *cosPanel, key string) {
 	wb.showPlanned = false
 	wb.showClosed = false
 	wb.chatErr = ""
-	_ = s
+	cosWBDraftRestore(wb, cosWBChatRoleKey(s), wb.sessionID)
 }
 
 func cosWBFilteredItems(d *cosWorkInboxResp, role, state string) []cosWorkInboxItem {
@@ -1085,8 +1095,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 									}
 									return true
 								}
-								if strings.TrimSpace(k.Text()) != "" {
-									a.cosWBSend(s, k.Text())
+								if strings.TrimSpace(k.Text()) != "" && a.cosWBSend(s, k.Text()) {
 									k.SetText("")
 									wb.input = ""
 								}
@@ -1152,23 +1161,31 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						// 模型名仍展示本轮真实响应值；点击打开真实可选模型菜单（下一轮生效）。
 						a.cosWBModelButton(c, s, p, wb, modelLabel, modelActual)
 						a.cosVoiceMicButton(c, s, p, cosVoiceTargetWB, 28)
-						sendDisabled := wb.busy || strings.TrimSpace(wb.input) == ""
+						rawInput := strings.TrimSpace(wb.input)
+						inputRunes := len([]rune(rawInput))
+						inputTooLong := inputRunes > cosWBQuestionMaxRunes
+						sendDisabled := wb.busy || rawInput == "" || inputTooLong
 						sendLabel := "发送"
 						sendTip := sendLabel
 						queueMode := false
 						if wb.busy {
-							if strings.TrimSpace(wb.input) != "" {
+							if rawInput != "" {
 								// 忙碌时发送键如实变成「排队」（不是停止/强插）：本轮结束后自动发下一条。
 								queueMode = true
-								sendDisabled = wb.cancelRequested
+								sendDisabled = wb.cancelRequested || inputTooLong
 								sendLabel = "排队"
 								sendTip = "加入队列；本轮回答结束后自动发送（仅文本，不含图片/附件）"
+								if inputTooLong {
+									sendTip = fmt.Sprintf("排队消息最多 %d 字，请拆短后再排队", cosWBQuestionMaxRunes)
+								}
 							} else {
 								// 后端已有取消接口（turn_id + cancel）：忙时同键变成真「停止」。
 								sendDisabled = wb.cancelRequested
 								sendLabel = "停止"
 								sendTip = "停止生成（保留已生成的部分）"
 							}
+						} else if sendDisabled && inputTooLong {
+							sendTip = fmt.Sprintf("问题最多 %d 字，当前 %d 字；请拆短后再发", cosWBQuestionMaxRunes, inputRunes)
 						} else if sendDisabled && (len(wb.images) > 0 || len(wb.attachments) > 0) {
 							sendTip = "请先输入一句问题再发送附件"
 						}
@@ -1181,6 +1198,17 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							if st.Clicked() && !wb.cancelRequested {
 								a.cosWBStop(s)
 							}
+						}
+						if inputRunes > 0 {
+							countColor := p.MutedForeground
+							switch {
+							case inputTooLong:
+								countColor = p.Destructive
+							case inputRunes >= cosWBQuestionWarnRunes:
+								countColor = cvIndAmber(p)
+							}
+							ui.Text(c, fmt.Sprintf("%d/%d", inputRunes, cosWBQuestionMaxRunes)).
+								FontSize(textXs).TextColor(countColor).Shrink(0).Margin(0, 0, 2, 0)
 						}
 						sb := ui.ButtonBase(c.Key(s.key("wb-chat-send"))).Size(32, 32).Radius(16).
 							Justify(ui.Center).AlignItems(ui.Center).Label(sendLabel).Tooltip(sendTip).Disabled(sendDisabled)
@@ -1709,26 +1737,36 @@ func cosWBDurationText(sec int) string {
 
 // cosWBSend 走 /chat/stream（SSE，带当前岗位与页面上下文）；status/tool/delta 实时显示，done 落正文。
 // 失败如实显示；流提前结束但已有半截正文时保留正文并标明未收到 done（不假装完成）。
-func (a *App) cosWBSend(s *cosPanel, text string) {
+func (a *App) cosWBSend(s *cosPanel, text string) bool {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return
+		return false
 	}
 	wb := cosWBGet()
 	// 发消息前确保当前租户+账号线程已加载/绑定身份，避免把消息写进旧身份线程。
 	cosWBThreadsEnsure(s, wb)
 	if wb.busy {
-		return
+		return false
 	}
-	if s == nil || s.client == nil || s.client.hc == nil {
+	if s == nil || s.client == nil {
 		wb.chatErr = "COS 服务未就绪，稍后再试"
-		return
+		return false
+	}
+	// 发送前预检：原文与最终问句（含引用通知/系统补充）都不得超过后端 ChatIn.question 的 2000 字上限。
+	// 超限不发送、不丢输入，只在输入区上方如实报错。
+	if msg := cosWBSendLimitError(s, wb, text); msg != "" {
+		wb.attachErr = msg
+		return false
+	}
+	if s.client.hc == nil {
+		wb.chatErr = "COS 服务未就绪，稍后再试"
+		return false
 	}
 	client := s.client
 	cur, _ := client.tenantInfo()
 	if cur == "" {
 		wb.chatErr = "未登录"
-		return
+		return false
 	}
 	uid, _, _, _, _ := client.myIdentity()
 	wi := cosWIGet()
@@ -2059,6 +2097,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 			}
 		}
 	}()
+	return true
 }
 
 // cosWBAnswerPreview 长回答的精简预览：按换行边界截到约 180 字，避免截坏代码块/表格。
