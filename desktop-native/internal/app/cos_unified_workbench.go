@@ -11,6 +11,7 @@ package app
 // 没有新写口、不代批 L2、不改源端；R5 不进收件箱。
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -54,6 +55,8 @@ type cosWorkChatMsg struct {
 	// 失败终态（Orca NativeChatWorkingStatus verdict=failure →「X 后失败」）。
 	// 只在流已报错且仍保留半截正文时置 true；空失败占位会被移除，不画假状态。
 	Failed bool
+	// 用户点了停止生成：保留已生成半截内容，状态行显示「已停止生成」，不冒充失败或完成。
+	Cancelled bool
 	// 用户消息引用的通知上下文（从通知点「对话」时带上；Orca reply quote 的最小落地）。
 	// 只随用户消息保存，用于下一次提问/历史带上来源，不把整篇催办粘进气泡。
 	Quote *cosWBChatQuote
@@ -150,17 +153,21 @@ type cosWBState struct {
 	// （一次性；渲染时消费后清掉，不写进持久化线程）。
 	focusComposer bool
 	// composer 待发图片（Orca 对齐：+ 选图，发送走 ChatIn.images；≤3 张、≤5MB）。
-	images       []string
-	imageNames   []string
-	imageThumbs  []ui.ImageSource
-	attachErr    string
-	busy         bool
-	status       string
-	chatErr      string
-	gen          int
-	scroll       *ui.ScrollState
-	scrollToEnd  bool
-	lastRoleSent string
+	images      []string
+	imageNames  []string
+	imageThumbs []ui.ImageSource
+	attachErr   string
+	busy        bool
+	status      string
+	chatErr     string
+	// 真流式/停止协议：turnID 来自 turn 事件；cancel 用于中止本地读流；cancelRequested 标记用户已点停止。
+	turnID          string
+	streamCancel    context.CancelFunc
+	cancelRequested bool
+	gen             int
+	scroll          *ui.ScrollState
+	scrollToEnd     bool
+	lastRoleSent    string
 	// 线程持久化：当前 wb.chat 所属的租户/账号（空=尚未绑定身份）。
 	// 切租户/切账号时先按旧身份存盘再清空，避免把旧线程写给新身份。
 	threadTenant     string
@@ -1083,16 +1090,27 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							if strings.TrimSpace(wb.input) != "" {
 								// 忙碌时发送键如实变成「排队」（不是停止/强插）：本轮结束后自动发下一条。
 								queueMode = true
-								sendDisabled = false
+								sendDisabled = wb.cancelRequested
 								sendLabel = "排队"
 								sendTip = "加入队列；本轮回答结束后自动发送（仅文本，不含图片）"
 							} else {
-								// 后端没有取消接口；对应 Orca 的停止位只如实显示「正在回答」，不放假停止键。
-								sendLabel = "正在回答"
-								sendTip = sendLabel
+								// 后端已有取消接口（turn_id + cancel）：忙时同键变成真「停止」。
+								sendDisabled = wb.cancelRequested
+								sendLabel = "停止"
+								sendTip = "停止生成（保留已生成的部分）"
 							}
 						} else if sendDisabled && len(wb.images) > 0 {
 							sendTip = "请先输入一句问题再发送图片"
+						}
+						if wb.busy && queueMode {
+							st := mgBtn(c.Key(s.key("wb-chat-stop")), p, btnOpt{
+								V: btnGhost, Sm: true, Label: "停止", Disabled: wb.cancelRequested,
+							})
+							st.Shrink(0)
+							st.Tooltip("停止当前生成（保留已生成的部分；排队消息不会自动发送）")
+							if st.Clicked() && !wb.cancelRequested {
+								a.cosWBStop(s)
+							}
 						}
 						sb := ui.ButtonBase(c.Key(s.key("wb-chat-send"))).Size(32, 32).Radius(16).
 							Justify(ui.Center).AlignItems(ui.Center).Label(sendLabel).Tooltip(sendTip).Disabled(sendDisabled)
@@ -1100,7 +1118,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						bg, fg := p.Primary, p.PrimaryForeground
 						switch {
 						case wb.busy && !queueMode:
-							bg, fg = p.Muted, p.MutedForeground
+							bg, fg = p.Muted, p.Foreground
 						case sendDisabled:
 							bg, fg = p.Muted, p.MutedForeground.Alpha(0.6)
 						case sb.Hovered():
@@ -1108,13 +1126,16 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						}
 						sb.Background(bg).Children(func() {
 							if wb.busy && !queueMode {
-								mcIconSwap(c, "wb-chat-busy", luLoaderCircle, 15, fg, 0, 0, 900*time.Millisecond)
+								// 停止键：实心小方块（Orca 停止位），不再用转圈冒充可点。
+								ui.Box(c).Width(10).Height(10).Radius(2).Background(fg)
 							} else {
 								ui.Icon(c, cosICArrowUp).Size(16, 16).TextColor(fg)
 							}
 						})
 						if sb.Clicked() && !sendDisabled {
-							if queueMode {
+							if wb.busy && !queueMode {
+								a.cosWBStop(s)
+							} else if queueMode {
 								if a.cosWBQueueEnqueue(s, chatRoleKey, wb.input) {
 									wb.input = ""
 								}
@@ -1504,7 +1525,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 						cosWBChatTime(c, p, time.UnixMilli(m.StartedAt), cosWBChatMetaSize(wb))
 					}
 					// 失败消息重试：只对最后一轮、纯文本可重试；移除失败交换后重发同一问题（不是平台续写）。
-					if m.Failed && wb != nil && idx > 0 && idx == len(wb.chat[chatRole])-1 {
+					if (m.Failed || m.Cancelled) && wb != nil && idx > 0 && idx == len(wb.chat[chatRole])-1 {
 						if _, ok := cosWBRetryTarget(wb, chatRole); ok {
 							if mgBtn(c.Key(s.key("wb-retry-"+msgKey)), p, btnOpt{
 								V: btnGhost, Sm: true, Label: "重试",
@@ -1549,7 +1570,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 func cosWBMsgRenderable(m cosWorkChatMsg) bool {
 	if strings.TrimSpace(m.Text) != "" || len(m.Cards) > 0 || len(m.Items) > 0 ||
 		len(m.Tools) > 0 || len(m.ToolCalls) > 0 || len(m.Images) > 0 || len(m.Choices) > 0 ||
-		len(m.Approvals) > 0 {
+		len(m.Approvals) > 0 || m.Cancelled {
 		return true
 	}
 	return m.StartedAt > 0 && m.WorkedSeconds == 0
@@ -1653,6 +1674,8 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 	wb.gen++
 	gen := wb.gen
 	startedAt := time.Now()
+	streamCtx, streamCancel := context.WithCancel(context.Background())
+	wb.turnID, wb.streamCancel, wb.cancelRequested = "", streamCancel, false
 	wb.chat[roleKey] = append(old,
 		cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text, Quote: quote, SentAt: startedAt.UnixMilli(),
 			Images: sentImages, imageViews: sentImageViews},
@@ -1690,6 +1713,12 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 				if strings.TrimSpace(ev.Text) != "" {
 					wb.status = ev.Text
 				}
+			case "turn":
+				if strings.TrimSpace(ev.TurnID) != "" {
+					wb.turnID = ev.TurnID
+				}
+			case "cancelled":
+				wb.cancelRequested = true
 			case "tool":
 				if strings.TrimSpace(ev.Tool) != "" {
 					wb.status = cosWBToolProgressStatus(ev.Tool)
@@ -1698,7 +1727,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 					wb.chat[roleKey] = msgs
 				}
 			case "delta":
-				if ev.Text != "" {
+				if ev.Text != "" && !wb.cancelRequested {
 					msgs[idx].Text += ev.Text
 					wb.chat[roleKey] = msgs
 					wb.scrollToEnd = wb.followEnd
@@ -1761,7 +1790,8 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 		})
 	}
 	go func() {
-		resp, err := client.aiChatStreamContextImages("", "", question, history, ctxMap, images, "other", sendModel, sendDeep, onEvent)
+		defer streamCancel()
+		resp, err := client.aiChatStreamContextImagesWithContext(streamCtx, "", "", question, history, ctxMap, images, "other", sendModel, sendDeep, onEvent)
 		a.cosMutateState(s, func() {
 			if c2, _ := client.tenantInfo(); c2 != cur {
 				return
@@ -1774,6 +1804,8 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 			}
 			// 流式完成/报错/空回答等所有终态：在回调退出时统一保存当前线程。
 			defer cosWBThreadsSavePanel(s, wb)
+			cancelled := wb.cancelRequested || err == errCosChatCancelled
+			wb.turnID, wb.streamCancel, wb.cancelRequested = "", nil, false
 			wb.busy, wb.status = false, ""
 			msgs := wb.chat[roleKey]
 			var last *cosWorkChatMsg
@@ -1783,6 +1815,16 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 				if last.WorkedSeconds < 1 {
 					last.WorkedSeconds = 1
 				}
+			}
+			if cancelled {
+				// 真停止：保留已生成半截；状态行标明「已停止生成」，不冒充失败/完成，不自动发队列。
+				if last != nil {
+					last.Cancelled = true
+					last.Failed = false
+				}
+				wb.chatErr = ""
+				wb.scrollToEnd = wb.followEnd
+				return
 			}
 			if err != nil {
 				// 上游报错：没有正文就移除占位；已有半截正文则保留并显示失败（不假装完成）。
@@ -1849,7 +1891,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 			wbNow := cosWBGet()
 			if msgsNow := wbNow.chat[roleKey]; len(msgsNow) > 0 {
 				lastNow := msgsNow[len(msgsNow)-1]
-				if lastNow.Role == "assistant" && lastNow.WorkedSeconds > 0 && !lastNow.Failed &&
+				if lastNow.Role == "assistant" && lastNow.WorkedSeconds > 0 && !lastNow.Failed && !lastNow.Cancelled &&
 					strings.TrimSpace(lastNow.Text) != "" {
 					a.cosWBQueueSendNext(s, roleKey)
 				}

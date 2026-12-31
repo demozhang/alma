@@ -144,7 +144,7 @@ func cosWBRetryTarget(wb *cosWBState, roleKey string) (string, bool) {
 		if strings.TrimSpace(last.Text) != "" && len(last.Images) == 0 {
 			return last.Text, true
 		}
-	case last.Role == "assistant" && last.Failed && len(msgs) >= 2 && msgs[len(msgs)-2].Role == "user":
+	case last.Role == "assistant" && (last.Failed || last.Cancelled) && len(msgs) >= 2 && msgs[len(msgs)-2].Role == "user":
 		u := msgs[len(msgs)-2]
 		if strings.TrimSpace(u.Text) != "" && len(u.Images) == 0 {
 			return u.Text, true

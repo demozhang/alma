@@ -15,6 +15,7 @@ package app
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,7 +41,13 @@ type cosChatStreamEvent struct {
 	View map[string]any
 	Item map[string]any
 	Card map[string]any
+	// 真流式/停止协议（2026-12-31）：turn 事件下发 turn_id；cancelled 事件表示已停止。
+	TurnID string
+	Status string
 }
+
+// errCosChatCancelled 流被停止（本地取消或服务端 cancelled 事件）；不是错误消息，不弹报错。
+var errCosChatCancelled = errors.New("对话已停止生成")
 
 const (
 	cosChatStreamTimeout     = 180 * time.Second
@@ -53,7 +60,12 @@ const (
 // doChatStream 发 /chat/stream POST：与 doLong 相同的鉴权（Cookie）与超时，
 // 额外声明 Accept: text/event-stream（doLong 不支持自定义头）。
 func (c *cosClient) doChatStream(path string, body []byte) (*http.Response, error) {
-	req, err := http.NewRequest(http.MethodPost, c.base+path, bytes.NewReader(body))
+	return c.doChatStreamContext(context.Background(), path, body)
+}
+
+// doChatStreamContext 同上，支持 context 取消（停止生成时立即断开本地读流）。
+func (c *cosClient) doChatStreamContext(ctx context.Context, path string, body []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -89,6 +101,8 @@ type cosChatStreamEnvelope struct {
 	View     json.RawMessage `json:"view"`
 	Item     json.RawMessage `json:"item"`
 	Card     json.RawMessage `json:"card"`
+	TurnID   string          `json:"turn_id"`
+	Status   string          `json:"status"`
 }
 
 // aiChatStreamContext 走 COS 流式对话端点，逐个事件回调，返回 done.response。
@@ -102,6 +116,14 @@ func (c *cosClient) aiChatStreamContext(agentID, domain, question string, histor
 // 历史消息里的图片不会重发；后端在有图片时也不把 history 拼进模型上下文。
 // deep=true 时发送 ChatIn.deep（后端 chat_deep 路由、更多工具轮次）；默认不发送，保持旧行为。
 func (c *cosClient) aiChatStreamContextImages(agentID, domain, question string, history []map[string]string, context map[string]any, images []string, imagePurpose, model string, deep bool, onEvent func(cosChatStreamEvent)) (*cosAIChatResp, error) {
+	return c.aiChatStreamContextImagesWithContext(contextpkgBackground(), agentID, domain, question, history, context, images, imagePurpose, model, deep, onEvent)
+}
+
+// contextpkgBackground 独立小函数避免参数名 context 遮蔽标准库 context 包。
+func contextpkgBackground() context.Context { return context.Background() }
+
+// aiChatStreamContextImagesWithContext 同 aiChatStreamContextImages，支持取消 context 与 turn 协议。
+func (c *cosClient) aiChatStreamContextImagesWithContext(ctx context.Context, agentID, domain, question string, history []map[string]string, context map[string]any, images []string, imagePurpose, model string, deep bool, onEvent func(cosChatStreamEvent)) (*cosAIChatResp, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
@@ -139,7 +161,10 @@ func (c *cosClient) aiChatStreamContextImages(agentID, domain, question string, 
 		body["deep"] = true
 	}
 	raw, _ := json.Marshal(body)
-	resp, err := c.doChatStream(fmt.Sprintf("/v1/tenants/%s/chat/stream", tenant), raw)
+	if ctx == nil {
+		ctx = contextpkgBackground()
+	}
+	resp, err := c.doChatStreamContext(ctx, fmt.Sprintf("/v1/tenants/%s/chat/stream", tenant), raw)
 	if err != nil {
 		return nil, err
 	}
@@ -173,6 +198,8 @@ func (c *cosClient) aiChatStreamContextImages(agentID, domain, question string, 
 		switch env.Type {
 		case "status":
 			emit(cosChatStreamEvent{Type: "status", Text: env.Text})
+		case "turn":
+			emit(cosChatStreamEvent{Type: "turn", TurnID: env.TurnID, Status: env.Status})
 		case "tool":
 			emit(cosChatStreamEvent{
 				Type:   "tool",
@@ -197,6 +224,9 @@ func (c *cosClient) aiChatStreamContextImages(agentID, domain, question string, 
 			}
 			emit(cosChatStreamEvent{Type: "done", Response: out})
 			return out, nil
+		case "cancelled":
+			emit(cosChatStreamEvent{Type: "cancelled", TurnID: env.TurnID, Status: env.Status})
+			return nil, errCosChatCancelled
 		case "error":
 			emit(cosChatStreamEvent{Type: "error", Code: env.Code, Title: env.Title, Detail: env.Detail})
 			return nil, errors.New(cosChatStreamErrText(env.Code, env.Title, env.Detail))
@@ -205,7 +235,13 @@ func (c *cosClient) aiChatStreamContextImages(agentID, domain, question string, 
 		}
 	}
 
+	if ctx.Err() != nil {
+		return nil, errCosChatCancelled
+	}
 	scanErr := scanner.Err()
+	if ctx.Err() != nil {
+		return nil, errCosChatCancelled
+	}
 	partial := acc.String()
 	if strings.TrimSpace(partial) != "" {
 		// 有半截正文：保留回答，用 ErrorMessage 标明流未确认完成（err 返回 nil，便于调用方先渲染正文）。
@@ -219,6 +255,28 @@ func (c *cosClient) aiChatStreamContextImages(agentID, domain, question string, 
 		return nil, fmt.Errorf("SSE 流提前结束，未收到 done：%w", scanErr)
 	}
 	return nil, errors.New("SSE 流提前结束，未收到 done")
+}
+
+// chatCancelTurn 调后端取消接口（幂等）：只停止自己发起的 turn；服务端会中止模型流并审计。
+func (c *cosClient) chatCancelTurn(tenant, turnID string) (string, error) {
+	if strings.TrimSpace(tenant) == "" || strings.TrimSpace(turnID) == "" {
+		return "", fmt.Errorf("缺少租户或 turn")
+	}
+	resp, err := c.do("POST", fmt.Sprintf("/v1/tenants/%s/chat/stream/%s/cancel", tenant, turnID), []byte("{}"))
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return "", cosErrf(resp.StatusCode, "停止失败（HTTP %d）", resp.StatusCode)
+	}
+	var out struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", nil
+	}
+	return out.Status, nil
 }
 
 // cosChatStreamDone 解析 done.response；缺失或坏结构时明确报错而不是返回空回答。

@@ -29,6 +29,9 @@ const cosWBQuestionMaxRunes = 2000
 // 第二个返回值表示是否需要逐秒重绘。
 func cosWBWorkStatus(wb *cosWBState, m cosWorkChatMsg, now time.Time) (string, bool) {
 	if m.WorkedSeconds > 0 {
+		if m.Cancelled {
+			return "已停止生成 · 工作了 " + cosWBDurationText(m.WorkedSeconds), false
+		}
 		if m.Failed {
 			return cosWBDurationText(m.WorkedSeconds) + " 后失败", false
 		}
