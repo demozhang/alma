@@ -172,8 +172,9 @@ func (a *App) cosmentionsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 	}
 	items := st.data.Items
+	a.cosMessageTodosBlock(c, s, p)
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 2, 12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "群里 @ 你的消息（打开本区即算已读，角标清零）").
+		ui.Text(c, "通知 / @ 你的消息（打开本区即算已读，角标清零）").
 			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 	})
 	ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 4, 12).AlignItems(ui.Center).Children(func() {
