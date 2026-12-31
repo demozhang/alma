@@ -350,6 +350,9 @@ type cosUVDReadErr struct {
 	Code   string
 	Detail string
 	Label  string
+	// Raw 诊断原文（RFC7807 body 原样留存，供 UP0-11 cosErrRefLine/cosHumanTraceID 提取
+	// request_id/trace_id 并做「复制诊断信息」；不进主文案、不含令牌）。
+	Raw string
 }
 
 func (e *cosUVDReadErr) Error() string {
@@ -406,6 +409,26 @@ func cosUVDErrIsOldBackend(err error) bool {
 	return errors.As(err, &e) && e.Status == 404 && e.Code == ""
 }
 
+// cosUVDErrDiagRaw 错误诊断原文（HTTP 状态 + RFC7807 原文；没有原文时按状态码合成，供 UP0-11 复用）。
+// 主文案仍走 cosUVDErrText（中文人话）；诊断只在独立行/复制按钮里出现。
+func cosUVDErrDiagRaw(err error) string {
+	if err == nil {
+		return ""
+	}
+	var e *cosUVDReadErr
+	if errors.As(err, &e) {
+		if e.Status < 400 {
+			return ""
+		}
+		body := strings.TrimSpace(e.Raw)
+		if body == "" && e.Code != "" {
+			body = "{\"code\":\"" + e.Code + "\"}"
+		}
+		return "HTTP " + strconv.Itoa(e.Status) + "：" + body
+	}
+	return strings.TrimSpace(err.Error())
+}
+
 // cosUVDErrText 错误 → 中文人话（用于界面展示；403/404/422/502 都有明确说明）。
 func cosUVDErrText(err error, label string) string {
 	if err == nil {
@@ -423,7 +446,7 @@ func cosUVDErrText(err error, label string) string {
 }
 
 func cosUVDParseErrBody(label string, status int, body []byte) *cosUVDReadErr {
-	e := &cosUVDReadErr{Status: status, Label: label}
+	e := &cosUVDReadErr{Status: status, Label: label, Raw: strings.TrimSpace(string(body))}
 	var m map[string]any
 	if json.Unmarshal(body, &m) == nil {
 		if s, ok := m["code"].(string); ok {
@@ -732,31 +755,11 @@ func cosUVDGroupPendingByDate(items []cosPlatformPendingUnload, todayISO string)
 	return out
 }
 
-// cosUVDStatusCN 统一中文状态词典（服务端已给中文标签时优先用标签，本表作旧后端/缺字段兜底）。
+// cosUVDStatusCN 兼容旧调用名：委托 UP0-02 状态单源（cos_uvd_task_status.go 的 9 态映射）。
+// 语义与 cosUVDTaskStatusLabel 完全一致：canceled 归一 cancelled、未知原样 raw、空值「—」；
+// 不再保留平行词典（整合契约：状态标签只认 cos_uvd_task_status.go 单源）。
 func cosUVDStatusCN(status string) string {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "planned":
-		return "待发车"
-	case "dispatched":
-		return "已发车"
-	case "enroute":
-		return "在途"
-	case "arrived":
-		return "已到站"
-	case "unloaded":
-		return "已卸货"
-	case "completed":
-		return "已完成"
-	case "settled":
-		return "已结算"
-	case "cancelled", "canceled":
-		return "已取消"
-	case "abnormal":
-		return "异常"
-	case "":
-		return "—"
-	}
-	return strings.TrimSpace(status)
+	return cosUVDTaskStatusLabel(status)
 }
 
 // cosUVDTimeText 平台时间（"2026-12-31 10:00:00" / ISO8601）→ "01-02 15:04"；解析不了原样返回。

@@ -71,6 +71,12 @@ func TestCosUVDReadonlyWindowAndLabels(t *testing.T) {
 			t.Fatalf("statusCN(%q)=%q want %q", raw, got, want)
 		}
 	}
+	// 整合兼容：cosUVDStatusCN 委托 UP0-02 单源（别名/空白同口径，不再维护平行词典）。
+	for _, alias := range []string{"canceled", " Arrived ", "weird_backend", ""} {
+		if got, want := cosUVDStatusCN(alias), cosUVDTaskStatusLabel(alias); got != want {
+			t.Fatalf("cosUVDStatusCN(%q)=%q 与单源 cosUVDTaskStatusLabel=%q 不一致", alias, got, want)
+		}
+	}
 	if got := cosUVDTimeText("2026-12-31 10:20:30"); got != "12-31 10:20" {
 		t.Fatalf("timeText=%q", got)
 	}
@@ -261,6 +267,18 @@ func TestCosUVDReadonlyClientOnlyGetAndErrorKinds(t *testing.T) {
 	_, err = c.platformPendingUnloads("", "", 0, 0)
 	if txt := cosUVDErrText(err, "跨日待卸"); !strings.Contains(txt, "平台读取失败") {
 		t.Fatalf("502 text=%q", txt)
+	}
+	// 整合兼容（UP0-11）：诊断原文保留 HTTP 状态/RFC7807 code/request_id，供 cosErrRefLine/cosHumanTraceID
+	// 在独立行与「复制诊断信息」里使用；主文案仍走 cosUVDErrText（中文人话）。
+	diag := cosUVDErrDiagRaw(err)
+	if !strings.Contains(diag, "HTTP 502") || !strings.Contains(diag, `"request_id":"r3"`) {
+		t.Fatalf("502 diag raw=%q", diag)
+	}
+	if ref := cosErrRefLine(diag); !strings.Contains(ref, "HTTP 502") || !strings.Contains(ref, "PLATFORM_UNAVAILABLE") || !strings.Contains(ref, "追踪号 r3") {
+		t.Fatalf("502 diag ref=%q", ref)
+	}
+	if !cosUXErrRetryable(diag) {
+		t.Fatalf("502 应可重试：diag=%q", diag)
 	}
 }
 
@@ -522,19 +540,31 @@ func TestCosUVDReadonlyCardPendingStatesAndNoTruncation(t *testing.T) {
 		}
 	})
 
-	// 403 无权限：中文提示 + 说明，不给重试
+	// 403 无权限：中文提示 + 说明，不给重试；诊断行保留 RFC7807 code/request_id 可复制（UP0-11）
+	t.Cleanup(func() { cosUXCopyNote = "" })
 	cosUVDRenderCard(t, 480, 700, "viewer", func(st *cosUVDReadonlyState) {
 		st.tab = cosUVDReadonlyTabPend
 		st.pendLoaded = true
-		st.pendErr = &cosUVDReadErr{Status: 403, Label: "跨日待卸", Detail: "仅无人车租户可读（租户数据隔离）"}
+		st.pendErr = &cosUVDReadErr{Status: 403, Label: "跨日待卸", Detail: "仅无人车租户可读（租户数据隔离）",
+			Raw: `{"code":"UNMANNED_TENANT_REQUIRED","detail":"仅无人车租户可读（租户数据隔离）","request_id":"REQ-RO-403"}`}
 	}, func(tt *ui.Tester, _ *App, _ *cosPanel) {
 		texts := strings.Join(tt.Texts(), "\n")
 		if !strings.Contains(texts, "仅无人车租户可读（租户数据隔离）（无权限，HTTP 403）") ||
 			!strings.Contains(texts, "owner/ops/viewer 均可只读") {
 			t.Fatalf("403 state missing:\n%s", texts)
 		}
+		if !strings.Contains(texts, "追踪号 REQ-RO-403") || !strings.Contains(texts, "复制诊断信息") {
+			t.Fatalf("403 诊断行缺失（UP0-11）：\n%s", texts)
+		}
 		if tt.HasText("重试") {
 			t.Fatalf("403 should not show retry: %s", texts)
+		}
+		if err := tt.Click("复制诊断信息"); err != nil {
+			t.Fatalf("点复制诊断信息: %v", err)
+		}
+		tt.Frame()
+		if got := tt.Clipboard(); !strings.Contains(got, "HTTP 403") || !strings.Contains(got, "UNMANNED_TENANT_REQUIRED") || !strings.Contains(got, "REQ-RO-403") {
+			t.Fatalf("403 复制诊断信息应保留 HTTP/code/request_id：%q", got)
 		}
 	})
 

@@ -14,19 +14,10 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// cosUVDStatusInk 状态语义色（与今日运营其它状态徽标一致：完成绿/取消灰/待发琥珀/其余主色）。
+// cosUVDStatusInk 状态语义色：委托 UP0-02 状态单源（cosUVDTaskStatusInk 的语义色 token），
+// 与今日运营其它状态徽标同一套配色（不再维护平行色表）。
 func cosUVDStatusInk(p *theme.Palette, status string) ui.Color {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "completed", "settled", "unloaded":
-		return cosIndGreen(p)
-	case "cancelled", "canceled":
-		return p.MutedForeground
-	case "planned", "abnormal":
-		return cvIndAmber(p)
-	case "arrived":
-		return p.Destructive
-	}
-	return p.Primary
+	return cosUVDTaskStatusInk(p, status)
 }
 
 func cosUVDSectionTitle(c *ui.Context, p *theme.Palette, text string) {
@@ -40,29 +31,21 @@ func cosUVDMetaLine(c *ui.Context, p *theme.Palette, text string) {
 	ui.Text(c, text).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 }
 
-// cosUVDReadonlyUpdateNote 交互后轻提示（复制成功/切换提示），绿色小字。
+// cosUVDReadonlyShowNote 交互后轻提示（复制回执），复用 UP0-11 统一回执行。
 func cosUVDReadonlyShowNote(c *ui.Context, p *theme.Palette) {
 	st := cosUVDReadonlyGet()
-	if strings.TrimSpace(st.copyNote) != "" {
-		ui.Text(c, st.copyNote).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0).Wrap()
-	}
+	cosUXCopyReceiptLine(c, p, st.copyNote)
 }
 
-// cosUVDReadonlyCopyBtn 复制按钮（小号 ghost）：复制失败/空值给中文提示，不写任何业务状态。
+// cosUVDReadonlyCopyBtn 复制按钮：复用 UP0-11 cosUXCopyButton（tooltip/统一回执）；空值不放假按钮。
 func (a *App) cosUVDReadonlyCopyBtn(c *ui.Context, s *cosPanel, p *theme.Palette, key, label, text string) {
 	if strings.TrimSpace(label) == "" {
 		label = "复制"
 	}
-	if mgBtn(c.Key(s.key(key)), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Clicked() {
-		st := cosUVDReadonlyGet()
-		t := strings.TrimSpace(text)
-		if t == "" {
-			st.copyNote = "没有可复制的编号"
-			return
-		}
-		c.WriteClipboard(t)
-		st.copyNote = "已复制：" + t
-	}
+	t := strings.TrimSpace(text)
+	cosUXCopyButton(c, s.key(key), p, label, t, "", func() {
+		cosUVDReadonlyGet().copyNote = "已复制：" + t
+	})
 }
 
 // cosUVDReadonlyErrorBlock 错误/降级三态：旧后端 404 明示未部署降级；403 无权限；其它错误给中文+重试。
@@ -85,9 +68,24 @@ func (a *App) cosUVDReadonlyErrorBlock(c *ui.Context, s *cosPanel, p *theme.Pale
 		})
 		return
 	}
+	diagRaw := cosUVDErrDiagRaw(err)
 	ui.Column(c).FillWidth().Padding(8).Margin(4, 0, 0, 0).Radius(radiusSm).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Destructive.Alpha(0.45)).Background(p.Destructive.Alpha(0.06)).Children(func() {
 		ui.Text(c, msg).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		// UP0-11 诊断行：主文案不混技术细节；RFC7807 code/request_id 单独行 + 可复制原文。
+		if ref := cosErrRefLine(diagRaw); ref != "" {
+			tid := cosHumanTraceID(diagRaw)
+			note := "已复制诊断信息:" + cosHumanKeyHash(diagRaw)
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Margin(2, 0, 0, 0).Children(func() {
+				if tid != "" {
+					ui.Text(c, "追踪号 "+tid).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1).Ellipsis("…")
+				}
+				cosUXCopyButton(c, s.key(key+"-diag"), p, "复制诊断信息", ref, note, nil)
+				if cosUXCopyNote == note {
+					ui.Text(c, "已复制").FontSize(textXs).TextColor(cosIndGreen(p)).Shrink(0)
+				}
+			})
+		}
 		if status == 403 {
 			ui.Text(c, "只读接口按租户隔离：请确认当前账号属于无人车租户（owner/ops/viewer 均可只读）。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			return
@@ -96,7 +94,7 @@ func (a *App) cosUVDReadonlyErrorBlock(c *ui.Context, s *cosPanel, p *theme.Pale
 			ui.Text(c, "可返回列表重新选择任务；如刚确认卸货/平台侧变动，请刷新后再试。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			return
 		}
-		if retry != nil {
+		if retry != nil && cosUXErrRetryable(diagRaw) {
 			if mgBtn(c.Key(s.key(key+"-retry")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "重试"}).Shrink(0).Margin(4, 0, 0, 0).Clicked() {
 				retry()
 			}
@@ -280,7 +278,8 @@ func (a *App) cosUVDReadonlyPendingRow(c *ui.Context, s *cosPanel, p *theme.Pale
 			if stLabel == "" {
 				stLabel = cosUVDStatusCN(x.Status)
 			}
-			g2Badge(c, stLabel, cosUVDStatusInk(p, x.Status), ui.Color{}, p.Border)
+			a11y := cosUVDTaskStatusA11y(x.Status)
+			g2Badge(c, stLabel, cosUVDStatusInk(p, x.Status), ui.Color{}, p.Border).Label(a11y).Tooltip(a11y)
 			if x.Proxy {
 				g2Badge(c, "有货单代点", cvIndAmber(p), ui.Color{}, p.Border)
 			}
@@ -401,7 +400,8 @@ func (a *App) cosUVDReadonlyTaskRow(c *ui.Context, s *cosPanel, p *theme.Palette
 		Radius(radiusSm).Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
 		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(5).Children(func() {
 			ui.Text(c, orDash(t.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-			g2Badge(c, cosUVDQueryStatusLabel(t), cosUVDStatusInk(p, st), ui.Color{}, p.Border)
+			a11y := cosUVDTaskStatusA11y(st)
+			g2Badge(c, cosUVDQueryStatusLabel(t), cosUVDStatusInk(p, st), ui.Color{}, p.Border).Label(a11y).Tooltip(a11y)
 			if t.PendingUnload {
 				g2Badge(c, "待卸", cvIndAmber(p), ui.Color{}, p.Border)
 			}
@@ -500,8 +500,10 @@ func (a *App) cosUVDReadonlyDetailBody(c *ui.Context, s *cosPanel, p *theme.Pale
 		if effLbl == "" {
 			effLbl = cosUVDStatusCN(t.EffectiveStatus)
 		}
-		g2Badge(c, "生效 "+effLbl, cosUVDStatusInk(p, t.EffectiveStatus), ui.Color{}, p.Border)
-		g2Badge(c, "源 "+rawLbl, cosUVDStatusInk(p, t.RawStatus), ui.Color{}, p.Border)
+		effA11y := cosUVDTaskStatusA11y(t.EffectiveStatus)
+		rawA11y := cosUVDTaskStatusA11y(t.RawStatus)
+		g2Badge(c, "生效 "+effLbl, cosUVDStatusInk(p, t.EffectiveStatus), ui.Color{}, p.Border).Label(effA11y).Tooltip(effA11y)
+		g2Badge(c, "源 "+rawLbl, cosUVDStatusInk(p, t.RawStatus), ui.Color{}, p.Border).Label(rawA11y).Tooltip(rawA11y)
 		if t.CanonicalStatusLabel != "" {
 			g2Badge(c, "规范 "+t.CanonicalStatusLabel, p.MutedForeground, ui.Color{}, p.Border)
 		}
