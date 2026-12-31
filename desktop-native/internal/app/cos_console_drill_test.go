@@ -1,7 +1,7 @@
 package app
 
 // 平台控制台「目标租户」drill-in 守卫（2026-12-29 方案 B 补充）：
-//   1. 控制台模式 + 平台身份 + 选中租户 → 6 个租户级 section 的请求走选中租户上下文，页面渲染数据；
+//   1. 控制台模式 + 平台身份 + 选中租户 → 7 个租户级 section 的请求走选中租户上下文，页面渲染数据；
 //   2. 未选租户 → 不发租户请求、显示「请先选择目标租户」而不是错误；
 //   3. 选租户/切租户不写 cos_alma_tenant cookie、不导航离开控制台、cosPollSkip 仍跳过租户轮询；
 //   4. 平台级 3 页（租户管理/平台治理/账号与角色）不被选择器干扰；非控制台模式行为不变；
@@ -208,7 +208,7 @@ func TestCosConsoleDrillConfirmTag(t *testing.T) {
 	}
 }
 
-// cosDrillMockServer 6 个租户级分区按租户路径返回最小数据 + 记录请求。
+// cosDrillMockServer 租户级分区按租户路径返回最小数据 + 记录请求。
 type cosDrillMockServer struct {
 	mu    sync.Mutex
 	calls []string

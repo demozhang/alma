@@ -2,7 +2,7 @@ package app
 
 // 平台控制台「目标租户」drill-in 选择器（2026-12-29 方案 B 补充，创始人确认「补吧」）。
 //
-// 背景：控制台模式（?open=platform-admin + s.client.platform）下深链到 6 个租户级
+// 背景：控制台模式（?open=platform-admin + s.client.platform）下深链到 7 个租户级
 // section（能力版本/应用市场/数据源/映射与权限/运维与智能/对账）时，平台管理员没有
 // 租户上下文（c.tenant 为空），页面全量拉取失败/无数据。本文件补一个内存级「目标租户」
 // 选择器：只作为这 6 个页面的请求上下文/筛选条件，绝不写 cos_alma_tenant cookie、
@@ -35,7 +35,7 @@ func cosConsoleDrillGetState() *cosConsoleDrillState {
 	return cosConsoleDrillSt
 }
 
-// cosConsoleTenantSection 控制台里需要租户上下文的 6 个租户级分区（纯函数，测试靶）。
+// cosConsoleTenantSection 控制台里需要租户上下文的 7 个租户级分区（纯函数，测试靶）。
 // 平台级三页（租户管理/平台治理/账号与角色，均在 cosSecPlatformAdmin 内）不受影响。
 func cosConsoleTenantSection(sec string) bool {
 	switch sec {
@@ -47,7 +47,7 @@ func cosConsoleTenantSection(sec string) bool {
 
 // cosConsoleDrillTenant 租户解析 helper 的控制台 override：控制台模式 + 租户级分区时
 // 返回选中目标租户（未选=空），其余一律回落 s.client.tenantInfo()（现状不变）。
-// 6 个页面所有 cur 取值点都改走这里，写口与读口同源，不会串租户。
+// 7 个页面所有 cur 取值点都改走这里，写口与读口同源，不会串租户。
 func cosConsoleDrillTenant(s *cosPanel) (string, string) {
 	if s == nil || s.client == nil {
 		return "", ""
@@ -162,7 +162,7 @@ func (a *App) cosConsoleDrillBar(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		})
 		if strings.TrimSpace(drill.tenantID) != "" {
 			ui.Text(c, "本页查看与写操作均以目标租户 "+cosConsoleDrillTenantLabel(drill.tenantID, drill.tenantName)+
-				" 为上下文；只影响控制台这 6 个租户级页面，不切换登录租户。").FontSize(textXs).
+				" 为上下文；只影响控制台这 7 个租户级页面，不切换登录租户。").FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
 		if plat.err != "" {
