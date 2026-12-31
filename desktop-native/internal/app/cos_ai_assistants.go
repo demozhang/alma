@@ -72,8 +72,11 @@ type cosAIChatResp struct {
 	PendingApprovals []cosAIApproval       `json:"pending_approvals"`
 	Mentions         *cosChatMentions      `json:"mentions"`
 	Attachments      []cosWBChatAttachment `json:"attachments"`
-	Domain           string                `json:"domain"`
-	ErrorMessage     string                `json:"-"`
+	// 贴图卸货闭环：后端识别到车牌并生成 trip.unload 确认卡时带回（id/plate_no 等真实字段）。
+	// 工作台只在用户明确选「1 卸货确认」时据此定位今日到站待卸任务并调真实 confirm-unload。
+	UnloadRequest *cosAIUnloadRequest `json:"unload_request,omitempty"`
+	Domain        string              `json:"domain"`
+	ErrorMessage  string              `json:"-"`
 }
 
 type cosAIMsg struct {

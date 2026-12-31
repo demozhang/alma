@@ -70,6 +70,10 @@ type cosWorkChatMsg struct {
 	imageViews []ui.ImageSource
 	// 用户消息的 PDF/Excel 附件元数据（后端真实抽取结果；不保存正文/base64）。
 	Attachments []cosWBChatAttachment
+	// 贴图卸货确认：用户消息选的图片分类（unload/exception/other；""=未选不自动确认）。
+	ImagePurpose string
+	// 助手消息上的卸货确认状态/回执（仅选「1 卸货确认」且带图时产生；旧消息为 nil）。
+	Unload *cosWBUnloadConfirm
 }
 
 type cosWBChatImage struct {
@@ -171,6 +175,8 @@ type cosWBState struct {
 	images      []string
 	imageNames  []string
 	imageThumbs []ui.ImageSource
+	// 待发图片三选一：unload/exception/other；""=未选（默认不选，不自动确认卸货）。
+	imagePurpose string
 	// composer 待发 PDF/Excel 附件（发送走 ChatIn.attachments；≤3 个、单文件≤8MB；不随线程落盘）。
 	attachments []cosWBPendingAttachment
 	attachErr   string
@@ -359,6 +365,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.modelChoice, wb.modelOptions, wb.modelFetchedFor, wb.modelErr, wb.modelLoading = "", nil, "", "", false
 		wb.deep = false
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+		wb.imagePurpose = ""
 		wb.attachments = nil
 		wb.mentionMembers, wb.mentionMembersFor, wb.mentionMembersLoading, wb.mentionMembersErr = nil, "", false, ""
 		wb.pendingMentions = nil
@@ -1120,6 +1127,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				composerBox.Children(func() {
 					a.cosWBComposerQuoteStrip(c, s, p, wb)
 					a.cosWBComposerImages(c, s, p, wb)
+					a.cosWBComposerImagePurpose(c, s, p, wb)
 					a.cosWBComposerAttachments(c, s, p, wb)
 					if !isUVD {
 						a.cosWBSlashMenu(c, s, p, wb)
@@ -1144,7 +1152,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 									}
 									return true
 								}
-								if strings.TrimSpace(k.Text()) != "" && a.cosWBSend(s, k.Text()) {
+								if (strings.TrimSpace(k.Text()) != "" || len(wb.images) > 0) && a.cosWBSend(s, k.Text()) {
 									k.SetText("")
 									wb.input = ""
 								}
@@ -1213,7 +1221,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						rawInput := strings.TrimSpace(wb.input)
 						inputRunes := len([]rune(rawInput))
 						inputTooLong := inputRunes > cosWBQuestionMaxRunes
-						sendDisabled := wb.busy || rawInput == "" || inputTooLong
+						sendDisabled := wb.busy || (rawInput == "" && len(wb.images) == 0) || inputTooLong
 						sendLabel := "发送"
 						sendTip := sendLabel
 						queueMode := false
@@ -1491,6 +1499,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			bubble := ui.Column(c).MaxWidthPercent(80).Shrink(0).Padding(10, 14).Radius(12).Background(p.ChatUserBg)
 			bubble.Children(func() {
 				a.cosWBUserQuoteChip(c, p, m.Quote, cosWBChatMetaSize(wb))
+				cosWBUserImagePurposeChip(c, p, m)
 				if len(m.Attachments) > 0 {
 					a.cosWBUserAttachments(c, p, m)
 				}
@@ -1638,6 +1647,10 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 				}
 			})
 		}
+		// 贴图卸货确认：真实状态/结果/多候选选择（只有用户选了「1 卸货确认」才有）。
+		if m.Unload != nil {
+			a.cosWBUnloadCard(c, s, p, m.Unload, msgKey)
+		}
 		// D1：Orca NativeChatToolRun（真实 tool 数据才显示）。
 		if len(entries) > 0 {
 			a.cosWBToolTraceBlock(c, s, p, wb, msgKey, entries, !m.Failed)
@@ -1775,7 +1788,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 func cosWBMsgRenderable(m cosWorkChatMsg) bool {
 	if strings.TrimSpace(m.Text) != "" || len(m.Cards) > 0 || len(m.Items) > 0 ||
 		len(m.Tools) > 0 || len(m.ToolCalls) > 0 || len(m.Images) > 0 || len(m.Attachments) > 0 || len(m.Choices) > 0 ||
-		len(m.Approvals) > 0 || m.Cancelled {
+		len(m.Approvals) > 0 || m.Cancelled || m.Unload != nil || strings.TrimSpace(m.ImagePurpose) != "" {
 		return true
 	}
 	return m.StartedAt > 0 && m.WorkedSeconds == 0
@@ -1800,10 +1813,14 @@ func cosWBDurationText(sec int) string {
 // 失败如实显示；流提前结束但已有半截正文时保留正文并标明未收到 done（不假装完成）。
 func (a *App) cosWBSend(s *cosPanel, text string) bool {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	wb := cosWBGet()
+	if text == "" && len(wb.images) == 0 {
 		return false
 	}
-	wb := cosWBGet()
+	if text == "" {
+		// 旧 Slack 同款：只发图片不写字时用默认问句，仍按所选图片分类发送。
+		text = cosWBImageDefaultQuestion
+	}
 	// 发消息前确保当前租户+账号线程已加载/绑定身份，避免把消息写进旧身份线程。
 	cosWBThreadsEnsure(s, wb)
 	if wb.busy {
@@ -1843,6 +1860,24 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 	images := append([]string(nil), wb.images...)
 	if len(images) > cosWBMaxImages {
 		images = images[:cosWBMaxImages]
+	}
+	hasImages := len(images) > 0
+	// 图片三选一（仅无人车能力 + owner/ops 生效；viewer/非无人车/旧路径一律不选=>不自动确认）。
+	imageChoice := ""
+	if hasImages && cosWBImageUnloadChooserVisible(s) {
+		imageChoice = cosWBNormalizeImageChoice(wb.imagePurpose)
+	}
+	imagePurposeName, imagePurposeNote := cosWBImagePurposePayload(imageChoice)
+	if hasImages && imagePurposeName == "" {
+		imagePurposeName = "other"
+	}
+	questionText := text
+	if hasImages {
+		questionText = cosWBImagePurposePrefix(imageChoice) + text
+	}
+	if msg := cosWBQuestionLimitError(s, questionText, quote); msg != "" {
+		wb.attachErr = msg
+		return false
 	}
 	sendModel := strings.TrimSpace(wb.modelChoice)
 	if len(images) > 0 {
@@ -1911,6 +1946,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 	}
 	wb.input, wb.chatErr, wb.attachErr = "", "", ""
 	wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+	wb.imagePurpose = ""
 	wb.attachments = nil
 	wb.pendingMentions = nil
 	wb.notice = nil
@@ -1922,13 +1958,13 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 	wb.stopThenSend, wb.stopThenSendRole = false, ""
 	wb.chat[roleKey] = append(old,
 		cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text, Quote: quote, SentAt: startedAt.UnixMilli(),
-			Images: sentImages, imageViews: sentImageViews, Attachments: sentAttachments},
+			Images: sentImages, imageViews: sentImageViews, Attachments: sentAttachments, ImagePurpose: imageChoice},
 		cosWorkChatMsg{RoleKey: roleKey, Role: "assistant", StartedAt: startedAt.UnixMilli()},
 	)
 	wb.busy, wb.status, wb.scrollToEnd, wb.followEnd = true, "正在连接 Agent…", true, true
 	// 用户消息立即落盘（空助手占位在存储层剥离）；回答在完成/报错终态统一保存。
 	cosWBThreadsSavePanel(s, wb)
-	question := cosWBQuestionWithQuote(cosDataAskAugment(text), quote)
+	question := cosWBQuestionWithQuote(cosDataAskAugment(questionText), quote)
 	// 岗位上下文：后端 _ui_context_note 只收白名单字段；role_label 已登记。
 	ctxMap := map[string]any{
 		"screen":      cosSecInbox,
@@ -2045,7 +2081,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 	}
 	go func() {
 		defer streamCancel()
-		resp, err := client.aiChatStreamContextWithAttachments(streamCtx, "", "", question, history, ctxMap, images, "other", sendModel, sendDeep, mentionIDs, attachmentReqs, onEvent)
+		resp, err := client.aiChatStreamContextWithImageChoice(streamCtx, "", "", question, history, ctxMap, images, imagePurposeName, imagePurposeNote, sendModel, sendDeep, mentionIDs, attachmentReqs, onEvent)
 		a.cosMutateState(s, func() {
 			if c2, _ := client.tenantInfo(); c2 != cur {
 				return
@@ -2139,6 +2175,20 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 				if wb.chatErr == "" {
 					wb.chatErr = "COS 助手没有返回正文，请重试"
 				}
+			} else if err == nil && !cancelled && hasImages && imageChoice == cosWBImagePurposeUnload &&
+				resp != nil && strings.TrimSpace(resp.ErrorMessage) == "" {
+				// 贴图卸货确认：用户明确选了「1 卸货确认」且本轮成功 → 后台按真实 unload_request/任务定位并确认。
+				uc := &cosWBUnloadConfirm{State: cosWBUnloadStateLocating, Message: "正在按车牌/任务号定位今日待卸任务…"}
+				if resp.UnloadRequest != nil {
+					uc.ApprovalID = strings.TrimSpace(resp.UnloadRequest.ID)
+				}
+				last.Unload = uc
+				wb.chat[roleKey] = msgs
+				autoAnswer := strings.TrimSpace(resp.Answer)
+				if autoAnswer == "" {
+					autoAnswer = last.Text
+				}
+				go a.cosWBRunAutoUnload(s, cur, uc, autoAnswer, resp.UnloadRequest)
 			}
 			wb.scrollToEnd = wb.followEnd
 		})
