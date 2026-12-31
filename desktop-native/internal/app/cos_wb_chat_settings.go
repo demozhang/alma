@@ -208,6 +208,20 @@ func (a *App) cosWBMarkdownOptionsFor(wb *cosWBState, agent bool) markdown.Optio
 	return o
 }
 
+// cosWBMarkdownOptionsPalette 在会话正文里注入现有 Mermaid 渲染器（messages_md_ext 的
+// msgMermaidBlock，复用主应用已验证的渲染）。只在非流式终态调用：流式期间仍按原文本，
+// 既对齐 Orca「延迟到非流式再渲染」，也不让每帧增量的代码块反复起渲染。
+func (a *App) cosWBMarkdownOptionsPalette(wb *cosWBState, agent bool, p *theme.Palette) markdown.Options {
+	o := a.cosWBMarkdownOptionsFor(wb, agent)
+	code := map[string]func(c *ui.Context, b *markdown.CodeBlockView){}
+	for k, v := range a.md.Code {
+		code[k] = v
+	}
+	code["mermaid"] = a.msgMermaidBlock(p != nil && p.Dark)
+	o.Code = code
+	return o
+}
+
 // cosWBChatSettingsButton 会话标题带右侧的齿轮：打开 Orca 同款字号/宽度菜单。
 func (a *App) cosWBChatSettingsButton(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState) {
 	if wb == nil {

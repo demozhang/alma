@@ -547,6 +547,9 @@ func (a *App) cosAutomationRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette
 			meta = append(meta, "技能："+r.SkillID)
 		}
 		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		if note := cosAutomationHealthNote(r); note != "" {
+			ui.Text(c, "⚠ "+note).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
+		}
 		if r.TitleTemplate != "" || r.GoalTemplate != "" || r.ReplyTemplate != "" {
 			line := ""
 			if r.TitleTemplate != "" {
@@ -599,6 +602,34 @@ func (a *App) cosAutomationRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette
 			}
 		}
 	})
+}
+
+// cosAutomationHealthNote 规则“不会触发/可能不触发”的真实提示（Orca AutomationWontFireNote 模式）：
+// 只由真实字段推导——规则已停用、后端 warnings、未接线的触发器；没有数据时不编“健康/最近运行”。
+// 当前后端没有按规则运行历史接口，所以这里不显示最近运行/下次运行时间。
+func cosAutomationHealthNote(r cosAutomationRule) string {
+	if !r.Enabled {
+		return "不会触发：规则已停用"
+	}
+	parts := make([]string, 0, 3)
+	for _, w := range r.Warnings {
+		if s := strings.TrimSpace(cosHumanPlainInline(w)); s != "" {
+			parts = append(parts, s)
+		} else if s := strings.TrimSpace(w); s != "" {
+			// 人的翻译器不认识的 warning 也不能静默丢掉（可能正是“不触发”的真实原因）。
+			parts = append(parts, s)
+		}
+	}
+	switch strings.TrimSpace(r.TriggerType) {
+	case "schedule.cron":
+		parts = append(parts, "定时触发尚未接线（后端拒写/不调度），当前不会触发")
+	case "app.webhook":
+		parts = append(parts, "应用回调触发尚未接线（后端拒写/不调度），当前不会触发")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "可能不会触发：" + strings.Join(parts, "；")
 }
 
 func (a *App) cosAutomationFormView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosAutomationsState) {

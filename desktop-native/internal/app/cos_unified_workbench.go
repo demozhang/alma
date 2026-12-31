@@ -44,6 +44,9 @@ type cosWorkChatMsg struct {
 	Choices []cosAIChoice
 	Usage   *cosAIUsage
 	Deep    bool
+	// 第2批：/chat 在问句涉及审批/待办时返回的真实 pending_approvals（Approval，不是确认卡）。
+	// 审批卡放在对话流里；批准/驳回走既有 /approvals/{id}/approve|reject，不新增写口。
+	Approvals []cosAIApproval
 	// 真实耗时：发送时记 StartedAt（UTC 毫秒），完成/报错时记 WorkedSeconds（秒）。
 	// 仅用于会话里「工作了 X 分 Y 秒」状态行；旧线程没有这两个字段时显示「已回答」。
 	StartedAt     int64
@@ -180,6 +183,22 @@ type cosWBState struct {
 	cardNotes     map[string]*string
 	toolOpen      map[string]bool
 	toolItemOpen  map[string]bool // 工具运行展开后，单条工具的参数详情是否展开（Orca 两层展开）
+	// 对话内审批卡（Approval 体系）：进行中/失败按审批 id 记；决定后直接回写消息里的审批 status 并落盘。
+	approvalBusy   map[string]bool
+	approvalErrors map[string]string
+	// 第2批：忙碌时本地待发队列（按岗位会话 key 存文本；本轮成功后自动发下一条）。
+	// 仅文本、不含图片；本机内存，不落盘；后端没有并发/Steer 协议，绝不冒充「立即发送」。
+	queue map[string][]string
+	// 第2批：会话内查找（只在当前岗位已加载的消息里找文本；不搜工具结果、不搜未加载历史）。
+	findOpen      bool
+	findQuery     string
+	findLastQuery string
+	findIdx       int
+	findJumpKey   string
+	// 第2批：本地回退（只回退当前本地线程对话，不回滚审批/委托/订单）；需二次确认。
+	rewindPending bool
+	rewindAt      int
+	rewindRole    string
 	// 长回答默认收起为精简预览；按消息 key 记展开状态。
 	answerOpen map[string]bool
 	// 会话流是否跟随末尾：用户上滚后停止跟随，回到底部再恢复。
@@ -208,6 +227,15 @@ func cosWBGet() *cosWBState {
 	}
 	if cosWBSt.cardNotes == nil {
 		cosWBSt.cardNotes = map[string]*string{}
+	}
+	if cosWBSt.approvalBusy == nil {
+		cosWBSt.approvalBusy = map[string]bool{}
+	}
+	if cosWBSt.approvalErrors == nil {
+		cosWBSt.approvalErrors = map[string]string{}
+	}
+	if cosWBSt.queue == nil {
+		cosWBSt.queue = map[string][]string{}
 	}
 	if cosWBSt.toolOpen == nil {
 		cosWBSt.toolOpen = map[string]bool{}
@@ -307,6 +335,11 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.rightMenuOpen = false
 		wb.cardDecisions = map[string]string{}
 		wb.cardNotes = map[string]*string{}
+		wb.approvalBusy = map[string]bool{}
+		wb.approvalErrors = map[string]string{}
+		wb.queue = map[string][]string{}
+		wb.findOpen, wb.findQuery, wb.findLastQuery, wb.findJumpKey, wb.findIdx = false, "", "", "", 0
+		wb.rewindPending, wb.rewindAt, wb.rewindRole = false, 0, ""
 		wb.toolOpen = map[string]bool{}
 		wb.toolItemOpen = map[string]bool{}
 		wb.answerOpen = map[string]bool{}
@@ -774,6 +807,20 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 			ui.Text(c, fmt.Sprintf("需要你选择 %d · 进行中 %d · 等待中 %d · 已关闭 %d", cards, active, waiting, done)).
 				FontSize(cosTextMeta).TextColor(p.MutedForeground).Padding(0, 0, 0, 0).Grow(1).MinWidth(0).
 				MaxLines(1).Ellipsis("…")
+			// 第2批：本地会话列表/新建（仅本机对话；主会话与真实来源会话仍走原线程键）。
+			tb := mgBtn(c.Key(s.key("wb-thread-menu")), p, btnOpt{V: btnGhost, Sm: true, Label: "会话"})
+			tb.Shrink(0)
+			tb.Tooltip("会话：主会话 / 本地会话切换、新建本地会话")
+			tb.PopoverMenuButton(a.cosWBThreadMenu(s, wb, roleKeyForChat(role)))
+			// 第2批：会话内查找（本地已加载消息；不搜工具结果/服务端未加载历史）。
+			fb := mgBtn(c.Key(s.key("wb-find-toggle")), p, btnOpt{V: btnGhost, Sm: true, Icon: luSearch, Label: "查找"})
+			fb.Shrink(0)
+			if fb.Clicked() {
+				wb.findOpen = !wb.findOpen
+				if !wb.findOpen {
+					wb.findQuery, wb.findLastQuery, wb.findJumpKey, wb.findIdx = "", "", "", 0
+				}
+			}
 			a.cosWBChatSettingsButton(c, s, p, wb)
 			if cosWBRightCollapsed(s, wb) {
 				if mgBtn(c.Key(s.key("wb-right-expand")), p, btnOpt{V: btnGhost, Sm: true, Label: "展开右栏"}).Shrink(0).Clicked() {
@@ -781,9 +828,11 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				}
 			}
 		})
+		// 第2批：会话内查找条（在消息滚动区外，输入/上一个/下一个/关闭）。
+		a.cosWBFindBar(c, s, p, wb, roleKeyForChat(role))
 		// 来源会话条：通知「对话」进入来源会话后，固定显示来源并给「返回主会话」；
 		// 会话历史/引用与岗位主会话分开存储，切回主会话后互不丢失。
-		if strings.TrimSpace(wb.sessionID) != "" {
+		if sid := strings.TrimSpace(wb.sessionID); sid != "" && !strings.HasPrefix(sid, "local:") {
 			ui.Row(c).FillWidth().Shrink(0).Padding(0, 14, 6, 14).AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Icon(c, luMessageSquare).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
 				title := "来源会话"
@@ -794,6 +843,20 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 					MaxLines(1).Ellipsis("…")
 				if mgBtn(c.Key(s.key("wb-session-home")), p, btnOpt{V: btnGhost, Sm: true, Label: "返回主会话"}).Shrink(0).Clicked() {
 					a.cosWBSessionGoHome(s)
+				}
+			})
+		}
+		if sid := strings.TrimSpace(wb.sessionID); strings.HasPrefix(sid, "local:") {
+			ui.Row(c).FillWidth().Shrink(0).Padding(0, 14, 6, 14).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Icon(c, luMessageSquare).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
+				title := "本地会话"
+				if st := cosWBThreadTitle(wb, roleKeyForChat(role)); st != "" {
+					title += " · " + st
+				}
+				ui.Text(c, title+"（仅本机，不回滚业务）").FontSize(cosTextMeta).TextColor(p.MutedForeground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				if mgBtn(c.Key(s.key("wb-thread-home")), p, btnOpt{V: btnGhost, Sm: true, Label: "返回主会话"}).Shrink(0).Clicked() {
+					a.cosWBThreadSwitchLocal(s, "")
 				}
 			})
 		}
@@ -848,8 +911,20 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						}
 						a.cosWorkbenchMsg(c, s, p, wb, wi, d, msgs[i], chatRole, i, activeCardKey)
 					}
+					// 等本轮消息都画完（msgY 已量到）再跳到查找目标；与「滚动到顶部」同一算法。
+					cosWBFindJump(wb, chatRole)
 					if wb.chatErr != "" {
 						cosErrLine(c, p, "查询失败："+wb.chatErr)
+						// 占位被移除（空回答）时最后一条是 user：提供重试，重发同一文本问题（不带图）。
+						if curMsgs := wb.chat[chatRole]; len(curMsgs) > 0 && curMsgs[len(curMsgs)-1].Role == "user" {
+							if _, ok := cosWBRetryTarget(wb, chatRole); ok {
+								if mgBtn(c.Key(s.key("wb-retry-err")), p, btnOpt{
+									V: btnGhost, Sm: true, Label: "重试上一条",
+								}).Shrink(0).Clicked() {
+									a.cosWBRetryLast(s)
+								}
+							}
+						}
 					}
 				})
 			})
@@ -891,6 +966,8 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						}
 					})
 				}
+				a.cosWBRewindBar(c, s, p, wb, chatRoleKey)
+				a.cosWBQueueList(c, s, p, wb, chatRoleKey)
 				if strings.TrimSpace(wb.attachErr) != "" {
 					ui.Text(c, wb.attachErr).FontSize(textXs).TextColor(p.Destructive).
 						Margin(2, 4, 0, 4).Wrap()
@@ -908,8 +985,16 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				if sk, _ := a.settingAt("keybindings.sendMessage").(string); sk != "" {
 					submitKey = sk
 				}
-				ui.Column(c).FillWidth().Padding(6).Radius(12).
-					Border(1, p.Border).Background(p.ComposerBg).Children(func() {
+				composerBox := ui.Column(c).FillWidth().Padding(6).Radius(12).
+					Border(1, p.Border).Background(p.ComposerBg)
+				// 第2批：拖入图片走与 + 选图/粘贴相同口径；非图片如实提示（不做假文件附件）。
+				if composerBox.FileDragOver() {
+					composerBox.Border(1, p.Primary).BorderStyle(ui.BorderDashed).Background(p.Primary.Alpha(0.05))
+				}
+				if files := composerBox.DroppedFiles(); len(files) > 0 {
+					a.cosWBDropFiles(s, files)
+				}
+				composerBox.Children(func() {
 					a.cosWBComposerQuoteStrip(c, s, p, wb)
 					a.cosWBComposerImages(c, s, p, wb)
 					a.cosWBSlashMenu(c, s, p, wb)
@@ -918,13 +1003,20 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						FontSize(float32(cosWBChatFontSize(wb))).LineHeight(cosWBChatLineHeight(wb)).TextColor(p.Foreground).
 						Background(ui.Transparent).BorderWidth(0).
 						Placeholder("有问题尽管问…").
+						OnPaste(a.cosWBOnPaste(c, s)).
 						OnTextKey(func(k ui.TextKey) bool {
 							if k.Composing() {
 								return false
 							}
 							if kbSFormat(k.Mods, k.Key) == submitKey {
 								if wb.busy {
-									return true // 正在回答：不重复发送，也不插入换行
+									// 正在回答：Enter 把文本排入本地队列（仅文本，不含图片）；本轮成功后自动发下一条。
+									if strings.TrimSpace(k.Text()) != "" &&
+										a.cosWBQueueEnqueue(s, chatRoleKey, k.Text()) {
+										k.SetText("")
+										wb.input = ""
+									}
+									return true
 								}
 								if strings.TrimSpace(k.Text()) != "" {
 									a.cosWBSend(s, k.Text())
@@ -986,10 +1078,19 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						sendDisabled := wb.busy || strings.TrimSpace(wb.input) == ""
 						sendLabel := "发送"
 						sendTip := sendLabel
+						queueMode := false
 						if wb.busy {
-							// 后端没有取消接口；对应 Orca 的停止位只如实显示「正在回答」，不放假停止键。
-							sendLabel = "正在回答"
-							sendTip = sendLabel
+							if strings.TrimSpace(wb.input) != "" {
+								// 忙碌时发送键如实变成「排队」（不是停止/强插）：本轮结束后自动发下一条。
+								queueMode = true
+								sendDisabled = false
+								sendLabel = "排队"
+								sendTip = "加入队列；本轮回答结束后自动发送（仅文本，不含图片）"
+							} else {
+								// 后端没有取消接口；对应 Orca 的停止位只如实显示「正在回答」，不放假停止键。
+								sendLabel = "正在回答"
+								sendTip = sendLabel
+							}
 						} else if sendDisabled && len(wb.images) > 0 {
 							sendTip = "请先输入一句问题再发送图片"
 						}
@@ -998,7 +1099,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						sb.M3DisabledUndimmed()
 						bg, fg := p.Primary, p.PrimaryForeground
 						switch {
-						case wb.busy:
+						case wb.busy && !queueMode:
 							bg, fg = p.Muted, p.MutedForeground
 						case sendDisabled:
 							bg, fg = p.Muted, p.MutedForeground.Alpha(0.6)
@@ -1006,14 +1107,20 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							bg = p.Primary.Alpha(0.9)
 						}
 						sb.Background(bg).Children(func() {
-							if wb.busy {
+							if wb.busy && !queueMode {
 								mcIconSwap(c, "wb-chat-busy", luLoaderCircle, 15, fg, 0, 0, 900*time.Millisecond)
 							} else {
 								ui.Icon(c, cosICArrowUp).Size(16, 16).TextColor(fg)
 							}
 						})
 						if sb.Clicked() && !sendDisabled {
-							a.cosWBSend(s, wb.input)
+							if queueMode {
+								if a.cosWBQueueEnqueue(s, chatRoleKey, wb.input) {
+									wb.input = ""
+								}
+							} else {
+								a.cosWBSend(s, wb.input)
+							}
 						}
 					})
 				})
@@ -1209,6 +1316,18 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 					if strings.TrimSpace(m.Text) != "" {
 						a.cosWBCopyAction(c, p, s.key("wb-ucopy-"+msgKey),
 							s.prefix+"wbumsg-copy:"+msgKey, m.Text)
+						a.cosWBQuoteMessageAction(c, s, p, wb, msgKey, chatRole, "我", m.SentAt, m.Text)
+					}
+					// 第2批：本地回退（需确认）；只对纯文本用户消息提供，带图消息不提供以免丢图。
+					if strings.TrimSpace(m.Text) != "" && len(m.Images) == 0 && wb != nil {
+						rw := mgBtn(c.Key(s.key("wb-rewind-"+msgKey)), p, btnOpt{
+							V: btnGhost, Sm: true, Label: "回退", Disabled: wb.busy,
+						})
+						rw.Shrink(0)
+						rw.Tooltip("回退到此（仅本地对话；不回滚审批/委托/订单）")
+						if rw.Clicked() && !wb.busy {
+							cosWBRewindRequest(chatRole, idx)
+						}
 					}
 					if m.SentAt > 0 {
 						cosWBChatTime(c, p, time.UnixMilli(m.SentAt), cosWBChatMetaSize(wb))
@@ -1276,6 +1395,11 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		if strings.TrimSpace(m.Text) != "" {
 			a.applyMarkdownTheme(p)
 			md := a.cosWBMarkdownOptions(wb)
+			live := m.StartedAt > 0 && m.WorkedSeconds == 0
+			if !live {
+				// 第2批：非流式终态才注入 Mermaid（延迟渲染）；流式期间不抢渲染。
+				md = a.cosWBMarkdownOptionsPalette(wb, true, p)
+			}
 			preview, total, collapsible := cosWBAnswerPreview(m.Text)
 			expanded := wb != nil && wb.answerOpen[msgKey]
 			show := m.Text
@@ -1283,7 +1407,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 				show = preview
 			}
 			ui.Column(c).FillWidth().Margin(1, 0, 0, 0).Children(func() {
-				if m.StartedAt > 0 && m.WorkedSeconds == 0 {
+				if live {
 					markdown.Stream(c, show, &md)
 				} else {
 					markdown.View(c, show, &md)
@@ -1348,6 +1472,9 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 				}
 			})
 		}
+		if len(m.Approvals) > 0 {
+			a.cosWBApprovalCards(c, s, p, wb, m.Approvals)
+		}
 		// Orca NativeChatAgentControls：回答完成后的轻量操作行（复制、置顶、时刻）。
 		// 流式 frontier 不显示；Reply/Fork/Rewind 等没有协议的能力不放假按钮。
 		if !(m.StartedAt > 0 && m.WorkedSeconds == 0) {
@@ -1358,12 +1485,33 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 					if hasCopy {
 						a.cosWBCopyAction(c, p, s.key("wb-copy-"+msgKey),
 							s.prefix+"wbmsg-copy:"+msgKey, m.Text)
+						a.cosWBQuoteMessageAction(c, s, p, wb, msgKey, chatRole,
+							cosWBRoleLabel(s, wi), m.StartedAt, m.Text)
+					}
+					// 第2批：从此分叉新本地会话（复制到这条消息为止的前缀；原会话不动）。
+					if wb != nil && !wb.busy {
+						fk := mgBtn(c.Key(s.key("wb-fork-"+msgKey)), p, btnOpt{V: btnGhost, Sm: true, Label: "分叉"})
+						fk.Shrink(0)
+						fk.Tooltip("从此分叉新会话（仅本地；复制到这条消息为止）")
+						if fk.Clicked() {
+							a.cosWBThreadFork(s, chatRole, idx)
+						}
 					}
 					if wb != nil && wb.scroll != nil {
 						a.cosWBScrollTopAction(c, s, p, wb, msgKey)
 					}
 					if m.StartedAt > 0 {
 						cosWBChatTime(c, p, time.UnixMilli(m.StartedAt), cosWBChatMetaSize(wb))
+					}
+					// 失败消息重试：只对最后一轮、纯文本可重试；移除失败交换后重发同一问题（不是平台续写）。
+					if m.Failed && wb != nil && idx > 0 && idx == len(wb.chat[chatRole])-1 {
+						if _, ok := cosWBRetryTarget(wb, chatRole); ok {
+							if mgBtn(c.Key(s.key("wb-retry-"+msgKey)), p, btnOpt{
+								V: btnGhost, Sm: true, Label: "重试",
+							}).Shrink(0).Clicked() {
+								a.cosWBRetryLast(s)
+							}
+						}
 					}
 				})
 			}
@@ -1400,7 +1548,8 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 // 首字前只有 StartedAt（无正文、无卡片/工具）也必须画「正在工作」，不能被当空消息跳过。
 func cosWBMsgRenderable(m cosWorkChatMsg) bool {
 	if strings.TrimSpace(m.Text) != "" || len(m.Cards) > 0 || len(m.Items) > 0 ||
-		len(m.Tools) > 0 || len(m.ToolCalls) > 0 || len(m.Images) > 0 || len(m.Choices) > 0 {
+		len(m.Tools) > 0 || len(m.ToolCalls) > 0 || len(m.Images) > 0 || len(m.Choices) > 0 ||
+		len(m.Approvals) > 0 {
 		return true
 	}
 	return m.StartedAt > 0 && m.WorkedSeconds == 0
@@ -1594,6 +1743,9 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 						msgs[idx].Usage = &u
 					}
 					msgs[idx].Deep = ev.Response.Deep
+					if aps := cosAIApprovalsFromResp(ev.Response); len(aps) > 0 {
+						msgs[idx].Approvals = aps
+					}
 					wb.chat[roleKey] = msgs
 				}
 				// 流式 done：回答已完整写入，落盘一次（避免按 delta 每帧写盘）。
@@ -1664,6 +1816,9 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 					last.Usage = &u
 				}
 				last.Deep = resp.Deep
+				if aps := cosAIApprovalsFromResp(resp); len(aps) > 0 {
+					last.Approvals = aps
+				}
 				if strings.TrimSpace(resp.ErrorMessage) != "" {
 					last.Failed = true
 					wb.chatErr = resp.ErrorMessage
@@ -1681,6 +1836,17 @@ func (a *App) cosWBSend(s *cosPanel, text string) {
 		// 只在仍停留在统一工作台时拉；测试/其它分区不额外发请求。
 		if s.section == cosSecInbox && cosWorkbenchSidebarActive() {
 			a.cosWIFetch(s)
+		}
+		// 第2批：只有本轮真实成功（无错误、非失败/非空回答）才自动发队列下一条；失败/空回答保留队列等你处理。
+		if err == nil {
+			wbNow := cosWBGet()
+			if msgsNow := wbNow.chat[roleKey]; len(msgsNow) > 0 {
+				lastNow := msgsNow[len(msgsNow)-1]
+				if lastNow.Role == "assistant" && lastNow.WorkedSeconds > 0 && !lastNow.Failed &&
+					strings.TrimSpace(lastNow.Text) != "" {
+					a.cosWBQueueSendNext(s, roleKey)
+				}
+			}
 		}
 	}()
 }

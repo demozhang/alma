@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -84,34 +85,152 @@ func (a *App) cosWBPickImages(s *cosPanel) {
 					wb.attachErr = "读图失败：" + name
 					continue
 				}
-				if len(b) > cosWBMaxImageBytes {
-					wb.attachErr = name + " 超过 5MB，请压缩后再试"
-					continue
-				}
-				mt := ""
-				switch strings.ToLower(filepath.Ext(name)) {
-				case ".png":
-					mt = "image/png"
-				case ".jpg", ".jpeg":
-					mt = "image/jpeg"
-				case ".webp":
-					mt = "image/webp"
-				case ".gif":
-					mt = "image/gif"
-				default:
-					wb.attachErr = name + " 不是支持的图片格式（png / jpg / webp / gif）"
-					continue
-				}
-				wb.images = append(wb.images, "data:"+mt+";base64,"+base64.StdEncoding.EncodeToString(b))
-				wb.imageNames = append(wb.imageNames, name)
-				var thumb ui.ImageSource
-				if img, derr := ui.DecodeImage(b); derr == nil {
-					thumb = img
-				}
-				wb.imageThumbs = append(wb.imageThumbs, thumb)
+				cosWBAddImageBytes(wb, name, b)
 			}
 		})
 	}()
+}
+
+func cosWBImageMimeType(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
+	case ".gif":
+		return "image/gif"
+	}
+	return ""
+}
+
+// cosWBAddImageBytes 把一张图片字节加入待发（真实 base64 data URL + 缩略图）；
+// 与选图同一口径：≤3 张、单张 ≤5MB、仅 png/jpg/webp/gif；不合规只写 attachErr，不塞半截。
+func cosWBAddImageBytes(wb *cosWBState, name string, b []byte) bool {
+	if wb == nil {
+		return false
+	}
+	if len(wb.images) >= cosWBMaxImages {
+		wb.attachErr = fmt.Sprintf("最多 %d 张图片", cosWBMaxImages)
+		return false
+	}
+	if len(b) == 0 {
+		wb.attachErr = name + " 是空文件，未添加"
+		return false
+	}
+	if len(b) > cosWBMaxImageBytes {
+		wb.attachErr = name + " 超过 5MB，请压缩后再试"
+		return false
+	}
+	mt := cosWBImageMimeType(name)
+	if mt == "" {
+		wb.attachErr = name + " 不是支持的图片格式（png / jpg / webp / gif）"
+		return false
+	}
+	wb.images = append(wb.images, "data:"+mt+";base64,"+base64.StdEncoding.EncodeToString(b))
+	wb.imageNames = append(wb.imageNames, name)
+	var thumb ui.ImageSource
+	if img, derr := ui.DecodeImage(b); derr == nil {
+		thumb = img
+	}
+	wb.imageThumbs = append(wb.imageThumbs, thumb)
+	return true
+}
+
+// cosWBAppendImageFiles 读取并添加若干本地图片文件（粘贴/拖入共用同一口径）；返回新增条数与警告。
+// 只接受图片；非图片/读失败/超上限写 warning，不把非图片当附件（ChatIn 没有文件协议）。
+func cosWBAppendImageFiles(wb *cosWBState, files []string) (int, string) {
+	if wb == nil {
+		return 0, "会话未就绪"
+	}
+	added, warn := 0, ""
+	for _, f := range files {
+		name := filepath.Base(f)
+		if cosWBImageMimeType(name) == "" {
+			warn = "只支持图片（png / jpg / webp / gif）；其它文件暂不支持"
+			continue
+		}
+		if len(wb.images) >= cosWBMaxImages {
+			warn = fmt.Sprintf("最多 %d 张图片", cosWBMaxImages)
+			break
+		}
+		b, rerr := os.ReadFile(f)
+		if rerr != nil {
+			warn = "读图失败：" + name
+			continue
+		}
+		if cosWBAddImageBytes(wb, name, b) {
+			added++
+		} else {
+			warn = wb.attachErr
+		}
+	}
+	return added, warn
+}
+
+// cosWBOnPaste 工作台输入框粘贴：剪贴板里的图片 → 待发图片（与 + 选图同一上限与格式）；
+// 纯文本返回 false 走默认粘贴。不做文件附件（ChatIn 没有文件协议），非图片文件如实提示。
+func (a *App) cosWBOnPaste(c *ui.Context, s *cosPanel) func(string) bool {
+	return func(text string) bool {
+		if c == nil {
+			return false
+		}
+		wb := cosWBGet()
+		if wb == nil {
+			return false
+		}
+		svc := c.Services()
+		if files, err := svc.ReadClipboardData(transfer.FileList, transfer.URIList).Files(); err == nil && len(files) > 0 {
+			if wb.busy {
+				wb.attachErr = "正在回答：图片请等本轮结束后再粘贴"
+				return true
+			}
+			added, warn := cosWBAppendImageFiles(wb, files)
+			if added > 0 {
+				wb.attachErr = ""
+			}
+			if warn != "" {
+				wb.attachErr = warn
+			}
+			return true
+		}
+		if data, err := svc.ReadClipboardData(transfer.PNG).Read(transfer.PNG); err == nil && len(data) > 0 {
+			if wb.busy {
+				wb.attachErr = "正在回答：图片请等本轮结束后再粘贴"
+				return true
+			}
+			if cosWBAddImageBytes(wb, "clipboard.png", data) {
+				wb.attachErr = ""
+			}
+			return true
+		}
+		return false
+	}
+}
+
+// cosWBDropFiles 工作台输入框拖入文件：图片走同一添加口径；非图片如实提示，不冒充附件。
+func (a *App) cosWBDropFiles(s *cosPanel, paths []string) {
+	if s == nil || len(paths) == 0 {
+		return
+	}
+	wb := cosWBGet()
+	if wb == nil {
+		return
+	}
+	if wb.busy {
+		wb.attachErr = "正在回答：图片请等本轮结束后再拖入"
+		return
+	}
+	a.cosMutateState(s, func() {
+		added, warn := cosWBAppendImageFiles(wb, paths)
+		if added > 0 {
+			wb.attachErr = ""
+		}
+		if warn != "" {
+			wb.attachErr = warn
+		}
+	})
 }
 
 // cosWBRemoveImage 移除第 i 张待发图片（下标越界忽略）。

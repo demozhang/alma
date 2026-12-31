@@ -179,6 +179,28 @@ func (a *App) cosWBCopyAction(c *ui.Context, p *theme.Palette, controlKey, state
 	}
 }
 
+// cosWBQuoteMessageAction 引用一条会话消息（Orca NativeChatReplyAction）：把“谁说了什么”的
+// 节选挂到输入区，发送时作为引用上下文带给后端；不提示“通知”、不改审批/工具范围。
+func (a *App) cosWBQuoteMessageAction(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState,
+	msgKey, chatRole, sender string, atMS int64, text string) {
+	if wb == nil || s == nil || strings.TrimSpace(text) == "" {
+		return
+	}
+	btn := ghostIcon{w: 24, radius: 6, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground,
+		hoverBg: p.Muted.Alpha(0.5), dur: 200 * time.Millisecond}
+	if btn.build(c.Key(s.key("wb-quote-"+msgKey)), p, luMessageSquare, "引用这条消息").Clicked() {
+		at := ""
+		if atMS > 0 {
+			at = time.UnixMilli(atMS).Format("2006-01-02 15:04")
+		}
+		wb.notice = &cosWBChatQuote{
+			Kind: "message", ID: msgKey, Sender: strings.TrimSpace(sender), At: at,
+			Text: cosChatStreamClip(strings.TrimSpace(text), cosWBQuoteMaxRunes), RoleKey: chatRole,
+		}
+		wb.focusComposer = true
+	}
+}
+
 // cosWBScrollTopAction 对应 Orca NativeChatAgentControls「将此消息滚动到顶部」。
 // 目标取上一帧量得的消息内容坐标；用户上滚后不再自动跟随。
 func (a *App) cosWBScrollTopAction(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, msgKey string) {
@@ -293,9 +315,17 @@ func cosWBQuestionWithQuote(text string, q *cosWBChatQuote) string {
 	}
 	text = cosWBClipRunes(text, 1500)
 	var head strings.Builder
-	head.WriteString("【通知上下文】")
+	if q.Kind == "message" {
+		head.WriteString("【引用消息】")
+	} else {
+		head.WriteString("【通知上下文】")
+	}
 	if q.Sender != "" {
-		head.WriteString("发送人：" + q.Sender + "；")
+		if q.Kind == "message" {
+			head.WriteString("引用：" + q.Sender + "；")
+		} else {
+			head.WriteString("发送人：" + q.Sender + "；")
+		}
 	}
 	if q.Channel != "" {
 		head.WriteString("频道：" + q.Channel + "；")
@@ -376,6 +406,9 @@ func (a *App) cosWBComposerQuoteStrip(c *ui.Context, s *cosPanel, p *theme.Palet
 	}
 	q := wb.notice
 	label := "就通知提问"
+	if q.Kind == "message" {
+		label = "引用消息"
+	}
 	if q.Sender != "" {
 		label += " · " + q.Sender
 	}
@@ -391,7 +424,11 @@ func (a *App) cosWBComposerQuoteStrip(c *ui.Context, s *cosPanel, p *theme.Palet
 		}
 		btn := ghostIcon{w: 22, radius: 6, icon: 12, fg: p.MutedForeground, hoverFg: p.Foreground,
 			hoverBg: p.Muted.Alpha(0.6), dur: 180 * time.Millisecond}
-		if btn.build(c.Key(s.key("wb-notice-clear")), p, luX, "取消引用通知").Clicked() {
+		clearTip := "取消引用通知"
+		if q.Kind == "message" {
+			clearTip = "取消引用"
+		}
+		if btn.build(c.Key(s.key("wb-notice-clear")), p, luX, clearTip).Clicked() {
 			wb.notice = nil
 		}
 	})
@@ -404,6 +441,9 @@ func (a *App) cosWBUserQuoteChip(c *ui.Context, p *theme.Palette, q *cosWBChatQu
 		return
 	}
 	label := "通知"
+	if q.Kind == "message" {
+		label = "引用"
+	}
 	if q.Sender != "" {
 		label += " · " + q.Sender
 	}

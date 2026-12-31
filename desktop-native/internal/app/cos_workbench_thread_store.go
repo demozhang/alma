@@ -85,6 +85,7 @@ type cosWBStoredMsg struct {
 	Choices       []cosAIChoice           `json:"choices,omitempty"`
 	Usage         *cosAIUsage             `json:"usage,omitempty"`
 	Deep          bool                    `json:"deep,omitempty"`
+	Approvals     []cosAIApproval         `json:"approvals,omitempty"`
 	StartedAt     int64                   `json:"started_at,omitempty"`
 	WorkedSeconds int                     `json:"worked_seconds,omitempty"`
 	Failed        bool                    `json:"failed,omitempty"`
@@ -318,7 +319,7 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 	}
 	// 助手流式空占位（无正文、无结构化内容）是瞬时状态，不落盘。
 	if role == "assistant" && strings.TrimSpace(text) == "" && len(m.Items) == 0 && len(m.Cards) == 0 &&
-		len(m.Tools) == 0 && len(m.ToolCalls) == 0 && len(m.Choices) == 0 {
+		len(m.Tools) == 0 && len(m.ToolCalls) == 0 && len(m.Choices) == 0 && len(m.Approvals) == 0 {
 		return cosWBStoredMsg{}, false
 	}
 	if role == "user" && strings.TrimSpace(text) == "" && len(m.Images) == 0 {
@@ -367,6 +368,20 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 		out.Usage = &u
 	}
 	out.Deep = m.Deep
+	if len(m.Approvals) > 0 {
+		aps := make([]cosAIApproval, len(m.Approvals))
+		for i, ap := range m.Approvals {
+			aps[i] = ap
+			if ap.Payload != nil {
+				payload := make(map[string]any, len(ap.Payload))
+				for k, v := range ap.Payload {
+					payload[k] = v
+				}
+				aps[i].Payload = payload
+			}
+		}
+		out.Approvals = aps
+	}
 	if len(m.Images) > 0 {
 		imgs := make([]cosWBChatImage, 0, min(len(m.Images), cosWBMaxImages))
 		for _, im := range m.Images {
@@ -442,6 +457,9 @@ func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
 			cm.Usage = &u
 		}
 		cm.Deep = m.Deep
+		if len(m.Approvals) > 0 {
+			cm.Approvals = append([]cosAIApproval(nil), m.Approvals...)
+		}
 		if len(m.Images) > 0 {
 			cm.Images = append([]cosWBChatImage(nil), m.Images...)
 			cm.imageViews = cosWBChatImageViews(cm.Images)
@@ -570,6 +588,49 @@ func cosWBThreadsStoreLoadHome(tenant, user string) map[string][]cosWorkChatMsg 
 // cosWBThreadsStoreLoadSession 读取指定来源会话（空=岗位主会话）的所有岗位线程。
 func cosWBThreadsStoreLoadSession(tenant, user, sessionID string) map[string][]cosWorkChatMsg {
 	return cosWBThreadsStoreLoadThread(tenant, user, cosWBThreadsThreadKeyForSession(sessionID))
+}
+
+// cosWBLocalThreadInfo 本地自建会话（session:local:*）的列表项；标题取首条用户消息，不另存元数据。
+type cosWBLocalThreadInfo struct {
+	SessionID string
+	Title     string
+	UpdatedAt int64
+	Messages  int
+}
+
+// cosWBThreadsListLocal 列出某租户+账号+岗位下的本地会话（仅 session:local:*；不含主会话与真实来源会话）。
+// 按 UpdatedAt 倒序；只读当前文件，不写盘；坏文件/无文件返回空。
+func cosWBThreadsListLocal(tenant, user, role string) []cosWBLocalThreadInfo {
+	cosWBThreadsMu.Lock()
+	defer cosWBThreadsMu.Unlock()
+	f, err := cosWBThreadsReadLocked()
+	if err != nil || f == nil {
+		return nil
+	}
+	tenant, user, role = strings.TrimSpace(tenant), strings.TrimSpace(user), strings.TrimSpace(role)
+	out := make([]cosWBLocalThreadInfo, 0, 4)
+	for key, th := range f.Threads {
+		t, u, r, thread, ok := cosWBThreadKeySplit(key)
+		if !ok || t != tenant || u != user || r != role {
+			continue
+		}
+		if !strings.HasPrefix(thread, "session:local:") {
+			continue
+		}
+		sid := strings.TrimPrefix(thread, "session:")
+		title := "新会话"
+		for _, m := range th.Messages {
+			if m.Role == "user" && strings.TrimSpace(m.Text) != "" {
+				title = cosChatStreamClip(strings.TrimSpace(strings.ReplaceAll(m.Text, "\n", " ")), 32)
+				break
+			}
+		}
+		out = append(out, cosWBLocalThreadInfo{
+			SessionID: sid, Title: title, UpdatedAt: th.UpdatedAt, Messages: len(th.Messages),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
+	return out
 }
 
 // cosWBThreadsStoreSaveMany 合并保存某租户+账号下多个岗位线程（读-改-写，其他身份线程保留）。

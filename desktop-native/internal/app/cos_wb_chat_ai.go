@@ -29,6 +29,80 @@ type cosAIUsage struct {
 	LatencyMS        int  `json:"latency_ms"`
 }
 
+// cosAIApproval 是 /chat 响应 pending_approvals[] 的真实审批项（Approval 体系的待批，不是确认卡）。
+// 字段口径来自后端 model.py 的白名单：id/action/action_label/agent_id/status/requested_at/
+// expires_at/reason/payload{summary,title,amount_cents,customer_id,order_id}。
+type cosAIApproval struct {
+	ID          string         `json:"id"`
+	Action      string         `json:"action"`
+	ActionLabel string         `json:"action_label"`
+	AgentID     string         `json:"agent_id"`
+	Status      string         `json:"status"`
+	RequestedAt string         `json:"requested_at"`
+	ExpiresAt   string         `json:"expires_at"`
+	Reason      string         `json:"reason"`
+	Payload     map[string]any `json:"payload,omitempty"`
+}
+
+// cosWBApprovalState 按真实 status（以及本会话已成功写入的状态）决定展示：
+// approved/rejected 为已处理；pending/空为待批；其它状态如实标「状态」。
+func cosWBApprovalState(ap cosAIApproval) (label string, resolved, pending bool) {
+	switch strings.ToLower(strings.TrimSpace(ap.Status)) {
+	case "approved", "approve":
+		return "已批准", true, false
+	case "rejected", "reject":
+		return "已驳回", true, false
+	case "", "pending":
+		return "待批准", false, true
+	default:
+		return "已处理（" + strings.TrimSpace(ap.Status) + "）", true, false
+	}
+}
+
+// cosWBApprovalTitle 审批卡主标题：优先后端已翻译的 action_label，其次 action；不编业务名。
+func cosWBApprovalTitle(ap cosAIApproval) string {
+	if s := strings.TrimSpace(ap.ActionLabel); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(ap.Action); s != "" {
+		return s
+	}
+	return "待批事项"
+}
+
+// cosWBApprovalDetail 审批卡说明：payload.summary 或 payload.title（白名单真实字段），再退 reason。
+func cosWBApprovalDetail(ap cosAIApproval) string {
+	if s := cosApprovalStr(ap.Payload, "summary"); s != "" {
+		return s
+	}
+	if s := cosApprovalStr(ap.Payload, "title"); s != "" {
+		return s
+	}
+	return strings.TrimSpace(ap.Reason)
+}
+
+// cosAIApprovalsFromResp 取 /chat 响应里的待批审批并去重（同 id 只留一张）；不改写业务语义。
+func cosAIApprovalsFromResp(resp *cosAIChatResp) []cosAIApproval {
+	if resp == nil || len(resp.PendingApprovals) == 0 {
+		return nil
+	}
+	out := make([]cosAIApproval, 0, len(resp.PendingApprovals))
+	seen := map[string]bool{}
+	for _, ap := range resp.PendingApprovals {
+		id := strings.TrimSpace(ap.ID)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ap.ID = id
+		if strings.TrimSpace(ap.Status) == "" {
+			ap.Status = "pending"
+		}
+		out = append(out, ap)
+	}
+	return out
+}
+
 // cosAIChoicesFromResp 取下一问卡片：优先 choices（带 say），旧后端只有 suggestions 时回退；
 // 去空项、按 say 去重、最多 4 张（与后端上限一致），不编造。
 func cosAIChoicesFromResp(resp *cosAIChatResp) []cosAIChoice {

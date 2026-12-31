@@ -245,6 +245,22 @@ func TestCosWBChatDeepToggle(t *testing.T) {
 	}
 }
 
+// TestCosWBMarkdownMermaidInjected 确认终态会话正文注入现有 Mermaid 处理器（延迟到非流式渲染），
+// 旧 options 构造不被修改（其它页面/测试不受影响）。
+func TestCosWBMarkdownMermaidInjected(t *testing.T) {
+	a := &App{}
+	wb := &cosWBState{}
+	if _, ok := a.cosWBMarkdownOptions(wb).Code["mermaid"]; ok {
+		t.Fatal("cosWBMarkdownOptions 本身不应被注入 mermaid（调用方明确选择终态 palette 版）")
+	}
+	if _, ok := a.cosWBMarkdownOptionsPalette(wb, true, themeLightForTest()).Code["mermaid"]; !ok {
+		t.Fatal("cosWBMarkdownOptionsPalette 应注入 mermaid 处理器")
+	}
+	if _, ok := a.cosWBMarkdownOptionsPalette(wb, true, nil).Code["mermaid"]; !ok {
+		t.Fatal("无 palette 时也应有 mermaid 处理器（默认浅色）")
+	}
+}
+
 // TestCosWBThreadsChoicesUsageDeepPersist 覆盖新字段随本地线程落盘/恢复；不改旧线程兼容。
 func TestCosWBThreadsChoicesUsageDeepPersist(t *testing.T) {
 	path := cosWBThreadTestReset(t)
