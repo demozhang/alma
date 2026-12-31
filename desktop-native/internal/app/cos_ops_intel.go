@@ -1363,40 +1363,14 @@ func (a *App) cosOpsIntelHealthTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 		cosHumanErrorBlock(c, p, "oi-health-err", st.hErr)
 	}
 	if st.health != nil {
-		h := st.health
-		ui.Text(c, fmt.Sprintf("调度健康 · 窗口 %d 小时 · 生成于 %s · 任务 %d", h.WindowHours, cosHumanTimeOrText(h.GeneratedAt), len(h.Jobs))).
-			FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
-		for _, job := range h.Jobs {
-			label := job.Label
-			if strings.TrimSpace(label) == "" {
-				label = "定时任务"
-			}
-			line := fmt.Sprintf("%s · 状态：%s · 运行 %d 次（成功 %d / 失败 %d）· 上次运行：%s",
-				label, cosSysJobStatusLabel(job.LastStatus), job.Runs24h, job.OK24h, job.Failed24h, cosHumanTimeOrText(job.LastRunAt))
-			ui.Text(c, "· "+line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			if job.LastError != "" {
-				ui.Text(c, "  错误："+cosHumanErrorText(job.LastError)).FontSize(textXs).TextColor(p.Destructive).Wrap()
-			}
-		}
-		for _, n := range h.Notes {
-			if txt := cosHumanDataText(n); txt != "" && txt != "暂无" && cosHumanHasHan(txt) {
-				ui.Text(c, "说明："+txt).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
-			}
-		}
-		cosHumanTechFold(c, p, "oi-health", cosHumanJSON(h))
+		cosOpsHealthPanel(c, p, st.health)
+		cosHumanTechFold(c, p, "oi-health", cosHumanJSON(st.health))
 	}
 	if st.usageErr != "" {
 		cosHumanErrorBlock(c, p, "oi-usage-err", st.usageErr)
 	}
 	if st.usage != nil {
-		ui.Text(c, "模型用量（近 7 天）：").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(6, 0, 0, 0)
-		lines := cosModelUsageLines(st.usage, 12)
-		if len(lines) == 0 {
-			lines = []string{"近 7 天暂无模型调用记录。"}
-		}
-		for _, line := range lines {
-			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
-		}
+		cosModelUsagePanel(c, p, st.usage, 12)
 		cosHumanTechFold(c, p, "oi-usage", cosHumanJSON(st.usage))
 	}
 	ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {

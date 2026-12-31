@@ -587,7 +587,8 @@ func TestCosOpsIntelBatch2HumanizedRender(t *testing.T) {
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "ops health", texts, []string{
-			"调度健康 · 窗口 24 小时", "任务 1", "同步 · 状态：正常 · 运行 3 次（成功 3 / 失败 0）",
+			"调度健康", "窗口 24 小时", "任务 1 个", "正常 1 / 失败 0",
+			"同步", "正常", "上次运行：—", "运行 3 次", "成功 3", "失败 0",
 			"说明：只读", "统计天数：7", "今日：费用 ¥0.10", "总 Token 数：100", "查看技术详情",
 		})
 		cosBatch2NoLeak(t, "ops health", texts, []string{
