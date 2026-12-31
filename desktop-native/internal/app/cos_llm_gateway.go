@@ -991,6 +991,7 @@ func (a *App) cosLlmGatewayContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "LLM 网关 · 虚拟密钥 / 钱包与用量 / 账本 / 租约").
 				FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			a.cosAdminGuideLinkButton(c, s, p, "llm-guide")
 			ui.Button(c, "刷新").Key(s.key("llm-refresh")).Shrink(0).OnClick(func() {
 				a.cosLlmGatewayRefresh(s)
 			})

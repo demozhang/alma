@@ -511,6 +511,7 @@ func (a *App) cossourcesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				head += fmt.Sprintf(" · 调度窗口 %d 小时", d.Health.WindowHours)
 			}
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			a.cosAdminGuideLinkButton(c, s, p, "sources-guide")
 			if wizCanWrite {
 				ui.Button(c, "＋添加数据源").Key(s.key("sources-new")).Shrink(0).OnClick(func() {
 					a.cosWizardOpen(s)
@@ -540,6 +541,8 @@ func (a *App) cossourcesContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				if len(d.Plugins) == 0 {
 					if wizCanWrite {
 						cosEmptyLine(c, p, "本租户未安装应用插件。点右上角「＋添加数据源」接入第一个数据源。")
+					} else if s.client.platform {
+						cosEmptyLine(c, p, "本租户未安装应用插件。可点右上角「查看使用指南」了解六步接入流程（控制台钻取只读）。")
 					} else {
 						cosEmptyLine(c, p, "本租户未安装应用插件。")
 					}
