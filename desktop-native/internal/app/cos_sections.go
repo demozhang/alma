@@ -1038,6 +1038,8 @@ func cosBackTarget(s *cosPanel) string {
 }
 
 func (a *App) cosEnterSection(s *cosPanel, sec string) {
+	// 切分区清掉无状态错误行的复制回执，避免把上一页的「已复制」带到新页面。
+	cosUXCopyReset()
 	// 设置入口记下来源分区：设置页仍走旧壳，侧栏的 Alma 返回箭头会调用全局 goBack；
 	// 有了来源分区，返回才能回到设置前的工作台/模块，而不是退到进 /cos 之前的旧页面。
 	if s != nil {

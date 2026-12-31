@@ -467,9 +467,11 @@ func TestCosUnmannedBriefTaskCopyButtonCopiesRawAndID(t *testing.T) {
 		})
 	}, 1120, 1620)
 	tt.Frame()
-	if err := tt.Click("复制任务号/ID/状态"); err != nil {
-		t.Fatalf("点击复制按钮失败：%v\n%s", err, strings.Join(tt.Texts(), "\n"))
+	rects := cosUXDistinctCenters(tt.FindAll("复制"))
+	if len(rects) == 0 {
+		t.Fatalf("任务行应有复制按钮：%s", strings.Join(tt.Texts(), "\n"))
 	}
+	tt.ClickAt(rects[0].X+rects[0].W/2, rects[0].Y+rects[0].H/2)
 	tt.Frame()
 	got := tt.Clipboard()
 	for _, want := range []string{"任务号 DP-COPY-1", "任务ID 278499", "源平台落库状态 待发车（planned）", "有效状态 在途（enroute）"} {
