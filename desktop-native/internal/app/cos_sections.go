@@ -494,7 +494,12 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					case cosSecSsoGroups:
 						a.cosSsoGroupsContent(c, s, p)
 					case cosSecOpsIntel:
-						a.cosOpsIntelContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosOpsIntelContent(c, s, p)
+						} else {
+							// 运维与智能 = 右栏模块（主区会话不动），与全部任务/分析/资料同一新壳模板。
+							a.cosUnifiedWorkbenchContent(c, s, p)
+						}
 					case cosSecLlmGateway:
 						a.cosLlmGatewayContent(c, s, p)
 					case cosSecMy2FA:
@@ -563,27 +568,43 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 				// 操作反馈 toast（右下角，4 秒自动消失）：在常驻对话条上方。
 				a.cosToastView(c, s, p)
-				// 底部常驻对话框（单 X）：展开=消息流抽屉，收起=单行输入；
-				// 每个分区内容区底部固定，始终可见。
-				// 例外：AI 助手分区正在与某个小诺助手对话时，该页自带输入条，
-				// 再画全局「COS 助手」对话框就会出现两个输入框，故隐藏。
-				showAskDock := cosAskDockVisible(s.section, cosAIGet())
-				// 统一工作台壳（盛包会话工作区 / 无人车今日运营）各视图属于同一工作台：
-				// 不再在底部叠旧「问 COS 助手…」输入框（盛包自带会话输入区；无人车主区是
-				// 今日运营、无会话输入，不再重复挂旧底栏）。
-				if showAskDock && cosWorkbenchSidebarActive() {
-					showAskDock = false
-				}
-				if showAskDock {
-					if cosAskGet().open {
-						a.cosAskDrawerView(c, s, p)
-					} else {
-						a.cosAskBarView(c, s, p)
-					}
-				}
+				a.cosAskDockView(c, s, p)
 			})
 		})
 	})
+}
+
+// cosAskDockView 分区底部对话区（单 X）：展开=消息流抽屉，收起=单行输入。
+// 单独成方法：统一工作台壳下显式打开 Alma 抽屉的回归测试直接渲染它，
+// 不必为测一个显示门控去铺整张主壳（cosMainShell）。
+func (a *App) cosAskDockView(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	// 底部常驻对话框：每个分区内容区底部固定，始终可见。
+	// 例外：AI 助手分区正在与某个小诺助手对话时，该页自带输入条，
+	// 再画全局「COS 助手」对话框就会出现两个输入框，故隐藏。
+	askSt := cosAskGet()
+	showAskDock := cosAskDockVisible(s.section, cosAIGet())
+	// 统一工作台壳（盛包会话工作区 / 无人车今日运营）各视图属于同一工作台：
+	// 不再在底部叠旧「问 COS 助手…」输入框（盛包自带会话输入区；无人车主区是
+	// 今日运营、无会话输入，不再重复挂旧底栏）。
+	if showAskDock && cosWorkbenchSidebarActive() {
+		showAskDock = false
+	}
+	// 显式打开的 Alma 线程抽屉（「按 SOP 问助手」「诊断」「教练」等走
+	// cosAskOpenFor）= 用户主动发起的对话：统一工作台壳平时不挂常驻底栏，
+	// 但不能连这个已打开的抽屉也藏掉——否则线程已建、屏幕无反馈，引用/复制
+	// 按钮与引用卡也无法触达（PR #4 入口可达性）。数据助手（mode=data）与
+	// 未打开状态不进这个例外，统一壳现有行为不变。
+	if askSt.open && askSt.mode != "data" {
+		showAskDock = true
+	}
+	if !showAskDock {
+		return
+	}
+	if askSt.open {
+		a.cosAskDrawerView(c, s, p)
+	} else {
+		a.cosAskBarView(c, s, p)
+	}
 }
 
 // cosNavRail 左窄导航：八分区 + 角标。

@@ -195,6 +195,11 @@ func (a *App) cosSettingsBreadcrumb(c *ui.Context, s *cosPanel, p *theme.Palette
 	if !cosSettingsContains(s.section) {
 		return
 	}
+	// 右栏模块（如运维与智能）在统一工作台新壳里渲染：模块自带标题/页签，不再在
+	// 主区会话上方挂旧「← 设置 / …」面包屑。
+	if !cosTenantIsUnmanned(s) && cosWBRightSectionTab(s.section) != "" {
+		return
+	}
 	label := cosSettingsItemLabel(s.section)
 	if strings.TrimSpace(label) == "" {
 		return

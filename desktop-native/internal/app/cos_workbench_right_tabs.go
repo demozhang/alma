@@ -31,6 +31,7 @@ const (
 	cosWBRightTabCustomers = "customers"
 	cosWBRightTabInventory = "inventory"
 	cosWBRightTabAnalysis  = "analysis"
+	cosWBRightTabOps       = "ops"
 	cosWBRightTabDocs      = "docs"
 	cosWBRightTabRules     = "rules"
 
@@ -58,6 +59,7 @@ var cosWBRightTabDefs = []cosWBRightTabDef{
 	{cosWBRightTabCustomers, "客户", cosSecCustomers, cosINavCustomersIcon},
 	{cosWBRightTabInventory, "库存", cosSecInventory, cosINavInventoryIcon},
 	{cosWBRightTabAnalysis, "分析", cosSecAnalysis, cosINavKPI},
+	{cosWBRightTabOps, "运维", cosSecOpsIntel, luActivity},
 	{cosWBRightTabDocs, "资料", cosSecWorkspaceFiles, luFolder},
 	{cosWBRightTabRules, "规则", "", cosIShield},
 }
@@ -101,6 +103,8 @@ func cosWBRightSectionTab(sec string) string {
 		return cosWBRightTabInventory
 	case cosSecAnalysis:
 		return cosWBRightTabAnalysis
+	case cosSecOpsIntel:
+		return cosWBRightTabOps
 	case cosSecWorkspaceFiles:
 		return cosWBRightTabDocs
 	}
@@ -560,6 +564,8 @@ func (a *App) cosWBRightTabsPanel(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				a.cosWorkbenchInventoryView(c, s, p)
 			case cosWBRightTabAnalysis:
 				a.cosWorkbenchAnalysisView(c, s, p)
+			case cosWBRightTabOps:
+				a.cosOpsIntelContent(c, s, p)
 			case cosWBRightTabDocs:
 				a.cosWorkbenchDocsView(c, s, p)
 			case cosWBRightTabRules:

@@ -193,7 +193,7 @@ func TestCosWBRightTabsDefaultTodoAndApprovalNeverFold(t *testing.T) {
 	if !strings.Contains(menu, "功能模块") {
 		t.Errorf("… 菜单没有列出功能模块\n%s", menu)
 	}
-	for _, label := range []string{"通知", "全部任务", "看板", "订单", "客户", "库存", "分析", "资料", "规则"} {
+	for _, label := range []string{"通知", "全部任务", "看板", "订单", "客户", "库存", "分析", "运维", "资料", "规则"} {
 		if !strings.Contains(menu, label) {
 			t.Errorf("… 菜单缺模块 %q\n%s", label, menu)
 		}
@@ -213,6 +213,7 @@ func TestCosWBRightModuleTabsComeFromSections(t *testing.T) {
 		cosSecCustomers:      cosWBRightTabCustomers,
 		cosSecInventory:      cosWBRightTabInventory,
 		cosSecAnalysis:       cosWBRightTabAnalysis,
+		cosSecOpsIntel:       cosWBRightTabOps,
 		cosSecWorkspaceFiles: cosWBRightTabDocs,
 	}
 	for sec, id := range want {
@@ -230,7 +231,7 @@ func TestCosWBRightModuleTabsComeFromSections(t *testing.T) {
 	for _, d := range cosWBRightTabDefs {
 		labels[d.label] = true
 	}
-	for _, wantLabel := range []string{"待办", "通知", "全部任务", "看板", "订单", "客户", "库存", "分析", "资料", "规则"} {
+	for _, wantLabel := range []string{"待办", "通知", "全部任务", "看板", "订单", "客户", "库存", "分析", "运维", "资料", "规则"} {
 		if !labels[wantLabel] {
 			t.Errorf("右栏模块定义缺 %q", wantLabel)
 		}

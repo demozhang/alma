@@ -1,6 +1,6 @@
 package app
 
-// 模型用量（GET /model/usage?days=7）中文展示。
+// 模型用量（GET /model/usage?days=7）解析与汇总。
 //
 // 后端新口径（2026-12-31 起）：
 //   days[] 每项：day/calls/prompt/completion/total/estimated_calls/
@@ -16,7 +16,6 @@ package app
 // 通用中文摘要（cosMapLines），保证既有页面测试与旧服务兼容。
 
 import (
-	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -285,6 +284,13 @@ func cosUsageCountText(v cosUsageInt, unit string) string {
 	return strconv.FormatInt(v.n, 10) + " " + unit
 }
 
+func cosUsageNumText(v cosUsageInt) string {
+	if !v.ok {
+		return "—"
+	}
+	return strconv.FormatInt(v.n, 10)
+}
+
 func cosUsageAvgText(v cosUsageAvg) string {
 	if !v.ok {
 		return "—"
@@ -292,121 +298,48 @@ func cosUsageAvgText(v cosUsageAvg) string {
 	return strconv.FormatFloat(v.ms, 'f', 1, 64) + " 毫秒"
 }
 
-func cosUsageTokenText(prompt, completion, total cosUsageInt) string {
-	return fmt.Sprintf("输入 %s / 输出 %s / 合计 %s",
-		cosUsageCountText(prompt, "Token"),
-		cosUsageCountText(completion, "Token"),
-		cosUsageCountText(total, "Token"))
+func cosUsageAvgValueText(v cosUsageAvg) string {
+	if !v.ok {
+		return "—"
+	}
+	return strconv.FormatFloat(v.ms, 'f', 1, 64)
 }
 
-func cosUsageTodayBudgetLine(v cosUsageView) string {
-	used := "今日已用 —"
-	if v.today != "" {
-		used = fmt.Sprintf("今日（%s）已用 —", v.today)
-	}
-	if v.usedToday.ok {
-		used = fmt.Sprintf("今日已用 %d Token", v.usedToday.n)
-		if v.today != "" {
-			used = fmt.Sprintf("今日（%s）已用 %d Token", v.today, v.usedToday.n)
-		}
-	}
-	budget := "日预算 —"
-	if v.budget.ok {
-		if v.budget.n <= 0 {
-			budget = "日预算 不限"
-		} else {
-			budget = fmt.Sprintf("日预算 %d Token", v.budget.n)
-		}
-	}
-	return used + " · " + budget
+// cosUsageSummary 面板渲染用的汇总数据：按天升序 + 7 天合计 + 按用途×模型合并。
+type cosUsageSummary struct {
+	view       cosUsageView
+	days       []cosUsageDayRow
+	agg        cosUsageDayRow
+	byRows     []cosUsageByRow
+	missingNew bool
 }
 
-func cosUsageRoutingLines(routes []cosUsageRouteRow) []string {
-	if len(routes) == 0 {
-		return nil
+func (v cosUsageView) summary() cosUsageSummary {
+	s := cosUsageSummary{view: v}
+	s.days = append([]cosUsageDayRow(nil), v.days...)
+	sort.SliceStable(s.days, func(i, j int) bool { return s.days[i].day < s.days[j].day })
+	if len(s.days) == 0 {
+		return s
 	}
-	out := []string{"当前路由："}
-	for _, r := range routes {
-		line := fmt.Sprintf("· %s → %s", r.purpose, r.model)
-		if r.maxOutput.ok {
-			line += fmt.Sprintf("（最大输出 %d Token）", r.maxOutput.n)
-		}
-		out = append(out, line)
-	}
-	return out
-}
-
-func cosUsageDayLine(d cosUsageDayRow) string {
-	day := strings.TrimSpace(d.day)
-	if day == "" {
-		day = "日期未提供"
-	}
-	parts := []string{"调用 " + cosUsageCountText(d.calls, "次")}
-	if d.estimated.ok {
-		parts = append(parts, "估算 "+cosUsageCountText(d.estimated, "次"))
-	}
-	if d.unknown.ok {
-		parts = append(parts, "未知 "+cosUsageCountText(d.unknown, "次"))
-	}
-	if d.prompt.ok || d.completion.ok || d.total.ok {
-		parts = append(parts, cosUsageTokenText(d.prompt, d.completion, d.total))
-	}
-	if d.latencyCalls.ok || d.latencyAvg.ok {
-		parts = append(parts, "延迟调用 "+cosUsageCountText(d.latencyCalls, "次")+" · 平均延迟 "+cosUsageAvgText(d.latencyAvg))
-	}
-	return "· " + day + "：" + strings.Join(parts, " · ")
-}
-
-func cosUsageByLine(r cosUsageByRow) string {
-	parts := make([]string, 0, 4)
-	if r.calls.ok {
-		parts = append(parts, "调用 "+cosUsageCountText(r.calls, "次"))
-	}
-	if r.estimated.ok {
-		parts = append(parts, "估算 "+cosUsageCountText(r.estimated, "次"))
-	}
-	if r.prompt.ok || r.completion.ok || r.total.ok {
-		parts = append(parts, cosUsageTokenText(r.prompt, r.completion, r.total))
-	}
-	if r.latencyCalls.ok || r.latencyAvg.ok {
-		parts = append(parts, "延迟调用 "+cosUsageCountText(r.latencyCalls, "次")+" · 平均延迟 "+cosUsageAvgText(r.latencyAvg))
-	}
-	if len(parts) == 0 {
-		parts = append(parts, "暂无明细")
-	}
-	return fmt.Sprintf("· %s · %s：%s", cosModelUsagePurposeLabel(r.purpose), cosModelUsageModelLabel(r.model), strings.Join(parts, " · "))
-}
-
-func (v cosUsageView) lines(max int) []string {
-	if len(v.days) == 0 {
-		out := []string{"近 7 天暂无模型调用记录。"}
-		out = append(out, cosUsageTodayBudgetLine(v))
-		out = append(out, cosUsageRoutingLines(v.routing)...)
-		return out
-	}
-	days := append([]cosUsageDayRow(nil), v.days...)
-	sort.SliceStable(days, func(i, j int) bool { return days[i].day < days[j].day })
-
-	var agg cosUsageDayRow
-	for _, d := range days {
-		cosUsageIntAdd(&agg.calls, d.calls)
-		cosUsageIntAdd(&agg.prompt, d.prompt)
-		cosUsageIntAdd(&agg.completion, d.completion)
-		cosUsageIntAdd(&agg.total, d.total)
-		cosUsageIntAdd(&agg.estimated, d.estimated)
-		cosUsageIntAdd(&agg.unknown, d.unknown)
-		cosUsageIntAdd(&agg.latencyCalls, d.latencyCalls)
-		cosUsageIntAdd(&agg.latencySum, d.latencySum)
+	for _, d := range s.days {
+		cosUsageIntAdd(&s.agg.calls, d.calls)
+		cosUsageIntAdd(&s.agg.prompt, d.prompt)
+		cosUsageIntAdd(&s.agg.completion, d.completion)
+		cosUsageIntAdd(&s.agg.total, d.total)
+		cosUsageIntAdd(&s.agg.estimated, d.estimated)
+		cosUsageIntAdd(&s.agg.unknown, d.unknown)
+		cosUsageIntAdd(&s.agg.latencyCalls, d.latencyCalls)
+		cosUsageIntAdd(&s.agg.latencySum, d.latencySum)
 	}
 	fallbackAvg := cosUsageAvg{}
-	if len(days) == 1 {
-		fallbackAvg = days[0].latencyAvg
+	if len(s.days) == 1 {
+		fallbackAvg = s.days[0].latencyAvg
 	}
-	agg.latencyAvg = cosUsageAvgFrom(agg.latencyCalls, agg.latencySum, fallbackAvg)
+	s.agg.latencyAvg = cosUsageAvgFrom(s.agg.latencyCalls, s.agg.latencySum, fallbackAvg)
 
 	byMap := map[string]*cosUsageByRow{}
 	order := make([]string, 0)
-	for _, d := range days {
+	for _, d := range s.days {
 		for _, b := range d.by {
 			key := b.purpose + "\x00" + b.model
 			cur := byMap[key]
@@ -418,14 +351,13 @@ func (v cosUsageView) lines(max int) []string {
 			cur.merge(b)
 		}
 	}
-	byRows := make([]cosUsageByRow, 0, len(order))
 	for _, key := range order {
 		r := byMap[key]
 		r.finalize()
-		byRows = append(byRows, *r)
+		s.byRows = append(s.byRows, *r)
 	}
-	sort.SliceStable(byRows, func(i, j int) bool {
-		a, b := byRows[i], byRows[j]
+	sort.SliceStable(s.byRows, func(i, j int) bool {
+		a, b := s.byRows[i], s.byRows[j]
 		if a.total.ok && b.total.ok && a.total.n != b.total.n {
 			return a.total.n > b.total.n
 		}
@@ -445,52 +377,16 @@ func (v cosUsageView) lines(max int) []string {
 		}
 		return a.model < b.model
 	})
-
-	out := make([]string, 0, 24)
-	out = append(out, fmt.Sprintf("共调用 %s · %s",
-		cosUsageCountText(agg.calls, "次"), cosUsageTokenText(agg.prompt, agg.completion, agg.total)))
-	out = append(out, fmt.Sprintf("估算调用 %s · 未知（历史）调用 %s",
-		cosUsageCountText(agg.estimated, "次"), cosUsageCountText(agg.unknown, "次")))
-	out = append(out, fmt.Sprintf("延迟调用 %s · 平均延迟 %s",
-		cosUsageCountText(agg.latencyCalls, "次"), cosUsageAvgText(agg.latencyAvg)))
-	out = append(out, "口径：估算=上游未给用量、按字符估算；未知=历史行（未记录是否估算）。")
-	if !agg.estimated.ok || !agg.unknown.ok || !agg.latencyCalls.ok || !agg.latencySum.ok {
-		out = append(out, "当前服务未提供估算或延迟统计，缺失项以「—」表示。")
-	}
-	out = append(out, cosUsageTodayBudgetLine(v))
-	out = append(out, cosUsageRoutingLines(v.routing)...)
-	out = append(out, "按天：")
-	for _, d := range days {
-		out = append(out, cosUsageDayLine(d))
-	}
-	if len(byRows) > 0 {
-		out = append(out, "按用途 × 模型：")
-		shown := byRows
-		if max > 0 && len(shown) > max {
-			shown = shown[:max]
-		}
-		for _, r := range shown {
-			out = append(out, cosUsageByLine(r))
-		}
-		if len(byRows) > len(shown) {
-			out = append(out, fmt.Sprintf("其余 %d 项见下方技术详情。", len(byRows)-len(shown)))
-		}
-	}
-	return out
+	s.missingNew = !s.agg.estimated.ok || !s.agg.unknown.ok || !s.agg.latencyCalls.ok || !s.agg.latencySum.ok
+	return s
 }
 
-// cosModelUsageLines 模型用量响应 → 可直接渲染的中文行。
-// 新版结构化响应按面板口径汇总；更早的旧响应（没有 days 数组等）退回通用中文摘要。
-// max 限制按用途×模型明细最多展示几条（<=0 不限），避免撑爆右栏/页面。
-func cosModelUsageLines(usage map[string]any, max int) []string {
-	v, structured := cosUsageViewOf(usage)
-	if !structured {
-		legacy := cosMapLines(usage, max)
-		out := make([]string, 0, len(legacy))
-		for _, line := range legacy {
-			out = append(out, "· "+line)
-		}
-		return out
+// cosModelUsageLegacyLines 更早的非 days 数组响应 → 原通用中文摘要（不露字段名）。
+func cosModelUsageLegacyLines(usage map[string]any, max int) []string {
+	legacy := cosMapLines(usage, max)
+	out := make([]string, 0, len(legacy))
+	for _, line := range legacy {
+		out = append(out, "· "+line)
 	}
-	return v.lines(max)
+	return out
 }
