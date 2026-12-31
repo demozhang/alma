@@ -220,14 +220,58 @@ func cosPlanFilterOptions(rows []cosPlanTaskRow) []cosPlanFilterOption {
 	}
 }
 
+// cosPlanSurfaceStatusLabel 平台排布「五屏牌/态投影」的 surface_status 代码→中文。
+// 这是旧汇总投影（会把已卸货/已结算并成已完成、把异常落成待发），只作兼容兜底；
+// 有落库 status 时一律用统一 9 态映射，不拿它盖掉落库 9 态。
+func cosPlanSurfaceStatusLabel(st string) string {
+	switch strings.ToLower(strings.TrimSpace(st)) {
+	case "pending":
+		return "待发"
+	case "recorded_depart":
+		return "已记录发车"
+	case "enroute":
+		return "在途"
+	case "awaiting_unload":
+		return "待卸"
+	case "completed":
+		return "已完成"
+	case "cancelled", "canceled":
+		return "已取消"
+	}
+	return strings.TrimSpace(st) // 中文标签/未知值原样，不丢信息
+}
+
+// cosPlanStatusLabel 排布任务状态中文：优先落库 status（统一 9 态映射，未知原样 raw），
+// 其次平台 surface_status_label / surface_status 旧投影字段（修掉旧实现回显英文 raw）。
 func cosPlanStatusLabel(r cosPlanTaskRow) string {
+	if s := strings.TrimSpace(r.Status); s != "" {
+		return cosUVDTaskStatusLabel(s)
+	}
 	if s := strings.TrimSpace(r.SurfaceStatusLabel); s != "" {
 		return s
 	}
 	if s := strings.TrimSpace(r.SurfaceStatus); s != "" {
-		return s
+		return cosPlanSurfaceStatusLabel(s)
 	}
-	return strings.TrimSpace(r.Status)
+	return ""
+}
+
+// cosPlanTaskCopyText 排布任务行复制文案：任务号 + 任务ID + 落库状态(raw) + 平台汇总视图。
+func cosPlanTaskCopyText(r cosPlanTaskRow) string {
+	parts := make([]string, 0, 4)
+	if no := strings.TrimSpace(r.TaskNo); no != "" {
+		parts = append(parts, "任务号 "+no)
+	}
+	if r.TaskID > 0 {
+		parts = append(parts, "任务ID "+itoa(r.TaskID))
+	}
+	parts = append(parts, "源平台落库状态 "+cosUVDTaskStatusLabelWithRaw(r.Status))
+	if s := strings.TrimSpace(r.SurfaceStatusLabel); s != "" {
+		parts = append(parts, "平台汇总视图 "+s)
+	} else if s := strings.TrimSpace(r.SurfaceStatus); s != "" {
+		parts = append(parts, "平台汇总视图 "+cosPlanSurfaceStatusLabel(s))
+	}
+	return strings.Join(parts, " · ")
 }
 
 func cosPlanRouteText(r cosPlanTaskRow) string {
@@ -523,6 +567,9 @@ func (a *App) cosPlanRowCard(c *ui.Context, s *cosPanel, p *theme.Palette, r cos
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, r.TaskNo).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if (ghostIcon{w: 18, radius: radiusMd, icon: 11, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, "复制任务号/ID/状态").Clicked() {
+				c.WriteClipboard(cosPlanTaskCopyText(r))
+			}
 			if cosPlanTaskIsChanged(r) {
 				g2Badge(c, "有变更", p.Primary, ui.Color{}, p.Border)
 			}
@@ -552,7 +599,9 @@ func (a *App) cosPlanRowCard(c *ui.Context, s *cosPanel, p *theme.Palette, r cos
 			if !r.Matched {
 				g2Badge(c, "未匹配", p.MutedForeground, ui.Color{}, p.Border)
 			}
-			if st := cosPlanStatusLabel(r); st != "" {
+			if raw := strings.TrimSpace(r.Status); raw != "" {
+				cosUVDTaskStatusBadge(c, p, raw)
+			} else if st := cosPlanStatusLabel(r); st != "" {
 				g2Badge(c, st, p.MutedForeground, ui.Color{}, p.Border)
 			}
 		})
@@ -574,6 +623,9 @@ func (a *App) cosPlanRowCard(c *ui.Context, s *cosPanel, p *theme.Palette, r cos
 			meta = append(meta, fmt.Sprintf("批次 %d", r.BatchID))
 		}
 		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		if s := strings.TrimSpace(r.SurfaceStatusLabel); s != "" && strings.TrimSpace(r.Status) != "" && s != cosUVDTaskStatusLabel(r.Status) {
+			ui.Text(c, "平台汇总视图："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
 		if r.ChangedSrcLabel != "" {
 			ui.Text(c, "变更来源 "+r.ChangedSrcLabel).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}

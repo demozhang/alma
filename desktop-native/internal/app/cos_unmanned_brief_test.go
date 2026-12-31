@@ -10,7 +10,7 @@ import (
 
 func TestCosPlatformTaskStatus(t *testing.T) {
 	p := theme.Light()
-	cases := map[string]string{"planned": "计划", "enroute": "在途", "completed": "已完成", "cancelled": "已取消", "": "—", "x": "x"}
+	cases := map[string]string{"planned": "待发车", "enroute": "在途", "completed": "已完成", "cancelled": "已取消", "": "—", "x": "x"}
 	for in, want := range cases {
 		if got := cosPlatformTaskStatusLabel(in); got != want {
 			t.Fatalf("label(%q)=%q want %q", in, got, want)

@@ -1033,8 +1033,56 @@ func (a *App) cosOpsUnloadRows(c *ui.Context, s *cosPanel, p *theme.Palette, d *
 	a.cosOpsAlertUnloadRows(c, s, p, d, 8)
 }
 
-// cosOpsAlertUnloadRow 一张待卸货卡片：任务号 / 车牌 / 路线 / 等待分钟 / 代点标记 +
-// owner/ops 两击确认（viewer 只读不显示按钮）。确认逻辑沿用 cosOpsAlertsConfirmUnload 不变。
+// cosUVDTaskIDText any 形式的 task_id（JSON float64 / string / nil）→ 可复制文本；0/nil 返回空。
+func cosUVDTaskIDText(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case float64:
+		if t == 0 {
+			return ""
+		}
+		return fmt.Sprintf("%.0f", t)
+	case int:
+		if t == 0 {
+			return ""
+		}
+		return itoa(t)
+	case string:
+		return strings.TrimSpace(t)
+	default:
+		return strings.TrimSpace(fmt.Sprint(v))
+	}
+}
+
+// cosUVDUnloadCopyText 待卸货卡复制文案：任务号 + 任务ID + 落库状态(raw)。
+// 未知状态原样保留 raw；代点时同时保留原任务号。
+func cosUVDUnloadCopyText(x cosOpsPendingUnload) string {
+	taskNo := strings.TrimSpace(x.ConfirmTaskNo)
+	if taskNo == "" {
+		taskNo = strings.TrimSpace(x.TaskNo)
+	}
+	parts := make([]string, 0, 4)
+	if taskNo != "" {
+		parts = append(parts, "任务号 "+taskNo)
+	}
+	id := cosUVDTaskIDText(x.ConfirmTaskID)
+	if id == "" {
+		id = cosUVDTaskIDText(x.TaskID)
+	}
+	if id != "" {
+		parts = append(parts, "任务ID "+id)
+	}
+	parts = append(parts, "源平台落库状态 "+cosUVDTaskStatusLabelWithRaw(x.Status))
+	if orig := strings.TrimSpace(x.TaskNo); orig != "" && orig != taskNo {
+		parts = append(parts, "原任务号 "+orig)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cosOpsAlertUnloadRow 一张待卸货卡片：待卸徽标（统一映射派生）/ 任务号 / 车牌 / 路线 /
+// 等待分钟 / 代点标记 + owner/ops 两击确认（viewer 只读不显示按钮）。
+// 确认逻辑沿用 cosOpsAlertsConfirmUnload 不变；徽标明确不把 completed 写成已卸货。
 func (a *App) cosOpsAlertUnloadRow(c *ui.Context, s *cosPanel, p *theme.Palette, x cosOpsPendingUnload) {
 	armed, busy, _ := cosOpsAlertsConfirmState()
 	id := fmt.Sprint(x.ConfirmTaskID)
@@ -1055,21 +1103,23 @@ func (a *App) cosOpsAlertUnloadRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 	if taskNo == "" {
 		taskNo = "—"
 	}
-	badge := "待卸货"
-	switch strings.ToLower(strings.TrimSpace(x.Status)) {
-	case "arrived":
-		badge = "到站待卸"
-	case "completed":
-		badge = "缺卸货确认"
-	}
+	badge := cosUVDTaskUnloadBadge(x.Status)
 	if x.Severity == "error" {
 		badge = "等待超时"
 	}
+	stMeta := cosUVDTaskStatusMetaOf(x.Status)
 	ui.Column(c).FillWidth().Padding(9, 10, 9, 10).Margin(0, 0, 6, 0).Radius(radiusSm).
 		Border(1, border).Background(bg).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			g2Badge(c, badge, badgeInk, ui.Color{}, p.Border)
+			be := g2Badge(c, badge, badgeInk, ui.Color{}, p.Border)
+			if stMeta.Raw != "" {
+				tip := stMeta.A11y + "；待卸队列标记：" + badge
+				be.Label(tip).Tooltip(tip)
+			}
 			ui.Text(c, "任务 "+taskNo).FontSize(textSm).FontWeight(600).TextColor(ink).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if (ghostIcon{w: 18, radius: radiusMd, icon: 11, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, "复制任务号/ID/状态").Clicked() {
+				c.WriteClipboard(cosUVDUnloadCopyText(x))
+			}
 			if x.Proxy {
 				g2Badge(c, "代点", p.Primary, ui.Color{}, p.Border)
 			}
