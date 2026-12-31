@@ -672,8 +672,11 @@ func (a *App) cosOrderCenterFetchPage(s *cosPanel, lst *cosOrderListState, offse
 		limit = 20
 	}
 	status, q, df, dt := lst.status, strings.TrimSpace(lst.q), lst.dateFrom, lst.dateTo
+	onlyBlocked := lst.onlyBlocked
+	custFilter, goodsFilter, ruleFilter := strings.TrimSpace(lst.customer), strings.TrimSpace(lst.goods), strings.TrimSpace(lst.ruleFilter)
 	go func() {
-		pv, err := c.orderProgressFiltered(limit, offset, status, q, df, dt, false)
+		pv, err := c.orderProgressFilteredMore(limit, offset, status, q, df, dt, onlyBlocked,
+			custFilter, goodsFilter, ruleFilter)
 		a.cosMutateState(s, func() {
 			if seq != lst.reqSeq {
 				return

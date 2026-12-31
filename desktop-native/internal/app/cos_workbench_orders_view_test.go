@@ -95,6 +95,9 @@ type cosWBOFakeTransport struct {
 	allOrders     []cosOrderRow
 	qCalls        []string
 	statusCalls   []string
+	customerCalls []string
+	goodsCalls    []string
+	ruleCalls     []string
 	progressCalls int
 	failProgress  bool
 }
@@ -103,6 +106,12 @@ func (rt *cosWBOFakeTransport) snapshot() (qs, statuses []string, calls int) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return append([]string(nil), rt.qCalls...), append([]string(nil), rt.statusCalls...), rt.progressCalls
+}
+
+func (rt *cosWBOFakeTransport) filterSnapshot() (customers, goods, rules []string) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return append([]string(nil), rt.customerCalls...), append([]string(nil), rt.goodsCalls...), append([]string(nil), rt.ruleCalls...)
 }
 
 func cosWBOResponse(req *http.Request, code int, body string) *http.Response {
@@ -132,6 +141,9 @@ func (rt *cosWBOFakeTransport) RoundTrip(req *http.Request) (*http.Response, err
 		rt.progressCalls++
 		rt.qCalls = append(rt.qCalls, q.Get("q"))
 		rt.statusCalls = append(rt.statusCalls, q.Get("fulfillment_status"))
+		rt.customerCalls = append(rt.customerCalls, q.Get("customer"))
+		rt.goodsCalls = append(rt.goodsCalls, q.Get("goods"))
+		rt.ruleCalls = append(rt.ruleCalls, q.Get("rule"))
 		fail := rt.failProgress
 		orders := append([]cosOrderRow(nil), rt.allOrders...)
 		rt.mu.Unlock()
@@ -140,6 +152,9 @@ func (rt *cosWBOFakeTransport) RoundTrip(req *http.Request) (*http.Response, err
 		}
 		needle := strings.ToLower(strings.TrimSpace(q.Get("q")))
 		wantStatus := strings.TrimSpace(q.Get("fulfillment_status"))
+		wantCustomer := strings.ToLower(strings.TrimSpace(q.Get("customer")))
+		wantGoods := strings.ToLower(strings.TrimSpace(q.Get("goods")))
+		wantRule := strings.ToUpper(strings.TrimSpace(q.Get("rule")))
 		filtered := make([]cosOrderRow, 0, len(orders))
 		for _, o := range orders {
 			if needle != "" && !strings.Contains(strings.ToLower(o.ExternalID+" "+o.Customer+" "+o.Goods), needle) {
@@ -147,6 +162,24 @@ func (rt *cosWBOFakeTransport) RoundTrip(req *http.Request) (*http.Response, err
 			}
 			if wantStatus != "" && !cosWBOStatusCSVContains(wantStatus, o.FulfillmentStatus) {
 				continue
+			}
+			if wantCustomer != "" && !strings.Contains(strings.ToLower(o.Customer), wantCustomer) {
+				continue
+			}
+			if wantGoods != "" && !strings.Contains(strings.ToLower(o.Goods), wantGoods) {
+				continue
+			}
+			if wantRule != "" {
+				hit := false
+				for _, h := range o.RuleHits {
+					if strings.EqualFold(h.Rule, wantRule) {
+						hit = true
+						break
+					}
+				}
+				if !hit {
+					continue
+				}
 			}
 			filtered = append(filtered, o)
 		}

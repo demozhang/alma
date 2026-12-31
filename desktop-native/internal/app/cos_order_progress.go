@@ -53,6 +53,12 @@ type cosOrderRow struct {
 	RuleCount         int           `json:"rule_count"`
 	BlockerCount      int           `json:"blocker_count"`
 	MaxOverdueDays    int           `json:"max_overdue_days"`
+	// 2026-12-31：后端新增的真实金额（整数分）与下单数量；缺失为 null（不补 0，不拿其它数量冒充）。
+	AmountCents *int64   `json:"amount_cents"`
+	Quantity    *float64 `json:"quantity"`
+	// 敏感字段被掩码时后端额外标 hidden；区别于「源端未提供」。
+	AmountHidden   bool `json:"amount_hidden"`
+	QuantityHidden bool `json:"quantity_hidden"`
 }
 
 type cosOrderProgress struct {
@@ -119,6 +125,13 @@ func (c *cosClient) orderProgress(limit, offset int, statusCSV, q string, onlyBl
 // orderProgressFiltered 同上，另带 business_date 闭区间筛选（后端真值：
 // date_from/date_to 参数存在，照 console slack.html 请求串钉死）。
 func (c *cosClient) orderProgressFiltered(limit, offset int, statusCSV, q, dateFrom, dateTo string, onlyBlocked bool) (*cosOrderProgress, error) {
+	return c.orderProgressFilteredMore(limit, offset, statusCSV, q, dateFrom, dateTo, onlyBlocked, "", "", "")
+}
+
+// orderProgressFilteredMore 在 orderProgressFiltered 基础上再带后端真参数 customer/goods/rule
+// （客户/商品子串、单条规则精确命中）——仅新工作台订单列表使用；旧调用保持空值不传。
+func (c *cosClient) orderProgressFilteredMore(limit, offset int, statusCSV, q, dateFrom, dateTo string, onlyBlocked bool,
+	customer, goods, rule string) (*cosOrderProgress, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
@@ -147,6 +160,15 @@ func (c *cosClient) orderProgressFiltered(limit, offset int, statusCSV, q, dateF
 	}
 	if onlyBlocked {
 		path += "&only_blocked=true"
+	}
+	if s := strings.TrimSpace(customer); s != "" {
+		path += "&customer=" + urlQueryEscape(s)
+	}
+	if s := strings.TrimSpace(goods); s != "" {
+		path += "&goods=" + urlQueryEscape(s)
+	}
+	if s := strings.ToUpper(strings.TrimSpace(rule)); s != "" {
+		path += "&rule=" + urlQueryEscape(s)
 	}
 	resp, err := c.do("GET", path, nil)
 	if err != nil {
@@ -446,6 +468,9 @@ type cosOrderListState struct {
 	limit         int
 	status        string
 	q             string
+	customer      string // 客户子串筛选（后端 customer 真参数）
+	goods         string // 商品子串筛选（后端 goods 真参数）
+	ruleFilter    string // 单条规则精确筛选（后端 rule 真参数；与 A 场景固定下钻的 rule 分开）
 	dateFrom      string // 业务日筛选起（后端 date_from 真参数）
 	dateTo        string // 业务日筛选止（后端 date_to 真参数）
 	rule          string // 非空 → 前端按 rule_hits 筛（A 场景）
@@ -556,6 +581,7 @@ func (a *App) cosOrderListReload(s *cosPanel, st *cosOrderListState) {
 	}
 	tenant, _ := c.tenantInfo()
 	rule, status, q, limit, df, dt, onlyBlocked := st.rule, st.status, strings.TrimSpace(st.q), st.limit, st.dateFrom, st.dateTo, st.onlyBlocked
+	custFilter, goodsFilter, ruleFilter := strings.TrimSpace(st.customer), strings.TrimSpace(st.goods), strings.TrimSpace(st.ruleFilter)
 	// 代次/租户守卫：响应回来时先看还是不是「这一轮」、还在不在「这个租户」。
 	fresh := func() bool {
 		if seq != st.reqSeq {
@@ -568,7 +594,8 @@ func (a *App) cosOrderListReload(s *cosPanel, st *cosOrderListState) {
 	}
 	go func() {
 		if rule == "" {
-			pv, err := c.orderProgressFiltered(limit, 0, status, q, df, dt, onlyBlocked)
+			pv, err := c.orderProgressFilteredMore(limit, 0, status, q, df, dt, onlyBlocked,
+				custFilter, goodsFilter, ruleFilter)
 			a.cosMutateState(s, func() {
 				if !fresh() {
 					return
@@ -638,6 +665,7 @@ func (a *App) cosOrderListMore(s *cosPanel, st *cosOrderListState) {
 	seq := st.reqSeq
 	tenant, _ := c.tenantInfo()
 	rule, status, q, df, dt, onlyBlocked := st.rule, st.status, strings.TrimSpace(st.q), st.dateFrom, st.dateTo, st.onlyBlocked
+	custFilter, goodsFilter, ruleFilter := strings.TrimSpace(st.customer), strings.TrimSpace(st.goods), strings.TrimSpace(st.ruleFilter)
 	fresh := func() bool {
 		if seq != st.reqSeq {
 			return false
@@ -650,7 +678,8 @@ func (a *App) cosOrderListMore(s *cosPanel, st *cosOrderListState) {
 	if rule == "" {
 		next := st.offset + st.limit
 		go func() {
-			pv, err := c.orderProgressFiltered(st.limit, next, status, q, df, dt, onlyBlocked)
+			pv, err := c.orderProgressFilteredMore(st.limit, next, status, q, df, dt, onlyBlocked,
+				custFilter, goodsFilter, ruleFilter)
 			a.cosMutateState(s, func() {
 				if !fresh() {
 					return
@@ -903,8 +932,10 @@ func (a *App) cosOrderRowsView(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 						seq := st.reqSeq
 						tenant, _ := c2.tenantInfo()
 						off, status, q, df, dt, onlyBlocked := st.offset, st.status, strings.TrimSpace(st.q), st.dateFrom, st.dateTo, st.onlyBlocked
+						custFilter, goodsFilter, ruleFilter := strings.TrimSpace(st.customer), strings.TrimSpace(st.goods), strings.TrimSpace(st.ruleFilter)
 						go func() {
-							pv, err := c2.orderProgressFiltered(st.limit, off, status, q, df, dt, onlyBlocked)
+							pv, err := c2.orderProgressFilteredMore(st.limit, off, status, q, df, dt, onlyBlocked,
+								custFilter, goodsFilter, ruleFilter)
 							a.cosMutateState(s, func() {
 								if seq != st.reqSeq {
 									return

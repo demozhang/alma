@@ -139,6 +139,7 @@ type cosInvRecMovementSummary struct {
 type cosInvRecSummary struct {
 	Negative          int                      `json:"negative"`
 	ThresholdNegative int                      `json:"threshold_negative"`
+	Warehouses        []string                 `json:"warehouses"`
 	Categories        []cosInvRecCategory      `json:"categories"`
 	CategoryCounts    map[string]int           `json:"category_counts"`
 	NegativeQtyByUnit map[string]float64       `json:"negative_qty_by_unit"`
@@ -190,28 +191,30 @@ type cosInvRecResp struct {
 }
 
 type cosInventoryState struct {
-	tenant      string
-	view        string // balance | movement | reconcile
-	risk        string // ""=全部 / negative / threshold_breach / low / zero / no_threshold / normal
-	mtype       string // ""=全部 / INBOUND / OUTBOUND / PICKING_OUT / ADJUSTMENT
-	recCategory string // ""=全部 / inbound_still_negative / opening_negative / opening_insufficient / missing_opening
-	recQInput   string // 核账搜索输入框当前值
-	recQ        string // 已提交的核账搜索词
-	qInput      string // 余额/流水搜索输入框当前值
-	q           string // 已提交的余额/流水搜索词
-	reason      string // 流水原因筛选（真实 reason 参数；""=全部）
-	warehouse   string // 仓库筛选（余额/流水真实 warehouse 参数；""=全部）
-	dateFrom    string // 流水日期起（create_time[:10]）
-	dateTo      string // 流水日期止
-	data        *cosInvResp
-	rows        []cosInvRow
-	recData     *cosInvRecResp
-	recRows     []cosInvRecRow
-	loading     bool
-	moreLoading bool
-	err         string
-	moreErr     string
-	gen         int
+	tenant           string
+	view             string // balance | movement | reconcile
+	risk             string // ""=全部 / negative / threshold_breach / low / zero / no_threshold / normal
+	mtype            string // ""=全部 / INBOUND / OUTBOUND / PICKING_OUT / ADJUSTMENT
+	recCategory      string // ""=全部 / inbound_still_negative / opening_negative / opening_insufficient / missing_opening
+	recQInput        string // 核账搜索输入框当前值
+	recQ             string // 已提交的核账搜索词
+	recWarehouse     string // 核账仓库精确筛选（后端 warehouse 真参数；""=全部）
+	recMissingSource bool   // 核账只看有缺来源单号的负库存行（后端 missing_source 真参数）
+	qInput           string // 余额/流水搜索输入框当前值
+	q                string // 已提交的余额/流水搜索词
+	reason           string // 流水原因筛选（真实 reason 参数；""=全部）
+	warehouse        string // 仓库筛选（余额/流水真实 warehouse 参数；""=全部）
+	dateFrom         string // 流水日期起（create_time[:10]）
+	dateTo           string // 流水日期止
+	data             *cosInvResp
+	rows             []cosInvRow
+	recData          *cosInvRecResp
+	recRows          []cosInvRecRow
+	loading          bool
+	moreLoading      bool
+	err              string
+	moreErr          string
+	gen              int
 }
 
 var cosInventorySt *cosInventoryState
@@ -297,6 +300,12 @@ func (c *cosClient) cosInventoryListFiltered(view, risk, mtype, q, reason, wareh
 
 // cosInventoryReconcile 拉一页负库存核账清单（只读；A 库存流水口径）。
 func (c *cosClient) cosInventoryReconcile(category, q string, limit, offset int) (*cosInvRecResp, error) {
+	return c.cosInventoryReconcileMore(category, q, "", false, limit, offset)
+}
+
+// cosInventoryReconcileMore 在旧签名的 category/q 之外再带后端真参数 warehouse（仓库精确）
+// 与 missing_source（只看有缺来源单号的负库存行）；空/false 不传，旧调用行为不变。
+func (c *cosClient) cosInventoryReconcileMore(category, q, warehouse string, missingSource bool, limit, offset int) (*cosInvRecResp, error) {
 	c.mu.Lock()
 	tenant := c.tenant
 	c.mu.Unlock()
@@ -314,6 +323,12 @@ func (c *cosClient) cosInventoryReconcile(category, q string, limit, offset int)
 	}
 	if strings.TrimSpace(q) != "" {
 		vals.Set("q", strings.TrimSpace(q))
+	}
+	if strings.TrimSpace(warehouse) != "" {
+		vals.Set("warehouse", strings.TrimSpace(warehouse))
+	}
+	if missingSource {
+		vals.Set("missing_source", "true")
 	}
 	path := "/v1/tenants/" + url.PathEscape(tenant) + "/app-plugins/" + cosAlertsPlugin +
 		"/inventory/reconcile?" + vals.Encode()
@@ -458,6 +473,7 @@ func (a *App) cosInventoryLoadReconcileMode(s *cosPanel, reset, keep bool) {
 	st.gen++
 	gen := st.gen
 	category, q := st.recCategory, st.recQ
+	warehouse, missingSource := st.recWarehouse, st.recMissingSource
 	if reset {
 		st.loading, st.err, st.moreErr = true, "", ""
 		st.moreLoading = false
@@ -471,7 +487,7 @@ func (a *App) cosInventoryLoadReconcileMode(s *cosPanel, reset, keep bool) {
 	}
 	client := s.client
 	go func() {
-		d, err := client.cosInventoryReconcile(category, q, 50, offset)
+		d, err := client.cosInventoryReconcileMore(category, q, warehouse, missingSource, 50, offset)
 		a.cosMutateState(s, func() {
 			if cur2, _ := client.tenantInfo(); cur2 != cur || st.gen != gen {
 				return
@@ -510,6 +526,7 @@ func (a *App) cosInventorySetView(s *cosPanel, view string) {
 	}
 	st.view, st.risk, st.mtype = view, "", ""
 	st.recCategory, st.recQ, st.recQInput = "", "", ""
+	st.recWarehouse, st.recMissingSource = "", false
 	st.qInput, st.q, st.reason, st.warehouse, st.dateFrom, st.dateTo = "", "", "", "", "", ""
 	st.tenant, st.data, st.rows, st.recData, st.recRows, st.err, st.moreErr = "", nil, nil, nil, nil, "", ""
 	a.cosInventoryLoad(s, true)
@@ -548,6 +565,23 @@ func (a *App) cosInventorySetRecCategory(s *cosPanel, category string) {
 func (a *App) cosInventorySetRecSearch(s *cosPanel) {
 	st := cosInventoryGet()
 	st.recQ = strings.TrimSpace(st.recQInput)
+	st.tenant, st.recData, st.recRows, st.err, st.moreErr = "", nil, nil, "", ""
+	a.cosInventoryLoadReconcile(s, true)
+}
+
+func (a *App) cosInventorySetRecWarehouse(s *cosPanel, warehouse string) {
+	st := cosInventoryGet()
+	if st.recWarehouse == warehouse {
+		return
+	}
+	st.recWarehouse = warehouse
+	st.tenant, st.recData, st.recRows, st.err, st.moreErr = "", nil, nil, "", ""
+	a.cosInventoryLoadReconcile(s, true)
+}
+
+func (a *App) cosInventoryToggleRecMissingSource(s *cosPanel) {
+	st := cosInventoryGet()
+	st.recMissingSource = !st.recMissingSource
 	st.tenant, st.recData, st.recRows, st.err, st.moreErr = "", nil, nil, "", ""
 	a.cosInventoryLoadReconcile(s, true)
 }
@@ -1080,6 +1114,22 @@ func (a *App) cosInventoryReconcileContent(c *ui.Context, s *cosPanel, p *theme.
 			})
 		}
 	})
+	// 更多筛选：仓库精确 + 只看有缺来源单号（均为后端 reconcile 真参数；汇总口径保持全量）。
+	ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Padding(4, 12, 4, 12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "仓库").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		a.cosInvChip(c, s, p, "rec-wh-all", "全部仓库", st.recWarehouse == "", func() {
+			a.cosInventorySetRecWarehouse(s, "")
+		})
+		for _, wh := range sum.Warehouses {
+			wh := wh
+			a.cosInvChip(c, s, p, "rec-wh-"+wh, wh, st.recWarehouse == wh, func() {
+				a.cosInventorySetRecWarehouse(s, wh)
+			})
+		}
+		cosOrcaChip(c, s, p, "rec-missing-source", "只看缺来源单号", st.recMissingSource, func() {
+			a.cosInventoryToggleRecMissingSource(s)
+		})
+	})
 	ui.Row(c).FillWidth().Shrink(0).Padding(4, 12, 4, 12).AlignItems(ui.Center).Gap(6).Children(func() {
 		in := ui.TextInput(c.Key(s.key("inv-rec-q")), &st.recQInput).Grow(1).MinWidth(0).
 			Placeholder("搜商品名 / SKU / 余额 ID，如：6983、烤五行")
@@ -1111,6 +1161,12 @@ func (a *App) cosInventoryReconcileContent(c *ui.Context, s *cosPanel, p *theme.
 			loaded := fmt.Sprintf("已加载 %d / 共 %d 条（快照 %s）", len(st.recRows), rec.Total, sum.SnapshotMax)
 			if strings.TrimSpace(st.recQ) != "" {
 				loaded += " · 搜索：" + st.recQ
+			}
+			if strings.TrimSpace(st.recWarehouse) != "" {
+				loaded += " · 仓库：" + st.recWarehouse
+			}
+			if st.recMissingSource {
+				loaded += " · 只看缺来源单号"
 			}
 			ui.Text(c, loaded).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 0)
 			if len(st.recRows) == 0 {
