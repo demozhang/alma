@@ -443,6 +443,8 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 					a.cosUnmannedBriefTaskRow(c, s, p, tk, false)
 				}
 			})
+			// UP0-04 只读闭环：跨日待卸 / 查单 / 任务详情（全 GET，不触发写；旧后端 404 降级）
+			a.cosUVDReadonlyCard(c, s, p)
 			// 排车 / 派车 / 换车 / 装卸确认（2026-12-28 创始人「在客户端实现排车、派车、换车和装卸确认」）
 			a.cosOpsCard(c, s, p, t)
 
