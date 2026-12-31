@@ -231,7 +231,8 @@ func TestCosUVDRightModuleContentReachesRealData(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"无人车低电量与任务延误", "低电量车辆", "在线执行低电",
+		"数据日 2026-12-29 · 只读平台数据",
+		"低电量车辆", "在线执行低电", "低电 <15% · 在线 1 · 离线/充电 0",
 		"重点：在线且执行任务（1 台）", "任务延误（1 条）",
 		"DP-1 已过计划发车 30 分钟仍未发车",
 	} {

@@ -209,6 +209,27 @@ func TestCosOpsAlertBannerDefaultPriorityAndSwitch(t *testing.T) {
 	}
 }
 
+// ①-b KPI 卡必须是竖向三层（标签 → 数字 → 提示），不能因 ButtonBase 横向排布而重叠。
+func TestCosOpsAlertBannerKPICardStacksVertically(t *testing.T) {
+	d := cosOpsTestData("2026-12-29")
+	d.LowBattery = []cosOpsLowBattery{cosOpsLow("鲁B-E1", "V-E1", 10, true, true, "T-E1")}
+	tt, _, _ := cosOpsBannerRender(t, "ops", d, 480, 1500)
+	label, ok := tt.Find("执行中低电")
+	if !ok {
+		t.Fatalf("找不到 KPI 标签「执行中低电」：%q", tt.Texts())
+	}
+	hint, ok := tt.Find("最需优先处理")
+	if !ok {
+		t.Fatalf("找不到 KPI 提示「最需优先处理」：%q", tt.Texts())
+	}
+	if hint.Y <= label.Y+label.H/2 {
+		t.Fatalf("KPI 提示应排在标签下方（竖排），实际 label=%+v hint=%+v", label, hint)
+	}
+	if hint.X < label.X-1 || hint.X > label.X+label.W {
+		t.Fatalf("KPI 提示与标签应在同一张卡内左对齐，实际 label=%+v hint=%+v", label, hint)
+	}
+}
+
 // ② 任务延误：按延误分钟降序、最多 6 条、字段齐全（任务号/延误分钟/计划发车/路线/交看板）。
 func TestCosOpsAlertBannerDelaySortedAndLimited(t *testing.T) {
 	d := cosOpsTestData("2026-12-29")
@@ -435,7 +456,7 @@ func TestCosOpsAlertBannerUnloadCardsLimitAndConfirm(t *testing.T) {
 }
 
 // ⑥ 报警独立页：指标带第4项=待卸货；待卸货卡（owner/ops 两击确认、viewer 只读）；
-// all-clear 含 pending_unload；header 简洁阈值+数据日；footer 准确。
+// all-clear 含 pending_unload；header 精简为数据日+只读、阈值进对应指标卡；footer 准确。
 func TestCosOpsAlertsPageMetricsUnloadAllClear(t *testing.T) {
 	d := cosOpsTestData("2026-12-29")
 	d.LowBattery = []cosOpsLowBattery{
@@ -453,8 +474,11 @@ func TestCosOpsAlertsPageMetricsUnloadAllClear(t *testing.T) {
 	tt, texts := cosOpsPageRender(t, "owner", d, 1000, 2000)
 	for _, want := range []string{
 		"报警",
-		"无人车低电量与任务延误 · 低电 <15% · 延误 >10 分钟 · 待卸超 60 分钟 · 数据日 2026-12-29",
-		"低电量车辆", "在线执行低电", "任务延误", "待卸货", "人工两击确认并回读",
+		"数据日 2026-12-29 · 只读平台数据",
+		"低电量车辆", "在线执行低电", "任务延误", "待卸货",
+		"低电 <15% · 在线 1 · 离线/充电 1",
+		"计划发车已过 >10 分钟",
+		"等待超 60 分钟标红 · 两击确认",
 		"重点：在线且执行任务（1 台）",
 		"任务延误（1 条）", "任务 T-D1", "已延误 30 分钟", "计划发车", "路线 甲 → 乙",
 		"待卸货（2 条）", "等待超 60 分钟标红",
@@ -468,6 +492,12 @@ func TestCosOpsAlertsPageMetricsUnloadAllClear(t *testing.T) {
 	}
 	if strings.Contains(texts, "数据日期") {
 		t.Errorf("指标带第4项应改为待卸货（数据日期只在标题带），不应再有“数据日期”\n%s", texts)
+	}
+	if got := cosOpsAlertsHeaderMeta(d); got != "数据日 2026-12-29 · 只读平台数据" {
+		t.Errorf("报警页标题带应精简为数据日+只读，实际 %q", got)
+	}
+	if strings.Contains(texts, "无人车低电量与任务延误 · 低电") {
+		t.Errorf("标题带不应再塞长阈值串（窄栏会截断）\n%s", texts)
 	}
 	if strings.Contains(texts, "本页只读") {
 		t.Errorf("footer 不应再写“本页只读”\n%s", texts)

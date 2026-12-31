@@ -194,6 +194,20 @@ func cosPlanImportTestResult() *cosPlanImportPreviewResp {
 	}
 }
 
+func cosPlanImportWantMetric(t *testing.T, texts, label, value string) {
+	t.Helper()
+	if !strings.Contains(texts, label+"\n"+value) {
+		t.Errorf("预览结果缺指标 %s=%s\n%s", label, value, texts)
+	}
+}
+
+func cosPlanImportNoMetric(t *testing.T, texts, label string) {
+	t.Helper()
+	if strings.Contains(texts, label+"\n") {
+		t.Errorf("不应显示缺失/伪造的指标 %s\n%s", label, texts)
+	}
+}
+
 func cosPlanImportTestPlanData() *cosplanState {
 	return &cosplanState{
 		tenant: "TEN-U",
@@ -231,8 +245,13 @@ func TestCosPlanImportEntryPermissionAndForm(t *testing.T) {
 	if _, ok := tt.Find("上传 Excel 预览"); !ok {
 		t.Fatalf("owner 排布页缺「上传 Excel 预览」入口\n%s", texts)
 	}
-	if !strings.Contains(texts, "仅预览，未写平台；预计配车需确认导入后由平台 suggest_fill 预览") {
+	if !strings.Contains(texts, "只读预览平台将做的改动，不会写入平台") {
 		t.Errorf("排布页缺只读边界提示\n%s", texts)
+	}
+	for _, leak := range []string{"apply=false", "import-daily-plan", "suggest_fill", "platform-preview", "dry_run=true", "ok=true"} {
+		if strings.Contains(texts, leak) {
+			t.Errorf("排布页主视图不应露出技术词 %q\n%s", leak, texts)
+		}
 	}
 	if err := tt.Click("上传 Excel 预览"); err != nil {
 		t.Fatalf("click entry: %v", err)
@@ -240,19 +259,50 @@ func TestCosPlanImportEntryPermissionAndForm(t *testing.T) {
 	tt.Frame()
 	form := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"上传 Excel 预览（只读）", "选择文件", "未选择文件",
-		"严格模式", "覆盖重传", "强制覆盖", "开始预览", "仅预览，不写平台",
-		"仅预览，未写平台；预计配车需确认导入后由平台 suggest_fill 预览",
-		".xlsx / .xls / .xlsm", "≤8MB",
+		"上传 Excel 预览", "只读预览",
+		"先看清平台会怎么改与文件本身，确认前不会写入平台。",
+		"仅预览，未写入平台；确认导入并生成任务后，才可由平台做配车预览（本页不提供导入/写平台按钮）。",
+		"支持 .xlsx / .xls / .xlsm，单文件 ≤8MB。",
+		"选择文件", "未选择文件",
+		"排布日期", "上传城市",
+		"严格模式", "覆盖重传", "强制覆盖", "开始预览", "只读，不写平台",
 	} {
 		if !strings.Contains(form, want) {
 			t.Errorf("Excel 预览表单缺 %q\n%s", want, form)
+		}
+	}
+	for _, leak := range []string{"apply=false", "import-daily-plan", "suggest_fill", "platform-preview", "dry_run=true", "ok=true", "查看技术信息"} {
+		if strings.Contains(form, leak) {
+			t.Errorf("表单首屏不应露出技术词/折叠内容 %q\n%s", leak, form)
 		}
 	}
 	for _, forbid := range []string{"确认导入", "确认落库", "确认上传", "写平台", "导入并写平台"} {
 		if _, ok := tt.Find(forbid); ok {
 			t.Errorf("表单不应出现确认导入/写平台按钮 %q\n%s", forbid, form)
 		}
+	}
+
+	// 入口可收起/展开，收起后表单消失。
+	if err := tt.Click("收起 Excel 预览"); err != nil {
+		t.Fatalf("click collapse: %v", err)
+	}
+	tt.Frame()
+	collapsed := strings.Join(tt.Texts(), "\n")
+	if _, ok := tt.Find("开始预览"); ok {
+		t.Errorf("收起后不应保留预览表单\n%s", collapsed)
+	}
+	if strings.Contains(collapsed, "排布日期") {
+		t.Errorf("收起后不应保留日期标签\n%s", collapsed)
+	}
+	if _, ok := tt.Find("上传 Excel 预览"); !ok {
+		t.Errorf("收起后入口按钮应恢复为「上传 Excel 预览」\n%s", collapsed)
+	}
+	if err := tt.Click("上传 Excel 预览"); err != nil {
+		t.Fatalf("click expand: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("开始预览"); !ok {
+		t.Errorf("再次展开后应显示预览表单\n%s", strings.Join(tt.Texts(), "\n"))
 	}
 
 	cosPlanImportSt = &cosPlanImportState{strictNoSkip: true, taskDate: "2026-12-31"}
@@ -263,13 +313,24 @@ func TestCosPlanImportEntryPermissionAndForm(t *testing.T) {
 	if _, ok := tt2.Find("开始预览"); ok {
 		t.Errorf("viewer 不应看到预览提交按钮\n%s", viewerTexts)
 	}
-	if !strings.Contains(viewerTexts, "当前角色只读：上传 Excel 预览需 owner/ops") {
+	if !strings.Contains(viewerTexts, "当前角色只读：上传 Excel 预览仅负责人或运营可用") {
 		t.Errorf("viewer 应看到只读提示\n%s", viewerTexts)
+	}
+	if strings.Contains(viewerTexts, "(card writer)") || strings.Contains(viewerTexts, "card writer") {
+		t.Errorf("viewer 只读提示不应带技术词 card writer\n%s", viewerTexts)
+	}
+	for _, leak := range []string{"apply=false", "import-daily-plan", "suggest_fill", "platform-preview"} {
+		if strings.Contains(viewerTexts, leak) {
+			t.Errorf("viewer 视图不应露出技术词 %q\n%s", leak, viewerTexts)
+		}
 	}
 }
 
 // ⑥ 真实预览渲染：计数/跳过/重复/警告/闸门/file_stats/仅预览说明；不显示伪造预计配车数。
 func TestCosPlanImportResultRendersRealPreview(t *testing.T) {
+	oldTech := cosTechOpenSt
+	cosTechOpenSt = map[string]bool{}
+	t.Cleanup(func() { cosTechOpenSt = oldTech })
 	st := &cosPlanImportState{
 		tenant: "TEN-U", open: true, filename: "排布表.xlsx", content: []byte("abc"),
 		taskDate: "2026-12-31", uploadCity: "青岛", strictNoSkip: true, overwrite: true,
@@ -289,30 +350,67 @@ func TestCosPlanImportResultRendersRealPreview(t *testing.T) {
 	for _, want := range []string{
 		"已选：排布表.xlsx（3 B）",
 		"平台预览结果（只读）",
-		"将新增 3 · 新路线 1 · 更新 2 · 保持 4 · 移除 1 · 跳过 5 · 已取消未复活 1 · 平台总行 20",
 		"平台警告 2 条", "平台要求二次确认（涉及取消/改站）；本轮只读预览未执行落库。",
 		"跳过明细（1）", "空车牌待派",
 		"重复行警告（1）", "第 9 行与第 8 行重复",
 		"警告（1）", "车型列缺失",
-		"平台闸门提示：",
 		"文件统计（本机只读解析）",
-		"总行 20 · 合并块 3（总块 8） · 车辆数 12 · 空车牌待派行 2",
 		"缺列：车型",
-		"仅预览，未写平台；预计配车需确认导入后由平台 suggest_fill 预览",
-		"配车预览说明：平台导入预览不执行 suggest_fill；确认导入后才有任务，可在落库后运行配车预览。",
-		"来源 platform-preview · dry_run=true · ok=true",
+		"配车预览：当前只读导入预览不生成任务，也没有平台配车结果；确认导入并生成任务后才由平台做配车预览。",
+		"查看技术信息",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("预览结果缺 %q\n%s", want, texts)
 		}
 	}
-	for _, forbid := range []string{"确认导入", "确认落库", "写平台", "预计配车数", "预计配车 3", "预计配车：3"} {
+	for label, value := range map[string]string{
+		"将新增": "3", "新路线": "1", "更新": "2", "保持": "4",
+		"移除": "1", "跳过": "5", "已取消未复活": "1", "平台总行": "20",
+		"总行": "20", "合并块": "3", "总块": "8", "车辆数": "12", "空车牌待派行": "2",
+	} {
+		cosPlanImportWantMetric(t, texts, label, value)
+	}
+	for _, forbid := range []string{"确认导入", "确认落库", "写平台", "导入并写平台", "确认上传"} {
 		if _, ok := tt.Find(forbid); ok {
 			t.Errorf("预览结果不应有按钮/伪造字段 %q\n%s", forbid, texts)
 		}
 	}
-	if strings.Contains(texts, "预计配车 3") || strings.Contains(texts, "预计配车：3") || strings.Contains(texts, "预计配车 0 台") {
+	if strings.Contains(texts, "预计配车数") || strings.Contains(texts, "预计配车 3") ||
+		strings.Contains(texts, "预计配车：3") || strings.Contains(texts, "预计配车 0 台") {
 		t.Errorf("不得显示伪造的预计配车数\n%s", texts)
+	}
+	// 技术信息默认收起：不露出原始 reason / 技术串。
+	for _, hidden := range []string{"apply=false", "import-daily-plan", "suggest_fill", "platform-preview", "dry_run=true", "ok=true", "assignment_preview.reason"} {
+		if strings.Contains(texts, hidden) {
+			t.Errorf("技术信息折叠默认收起，不应在首屏露出 %q\n%s", hidden, texts)
+		}
+	}
+	// 展开技术信息后，原始 reason、闸门、来源与开关都可见（可追溯）。
+	if err := tt.Click("查看技术信息"); err != nil {
+		t.Fatalf("click tech fold: %v", err)
+	}
+	tt.Frame()
+	techTexts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"平台固定：apply=false · import-daily-plan 只读预览；suggest_fill 导入预览不执行",
+		"assignment_preview.available=false",
+		"assignment_preview.reason：平台导入预览不执行 suggest_fill；确认导入后才有任务，可在落库后运行配车预览。",
+		"平台闸门提示：",
+		"备注：未触发",
+		"来源 platform-preview · dry_run=true · ok=true",
+		"preview 原始返回：",
+		`"fake_plan_gate"`, `"created_tasks": 3`,
+	} {
+		if !strings.Contains(techTexts, want) {
+			t.Errorf("技术信息折叠缺 %q\n%s", want, techTexts)
+		}
+	}
+	if err := tt.Click("收起技术详情"); err != nil {
+		t.Fatalf("collapse tech fold: %v", err)
+	}
+	tt.Frame()
+	if strings.Contains(strings.Join(tt.Texts(), "\n"), "assignment_preview.reason") {
+		t.Errorf("收起技术信息后原始 reason 应隐藏")
 	}
 
 	// file_stats 不可用：显示真实失败原因，仍展示平台 preview（不阻断）。
@@ -323,10 +421,19 @@ func TestCosPlanImportResultRendersRealPreview(t *testing.T) {
 	}
 	tt.Frame()
 	texts2 := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"文件统计不可用：xls 无法解析（请另存为 xlsx）", "将新增 0 · 跳过 0"} {
+	for _, want := range []string{
+		"平台预览结果（只读）",
+		"文件统计不可用：xls 无法解析（请另存为 xlsx）",
+		"平台未报告警告、重复行或跳过",
+	} {
 		if !strings.Contains(texts2, want) {
 			t.Errorf("文件统计失败退化缺 %q\n%s", want, texts2)
 		}
+	}
+	cosPlanImportWantMetric(t, texts2, "将新增", "0")
+	cosPlanImportWantMetric(t, texts2, "跳过", "0")
+	if strings.Contains(texts2, "列齐全") {
+		t.Errorf("文件统计不可用时不应显示「列齐全」\n%s", texts2)
 	}
 	// preview 缺失时不显示 0 假数据。
 	st.result = &cosPlanImportPreviewResp{OK: true, FileStats: cosPlanImportFileStats{Available: true}}
@@ -335,13 +442,50 @@ func TestCosPlanImportResultRendersRealPreview(t *testing.T) {
 	if !strings.Contains(texts3, "平台未返回 preview 预览计数（不显示 0 假数据）") {
 		t.Errorf("缺 preview 时应如实说明\n%s", texts3)
 	}
-	if strings.Contains(texts3, "将新增 0") || strings.Contains(texts3, "跳过 0") {
-		t.Errorf("缺 preview 时不应填充 0 计数\n%s", texts3)
+	for _, label := range []string{"将新增", "新路线", "更新", "保持", "移除", "跳过", "已取消未复活", "平台总行"} {
+		if _, ok := tt.Find(label); ok {
+			t.Errorf("缺 preview 时不应渲染计数项 %q\n%s", label, texts3)
+		}
+	}
+
+	// 部分字段缺失：只显示真实返回的计数，缺的列明且不补 0；数量型明细也如实展示。
+	st.result = &cosPlanImportPreviewResp{
+		OK: true, Source: "platform-preview", DryRun: true,
+		Preview: map[string]any{
+			"created_tasks":          float64(3),
+			"warning_count":          float64(1),
+			"warnings":               []any{},
+			"duplicate_row_warnings": float64(2),
+			"skipped_rows":           float64(3),
+		},
+		FileStats: cosPlanImportFileStats{Available: true},
+	}
+	tt.Frame()
+	texts4 := strings.Join(tt.Texts(), "\n")
+	cosPlanImportWantMetric(t, texts4, "将新增", "3")
+	for _, want := range []string{
+		"平台未返回：新路线、更新、保持、移除、跳过、已取消未复活、平台总行（不填 0）",
+		"平台警告 1 条（平台未返回逐条明细）",
+		"重复行警告：2 条（未返回逐条明细）",
+		"跳过明细：3 条（未返回逐条明细）",
+		"列齐全",
+	} {
+		if !strings.Contains(texts4, want) {
+			t.Errorf("部分缺失/数量型明细渲染缺 %q\n%s", want, texts4)
+		}
+	}
+	for _, label := range []string{"新路线", "更新", "保持", "移除", "跳过", "已取消未复活", "平台总行"} {
+		cosPlanImportNoMetric(t, texts4, label)
+	}
+	if strings.Contains(texts4, "平台未报告警告、重复行或跳过") {
+		t.Errorf("平台已报告警告/跳过时不应显示「未报告」\n%s", texts4)
 	}
 }
 
 // ⑦ 提交：8MB 上限本地拦截；POST JSON 字段真实；4xx detail 显示；成功结果落 state。
 func TestCosPlanImportSubmitValidationAndDetail(t *testing.T) {
+	oldState := cosPlanImportSt
+	t.Cleanup(func() { cosPlanImportSt = oldState })
 	a := &App{}
 	panel := &cosPanel{client: &cosClient{tenant: "TEN-U", role: "owner"}, prefix: "t-"}
 
@@ -382,6 +526,21 @@ func TestCosPlanImportSubmitValidationAndDetail(t *testing.T) {
 	if !strings.Contains(st2.err, "缺列：车牌号") || st2.result != nil {
 		t.Fatalf("4xx detail 未真实显示：err=%q result=%v", st2.err, st2.result)
 	}
+	// 4xx 错误在界面里以错误块呈现，文案保持 st.err 原文。
+	st2.open = true
+	ttErr := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(720).Height(900).Children(func() {
+			a.cosPlanImportSection(ctx, panel2, themeLightForTest())
+		})
+	}, 740, 920)
+	ttErr.Frame()
+	errTexts := strings.Join(ttErr.Texts(), "\n")
+	if !strings.Contains(errTexts, "预览未完成") || !strings.Contains(errTexts, st2.err) {
+		t.Errorf("4xx detail 未在错误块中显示：want %q\n%s", st2.err, errTexts)
+	}
+	if !strings.Contains(errTexts, "缺列：车牌号") {
+		t.Errorf("错误块吞掉了后端 detail\n%s", errTexts)
+	}
 	mu.Lock()
 	if len(reqs) != 1 || reqs[0] != "POST /v1/tenants/TEN-U/platform/plan/import-preview" {
 		t.Errorf("预览请求路径 = %v", reqs)
@@ -420,5 +579,98 @@ func TestCosPlanImportSubmitValidationAndDetail(t *testing.T) {
 	}
 	if st3.result.AssignmentPreview.Available {
 		t.Error("平台 apply=false 不应返回自动配车可用结果")
+	}
+	// 成功响应经真实提交路径落到界面：计数/文件统计/缺失字段说明都来自响应。
+	st3.open = true
+	ttOK := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(720).Height(1600).Children(func() {
+			a.cosPlanImportSection(ctx, panel3, themeLightForTest())
+		})
+	}, 740, 1620)
+	ttOK.Frame()
+	okTexts := strings.Join(ttOK.Texts(), "\n")
+	for _, want := range []string{
+		"平台预览结果（只读）",
+		"平台未返回：新路线、保持、移除、已取消未复活、平台总行（不填 0）",
+		"跳过明细未返回（平台仅返回跳过计数）。",
+		"文件统计（本机只读解析）",
+		"列齐全",
+	} {
+		if !strings.Contains(okTexts, want) {
+			t.Errorf("提交成功后的界面缺 %q\n%s", want, okTexts)
+		}
+	}
+	cosPlanImportWantMetric(t, okTexts, "将新增", "3")
+	cosPlanImportWantMetric(t, okTexts, "更新", "2")
+	cosPlanImportWantMetric(t, okTexts, "跳过", "1")
+	cosPlanImportWantMetric(t, okTexts, "总行", "20")
+	if _, ok := ttOK.Find("确认导入"); ok {
+		t.Errorf("提交成功后的界面不应出现确认导入按钮")
+	}
+}
+
+// ⑧ 460px 右栏（嵌入态）：忙碌禁用/预览中文案与窄列不横向溢出。
+func TestCosPlanImportNarrowColumnAndBusy(t *testing.T) {
+	oldEmbedded := cosWBEmbeddedModule
+	cosWBEmbeddedModule = true
+	t.Cleanup(func() { cosWBEmbeddedModule = oldEmbedded })
+	oldTech := cosTechOpenSt
+	cosTechOpenSt = map[string]bool{}
+	t.Cleanup(func() { cosTechOpenSt = oldTech })
+
+	st := &cosPlanImportState{
+		tenant: "TEN-U", open: true, filename: "排布表.xlsx", content: []byte("abc"),
+		taskDate: "2026-12-31", uploadCity: "青岛", strictNoSkip: true, overwrite: true,
+		busy: true, result: cosPlanImportTestResult(),
+	}
+	cosPlanImportResetState(t, st)
+	c := &cosClient{tenant: "TEN-U", tenantName: "无人车运营台账", role: "owner"}
+	panel := &cosPanel{client: c, prefix: "t-"}
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(460).Height(1600).Padding(12).Children(func() {
+			a.cosPlanImportSection(ctx, panel, themeLightForTest())
+		})
+	}, 460, 1600)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"上传 Excel 预览", "只读预览", "已选：排布表.xlsx（3 B）",
+		"预览中…", "只读，不写平台", "平台预览结果（只读）", "查看技术信息",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("460px 忙碌态缺 %q\n%s", want, texts)
+		}
+	}
+	if _, ok := tt.Find("开始预览"); ok {
+		t.Errorf("预览中不应仍可点「开始预览」\n%s", texts)
+	}
+	for _, label := range []string{
+		"上传 Excel 预览", "只读预览", "选择文件", "排布日期", "上传城市",
+		"预览中…", "平台预览结果（只读）", "文件统计（本机只读解析）", "查看技术信息",
+	} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Errorf("460px 找不到 %q", label)
+			continue
+		}
+		if r.X < 0 || r.X+r.W > 460.5 {
+			t.Errorf("460px 元素 %q 横向溢出：x=%v w=%v", label, r.X, r.W)
+		}
+	}
+	// 空闲态恢复「开始预览」，并仍不出确认导入/写平台按钮。
+	st.busy = false
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if _, ok := tt.Find("开始预览"); !ok {
+		t.Errorf("空闲态应显示开始预览\n%s", texts)
+	}
+	if strings.Contains(texts, "预览中…") {
+		t.Errorf("空闲态不应显示预览中\n%s", texts)
+	}
+	for _, forbid := range []string{"确认导入", "确认落库", "确认上传", "写平台", "导入并写平台"} {
+		if _, ok := tt.Find(forbid); ok {
+			t.Errorf("窄列不应出现写操作按钮 %q\n%s", forbid, texts)
+		}
 	}
 }

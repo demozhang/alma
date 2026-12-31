@@ -206,13 +206,24 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 			}
 		})
 		// 一排四个指标卡（复用全站 cosMetricStrip：低电量/在线执行/任务延误/待卸货；数据日在标题带）。
+		// 阈值不再挤在标题带（窄栏会被截断），而是跟着对应指标显示；标题带只留数据日。
+		lowDelta := fmt.Sprintf("在线 %d · 离线/充电 %d", execN+idleN, otherN)
+		if d.Thresholds.LowBatteryPct > 0 {
+			lowDelta = fmt.Sprintf("低电 <%.0f%% · %s", d.Thresholds.LowBatteryPct, lowDelta)
+		}
+		delayDelta := "计划发车已过"
+		if d.Thresholds.TaskDelayMinutes > 0 {
+			delayDelta = fmt.Sprintf("计划发车已过 >%d 分钟", d.Thresholds.TaskDelayMinutes)
+		}
+		unloadDelta := "人工两击确认并回读"
+		if d.Thresholds.UnloadWaitMinutes > 0 {
+			unloadDelta = fmt.Sprintf("等待超 %.0f 分钟标红 · 两击确认", d.Thresholds.UnloadWaitMinutes)
+		}
 		a.cosMetricStrip(c, p, []cosMetric{
-			{Label: "低电量车辆", Value: fmt.Sprintf("%d", cosOpsLowBatteryTotal(d)),
-				Delta: fmt.Sprintf("在线 %d · 离线/充电 %d", execN+idleN, otherN)},
+			{Label: "低电量车辆", Value: fmt.Sprintf("%d", cosOpsLowBatteryTotal(d)), Delta: lowDelta},
 			{Label: "在线执行低电", Value: fmt.Sprintf("%d", execN), Delta: "最需优先处理"},
-			{Label: "任务延误", Value: fmt.Sprintf("%d", delayN),
-				Delta: fmt.Sprintf("计划发车已过 >%d 分钟", d.Thresholds.TaskDelayMinutes)},
-			{Label: "待卸货", Value: fmt.Sprintf("%d", unloadN), Delta: "人工两击确认并回读"},
+			{Label: "任务延误", Value: fmt.Sprintf("%d", delayN), Delta: delayDelta},
+			{Label: "待卸货", Value: fmt.Sprintf("%d", unloadN), Delta: unloadDelta},
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
@@ -303,7 +314,7 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 									cvIndAmber(p), ui.Color{}, p.Border)
 							}
 						})
-						ui.Text(c, "到站未卸 / 完成缺卸货确认；由 owner/ops 人工两击确认并回读，viewer 只读。").
+						ui.Text(c, "到站未卸或已完成但缺卸货确认；由负责人/运营两次点击确认并回读，只读角色仅可查看。").
 							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 6, 0).Wrap()
 						a.cosOpsAlertUnloadRows(c, s, p, d, 0)
 						if unloadN > 0 && len(d.PendingUnload) == 0 {

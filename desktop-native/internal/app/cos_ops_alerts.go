@@ -634,23 +634,14 @@ func cosOpsSortTaskDelays(items []cosOpsTaskDelay) []cosOpsTaskDelay {
 	return out
 }
 
-// cosOpsAlertsHeaderMeta 报警独立页标题带的精简口径（低电/延误/待卸阈值 + 数据日）。
+// cosOpsAlertsHeaderMeta 报警独立页标题带的精简口径：只留数据日与只读标识。
+// 低电/延误/待卸阈值移到各自指标卡副说明——窄栏（右栏约 460px）标题带只容一行，
+// 长串阈值会被省略号截掉，连数据日都看不见；阈值跟着对应指标反而更好读。
 func cosOpsAlertsHeaderMeta(d *cosOpsAlerts) string {
 	if d == nil {
 		return ""
 	}
-	parts := []string{"无人车低电量与任务延误"}
-	if d.Thresholds.LowBatteryPct > 0 {
-		parts = append(parts, fmt.Sprintf("低电 <%.0f%%", d.Thresholds.LowBatteryPct))
-	}
-	if d.Thresholds.TaskDelayMinutes > 0 {
-		parts = append(parts, fmt.Sprintf("延误 >%d 分钟", d.Thresholds.TaskDelayMinutes))
-	}
-	if d.Thresholds.UnloadWaitMinutes > 0 {
-		parts = append(parts, fmt.Sprintf("待卸超 %.0f 分钟", d.Thresholds.UnloadWaitMinutes))
-	}
-	parts = append(parts, "数据日 "+orDash(d.Day))
-	return strings.Join(parts, " · ")
+	return "数据日 " + orDash(d.Day) + " · 只读平台数据"
 }
 
 // cosOpsAlertsBanner 今日运营/今日工作顶部报警卡（状态头 + 分类 KPI + 当前分类详情）。
@@ -787,9 +778,13 @@ func (a *App) cosOpsAlertKPICard(c *ui.Context, s *cosPanel, p *theme.Palette, d
 		card.Background(rowHover(p))
 	}
 	card.Children(func() {
-		ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
-		ui.Text(c, strconv.Itoa(count)).FontSize(18).FontWeight(650).TextColor(ink).Margin(2, 0, 0, 0)
-		ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+		// ButtonBase 默认横向排布子元素；KPI 必须用竖向 Column 分三层（标签→数字→提示），
+		// 否则三段会挤在同一行甚至重叠（右栏真实版式回归）。
+		ui.Column(c).FillWidth().MinWidth(0).Gap(1).Children(func() {
+			ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			ui.Text(c, strconv.Itoa(count)).FontSize(18).FontWeight(650).TextColor(ink).Margin(1, 0, 0, 0)
+			ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+		})
 	})
 	if clickable {
 		card.OnClick(func() { cosOpsAlertBannerTab = tab })

@@ -122,7 +122,12 @@ type cosPatrolState struct {
 	actionErr     string
 	actionNote    string
 	showAllDrafts bool
-	fetchSeq      int // 拉取代次：换租户/重试时旧响应丢弃
+	// 步骤详情：showStepDetails=用户主动展开；hideStepDetails=用户主动收起（覆盖失败/未核实的默认展开）。
+	showStepDetails bool
+	hideStepDetails bool
+	showPlanSteps   bool
+	showAllHistory  bool
+	fetchSeq        int // 拉取代次：换租户/重试时旧响应丢弃
 }
 
 var cosPatrolSt *cosPatrolState
@@ -166,6 +171,9 @@ func (a *App) cosPatrolFetch(s *cosPanel) {
 	if s == nil || s.client == nil {
 		return
 	}
+	if s.client.hc == nil {
+		return // 测试/未登录态没有 HTTP 客户端：不拉取，避免空指针
+	}
 	cur, _ := s.client.tenantInfo()
 	if strings.TrimSpace(cur) == "" {
 		st.runsErr, st.plansErr = "未登录或没有可用租户", ""
@@ -176,6 +184,9 @@ func (a *App) cosPatrolFetch(s *cosPanel) {
 		st.runs, st.plans = nil, nil
 		st.runsErr, st.plansErr = "", ""
 		st.showAllDrafts = false
+		st.showStepDetails, st.hideStepDetails = false, false
+		st.showPlanSteps = false
+		st.showAllHistory = false
 	}
 	st.fetchSeq++
 	seq := st.fetchSeq
@@ -482,75 +493,181 @@ func cosPatrolCandidateErrLabel(code string) string {
 }
 
 func cosPatrolPlanStepName(name string) string {
-	if s := strings.TrimSpace(name); s != "" {
+	s := strings.TrimSpace(name)
+	if s == "" {
+		return "只读工具"
+	}
+	if cosHumanHasHan(s) {
 		return s
 	}
-	return "只读工具"
+	switch strings.ToLower(s) {
+	case "list_tasks", "tasks", "get_tasks":
+		return "查询任务列表"
+	case "list_vehicles", "vehicles", "get_vehicles":
+		return "查询车辆列表"
+	case "list_alerts", "get_alerts", "alerts":
+		return "查询报警"
+	case "list_plan_tasks", "plan_tasks", "get_plan_tasks":
+		return "查询排班任务"
+	case "list_unload", "pending_unload", "get_pending_unload":
+		return "查询待卸货"
+	case "list_orders", "orders":
+		return "查询订单"
+	case "get_work_inbox", "work_inbox":
+		return "查询待办"
+	}
+	return "只读查询"
+}
+
+// cosPatrolRunStatusKey 综合 run.Status + summary.Status（+ 步骤回读）推导状态：
+// failed/error/skipped_platform_unavailable → 失败；warning/unverified/未核实回读 → 未核实；
+// running → 运行中；其余成功。summary 失败不能仍显示成功。
+func cosPatrolRunStatusKey(run cosProactiveRun) string {
+	if cosPatrolRunHardFailed(run) {
+		return "failed"
+	}
+	for _, v := range []string{run.Status, run.Summary.Status} {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "running":
+			return "running"
+		case "warning", "unverified":
+			return "warning"
+		}
+	}
+	if cosPatrolRunNeedsVerify(run) {
+		return "warning"
+	}
+	return "ok"
+}
+
+func cosPatrolRunStatusText(run cosProactiveRun) string {
+	return cosPatrolRunStatusLabel(cosPatrolRunStatusKey(run))
+}
+
+// cosPatrolSummaryStatusText summary.status 人话化（主视图不裸露英文状态）。
+func cosPatrolSummaryStatusText(st string) string {
+	switch strings.ToLower(strings.TrimSpace(st)) {
+	case "", "ok":
+		return "正常"
+	case "failed", "error":
+		return "巡检失败"
+	case "skipped_platform_unavailable":
+		return "平台数据不可用，巡检未完成"
+	case "warning", "unverified":
+		return "存在未核实项"
+	case "running":
+		return "运行中"
+	}
+	if cosHumanHasHan(st) {
+		return st
+	}
+	return "异常（详见原始数据）"
+}
+
+// cosPatrolHumanizeAlertCounts 把 observe 步骤的 alerts=… 技术摘要转成中文计数。
+func cosPatrolHumanizeAlertCounts(raw string) (string, bool) {
+	fields := strings.Fields(strings.TrimSpace(raw))
+	if len(fields) == 0 {
+		return "", false
+	}
+	labels := map[string]string{
+		"alerts": "发现告警", "drafted": "新草稿", "existing": "已有草稿",
+		"cooldown": "冷却", "skipped": "跳过",
+	}
+	parts := make([]string, 0, len(fields))
+	for _, f := range fields {
+		kv := strings.SplitN(f, "=", 2)
+		if len(kv) != 2 {
+			return "", false
+		}
+		label, ok := labels[strings.ToLower(strings.TrimSpace(kv[0]))]
+		val := strings.TrimSpace(kv[1])
+		if !ok || val == "" {
+			return "", false
+		}
+		parts = append(parts, label+" "+val)
+	}
+	return strings.Join(parts, " · "), true
+}
+
+// cosPatrolStepDetailSummary 展开后的步骤摘要人话化：
+// alerts=… → 中文；未写平台 → 已记录本次回执，未写平台；其余中文/真实错误原样保留。
+func cosPatrolStepDetailSummary(step cosProactiveStep) string {
+	raw := strings.TrimSpace(step.Summary)
+	if raw == "" {
+		return ""
+	}
+	if out, ok := cosPatrolHumanizeAlertCounts(raw); ok {
+		return out
+	}
+	if strings.Contains(raw, "未写平台") {
+		return "已记录本次回执，未写平台"
+	}
+	if strings.Contains(raw, "Goal/Run/Step") {
+		return "Goal、Run、Step、成功标准与耗时已记录"
+	}
+	return raw
+}
+
+// cosPatrolStepDraftReadback 草稿回读聚合：正常状态聚合为一句；异常/未核实草稿单独列出 ID。
+func cosPatrolStepDraftReadback(drafts []cosProactiveStepDraft) (summary string, unverified []cosProactiveStepDraft) {
+	pending, approved, rejected := 0, 0, 0
+	for _, d := range drafts {
+		switch strings.ToLower(strings.TrimSpace(d.Status)) {
+		case "pending":
+			pending++
+		case "approved":
+			approved++
+		case "rejected":
+			rejected++
+		default:
+			unverified = append(unverified, d)
+		}
+	}
+	normal := pending + approved + rejected
+	if normal == 0 {
+		return "", unverified
+	}
+	parts := make([]string, 0, 3)
+	if pending > 0 {
+		parts = append(parts, fmt.Sprintf("待批 %d", pending))
+	}
+	if approved > 0 {
+		parts = append(parts, fmt.Sprintf("已批 %d", approved))
+	}
+	if rejected > 0 {
+		parts = append(parts, fmt.Sprintf("已驳 %d", rejected))
+	}
+	summary = fmt.Sprintf("已回读 %d 个草稿", normal)
+	if len(parts) > 0 {
+		summary += "（" + strings.Join(parts, " · ") + "）"
+	}
+	return summary, unverified
+}
+
+// cosPatrolCandidateSourceLabel 候选来源 key 人话化（原始值只在底部 JSON 折叠里保留）。
+func cosPatrolCandidateSourceLabel(src string) string {
+	s := strings.TrimSpace(src)
+	switch strings.ToLower(s) {
+	case "":
+		return ""
+	case "platform.match-candidates", "platform.match_candidates", "match-candidates", "match_candidates":
+		return "平台候选匹配"
+	case "swap_recommend", "platform.swap_recommend":
+		return "平台换车推荐"
+	case "fleet_fallback":
+		return "车队兜底候选"
+	}
+	if cosHumanHasHan(s) {
+		return s
+	}
+	if t := cosHumanTerm(s); t != "" && t != s {
+		return t
+	}
+	return "其他候选来源"
 }
 
 // ---- 视图 ----
-
-func (a *App) cosPatrolContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
-	if s == nil || s.client == nil {
-		return
-	}
-	st := cosPatrolGetState()
-	a.cosPatrolEnsure(s)
-	canWrite := cosRoleCanWriteCard(s)
-	cur, _ := s.client.tenantInfo()
-	ui.Column(c.Key("cos-patrol")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		cosOrcaHeader(c, s, p, "patrol", "巡检", "只读运行 · 待确认草稿 · 不写平台", "", nil, nil, "", nil, nil)
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(12).Children(func() {
-				ui.Text(c, "规则巡检只生成本地待确认草稿，不写平台；AI 摘要只读，不写平台、不建审批。").
-					FontSize(textXs).TextColor(p.MutedForeground).Wrap()
-				if canWrite {
-					busy := st.busy != "" || st.loading
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Margin(6, 0, 0, 0).Children(func() {
-						ui.Button(c, "立即巡检").Key(s.key("patrol-run")).Shrink(0).Disabled(busy).
-							OnClick(func() { a.cosPatrolTrigger(s, "run") })
-						ui.Button(c, "AI 摘要").Key(s.key("patrol-plan")).Shrink(0).Disabled(busy).
-							OnClick(func() { a.cosPatrolTrigger(s, "plan") })
-						switch st.busy {
-						case "run":
-							ui.Text(c, "巡检运行中…").FontSize(textXs).TextColor(p.MutedForeground)
-						case "plan":
-							ui.Text(c, "AI 摘要生成中…").FontSize(textXs).TextColor(p.MutedForeground)
-						case "":
-							if st.loading {
-								ui.Text(c, "刷新中…").FontSize(textXs).TextColor(p.MutedForeground)
-							}
-						}
-					})
-					ui.Text(c, "AI 摘要只在点击时调用模型（只读工具、最多 3 条建议），不会自动触发。").
-						FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-				} else {
-					ui.Text(c, "当前角色只读：巡检触发与 AI 摘要需 owner/ops（card writer）。").
-						FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
-				}
-				if st.actionErr != "" {
-					ui.Text(c, st.actionErr).FontSize(textXs).TextColor(p.Destructive).Margin(6, 0, 0, 0).Wrap()
-				}
-				if st.actionNote != "" && st.actionErr == "" {
-					ui.Text(c, st.actionNote).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(4, 0, 0, 0).Wrap()
-				}
-				if st.loading && !st.loaded && len(st.runs) == 0 && len(st.plans) == 0 &&
-					st.runsErr == "" && st.plansErr == "" {
-					cosLoadingLine(c, p)
-					return
-				}
-				a.cosPatrolRunsSection(c, s, p, st)
-				a.cosPatrolPlansSection(c, s, p, st, canWrite)
-				if len(st.runs) > 0 {
-					cosHumanTechFold(c, p, "patrol-runs-"+cur, cosHumanJSON(st.runs))
-				}
-				if len(st.plans) > 0 {
-					cosHumanTechFold(c, p, "patrol-plans-"+cur, cosHumanJSON(st.plans))
-				}
-			})
-		})
-	})
-}
 
 func cosPatrolBadgeInk(p *theme.Palette, status string) ui.Color {
 	switch strings.ToLower(strings.TrimSpace(status)) {
@@ -564,60 +681,159 @@ func cosPatrolBadgeInk(p *theme.Palette, status string) ui.Color {
 	return p.MutedForeground
 }
 
-func (a *App) cosPatrolRunsSection(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPatrolState) {
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(12, 0, 4, 0).Children(func() {
-		ui.Text(c, fmt.Sprintf("巡检历史（%d）", len(st.runs))).FontSize(cosTextRow).FontWeight(600).
-			TextColor(p.Foreground).Grow(1)
-		if st.loading && st.loaded {
-			ui.Text(c, "刷新中…").FontSize(textXs).TextColor(p.MutedForeground)
-		}
-		if st.runsErr != "" {
-			ui.Button(c, "重试").Key(s.key("patrol-retry-runs")).Shrink(0).
-				OnClick(func() { a.cosPatrolReload(s) })
-		}
-	})
-	if st.runsErr != "" {
-		ui.Text(c, "巡检历史拉取失败："+st.runsErr).FontSize(textXs).TextColor(p.Destructive).
-			Margin(2, 0, 0, 0).Wrap()
-	}
-	if len(st.runs) == 0 {
-		if st.runsErr == "" {
-			ui.Text(c, "暂无巡检记录。").FontSize(textXs).TextColor(p.MutedForeground).
-				Margin(4, 0, 0, 0).Wrap()
-		}
+func (a *App) cosPatrolContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if s == nil || s.client == nil {
 		return
 	}
-	runs := st.runs
-	a.cosPatrolLatestRunCard(c, s, p, runs[0], &st.showAllDrafts)
-	if len(runs) > 1 {
-		ui.Text(c, fmt.Sprintf("更早的巡检（%d）", len(runs)-1)).FontSize(textXs).FontWeight(600).
-			TextColor(p.Foreground).Margin(10, 0, 3, 0)
-		for _, r := range runs[1:] {
-			a.cosPatrolRunHistoryRow(c, p, r)
+	st := cosPatrolGetState()
+	a.cosPatrolEnsure(s)
+	canWrite := cosRoleCanWriteCard(s)
+	cur, _ := s.client.tenantInfo()
+	ui.Column(c.Key("cos-patrol")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		cosOrcaHeader(c, s, p, "patrol", "巡检", "只读巡检 · 草稿待确认", "", nil, nil, "", nil, func() {
+			if mgBtn(c.Key(s.key("patrol-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新", Spin: st.loading, Disabled: st.loading}).Shrink(0).Clicked() {
+				a.cosPatrolReload(s)
+			}
+		})
+		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Padding(12).Children(func() {
+				ui.Text(c, "规则巡检只读、不写平台；问题只生成本地待确认草稿，不自动批准；AI 摘要只读、不建审批，点击才调用模型。").
+					FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+				if canWrite {
+					busy := st.busy != "" || st.loading
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Margin(8, 0, 0, 0).Children(func() {
+						if mgBtn(c.Key(s.key("patrol-run")), p, btnOpt{V: btnPrimary, Label: "立即巡检", Spin: st.busy == "run", Disabled: busy}).Shrink(0).Clicked() {
+							a.cosPatrolTrigger(s, "run")
+						}
+						if mgBtn(c.Key(s.key("patrol-plan")), p, btnOpt{V: btnOutlineSm, Label: "AI 摘要", Spin: st.busy == "plan", Disabled: busy}).Shrink(0).Clicked() {
+							a.cosPatrolTrigger(s, "plan")
+						}
+						switch {
+						case st.busy == "run":
+							ui.Text(c, "巡检运行中…").FontSize(textXs).TextColor(p.MutedForeground)
+						case st.busy == "plan":
+							ui.Text(c, "AI 摘要生成中…").FontSize(textXs).TextColor(p.MutedForeground)
+						case st.loading && st.loaded:
+							ui.Text(c, "正在刷新…").FontSize(textXs).TextColor(p.MutedForeground)
+						}
+					})
+				} else {
+					ui.Text(c, "当前角色只读，可查看巡检结果与 AI 摘要；触发巡检或生成摘要需负责人或运营。").
+						FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 0, 0).Wrap()
+					if st.loading && st.loaded {
+						ui.Text(c, "正在刷新…").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
+					}
+				}
+				if st.actionErr != "" {
+					cosPatrolNoticeBlock(c, p, st.actionErr, true)
+				}
+				if st.actionNote != "" && st.actionErr == "" {
+					cosPatrolNoticeBlock(c, p, st.actionNote, false)
+				}
+				if st.loading && !st.loaded && len(st.runs) == 0 && len(st.plans) == 0 && st.runsErr == "" && st.plansErr == "" {
+					ui.Text(c, "正在读取巡检数据…").FontSize(textXs).TextColor(p.MutedForeground).Margin(10, 0, 0, 0)
+					cosLoadingLine(c, p)
+					return
+				}
+				a.cosPatrolRunsSection(c, s, p, st)
+				if len(st.runs) > 0 && len(st.runs[0].Summary.Drafts) > 0 {
+					a.cosPatrolDraftsSection(c, s, p, st, st.runs[0].Summary.Drafts)
+				}
+				a.cosPatrolPlansSection(c, s, p, st, canWrite)
+				a.cosPatrolEarlierRunsSection(c, s, p, st)
+				if len(st.runs) > 0 {
+					cosHumanTechFoldWithLabel(c, p, "patrol-runs-"+cur, "查看规则巡检原始数据（JSON）", cosHumanJSON(st.runs))
+				}
+				if len(st.plans) > 0 {
+					cosHumanTechFoldWithLabel(c, p, "patrol-plans-"+cur, "查看 AI 摘要原始数据（JSON）", cosHumanJSON(st.plans))
+				}
+			})
+		})
+	})
+}
+
+// cosPatrolNoticeBlock 操作结果/错误提示块（语义色底 + 描边，不裸文本）。
+func cosPatrolNoticeBlock(c *ui.Context, p *theme.Palette, text string, destructive bool) {
+	ink := cosIndGreen(p)
+	if destructive {
+		ink = p.Destructive
+	}
+	ui.Column(c).FillWidth().Padding(8, 10).Radius(radiusSm).Border(1, ink.Alpha(0.35)).Background(ink.Alpha(0.07)).Margin(8, 0, 0, 0).Children(func() {
+		ui.Text(c, text).FontSize(textXs).TextColor(ink).Wrap()
+	})
+}
+
+// cosPatrolErrorBlock 拉取失败块：清晰错误文案 + mgBtn「重试」。
+func (a *App) cosPatrolErrorBlock(c *ui.Context, s *cosPanel, p *theme.Palette, key, text string, retry func()) {
+	ui.Column(c).FillWidth().Padding(9, 10).Radius(radiusSm).Border(1, p.Destructive.Alpha(0.35)).Background(p.Destructive.Alpha(0.06)).Margin(0, 0, 8, 0).Children(func() {
+		ui.Text(c, text).FontSize(textXs).TextColor(p.Destructive).Wrap()
+		ui.Row(c).FillWidth().Children(func() {
+			if mgBtn(c.Key(s.key(key)), p, btnOpt{V: btnGhost, Sm: true, Label: "重试"}).Shrink(0).Margin(4, 0, 0, 0).Clicked() {
+				retry()
+			}
+		})
+	})
+}
+
+func cosPatrolAlertCountTiles(c *ui.Context, p *theme.Palette, sum cosProactiveSummary) {
+	ui.Row(c).FillWidth().Wrap().Gap(6).Margin(6, 0, 0, 0).Children(func() {
+		cosStatTile(c, p, "发现告警", fmt.Sprintf("%d", sum.Alerts), ui.Color{})
+		cosStatTile(c, p, "新草稿", fmt.Sprintf("%d", sum.Drafted), ui.Color{})
+		cosStatTile(c, p, "已有草稿", fmt.Sprintf("%d", sum.Existing), ui.Color{})
+	})
+}
+
+func cosPatrolSecondaryCounts(c *ui.Context, p *theme.Palette, sum cosProactiveSummary) {
+	parts := make([]string, 0, 2)
+	if sum.Cooldown > 0 {
+		parts = append(parts, fmt.Sprintf("冷却 %d", sum.Cooldown))
+	}
+	if sum.Skipped > 0 {
+		parts = append(parts, fmt.Sprintf("跳过 %d", sum.Skipped))
+	}
+	if len(parts) == 0 {
+		return
+	}
+	ui.Text(c, strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+}
+
+func (a *App) cosPatrolRunsSection(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPatrolState) {
+	hasOld := len(st.runs) > 0
+	if st.runsErr != "" {
+		msg := "巡检历史拉取失败：" + st.runsErr
+		if hasOld {
+			msg = "刷新失败，以下为上次结果：" + st.runsErr
 		}
+		a.cosPatrolErrorBlock(c, s, p, "patrol-retry-runs", msg, func() { a.cosPatrolReload(s) })
 	}
+	if len(st.runs) == 0 {
+		if st.runsErr != "" {
+			return
+		}
+		a.cosPatrolEmptyRunsCard(c, s, p, cosRoleCanWriteCard(s))
+		return
+	}
+	a.cosPatrolLatestRunCard(c, s, p, st, st.runs[0])
 }
 
-func (a *App) cosPatrolRunHistoryRow(c *ui.Context, p *theme.Palette, run cosProactiveRun) {
-	line := fmt.Sprintf("%s · %s · %s · 业务日 %s · 耗时 %s · 触发 %s",
-		orDash(strings.TrimSpace(run.ID)), cosPatrolTimeText(run.CreatedAt, run.FinishedAt),
-		cosPatrolRunStatusLabel(run.Status), orDash(strings.TrimSpace(run.Day)),
-		cosPatrolDurationText(run.DurationMs), cosPatrolRunTriggerLabel(run.Trigger))
-	ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
-	if errText := strings.TrimSpace(run.Error); errText != "" {
-		ui.Text(c, "  失败原因："+errText).FontSize(textXs).TextColor(p.Destructive).Wrap()
-	}
+func (a *App) cosPatrolEmptyRunsCard(c *ui.Context, s *cosPanel, p *theme.Palette, canWrite bool) {
+	a.cosBriefCard(c, p, func() {
+		ui.Text(c, "暂无巡检记录").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
+		detail := "当前角色只读，有巡检记录后会在这里展示。"
+		if canWrite {
+			detail = "点击上方「立即巡检」运行规则巡检；只生成本地待确认草稿，不写平台。"
+		}
+		ui.Text(c, detail).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+	})
 }
 
-func (a *App) cosPatrolLatestRunCard(c *ui.Context, s *cosPanel, p *theme.Palette, run cosProactiveRun, showAll *bool) {
+func (a *App) cosPatrolLatestRunCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPatrolState, run cosProactiveRun) {
 	sum := run.Summary
-	ok := cosPatrolRunIsOK(run)
-	hardFailed := cosPatrolRunHardFailed(run)
-	ui.Column(c.Key("cos-patrol-latest")).FillWidth().Padding(10).Margin(4, 0, 8, 0).Radius(radiusSm).
-		Border(1, p.Border).Children(func() {
+	statusKey := cosPatrolRunStatusKey(run)
+	a.cosBriefCard(c, p, func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "最近一次巡检").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1)
-			g2Badge(c, cosPatrolRunStatusLabel(run.Status), cosPatrolBadgeInk(p, run.Status), ui.Color{}, p.Border)
+			ui.Text(c, "最近一次巡检").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
+			g2Badge(c, cosPatrolRunStatusLabel(statusKey), cosPatrolBadgeInk(p, statusKey), ui.Color{}, p.Border)
 		})
 		meta := []string{
 			"时间 " + cosPatrolTimeText(run.CreatedAt, run.FinishedAt),
@@ -625,125 +841,158 @@ func (a *App) cosPatrolLatestRunCard(c *ui.Context, s *cosPanel, p *theme.Palett
 			"耗时 " + cosPatrolDurationText(run.DurationMs),
 			"触发 " + cosPatrolRunTriggerLabel(run.Trigger),
 		}
-		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).
-			Margin(4, 0, 0, 0).Wrap()
-		if id := strings.TrimSpace(run.ID); id != "" {
-			ui.Text(c, "Run "+id).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-		}
+		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(5, 0, 0, 0).Wrap()
 		errText := strings.TrimSpace(run.Error)
 		if errText != "" {
-			ui.Text(c, "失败原因："+errText).FontSize(textXs).TextColor(p.Destructive).
-				Margin(4, 0, 0, 0).Wrap()
+			ui.Text(c, "失败原因："+errText).FontSize(textXs).TextColor(p.Destructive).Margin(5, 0, 0, 0).Wrap()
 		}
-		switch {
-		case ok:
-			ui.Text(c, cosPatrolSummaryLine(sum)).FontSize(textXs).TextColor(p.Foreground).
-				Margin(4, 0, 0, 0).Wrap()
-			if cs := strings.TrimSpace(sum.CandidateSource); cs != "" {
-				ui.Text(c, "候选来源："+cs).FontSize(textXs).TextColor(p.MutedForeground).
-					Margin(2, 0, 0, 0).Wrap()
+		switch statusKey {
+		case "failed":
+			ui.Text(c, "未核实：本轮巡检未成功，不能当作 0 异常。").FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
+			if errText == "" && !strings.EqualFold(strings.TrimSpace(sum.Status), "ok") && strings.TrimSpace(sum.Status) != "" {
+				ui.Text(c, "失败原因："+cosPatrolSummaryStatusText(sum.Status)).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
 			}
-		case !hardFailed:
-			ui.Text(c, cosPatrolSummaryLine(sum)).FontSize(textXs).TextColor(p.Foreground).
-				Margin(4, 0, 0, 0).Wrap()
-			ui.Text(c, "未核实：存在未核实项，请核对下方步骤证据与草稿回读状态。").
-				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(3, 0, 0, 0).Wrap()
-			if cs := strings.TrimSpace(sum.CandidateSource); cs != "" {
-				ui.Text(c, "候选来源："+cs).FontSize(textXs).TextColor(p.MutedForeground).
-					Margin(2, 0, 0, 0).Wrap()
+			if sum.Alerts > 0 || sum.Drafted > 0 || sum.Existing > 0 {
+				ui.Text(c, "失败前已记录的计数（不代表全量）：").FontSize(textXs).TextColor(p.MutedForeground).Margin(5, 0, 0, 0).Wrap()
+				cosPatrolAlertCountTiles(c, p, sum)
 			}
+			cosPatrolSecondaryCounts(c, p, sum)
+		case "warning":
+			ui.Text(c, "未核实：存在未核实项，请核对下方步骤与草稿回读；以下计数需核对，不代表全量。").
+				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
+			if sum.Alerts > 0 || sum.Drafted > 0 || sum.Existing > 0 {
+				cosPatrolAlertCountTiles(c, p, sum)
+			}
+			cosPatrolSecondaryCounts(c, p, sum)
+		case "running":
+			ui.Text(c, "巡检运行中，结果尚未返回；完成后会刷新。").
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 		default:
-			ui.Text(c, "未核实：本轮巡检未成功，异常未完成核实，不能当作 0 异常。").
-				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(3, 0, 0, 0).Wrap()
-			if sum.Status != "" && !strings.EqualFold(strings.TrimSpace(sum.Status), "ok") && errText == "" {
-				ui.Text(c, "摘要状态："+sum.Status).FontSize(textXs).TextColor(p.Destructive).
-					Margin(2, 0, 0, 0).Wrap()
+			if sum.Alerts == 0 && sum.Drafted == 0 && sum.Existing == 0 {
+				ui.Text(c, "本轮没有发现告警").FontSize(textSm).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap()
+			} else {
+				cosPatrolAlertCountTiles(c, p, sum)
 			}
-			if sum.Alerts > 0 || sum.Drafted > 0 || sum.Existing > 0 || sum.Cooldown > 0 || sum.Skipped > 0 {
-				ui.Text(c, "失败前已记录的计数（不代表全量）："+cosPatrolSummaryLine(sum)).
-					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			}
+			cosPatrolSecondaryCounts(c, p, sum)
 		}
-		// 扫描步骤证据
-		ui.Text(c, "扫描步骤证据").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
-			Margin(8, 0, 3, 0)
+		// 扫描步骤：默认紧凑列表；详情可展开（失败/未核实默认展开，错误不隐藏）。
+		ui.Text(c, "扫描步骤").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 2, 0)
 		if len(run.Steps) == 0 {
 			ui.Text(c, "未返回步骤证据。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+		} else {
+			detailsOpen := st.showStepDetails || (!st.hideStepDetails && (statusKey == "failed" || statusKey == "warning" || cosPatrolRunNeedsVerify(run)))
+			for _, step := range run.Steps {
+				cosPatrolStepCompactRow(c, p, step)
+				if detailsOpen {
+					cosPatrolStepDetail(c, p, step)
+				}
+			}
+			if detailsOpen {
+				if cs := cosPatrolCandidateSourceLabel(sum.CandidateSource); cs != "" {
+					ui.Text(c, "候选来源："+cs).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+				}
+			}
+			label := "查看步骤详情"
+			if detailsOpen {
+				label = "收起步骤详情"
+			}
+			ui.Row(c).FillWidth().Children(func() {
+				if mgBtn(c.Key(s.key("patrol-steps-toggle")), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Margin(4, 0, 0, 0).Clicked() {
+					if detailsOpen {
+						st.showStepDetails, st.hideStepDetails = false, true
+					} else {
+						st.showStepDetails, st.hideStepDetails = true, false
+					}
+				}
+			})
 		}
-		for _, step := range run.Steps {
-			a.cosPatrolStepRow(c, p, step)
-		}
-		// 人工告警明细
+		// 人工告警明细（保留）
 		if n := len(sum.ManualAlerts); n > 0 {
-			ui.Text(c, fmt.Sprintf("需人工看告警（%d）", n)).FontSize(textXs).FontWeight(600).
-				TextColor(p.Foreground).Margin(8, 0, 3, 0)
+			ui.Text(c, fmt.Sprintf("需人工看告警（%d）", n)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 3, 0)
 			for _, raw := range sum.ManualAlerts {
 				if txt := cosProAlertText(raw); txt != "" {
-					ui.Text(c, "· "+txt).Selectable().FontSize(textXs).TextColor(p.MutedForeground).
-						Margin(2, 0, 0, 0).Wrap()
+					ui.Text(c, "· "+txt).Selectable().FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 				}
 			}
 		}
-		// 待确认草稿
-		if n := len(sum.Drafts); n > 0 {
-			ui.Text(c, fmt.Sprintf("待确认草稿（%d）", n)).FontSize(textXs).FontWeight(600).
-				TextColor(p.Foreground).Margin(8, 0, 3, 0)
-			limit := n
-			if !*showAll && limit > 10 {
-				limit = 10
-			}
-			for i := 0; i < limit; i++ {
-				cosPatrolDraftRow(c, p, sum.Drafts[i])
-			}
-			if n > 10 && !*showAll {
-				ui.Button(c, fmt.Sprintf("显示全部 %d 条", n)).Key(s.key("patrol-drafts-all")).
-					Shrink(0).Margin(4, 0, 0, 0).OnClick(func() { *showAll = true })
-			}
-		} else if ok {
-			ui.Text(c, "本轮未生成待确认草稿。").FontSize(textXs).TextColor(p.MutedForeground).
-				Margin(6, 0, 0, 0).Wrap()
-		}
-		// 未核实/跳过原因（候选未生成草稿的真实原因）
+		// 未生成草稿的候选原因（保留并人话化）
 		if n := len(sum.CandidateErrors); n > 0 {
-			ui.Text(c, fmt.Sprintf("未核实/跳过原因（%d）", n)).FontSize(textXs).FontWeight(600).
-				TextColor(p.Foreground).Margin(8, 0, 3, 0)
+			ui.Text(c, fmt.Sprintf("未生成草稿的候选（%d）", n)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 3, 0)
 			for _, ce := range sum.CandidateErrors {
 				cosPatrolCandidateErrorRow(c, p, ce)
 			}
 		}
+		if len(sum.Drafts) == 0 {
+			ui.Text(c, "本轮未生成待确认草稿。").FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 0, 0).Wrap()
+		}
 	})
 }
 
-func (a *App) cosPatrolStepRow(c *ui.Context, p *theme.Palette, step cosProactiveStep) {
-	label := fmt.Sprintf("步骤 %d · %s · %s", step.Seq, cosPatrolStepNameLabel(step.Name),
-		cosPatrolStepStatusLabel(step.Status))
-	ink := p.Foreground
+// cosPatrolStepCompactRow 紧凑步骤行：序号 + 人话步骤名 + 状态色文本（不显示英文技术摘要）。
+func cosPatrolStepCompactRow(c *ui.Context, p *theme.Palette, step cosProactiveStep) {
+	ink := cosIndGreen(p)
 	if s := strings.ToLower(strings.TrimSpace(step.Status)); s == "failed" || s == "error" {
 		ink = p.Destructive
 	} else if s != "" && s != "ok" {
 		ink = cvIndAmber(p)
 	}
-	ui.Text(c, label).FontSize(textXs).TextColor(ink).Margin(5, 0, 0, 0).Wrap()
-	if s := strings.TrimSpace(step.Summary); s != "" {
-		ui.Text(c, "  "+s).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+		ui.Text(c, fmt.Sprintf("步骤 %d", step.Seq)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		ui.Text(c, cosPatrolStepNameLabel(step.Name)).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+		ui.Text(c, cosPatrolStepStatusLabel(step.Status)).FontSize(textXs).FontWeight(600).TextColor(ink).Shrink(0)
+	})
+}
+
+// cosPatrolStepDetail 步骤详情（展开时）：人话摘要 + 草稿回读聚合 + 仅列未核实草稿 ID。
+func cosPatrolStepDetail(c *ui.Context, p *theme.Palette, step cosProactiveStep) {
+	summary := cosPatrolStepDetailSummary(step)
+	readback, unverified := cosPatrolStepDraftReadback(step.Drafts)
+	if summary == "" && readback == "" && len(unverified) == 0 {
+		return
 	}
-	for _, d := range step.Drafts {
-		status := strings.TrimSpace(d.Status)
-		if cosPatrolDraftUnverified(status) {
-			ui.Text(c, fmt.Sprintf("  · 未核实：草稿 %s 回读状态异常（%s）",
-				orDash(strings.TrimSpace(d.ID)), orDash(status))).
-				FontSize(textXs).TextColor(cvIndAmber(p)).Wrap()
-			continue
+	ui.Column(c).FillWidth().Padding(7, 8).Margin(3, 0, 0, 2).Radius(radiusXs).Background(p.Muted.Alpha(0.25)).Children(func() {
+		if summary != "" {
+			ui.Text(c, summary).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 		}
-		ui.Text(c, fmt.Sprintf("  · 草稿 %s：已回读（%s）", orDash(strings.TrimSpace(d.ID)),
-			cosPatrolDraftReadbackLabel(status))).
-			FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+		if readback != "" {
+			ui.Text(c, readback).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+		}
+		for _, d := range unverified {
+			ui.Text(c, fmt.Sprintf("未核实草稿 %s（%s）", orDash(strings.TrimSpace(d.ID)), cosPatrolDraftReadbackLabel(d.Status))).
+				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(1, 0, 0, 0).Wrap()
+		}
+	})
+}
+
+// cosPatrolDraftsSection 待确认草稿独立成节（只在有草稿时出现；最多 10 条 + 显示全部）。
+func (a *App) cosPatrolDraftsSection(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPatrolState, drafts []cosProactiveDraft) {
+	n := len(drafts)
+	if n == 0 {
+		return
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(12, 0, 4, 0).Children(func() {
+		ui.Text(c, fmt.Sprintf("待确认草稿（%d）", n)).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Grow(1)
+		ui.Text(c, "需人工确认").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+	})
+	limit := n
+	if !st.showAllDrafts && limit > 10 {
+		limit = 10
+	}
+	for i := 0; i < limit; i++ {
+		cosPatrolDraftRow(c, p, drafts[i])
+	}
+	if n > 10 && !st.showAllDrafts {
+		ui.Row(c).FillWidth().Children(func() {
+			if mgBtn(c.Key(s.key("patrol-drafts-all")), p, btnOpt{V: btnGhost, Sm: true, Label: fmt.Sprintf("显示全部 %d 条", n)}).Shrink(0).Margin(4, 0, 0, 0).Clicked() {
+				st.showAllDrafts = true
+			}
+		})
 	}
 }
 
 func cosPatrolDraftRow(c *ui.Context, p *theme.Palette, d cosProactiveDraft) {
-	ui.Column(c).FillWidth().Margin(5, 0, 0, 0).Padding(7).Radius(radiusXs).
-		Background(p.Muted.Alpha(0.28)).Children(func() {
+	ui.Column(c).FillWidth().Margin(4, 0, 6, 0).Padding(9, 10).Radius(radiusSm).
+		Border(1, p.Border.Alpha(0.75)).Background(p.Card).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, cosProDraftTitle(d)).Selectable().FontSize(textXs).FontWeight(600).
 				TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
@@ -761,13 +1010,19 @@ func cosPatrolDraftRow(c *ui.Context, p *theme.Palette, d cosProactiveDraft) {
 			}
 			g2Badge(c, cosProDraftStatusLabel(d.Status), ink, ui.Color{}, p.Border)
 		})
-		meta := make([]string, 0, 3)
-		if id := strings.TrimSpace(d.ApprovalID); id != "" {
-			meta = append(meta, "审批 "+id)
+		meta := make([]string, 0, 2)
+		if strings.TrimSpace(d.Reason) != "" {
+			if reason := strings.TrimSpace(cosPatrolReasonLabel(d.Reason)); reason != "" && reason != "—" {
+				meta = append(meta, "原因 "+reason)
+			}
 		}
-		meta = append(meta, fmt.Sprintf("趟数 %d", d.TaskCount), "原因 "+cosPatrolReasonLabel(d.Reason))
-		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).
-			Margin(3, 0, 0, 0).Wrap()
+		if d.TaskCount > 0 {
+			meta = append(meta, fmt.Sprintf("涉及任务 %d 条", d.TaskCount))
+		}
+		if len(meta) > 0 {
+			ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).
+				Margin(4, 0, 0, 0).Wrap()
+		}
 	})
 }
 
@@ -789,84 +1044,133 @@ func cosPatrolCandidateErrorRow(c *ui.Context, p *theme.Palette, ce cosProactive
 		Margin(2, 0, 0, 0).Wrap()
 }
 
+// cosPatrolPlansSection AI 摘要（只读）：位于更早的巡检之前；最近一次卡 + 更早摘要紧凑行。
 func (a *App) cosPatrolPlansSection(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPatrolState, canWrite bool) {
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(12, 0, 4, 0).Children(func() {
-		ui.Text(c, fmt.Sprintf("AI 摘要（只读，%d）", len(st.plans))).FontSize(cosTextRow).FontWeight(600).
-			TextColor(p.Foreground).Grow(1)
-		if st.plansErr != "" {
-			ui.Button(c, "重试").Key(s.key("patrol-retry-plans")).Shrink(0).
-				OnClick(func() { a.cosPatrolReload(s) })
-		}
-	})
+	ui.Text(c, fmt.Sprintf("AI 摘要（只读，%d）", len(st.plans))).FontSize(cosTextRow).FontWeight(600).
+		TextColor(p.Foreground).Margin(12, 0, 4, 0)
 	if st.plansErr != "" {
-		ui.Text(c, "AI 摘要历史拉取失败："+st.plansErr).FontSize(textXs).TextColor(p.Destructive).
-			Margin(2, 0, 0, 0).Wrap()
+		msg := "AI 摘要历史拉取失败：" + st.plansErr
+		if len(st.plans) > 0 {
+			msg = "刷新失败，以下为上次结果：" + st.plansErr
+		}
+		a.cosPatrolErrorBlock(c, s, p, "patrol-retry-plans", msg, func() { a.cosPatrolReload(s) })
 	}
 	if len(st.plans) == 0 {
-		if st.plansErr == "" {
-			empty := "暂无 AI 摘要。"
-			if canWrite {
-				empty = "暂无 AI 摘要。点击「AI 摘要」生成只读建议（不会自动调用模型）。"
-			}
-			ui.Text(c, empty).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		if st.plansErr != "" {
+			return
 		}
+		a.cosBriefCard(c, p, func() {
+			ui.Text(c, "暂无 AI 摘要").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
+			detail := "当前角色只读，有摘要后会在这里展示。"
+			if canWrite {
+				detail = "点击上方「AI 摘要」生成只读建议；不会自动调用模型。"
+			}
+			ui.Text(c, detail).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+		})
 		return
 	}
-	plans := st.plans
-	latest := plans[0]
-	ui.Column(c.Key("cos-patrol-plan-latest")).FillWidth().Padding(10).Margin(4, 0, 6, 0).
-		Radius(radiusSm).Border(1, p.Border).Children(func() {
+	latest := st.plans[0]
+	a.cosBriefCard(c, p, func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "最近一次 AI 摘要").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1)
+			ui.Text(c, "最近一次 AI 摘要").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
 			g2Badge(c, cosPatrolRunStatusLabel(latest.Status), cosPatrolBadgeInk(p, latest.Status), ui.Color{}, p.Border)
 		})
 		meta := []string{
 			"时间 " + cosPatrolTimeText(latest.CreatedAt, latest.FinishedAt),
 			"耗时 " + cosPatrolDurationText(latest.DurationMs),
 			"触发 " + cosPatrolRunTriggerLabel(latest.Trigger),
+			fmt.Sprintf("证据步骤 %d", latest.EvidenceCount),
 		}
-		if latest.EvidenceCount > 0 {
-			meta = append(meta, fmt.Sprintf("证据步骤 %d", latest.EvidenceCount))
-		}
-		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).
-			Margin(4, 0, 0, 0).Wrap()
-		if id := strings.TrimSpace(latest.ID); id != "" {
-			ui.Text(c, "Plan "+id).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-		}
+		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(5, 0, 0, 0).Wrap()
 		if errText := strings.TrimSpace(latest.Error); errText != "" {
-			ui.Text(c, "失败原因："+errText).FontSize(textXs).TextColor(p.Destructive).
-				Margin(4, 0, 0, 0).Wrap()
+			ui.Text(c, "失败原因："+errText).FontSize(textXs).TextColor(p.Destructive).Margin(5, 0, 0, 0).Wrap()
 		}
 		if txt := strings.TrimSpace(latest.Text); txt != "" {
-			ui.Text(c, txt).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
-				Margin(5, 0, 0, 0).Wrap()
+			ui.Text(c, txt).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Margin(6, 0, 0, 0).Wrap()
 		} else if strings.EqualFold(strings.TrimSpace(latest.Status), "ok") {
-			ui.Text(c, "模型未返回建议文本。").FontSize(textXs).TextColor(p.MutedForeground).
-				Margin(4, 0, 0, 0).Wrap()
+			ui.Text(c, "模型未返回建议文本。").FontSize(textXs).TextColor(p.MutedForeground).Margin(5, 0, 0, 0).Wrap()
 		}
 		if len(latest.Steps) > 0 {
-			ui.Text(c, "只读工具轨迹").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
-				Margin(8, 0, 3, 0)
-			for _, stp := range latest.Steps {
-				line := fmt.Sprintf("· 步骤 %d · %s · 返回 %d 字符", stp.Seq,
-					cosPatrolPlanStepName(stp.Name), stp.ResultChars)
-				ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).
-					Margin(2, 0, 0, 0).Wrap()
+			label := "查看只读工具轨迹"
+			if st.showPlanSteps {
+				label = "收起只读工具轨迹"
+			}
+			ui.Row(c).FillWidth().Children(func() {
+				if mgBtn(c.Key(s.key("patrol-plan-steps-toggle")), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Margin(6, 0, 0, 0).Clicked() {
+					st.showPlanSteps = !st.showPlanSteps
+				}
+			})
+			if st.showPlanSteps {
+				ui.Column(c).FillWidth().Padding(7, 8).Margin(4, 0, 0, 0).Radius(radiusXs).Background(p.Muted.Alpha(0.25)).Children(func() {
+					for _, stp := range latest.Steps {
+						line := fmt.Sprintf("步骤 %d · %s · 返回 %d 字符", stp.Seq, cosPatrolPlanStepName(stp.Name), stp.ResultChars)
+						ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+					}
+				})
 			}
 		}
 	})
-	if len(plans) > 1 {
-		ui.Text(c, fmt.Sprintf("更早的 AI 摘要（%d）", len(plans)-1)).FontSize(textXs).
-			FontWeight(600).TextColor(p.Foreground).Margin(8, 0, 3, 0)
-		for _, pl := range plans[1:] {
-			line := fmt.Sprintf("%s · %s · %s · 耗时 %s", orDash(strings.TrimSpace(pl.ID)),
-				cosPatrolTimeText(pl.CreatedAt, pl.FinishedAt), cosPatrolRunStatusLabel(pl.Status),
-				cosPatrolDurationText(pl.DurationMs))
-			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).
-				Margin(2, 0, 0, 0).Wrap()
+	if len(st.plans) > 1 {
+		ui.Text(c, fmt.Sprintf("更早的 AI 摘要（%d）", len(st.plans)-1)).FontSize(textXs).FontWeight(600).
+			TextColor(p.Foreground).Margin(8, 0, 3, 0)
+		for _, pl := range st.plans[1:] {
+			line := fmt.Sprintf("%s · %s · 耗时 %s", cosPatrolTimeText(pl.CreatedAt, pl.FinishedAt),
+				cosPatrolRunStatusLabel(pl.Status), cosPatrolDurationText(pl.DurationMs))
+			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 			if errText := strings.TrimSpace(pl.Error); errText != "" {
-				ui.Text(c, "  失败原因："+errText).FontSize(textXs).TextColor(p.Destructive).Wrap()
+				ui.Text(c, "失败原因："+errText).FontSize(textXs).TextColor(p.Destructive).Wrap()
 			}
 		}
+	}
+}
+
+// cosPatrolEarlierRunsSection 更早的巡检：底部紧凑行，默认最多 3 条，无 PRA ID。
+func (a *App) cosPatrolEarlierRunsSection(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPatrolState) {
+	if len(st.runs) <= 1 {
+		return
+	}
+	others := st.runs[1:]
+	n := len(others)
+	ui.Text(c, fmt.Sprintf("更早的巡检（%d）", n)).FontSize(textXs).FontWeight(600).
+		TextColor(p.MutedForeground).Margin(12, 0, 4, 0)
+	limit := n
+	if !st.showAllHistory && limit > 3 {
+		limit = 3
+	}
+	for i := 0; i < limit; i++ {
+		cosPatrolRunHistoryRow(c, p, others[i])
+	}
+	if n > 3 {
+		label := fmt.Sprintf("查看全部 %d 次", n)
+		if st.showAllHistory {
+			label = "收起"
+		}
+		ui.Row(c).FillWidth().Children(func() {
+			if mgBtn(c.Key(s.key("patrol-history-toggle")), p, btnOpt{V: btnGhost, Sm: true, Label: label}).Shrink(0).Margin(4, 0, 0, 0).Clicked() {
+				st.showAllHistory = !st.showAllHistory
+			}
+		})
+	}
+}
+
+func cosPatrolRunHistoryRow(c *ui.Context, p *theme.Palette, run cosProactiveRun) {
+	statusKey := cosPatrolRunStatusKey(run)
+	parts := []string{
+		cosPatrolTimeText(run.CreatedAt, run.FinishedAt),
+		"业务日 " + orDash(strings.TrimSpace(run.Day)),
+		"耗时 " + cosPatrolDurationText(run.DurationMs),
+	}
+	if tr := strings.ToLower(strings.TrimSpace(run.Trigger)); tr != "" && tr != "scheduler" && tr != "cron" && tr != "schedule" && tr != "scheduled" {
+		parts = append(parts, "触发 "+cosPatrolRunTriggerLabel(run.Trigger))
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+		ui.Text(c, strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+		ui.Text(c, cosPatrolRunStatusLabel(statusKey)).FontSize(textXs).FontWeight(600).
+			TextColor(cosPatrolBadgeInk(p, statusKey)).Shrink(0)
+	})
+	if errText := strings.TrimSpace(run.Error); errText != "" {
+		ui.Text(c, "失败原因："+errText).FontSize(textXs).TextColor(p.Destructive).Margin(1, 0, 0, 0).Wrap()
+	} else if statusKey == "failed" {
+		ui.Text(c, "失败原因："+cosPatrolSummaryStatusText(run.Summary.Status)).FontSize(textXs).TextColor(p.Destructive).Margin(1, 0, 0, 0).Wrap()
 	}
 }
