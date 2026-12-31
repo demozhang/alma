@@ -508,13 +508,13 @@ func (a *App) cosWorkbenchOrdersView(c *ui.Context, s *cosPanel, p *theme.Palett
 					})
 				default:
 					cosOrcaListHead(c, p, func() {
-						ui.Text(c, "单号").Width(140).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-						ui.Text(c, "客户").Width(96).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-						ui.Text(c, "商品").Width(96).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
-						ui.Text(c, "状态").Width(72).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+						ui.Text(c, "单号").Width(118).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+						ui.Text(c, "客户").Width(76).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+						ui.Text(c, "商品").Width(80).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+						ui.Text(c, "状态").Width(58).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
 						ui.Text(c, "命中规则 / 异常").Grow(1).MinWidth(0).FontSize(cosTextMeta).FontWeight(600).
 							TextColor(p.MutedForeground).MaxLines(1)
-						ui.Text(c, "业务日 · 账龄").Width(132).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
+						ui.Text(c, "业务日 · 账龄").Width(118).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).MaxLines(1)
 					})
 					for i := range rows {
 						a.cosWBOTableRow(c, s, p, st, rows[i])
@@ -600,14 +600,14 @@ func (a *App) cosWBOTableRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *c
 		a.cosOrderCenterSelect(s, st, o.ExternalID)
 	})
 	b.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, orderNo).Width(140).FontSize(cosTextTable).FontWeight(600).TextColor(p.Foreground).
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, orderNo).Width(118).FontSize(cosTextTable).FontWeight(600).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…")
-			ui.Text(c, orDash(o.Customer)).Width(96).FontSize(cosTextTable).TextColor(p.MutedForeground).
+			ui.Text(c, orDash(o.Customer)).Width(76).FontSize(cosTextTable).TextColor(p.MutedForeground).
 				MaxLines(1).Ellipsis("…")
-			ui.Text(c, orDash(o.Goods)).Width(96).FontSize(cosTextTable).TextColor(p.MutedForeground).
+			ui.Text(c, orDash(o.Goods)).Width(80).FontSize(cosTextTable).TextColor(p.MutedForeground).
 				MaxLines(1).Ellipsis("…")
-			ui.Column(c).Width(72).AlignItems(ui.Start).Children(func() {
+			ui.Column(c).Width(58).AlignItems(ui.Start).Children(func() {
 				cosOrcaPill(c, p, cosFSLabel(o.FulfillmentStatus), cosWBOStatusTone(o.FulfillmentStatus))
 			})
 			ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(4).Children(func() {
@@ -639,7 +639,7 @@ func (a *App) cosWBOTableRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *c
 			} else if o.AgeDays > 0 {
 				meta = fmt.Sprintf("账龄 %d 天", o.AgeDays)
 			}
-			ui.Text(c, meta).Width(132).FontSize(cosTextTable).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			ui.Text(c, meta).Width(118).FontSize(cosTextTable).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 		})
 	})
 }

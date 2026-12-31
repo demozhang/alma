@@ -612,8 +612,12 @@ func (a *App) coskpiMetricCell(c *ui.Context, m cosKPIMetric, p *theme.Palette, 
 			pill = "未达标"
 		}
 	}
-	ui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Radius(radiusSm).
-		Border(1, p.Border.Alpha(0.6)).Children(func() {
+	cell := ui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Radius(radiusSm).
+		Border(1, p.Border.Alpha(0.6))
+	if cosWBEmbeddedModule {
+		cell.Radius(0).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.35)).Padding(5, 6, 7, 2)
+	}
+	cell.Children(func() {
 		ui.Text(c, m.Label).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 		ui.Row(c).FillWidth().Margin(3, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, val).FontSize(textSm).FontWeight(600).TextColor(fg).Shrink(0).MaxLines(1)
