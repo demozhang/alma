@@ -545,7 +545,7 @@ func TestCosPlatformLlmClientPathsAndBodies(t *testing.T) {
 	if _, err := c.cosPlatformLlmUpstreamKeys(); err != nil {
 		t.Fatalf("upstream: %v", err)
 	}
-	if err := c.cosPlatformLlmCreateUpstream(map[string]any{"provider": "deepseek", "key": "sk-x"}); err != nil {
+	if err := c.cosPlatformLlmCreateUpstream(map[string]any{"provider": "deepseek", "api_key": "sk-x"}); err != nil {
 		t.Fatalf("create upstream: %v", err)
 	}
 	if err := c.cosPlatformLlmPatchUpstream("UK-1", map[string]any{"status": "disabled"}); err != nil {
@@ -1107,10 +1107,22 @@ func TestCosLlmGatewayNewErrorCodesChinese(t *testing.T) {
 	}
 }
 
-// ---- 18. 409 已有默认密钥：读 extra.key 展示已有掩码，不弹错 ----
+// ---- 18. 409 已有默认密钥：读后端顶层 key.key 展示已有掩码，不弹错 ----
 
 func TestCosLlmGatewayDefaultKeyExistsShowsMask(t *testing.T) {
 	cosResetLlmStates(t)
+	// 后端 ProblemError.to_dict() 顶层展开 extra：key 是 _key_view 对象，掩码在 key.key；
+	// wallet 同层。先钉死解析（真实形状 + 旧嵌套形状兼容）。
+	realShape := `{"type":"about:blank","title":"默认密钥已存在","status":409,"code":"LLM_DEFAULT_KEY_EXISTS","detail":"租户 TEN-1 已存在 active 默认密钥","key":{"id":"LMK-OLD","tenant_id":"TEN-1","name":"默认密钥","key":"llmk_aaaa…bbbb","status":"active","allow_models":["chat-fast","chat-smart"]},"wallet":{"balance_cents":0,"billing_enabled":false,"billing_mode":"none"},"request_id":"req-1"}`
+	if got := cosLlmDefaultKeyExistsMask([]byte(realShape)); got != "llmk_aaaa…bbbb" {
+		t.Fatalf("real 409 shape mask = %q, want llmk_aaaa…bbbb", got)
+	}
+	if got := cosLlmDefaultKeyExistsMask([]byte(`{"code":"LLM_DEFAULT_KEY_EXISTS","extra":{"key":"llmk_aaaa…bbbb"}}`)); got != "llmk_aaaa…bbbb" {
+		t.Fatalf("nested extra shape mask = %q, want llmk_aaaa…bbbb", got)
+	}
+	if got := cosLlmDefaultKeyExistsMask([]byte(`{"code":"OTHER","key":{"key":"llmk_aaaa…bbbb"}}`)); got != "" {
+		t.Fatalf("wrong code must not read mask: %q", got)
+	}
 	var mu sync.Mutex
 	var postCount int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1123,7 +1135,7 @@ func TestCosLlmGatewayDefaultKeyExistsShowsMask(t *testing.T) {
 			postCount++
 			mu.Unlock()
 			w.WriteHeader(http.StatusConflict)
-			fmt.Fprint(w, `{"code":"LLM_DEFAULT_KEY_EXISTS","detail":"该租户已有默认密钥","extra":{"key":"llmk_aaaa…bbbb"}}`)
+			fmt.Fprint(w, realShape)
 		default:
 			http.NotFound(w, r)
 		}

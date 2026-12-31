@@ -346,12 +346,16 @@ func (c *cosClient) cosLlmGatewayCreateDefaultKey(tenant string, name string) (*
 	return &out, nil
 }
 
-// cosLlmDefaultKeyExistsMask 从 409 LLM_DEFAULT_KEY_EXISTS 响应读 extra.key（已有掩码）。
+// cosLlmDefaultKeyExistsMask 从 409 LLM_DEFAULT_KEY_EXISTS 响应读已有掩码。
+// 后端 ProblemError.to_dict() 把 extra 顶层展开
+// （{"code":"LLM_DEFAULT_KEY_EXISTS","key":{..._key_view...},"wallet":{...}}），
+// 其中 key.key 是掩码字符串（不回 raw_key）；也兼容 extra.key 与纯字符串掩码。
 func cosLlmDefaultKeyExistsMask(raw []byte) string {
 	var e struct {
-		Code  string `json:"code"`
+		Code  string          `json:"code"`
+		Key   json.RawMessage `json:"key"`
 		Extra struct {
-			Key string `json:"key"`
+			Key json.RawMessage `json:"key"`
 		} `json:"extra"`
 	}
 	if json.Unmarshal(raw, &e) != nil {
@@ -360,7 +364,30 @@ func cosLlmDefaultKeyExistsMask(raw []byte) string {
 	if strings.ToUpper(strings.TrimSpace(e.Code)) != "LLM_DEFAULT_KEY_EXISTS" {
 		return ""
 	}
-	return strings.TrimSpace(e.Extra.Key)
+	if m := cosLlmMaskedKeyFromRaw(e.Key); m != "" {
+		return m
+	}
+	return cosLlmMaskedKeyFromRaw(e.Extra.Key)
+}
+
+// cosLlmMaskedKeyFromRaw 取已有密钥掩码：真实响应是 _key_view 对象（读其中 key），
+// 同时容忍纯字符串掩码。
+func cosLlmMaskedKeyFromRaw(raw json.RawMessage) string {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || s == "null" {
+		return ""
+	}
+	var str string
+	if json.Unmarshal(raw, &str) == nil {
+		return strings.TrimSpace(str)
+	}
+	var view struct {
+		Key string `json:"key"`
+	}
+	if json.Unmarshal(raw, &view) == nil {
+		return strings.TrimSpace(view.Key)
+	}
+	return ""
 }
 
 func (c *cosClient) cosLlmGatewayRevokeKey(tenant, keyID string) error {
