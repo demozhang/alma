@@ -43,90 +43,87 @@ type Palette struct {
 	FontSize float32
 }
 
-// Light is Magpie's light look, token for token (magpie
-// internal/gui/assets/app.css :root): a pale grey window with white cards,
-// hairlines in place of shadows, graphite text, and a softer graphite for what acts
-// (no hue at all, not Magpie's indigo).
+// Light is the Apple-style light look: the cool grey of macOS/iOS system
+// backgrounds, pure white cards, near-black ink, hairline separators and a
+// larger continuous-style corner radius. Interactive focus uses system blue.
 func Light() *Palette {
 	return &Palette{
-		Background: ui.Hex("#f4f4f6"), Foreground: ui.Hex("#1c1c21"), // --bg, --fg
-		Card: ui.Hex("#ffffff"), CardForeground: ui.Hex("#1c1c21"), // --card
-		Popover: ui.Hex("#ffffff"), PopoverForeground: ui.Hex("#1c1c21"), // --pop-bg
-		Primary: ui.Hex("#45474e"), PrimaryForeground: ui.Hex("#ffffff"), // --accent, --accent-fg
-		Secondary: ui.Hex("#f1f1f4"), SecondaryFg: ui.Hex("#4b4b53"), // --pill, --fg-2
-		Muted: ui.Hex("#f1f1f4"), MutedForeground: ui.Hex("#686870"), // --pill, --muted（对比度 ≥4.5，见 Orca 审计）
-		Accent: ui.Hex("#e9e9ee"), AccentForeground: ui.Hex("#1c1c21"), // --pill-hover
-		Destructive: ui.Hex("#d64545"),                                                    // --red
-		Border:      ui.Hex("#e3e3e8"), Input: ui.Hex("#e3e3e8"), Ring: ui.Hex("#45474e"), // --line, --accent
-		Sidebar: ui.Hex("#f4f4f6"), SidebarForeground: ui.Hex("#4b4b53"), // --bg, --fg-2
-		SidebarAccent: ui.Hex("#ffffff"), SidebarAccFg: ui.Hex("#1c1c21"), // the open page: --card
-		SidebarBorder: ui.Hex("#e3e3e8"),
-		ChatUserBg:    ui.Hex("#ffffff"), ChatUserFg: ui.Hex("#1c1c21"),
-		Scrollbar: ui.Hex("#b9b9c2"), // --faint
-		Sel:       ui.Hex("#ececef"), // --sel
-		CardEdge:  ui.Hex("#e3e3e8"), CardShadow: ui.RGBA(20, 22, 30, 0.16),
-		RowFg:       ui.Hex("#4b4b53"),
-		CodeBlockBg: ui.Hex("#f9f9fb"), CodeBlockEdge: ui.Hex("#ececf0"), // --card-2, --line-2
+		Background: ui.Hex("#f5f5f7"), Foreground: ui.Hex("#1d1d1f"),
+		Card: ui.Hex("#ffffff"), CardForeground: ui.Hex("#1d1d1f"),
+		Popover: ui.Hex("#ffffff"), PopoverForeground: ui.Hex("#1d1d1f"),
+		Primary: ui.Hex("#2461b8"), PrimaryForeground: ui.Hex("#ffffff"),
+		Secondary: ui.Hex("#f2f2f7"), SecondaryFg: ui.Hex("#3a3a3c"),
+		Muted: ui.Hex("#f2f2f7"), MutedForeground: ui.Hex("#6e6e73"),
+		Accent: ui.Hex("#e8e8ed"), AccentForeground: ui.Hex("#1d1d1f"),
+		Destructive: ui.Hex("#d64545"),
+		Border:      ui.Hex("#e5e5ea"), Input: ui.Hex("#d2d2d7"), Ring: ui.Hex("#007aff"),
+		Sidebar: ui.Hex("#f5f5f7"), SidebarForeground: ui.Hex("#3a3a3c"),
+		SidebarAccent: ui.Hex("#ffffff"), SidebarAccFg: ui.Hex("#1d1d1f"),
+		SidebarBorder: ui.Hex("#e5e5ea"),
+		ChatUserBg:    ui.Hex("#f2f2f7"), ChatUserFg: ui.Hex("#1d1d1f"),
+		Scrollbar: ui.Hex("#c7c7cc"),
+		Sel:       ui.Hex("#e8e8ed"),
+		CardEdge:  ui.Hex("#e5e5ea"), CardShadow: ui.RGBA(0, 0, 0, 0.12),
+		RowFg:       ui.Hex("#3a3a3c"),
+		CodeBlockBg: ui.Hex("#f5f5f7"), CodeBlockEdge: ui.Hex("#e5e5ea"),
 		ComposerBg: ui.Hex("#ffffff"),
-		Radius:     10, FontSize: 13,
+		Radius:     14, FontSize: 13,
 	}
 }
 
-// Dark is Magpie's dark look, token for token (app.css's dark :root).
+// Dark is the Apple-style dark look: black grouped background, graphite
+// cards, bright system labels and the same larger corner radius.
 func Dark() *Palette {
 	return &Palette{
 		Dark:       true,
-		Background: ui.Hex("#1a1a1e"), Foreground: ui.Hex("#ededf1"),
-		Card: ui.Hex("#232327"), CardForeground: ui.Hex("#ededf1"),
-		Popover: ui.Hex("#26262b"), PopoverForeground: ui.Hex("#ededf1"),
-		Primary: ui.Hex("#c6c8ce"), PrimaryForeground: ui.Hex("#17181b"),
-		Secondary: ui.Hex("#2d2d33"), SecondaryFg: ui.Hex("#b9b9c1"),
-		Muted: ui.Hex("#2d2d33"), MutedForeground: ui.Hex("#8b8b94"),
-		Accent: ui.Hex("#36363d"), AccentForeground: ui.Hex("#ededf1"),
-		Destructive: ui.Hex("#f28b82"),
-		Border:      ui.Hex("#333339"), Input: ui.Hex("#333339"), Ring: ui.Hex("#c6c8ce"),
-		Sidebar: ui.Hex("#1a1a1e"), SidebarForeground: ui.Hex("#b9b9c1"),
-		SidebarAccent: ui.Hex("#232327"), SidebarAccFg: ui.Hex("#ededf1"),
-		SidebarBorder: ui.Hex("#333339"),
-		ChatUserBg:    ui.Hex("#232327"), ChatUserFg: ui.Hex("#ededf1"),
-		Scrollbar: ui.Hex("#56565f"),
-		Sel:       ui.Hex("#2f3035"),
-		CardEdge:  ui.Hex("#333339"), CardShadow: ui.RGBA(0, 0, 0, 0.55),
-		RowFg:       ui.Hex("#b9b9c1"),
-		CodeBlockBg: ui.Hex("#1f1f23"), CodeBlockEdge: ui.Hex("#2c2c32"),
-		ComposerBg: ui.Hex("#232327"),
-		Radius:     10, FontSize: 13,
+		Background: ui.Hex("#000000"), Foreground: ui.Hex("#f5f5f7"),
+		Card: ui.Hex("#1c1c1e"), CardForeground: ui.Hex("#f5f5f7"),
+		Popover: ui.Hex("#2c2c2e"), PopoverForeground: ui.Hex("#f5f5f7"),
+		Primary: ui.Hex("#3274bc"), PrimaryForeground: ui.Hex("#ffffff"),
+		Secondary: ui.Hex("#2c2c2e"), SecondaryFg: ui.Hex("#ebebf5"),
+		Muted: ui.Hex("#2c2c2e"), MutedForeground: ui.Hex("#98989d"),
+		Accent: ui.Hex("#3a3a3c"), AccentForeground: ui.Hex("#f5f5f7"),
+		Destructive: ui.Hex("#ff6961"),
+		Border:      ui.Hex("#38383a"), Input: ui.Hex("#38383a"), Ring: ui.Hex("#0a84ff"),
+		Sidebar: ui.Hex("#000000"), SidebarForeground: ui.Hex("#ebebf5"),
+		SidebarAccent: ui.Hex("#1c1c1e"), SidebarAccFg: ui.Hex("#f5f5f7"),
+		SidebarBorder: ui.Hex("#38383a"),
+		ChatUserBg:    ui.Hex("#1c1c1e"), ChatUserFg: ui.Hex("#f5f5f7"),
+		Scrollbar: ui.Hex("#48484a"),
+		Sel:       ui.Hex("#2c2c2e"),
+		CardEdge:  ui.Hex("#38383a"), CardShadow: ui.RGBA(0, 0, 0, 0.6),
+		RowFg:       ui.Hex("#ebebf5"),
+		CodeBlockBg: ui.Hex("#1c1c1e"), CodeBlockEdge: ui.Hex("#2c2c2e"),
+		ComposerBg: ui.Hex("#1c1c1e"),
+		Radius:     14, FontSize: 13,
 	}
 }
 
-// SoftDark is Dark lifted a step for long reading (Settings → Theme → Soft
-// Dark): Magpie's #1a1a1e window (L* 9) under #ededf1 text (14.9:1) makes
-// thin strokes, CJK above all, halo on the near-black. Every layer moves up
-// about one step, the same neutral hue and the same gaps between layers,
-// and body text eases to #e2e2e7 (12.3:1, near ChatGPT's #212121/#ececec).
+// SoftDark is Dark lifted a step for long reading: Apple's elevated
+// graphite layers with softened labels.
 func SoftDark() *Palette {
 	return &Palette{
 		Dark:       true,
-		Background: ui.Hex("#222226"), Foreground: ui.Hex("#e2e2e7"),
-		Card: ui.Hex("#2a2a2f"), CardForeground: ui.Hex("#e2e2e7"),
-		Popover: ui.Hex("#2d2d33"), PopoverForeground: ui.Hex("#e2e2e7"),
-		Primary: ui.Hex("#c6c8ce"), PrimaryForeground: ui.Hex("#17181b"),
-		Secondary: ui.Hex("#34343a"), SecondaryFg: ui.Hex("#b9b9c1"),
-		Muted: ui.Hex("#34343a"), MutedForeground: ui.Hex("#96969f"),
-		Accent: ui.Hex("#3c3c43"), AccentForeground: ui.Hex("#e2e2e7"),
-		Destructive: ui.Hex("#f28b82"),
-		Border:      ui.Hex("#3a3a41"), Input: ui.Hex("#3a3a41"), Ring: ui.Hex("#c6c8ce"),
-		Sidebar: ui.Hex("#222226"), SidebarForeground: ui.Hex("#b9b9c1"),
-		SidebarAccent: ui.Hex("#2a2a2f"), SidebarAccFg: ui.Hex("#e2e2e7"),
-		SidebarBorder: ui.Hex("#3a3a41"),
-		ChatUserBg:    ui.Hex("#2a2a2f"), ChatUserFg: ui.Hex("#e2e2e7"),
-		Scrollbar: ui.Hex("#5c5c66"),
-		Sel:       ui.Hex("#37383e"),
-		CardEdge:  ui.Hex("#3a3a41"), CardShadow: ui.RGBA(0, 0, 0, 0.55),
-		RowFg:       ui.Hex("#b9b9c1"),
-		CodeBlockBg: ui.Hex("#26262b"), CodeBlockEdge: ui.Hex("#333339"),
-		ComposerBg: ui.Hex("#2a2a2f"),
-		Radius:     10, FontSize: 13,
+		Background: ui.Hex("#1c1c1e"), Foreground: ui.Hex("#f2f2f7"),
+		Card: ui.Hex("#2c2c2e"), CardForeground: ui.Hex("#f2f2f7"),
+		Popover: ui.Hex("#3a3a3c"), PopoverForeground: ui.Hex("#f2f2f7"),
+		Primary: ui.Hex("#3274bc"), PrimaryForeground: ui.Hex("#ffffff"),
+		Secondary: ui.Hex("#3a3a3c"), SecondaryFg: ui.Hex("#ebebf5"),
+		Muted: ui.Hex("#2c2c2e"), MutedForeground: ui.Hex("#aeaeb2"),
+		Accent: ui.Hex("#48484a"), AccentForeground: ui.Hex("#f2f2f7"),
+		Destructive: ui.Hex("#ff6961"),
+		Border:      ui.Hex("#48484a"), Input: ui.Hex("#48484a"), Ring: ui.Hex("#0a84ff"),
+		Sidebar: ui.Hex("#1c1c1e"), SidebarForeground: ui.Hex("#d1d1d6"),
+		SidebarAccent: ui.Hex("#2c2c2e"), SidebarAccFg: ui.Hex("#f2f2f7"),
+		SidebarBorder: ui.Hex("#3a3a3c"),
+		ChatUserBg:    ui.Hex("#2c2c2e"), ChatUserFg: ui.Hex("#f2f2f7"),
+		Scrollbar: ui.Hex("#636366"),
+		Sel:       ui.Hex("#3a3a3c"),
+		CardEdge:  ui.Hex("#3a3a3c"), CardShadow: ui.RGBA(0, 0, 0, 0.55),
+		RowFg:       ui.Hex("#d1d1d6"),
+		CodeBlockBg: ui.Hex("#2c2c2e"), CodeBlockEdge: ui.Hex("#3a3a3c"),
+		ComposerBg: ui.Hex("#2c2c2e"),
+		Radius:     14, FontSize: 13,
 	}
 }
 
@@ -166,7 +163,7 @@ func (p *Palette) UI() *ui.Theme {
 	// --scrollbar-size is 8px, but its thumb has a 2px transparent border
 	// (background-clip: padding-box): what shows is 4px wide.
 	t.ScrollbarWidth = 4
-	t.Radius = 6
+	t.Radius = 10
 	t.Spacing = 4
 	t.FontSize = p.FontSize
 	t.Tooltip = p.tipLook()
@@ -189,7 +186,7 @@ func (p *Palette) tipLook() *ui.TooltipLook {
 				return
 			}
 			ui.TooltipBase(c, anchor, func(tip ui.Element) {
-				tip.Margin(0, 0, 6, 0).MaxWidth(320).Padding(4.875, 9.75).Radius(6.5).
+				tip.Margin(0, 0, 6, 0).MaxWidth(320).Padding(4.875, 9.75).Radius(10).
 					Background(p.Popover).Border(1, p.Border).Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1))
 				tip.Children(func() { ui.Text(c, text).FontSize(p.FontSize * 0.75).TextColor(p.PopoverForeground) })
 			})
