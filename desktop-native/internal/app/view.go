@@ -21,10 +21,10 @@ const (
 	lhSm     = 1.4
 	lhXs     = 15.5 / textXs
 
-	radiusXl = 12 // .list, a card
-	radiusMd = 7  // a row, an icon button
-	radiusSm = 6
-	radiusXs = 4
+	radiusXl = 16 // Apple-style cards and sheets get a larger continuous radius
+	radiusMd = 10 // a row, an icon button
+	radiusSm = 10
+	radiusXs = 6
 
 	iconBtn  = 26 // .icon
 	iconSize = 15
