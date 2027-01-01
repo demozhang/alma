@@ -3,6 +3,11 @@
 Read `CLAUDE.md`: it is the rulebook for every agent in this repository,
 not only Claude Code. The rule agents break most:
 
+## Default rules for new development and projects (Orvia)
+
+Every new development task and every new project/module follows
+[docs/runbooks/开发与新项目统一规则.md](docs/runbooks/开发与新项目统一规则.md) by default from day one: acceptance criteria first, Feature Map for critical paths, state diagrams for stateful flows, deterministic gates moved left, runnable proof over prose review, one writer at a time, one word per definition. Conflicts take the stricter rule; this grants no permissions and relaxes no approval, review, or rollback gate. New projects wire this rule into their own `AGENTS.md`/README on day one.
+
 ## Every UI is MyGo (`desktop-native/`); the React/Electron UI is gone
 
 - The Alma desktop app users run (0.4.491 and later) is the native app in

@@ -4,6 +4,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+> **Default rules for new development and new projects (Orvia, effective 2027-01-02)**: follow [`docs/runbooks/开发与新项目统一规则.md`](docs/runbooks/开发与新项目统一规则.md) from day one — write acceptance criteria first, keep a Feature Map for critical paths, draw state diagrams for stateful flows, move checks into deterministic gates, prove changes by running them, keep one writer at a time, and use one word per definition. If rules conflict, the stricter one wins; this rule grants no permissions and relaxes no approval, review, or rollback requirement.
+
 ## ⛔ Every UI is MyGo (`desktop-native/`) — the React/Electron UI is gone (READ FIRST)
 
 Since 0.4.491 (2026-11-07) the Alma desktop app every user runs is the
