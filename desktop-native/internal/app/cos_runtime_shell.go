@@ -3,7 +3,7 @@ package app
 // 统一 Runtime 共享壳（H-20270102-02）· 与 Alma 统一工作台的集成入口。
 //
 // 集成方式（最小侵入、不跳页）：
-//   - 顶栏新增「收件箱」入口（所有租户/角色可见，viewer 只读查看）；点击在当前 content 区域
+//   - 顶栏「收件箱」入口默认隐藏（仅 adapter Ready 后可见，viewer 只读查看）；点击在当前 content 区域
 //     打开统一 Runtime 覆盖层（cosRTOverlay），关闭后回到原分区原位置（原分区状态未动）；
 //   - 地址栏深链 #/work-item/:id、#/approval/:id、#/alert/:id、#/receipt/:id、#/work-inbox?筛选
 //     在 cosMainShell 渲染前应用（cosRTEnsure().ApplyURL()），只切覆盖层状态并 replaceState，
@@ -13,6 +13,8 @@ package app
 //   - 默认数据源为本地只读样例（mock adapter），不连真实后端、不写业务库、不调用旧写口。
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -31,7 +33,37 @@ func cosRTRuntimeEntryVisible() bool {
 		return *cosRTRuntimeEntryOverride
 	}
 	st := cosRTEnsure()
-	return st != nil && st.AdapterName() != "mock"
+	return st != nil && st.AdapterReady()
+}
+
+// cosRTSessionActor 从登录会话（cosPanel）派生前端呈现用 actor（不参与授权；服务端按会话硬校验）。
+func cosRTSessionActor(s *cosPanel) cosRTActor {
+	if s == nil || s.client == nil {
+		return cosRTActor{}
+	}
+	c := s.client
+	role := strings.ToLower(strings.TrimSpace(c.role))
+	return cosRTActor{
+		UserID:        strings.TrimSpace(c.userID),
+		Name:          strings.TrimSpace(c.userName),
+		Role:          role,
+		TenantKey:     strings.TrimSpace(c.tenant),
+		Viewer:        role == "viewer",
+		PlatformDrill: c.platform,
+	}
+}
+
+// cosRTSessionScope 登录会话隔离键（租户+账号+角色+平台身份）；切换时清空前端会话态避免串号。
+func cosRTSessionScope(s *cosPanel) string {
+	if s == nil || s.client == nil {
+		return ""
+	}
+	c := s.client
+	p := "tenant"
+	if c.platform {
+		p = "platform"
+	}
+	return strings.Join([]string{strings.TrimSpace(c.tenant), strings.TrimSpace(c.userID), strings.ToLower(strings.TrimSpace(c.role)), p}, "|")
 }
 
 // cosRTOpenFromTopbar 顶栏「收件箱」：第一次打开覆盖层；已在覆盖层则回到收件箱首页。
@@ -48,6 +80,10 @@ func (a *App) cosRTOpenFromTopbar(s *cosPanel) {
 // cosRTOverlay 覆盖层入口（同一 content 区域渲染；不导航）。
 func (a *App) cosRTOverlay(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosRTEnsure()
+	// 会话隔离：从登录会话派生 actor/作用域；租户/账号/角色切换时重置前端会话态（不串数据）。
+	if s != nil && s.client != nil && (s.client.userID != "" || s.client.role != "" || s.client.tenant != "") {
+		st.SetSessionScope(cosRTSessionScope(s), cosRTSessionActor(s))
+	}
 	// 常驻对话侧栏：宿主线程就绪时复用 cosWorkbenchThread（同一线程/同一 composer）。
 	st.Dock.HostThread = func(ctx *ui.Context, pal *theme.Palette) bool {
 		return a.cosRTDockThread(ctx, s, pal)

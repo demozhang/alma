@@ -97,7 +97,7 @@ func cosWebNavigate(path string) {
 	}
 }
 
-// cosWebURLHash Web 构建：读地址栏 hash（如 #/work-item/WI-20270102-001）。
+// cosWebURLHash Web 构建：读地址栏 hash（如 #/work-item/<id>）。
 func cosWebURLHash() string {
 	if cosWebHashHook != nil {
 		return cosWebHashHook()
@@ -119,9 +119,14 @@ func cosWebReplaceHash(hash string) {
 	if !loc.Truthy() {
 		return
 	}
+	search := cosRTStripDeepLinkQuery(loc.Get("search").String())
 	target := strings.TrimSpace(hash)
 	if target == "" {
-		target = loc.Get("pathname").String() + loc.Get("search").String()
+		target = loc.Get("pathname").String() + search
+	} else if !strings.HasPrefix(target, "#") {
+		target = loc.Get("pathname").String() + search + "#" + target
+	} else {
+		target = loc.Get("pathname").String() + search + target
 	}
 	hist := js.Global().Get("history")
 	if hist.Truthy() {

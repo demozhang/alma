@@ -71,6 +71,7 @@ func TestCosRTDecisionCardReadonlyAndTwoClickSubmit(t *testing.T) {
 	cosRTWantTexts(t, tt, "决策 / 结论", "建议提交审批", "生成者：规则引擎（只读判定）", "预期前后差异（尚未写入，以审批/回执为准）",
 		"提交确认卸货审批", "推荐", "继续等待 / 人工核对", "被拒 / 不可行项", "直接写入平台",
 		"不得绕过 Action Gate", "影响面", "口径/规则版本：confirm_unload.evidence.v1",
+		"口径 / 求解器版本", "口径 platform.task.confirm_unload · 求解器 unload-evidence.v1",
 		"动作草稿（未提交、不落库）", "确认卸货", "任务 DP-20270102-0001 · 车辆 UVD-0003 · 青岛站",
 		"失败预案", "提交审批")
 	cosRTNotWantTexts(t, tt, "平台暂不可用")
@@ -295,8 +296,13 @@ func TestCosRTApprovalTwoClickApproveAndRejectReason(t *testing.T) {
 		"unloaded_at", "审批 ID", "APV-20270102-001", "幂等重放", "否", "外部平台写不可回滚",
 		"已批准并回读确认")
 	cosRTNotWantTexts(t, tt, "源端已刷新")
-	if tt.HasText("批准") && strings.Contains(cosRTTextAll(tt), "再次点击确认批准") {
-		t.Error("终态不应保留可点批准")
+	if cosRTHasExact(tt, "批准") || cosRTHasExact(tt, "驳回") {
+		t.Error("终态不应保留可点批准/驳回按钮")
+	}
+	callsAfter := m.Calls()["decide_approval"]
+	st.ApprovalApproveClick()
+	if m.Calls()["decide_approval"] != callsAfter {
+		t.Error("终态再次调用批准不应触发 adapter")
 	}
 
 	// 驳回：必须填写原因；两击确认；不调用平台
@@ -449,10 +455,16 @@ func TestCosRTReceiptCardStatesStrictAndUnknownReconcile(t *testing.T) {
 	stV.Actor = cosRTActor{UserID: "U-V", Name: "只读账号", Role: "viewer", Viewer: true}
 	stV.OpenReceipt("RC-20270102-002")
 	tt = cosRTTestRender(t, 900, 1200, func(c *ui.Context) { cosRTOverlayView(c, themeLightForTest(), stV) })
-	cosRTWantTexts(t, tt, "只读账号：等待有审批权限的人处理")
-	if cosRTHasExact(tt, "只读对账核验") || cosRTHasExact(tt, "转人工核验") {
-		t.Error("viewer 不应渲染回执下一步按钮")
+	cosRTWantTexts(t, tt, "只读账号：等待有审批权限的人处理", "查看审计")
+	if cosRTHasExact(tt, "只读对账核验") || cosRTHasExact(tt, "转人工核验") || cosRTHasExact(tt, "一键停用（熔断）") {
+		t.Error("viewer 不应渲染回执写/恢复动作按钮")
 	}
+	// viewer 仍可只读导航：RC-1（audit+evidence）有「查看审计 / 查看工作项证据」
+	stV2, _ := cosRTTestStore(t)
+	stV2.Actor = cosRTActor{UserID: "U-V", Name: "只读账号", Role: "viewer", Viewer: true}
+	stV2.OpenReceipt("RC-20270102-001")
+	tt = cosRTTestRender(t, 900, 1200, func(c *ui.Context) { cosRTOverlayView(c, themeLightForTest(), stV2) })
+	cosRTWantTexts(t, tt, "查看审计", "查看工作项证据", "只读账号：等待有审批权限的人处理")
 }
 
 func TestCosRTReceiptBreakerTwoClick(t *testing.T) {
@@ -497,6 +509,11 @@ func TestCosRTReceiptBreakerTwoClick(t *testing.T) {
 	}
 	if st.BreakerOpen {
 		t.Error("触发后应关闭确认框")
+	}
+	// 可见反馈：熔断成功文案渲染在回执卡（不只写未渲染的 st.Note）
+	cosRTWantTexts(t, tt, "已触发一键停用（熔断）：写动作转只读，重置需 owner 填写原因")
+	if st.Receipt.NoteID != "RC-BRK" {
+		t.Errorf("回执提示未标明所属回执：%q", st.Receipt.NoteID)
 	}
 }
 
@@ -611,9 +628,13 @@ func TestCosRTAlertDrawerLevelsTaskErrorAndActions(t *testing.T) {
 	stV.OpenAlerts("")
 	tt = cosRTTestRender(t, 900, 1200, func(c *ui.Context) { cosRTAlertDrawerView(c, themeLightForTest(), stV) })
 	cosRTWantTexts(t, tt, "只读账号：等待有审批权限的人处理")
-	for _, label := range []string{"去处理", "转工作项", "确认报警", "忽略", "关单"} {
+	// 只读导航保留（查看证据/去处理同对象）；写动作隐藏
+	if !cosRTHasExact(tt, "去处理") {
+		t.Error("viewer 应保留只读导航「去处理」")
+	}
+	for _, label := range []string{"转工作项", "确认报警", "忽略", "升级", "关单"} {
 		if cosRTHasExact(tt, label) {
-			t.Errorf("viewer 不应渲染报警处置按钮 %q", label)
+			t.Errorf("viewer 不应渲染报警写动作按钮 %q", label)
 		}
 	}
 }
@@ -1028,6 +1049,27 @@ func TestCosRTRuntimeShellSourceGuards(t *testing.T) {
 		for _, banned := range []string{"cosTenantIsUnmanned", "isUVD", "cosEnterSection"} {
 			if strings.Contains(string(b), banned) {
 				t.Errorf("%s 不应按租户分支/直接跳页 %q", f, banned)
+			}
+		}
+	}
+	// 样例数据/默认身份/固定线程键只能留在 mock adapter（接真实后端后组件不得再携带样例 ID/词表）。
+	for _, f := range []string{"cos_runtime_vm.go", "cos_runtime_store.go", "cos_runtime_ui.go", "cos_runtime_cards.go", "cos_runtime_shell.go"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(b)
+		for _, banned := range []string{"AL-20270102-", "WI-20270102-", "DP-20270102-", "U-2001", "UVD-0003", "UVD-0007", "runtime-dock", "青岛", "廊坊", "烟台"} {
+			if strings.Contains(src, banned) {
+				t.Errorf("%s 不应硬编码样例数据/默认身份/线程键 %q", f, banned)
+			}
+		}
+	}
+	// adapter 文件：无网络调用（只前端 mock/接口占位）。
+	if b, err := os.ReadFile("cos_runtime_adapter.go"); err == nil {
+		for _, banned := range []string{"net/http", "/platform/tasks/", "confirm-unload"} {
+			if strings.Contains(string(b), banned) {
+				t.Errorf("cos_runtime_adapter.go 不应包含 %q", banned)
 			}
 		}
 	}

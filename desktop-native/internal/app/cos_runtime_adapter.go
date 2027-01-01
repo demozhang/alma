@@ -24,6 +24,12 @@ var errCosRTNotWired = errors.New("尚未接后端契约（只展示本地样例
 
 type cosRuntimeAdapter interface {
 	Name() string
+	// Ready 是否已接入真实后端并可供生产入口展示（mock/占位 remote 均为 false，入口默认隐藏）。
+	Ready() bool
+	// DefaultActor 仅用于本地 mock 样例；真实 adapter 必须返回零值，由集成壳从登录会话注入 actor。
+	DefaultActor() cosRTActor
+	// FilterMeta 筛选词表（城市/类型/优先级/来源/岗位/逾期）由 adapter 提供，组件不写死样例数据。
+	FilterMeta() cosRTFilterMeta
 	WorkItems() ([]cosRTWorkItemVM, error)
 	WorkItem(id string) (*cosRTWorkItemVM, error)
 	Decision(id string) (*cosRTDecisionVM, error)
@@ -44,7 +50,12 @@ type cosRuntimeAdapter interface {
 // 每个动作都明确返回中文「尚未接后端契约」，避免出现假成功。
 type cosRuntimeRemoteAdapter struct{}
 
-func (cosRuntimeRemoteAdapter) Name() string { return "remote" }
+func (cosRuntimeRemoteAdapter) Name() string             { return "remote" }
+func (cosRuntimeRemoteAdapter) Ready() bool              { return false }
+func (cosRuntimeRemoteAdapter) DefaultActor() cosRTActor { return cosRTActor{} }
+func (cosRuntimeRemoteAdapter) FilterMeta() cosRTFilterMeta {
+	return cosRTFilterMeta{}
+}
 func (cosRuntimeRemoteAdapter) WorkItems() ([]cosRTWorkItemVM, error) {
 	return nil, errCosRTNotWired
 }
@@ -94,6 +105,7 @@ type cosRTMockAdapter struct {
 	approvalOrder []string
 	receipts      map[string]cosRTReceiptVM
 	alerts        []cosRTAlertVM
+	fpToWI        map[string]string // 报警 fingerprint → 工作项（转工作项去重）
 	dash          cosRTDashboardVM
 	calls         map[string]int
 }
@@ -104,6 +116,7 @@ func NewCosRTMockAdapter() *cosRTMockAdapter {
 		decisions: map[string]cosRTDecisionVM{},
 		approvals: map[string]cosRTApprovalVM{},
 		receipts:  map[string]cosRTReceiptVM{},
+		fpToWI:    map[string]string{},
 		calls:     map[string]int{},
 	}
 	m.seed()
@@ -111,6 +124,26 @@ func NewCosRTMockAdapter() *cosRTMockAdapter {
 }
 
 func (m *cosRTMockAdapter) Name() string { return "mock" }
+func (m *cosRTMockAdapter) Ready() bool  { return false }
+func (m *cosRTMockAdapter) DefaultActor() cosRTActor {
+	return cosRTActor{UserID: "U-2001", Name: "运营负责人", Role: "owner"}
+}
+
+// FilterMeta 本地样例筛选词表（真实 adapter 由后端返回自己的元数据）。
+func (m *cosRTMockAdapter) FilterMeta() cosRTFilterMeta {
+	types := []cosRTOption{{Value: "", Label: "全部"}}
+	for _, t := range []string{"alert", "task_exception", "unload_check", "swap_candidate", "task_change", "auto_dispatch_watch", "approval_followup", "data_quality"} {
+		types = append(types, cosRTOption{Value: t, Label: cosRTTypeLabel(t)})
+	}
+	return cosRTFilterMeta{Groups: []cosRTFilterGroup{
+		{Key: "city", Label: "城市", Options: []cosRTOption{{"", "全部"}, {"青岛", "青岛"}, {"廊坊", "廊坊"}, {"烟台", "烟台"}}},
+		{Key: "type", Label: "类型", Options: types},
+		{Key: "priority", Label: "优先级", Options: []cosRTOption{{"", "全部"}, {"1", "高"}, {"2", "中"}, {"3", "低"}}},
+		{Key: "source", Label: "来源", Options: []cosRTOption{{"", "全部"}, {"ops_alert", "平台报警"}, {"platform_event", "平台事件"}, {"approval", "审批"}, {"chat", "对话"}, {"timer", "定时"}, {"webhook", "外部回调"}, {"breaker", "熔断"}, {"sla", "SLA 超时"}}},
+		{Key: "owner", Label: "岗位", Options: []cosRTOption{{"", "全部"}, {"运营经理", "运营经理"}, {"所有者", "所有者"}}},
+		{Key: "overdue", Label: "逾期", Options: []cosRTOption{{"", "全部"}, {"1", "仅超时"}}},
+	}}
+}
 
 func (m *cosRTMockAdapter) bump(k string) {
 	m.calls[k]++
@@ -360,6 +393,19 @@ func (m *cosRTMockAdapter) seed() {
 			AllowedActions: []string{"view_receipt"}, CreatedBy: "调度值班员", CreatedAt: "2027-01-01T09:39:00Z", UpdatedAt: "2027-01-01T09:41:30Z",
 		},
 		{
+			ID: "WI-20270102-008", Type: "unload_check", Title: "确定卸货：DP-20270102-0008 结果待核验",
+			Source: "platform_event", SourceRef: "DP-20270102-0008",
+			Status: cosRTStatusVerifying, Severity: "warning", Priority: 2, City: "青岛",
+			OwnerRole: "运营经理", SLA: cosRTSLA{}, EvidenceCount: &cnt2, RiskLevel: "中",
+			DataAsOf: "2027-01-02T02:18:30Z", DataAsOfBasis: "business_timestamp",
+			ApprovalID: "APV-20270102-005", ActionID: "platform.task.confirm_unload", ReceiptID: "RC-20270102-008",
+			Scope:          cosRTScope{Org: "运营中心", Site: "青岛站", Shift: "早班", BusinessDay: "2027-01-02"},
+			Description:    "服务端执行结果未知，待只读对账核验；未确认成功前不显示成功。",
+			EvidenceRefs:   []cosRTEvidenceRef{evTask, evLedger},
+			AllowedActions: []string{"open_approval", "view_receipt"},
+			CreatedBy:      "执行代理", CreatedAt: "2027-01-02T02:18:00Z", UpdatedAt: "2027-01-02T02:18:30Z",
+		},
+		{
 			// L0 静默项：不进收件箱（只留审计痕）；守卫测试断言标题不出现。
 			ID: "WI-20270102-L0", Type: "alert", Title: "L0 静默空跑记录（不进收件箱）",
 			Source: "ops_alert", SourceRef: "noop:silent", Status: cosRTStatusOpen, Severity: "info", Priority: 3, City: "青岛",
@@ -379,7 +425,7 @@ func (m *cosRTMockAdapter) seed() {
 			{Label: "直接写入平台", Detail: "对话与 AI 不持写权，绕过 Action Gate 的写请求一律拒绝。", Feasible: false, BlockedReason: "不得绕过 Action Gate，也不得由 AI 代批"},
 		},
 		Impact:      "任务 DP-20270102-0001（青岛站，车辆 UVD-0003）；写入后回读 unloaded_at 与平台事件；影响后续排布与对账口径。",
-		RuleVersion: "confirm_unload.evidence.v1", PolicyID: "platform.task.confirm_unload",
+		RuleVersion: "confirm_unload.evidence.v1", PolicyID: "platform.task.confirm_unload", SolverVersion: "unload-evidence.v1",
 		AsOf: "2027-01-02T02:10:00Z", SnapshotHash: "sha256:9f2c4b7a…mock",
 		EvidenceRefs: []cosRTEvidenceRef{evTask, evDoor, evLedger},
 		ProposedAction: &cosRTProposedAction{
@@ -487,6 +533,17 @@ func (m *cosRTMockAdapter) seed() {
 			DataAsOf: "2027-01-01T09:40:00Z", H23State: "confirmed", ReceiptID: "RC-20270102-001",
 			AllowedApprove: false, AllowedReject: false,
 		},
+		{
+			ID: "APV-20270102-005", WorkItemID: "WI-20270102-008", DecisionID: "DEC-20270102-001",
+			ActionID: "platform.task.confirm_unload", ActionLabelZH: "确认卸货",
+			Status: "approved", RequesterID: "U-1001", RequesterName: humanReq, RequesterRole: "运营",
+			RequesterKind: "human", DecidedBy: "U-2001", DecidedAt: "2027-01-02T02:18:00Z",
+			ExpiresAt: "2027-01-02T03:10:00Z", TTLRemainingMs: 0, Expired: false,
+			Limits:       cosRTApprovalLimits{HasLimits: true, PerDay: 10, UsedToday: 4, Remaining: 6},
+			Change:       cosRTApprovalChange{What: "确认任务 DP-20270102-0004 已卸货", Why: "待卸超时报警；已由另一位真人审批通过", Whom: "任务 DP-20270102-0004 · 青岛站", WorstCase: "若实际未卸货会错误记为已卸货", Recovery: "外部写不可回滚，需在源平台人工核验", ExternalWrite: true},
+			EvidenceRefs: []cosRTEvidenceRef{evTask}, DataAsOf: "2027-01-02T02:10:00Z",
+			H23State: "unknown_reconcile", ReceiptID: "RC-20270102-008", AllowedApprove: false, AllowedReject: false,
+		},
 	}
 	for _, a := range approvals {
 		m.approvals[a.ID] = a
@@ -514,7 +571,7 @@ func (m *cosRTMockAdapter) seed() {
 		UpdatedAt:   "2027-01-01T09:41:30Z",
 	}
 	m.receipts["RC-20270102-002"] = cosRTReceiptVM{
-		ID: "RC-20270102-002", WorkItemID: "WI-20270102-004", ApprovalID: "APV-20270102-001",
+		ID: "RC-20270102-002", WorkItemID: "WI-20270102-008", ApprovalID: "APV-20270102-001",
 		ActionID: "platform.task.confirm_unload", ActionLabelZH: "确认卸货",
 		CommandID: "CMD-H23-APV-20270102-001", TraceID: "act:mock-0002",
 		IdempotencyKeyHash:      "sha256:9d3c2b1a…",
@@ -612,6 +669,37 @@ func (m *cosRTMockAdapter) seed() {
 		UpdatedAt:   "2027-01-01T09:43:00Z",
 	}
 
+	m.receipts["RC-20270102-008"] = cosRTReceiptVM{
+		ID: "RC-20270102-008", WorkItemID: "WI-20270102-004", ApprovalID: "APV-20270102-005",
+		ActionID: "platform.task.confirm_unload", ActionLabelZH: "确认卸货",
+		CommandID: "CMD-H23-APV-20270102-005", TraceID: "act:mock-0008",
+		IdempotencyKeyHash: "sha256:8e9f0a1b…",
+		State:              "unknown", DurationMs: -1,
+		PlatformResponseSummary: "平台响应超时：未确认写入是否成功（结果未知）",
+		Readback: []cosRTReadbackField{
+			{Field: "unloaded_at", Expected: "非空", Matched: false, Present: false},
+			{Field: "status", Expected: "已卸货", Matched: false, Present: false},
+		},
+		ProxyUsed: cosRTBoolPtr(true), IdempotentReplay: cosRTBoolPtr(false),
+		AllowedNext: []string{"reconcile", "manual", "audit"},
+		ErrorCode:   "PLATFORM_TIMEOUT", ErrorMessageZH: "平台响应超时",
+		ErrorDetail: "upstream timeout after 10s (mock)",
+		MessageZH:   "结果未知，待核验：平台响应超时，未确认写入是否成功。",
+		NextStepZH:  "请勿重复提交；可执行只读对账核验，或转人工核对。",
+		UpdatedAt:   "2027-01-02T02:18:30Z",
+	}
+	m.receipts["RC-20270102-009"] = cosRTReceiptVM{
+		ID: "RC-20270102-009", WorkItemID: "WI-20270102-003", ApprovalID: "",
+		ActionID: "platform.task.change", ActionLabelZH: "改任务",
+		CommandID: "CMD-H23-APV-20270102-009", TraceID: "act:mock-0009",
+		IdempotencyKeyHash: "sha256:0c1d2e3f…",
+		State:              "submitted", DurationMs: -1,
+		PlatformResponseSummary: "请求已提交，等待服务端受理（尚未执行）",
+		AllowedNext:             []string{"audit"},
+		MessageZH:               "已提交：等待服务端执行（不代表成功）。",
+		NextStepZH:              "等待服务端受理与回读；请勿重复提交。",
+		UpdatedAt:               "2027-01-02T02:17:30Z",
+	}
 	m.alerts = []cosRTAlertVM{
 		{
 			ID: "AL-20270102-001", Kind: "pending_unload", Severity: "warning", Level: "L2",
@@ -700,7 +788,7 @@ func (m *cosRTMockAdapter) seed() {
 		ManualTakeover:  cosRTKPIValue{Collected: false, Note: "口径待拍板"},
 		ReadbackConsist: cosRTKPIValue{Collected: false, Note: "待真实执行回读样本"},
 		AuditCoverage:   cosRTKPIValue{Collected: false, Note: "待 event_log 审计查询接入（保留期/独立审计角色待拍板）"},
-		CountsCollected: true, PendingApproval: 1, Executing: 1, Failed: 1, BreakerTrips: 1,
+		CountsCollected: true, PendingApproval: 1, Executing: 1, Failed: 1, BreakerTrips: 1, BreakerAlertID: "AL-20270102-004",
 		DuplicateCount: "", UnauthorizedCount: "",
 		Buckets: []cosRTBucket{
 			{Label: "青岛站 · 待卸超时", Total: 1, Closed: 0, Note: "样本不足（门槛 ≥200，待拍板）", Sufficient: false},
@@ -712,6 +800,12 @@ func (m *cosRTMockAdapter) seed() {
 			"未采集指标不显示为 0；待口径采集后补基线",
 		},
 		NoteZH: "过渡数据源：本页为本地只读样例（未接后端聚合）；未采集指标一律「待采集」，不编造数字。",
+	}
+	// 报警 fingerprint → 工作项索引（去重：同一 fingerprint 的多个报警只建/关联同一工作项）。
+	for _, a := range m.alerts {
+		if fp := strings.TrimSpace(a.Fingerprint); fp != "" && strings.TrimSpace(a.WorkItemID) != "" {
+			m.fpToWI[fp] = a.WorkItemID
+		}
 	}
 }
 
@@ -910,7 +1004,6 @@ func (d cosRTDecisionVM) DiffForApproval() []cosRTDiffRow {
 func (m *cosRTMockAdapter) DecideApproval(approvalID, action, reason string, actor cosRTActor) (cosRTApprovalVM, *cosRTReceiptVM, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.bump("decide_approval")
 	ap, ok := m.approvals[approvalID]
 	if !ok {
 		return cosRTApprovalVM{}, nil, fmt.Errorf("未找到审批 %s", approvalID)
@@ -924,6 +1017,7 @@ func (m *cosRTMockAdapter) DecideApproval(approvalID, action, reason string, act
 	if action != "approve" && action != "reject" {
 		return cosRTApprovalVM{}, nil, errors.New("不支持的审批动作")
 	}
+	m.bump("decide_approval")
 	now := "2027-01-02T02:20:00Z"
 	ap.DecidedBy = actor.Name
 	if ap.DecidedBy == "" {
@@ -1078,8 +1172,14 @@ func (m *cosRTMockAdapter) AlertAct(alertID, action, note string, actor cosRTAct
 		a.ClosedNoteZH = strings.TrimSpace(note)
 		a.ClosedBy = actor.Name
 	case "to_workitem":
+		// fingerprint 去重（优先）：同一 fingerprint 的其它报警已建过工作项 → 只关联，不重复建单。
+		if m.fpToWI == nil {
+			m.fpToWI = map[string]string{}
+		}
+		if fp := strings.TrimSpace(a.Fingerprint); fp != "" && m.fpToWI[fp] != "" {
+			a.WorkItemID = m.fpToWI[fp]
+		}
 		if strings.TrimSpace(a.WorkItemID) != "" {
-			// fingerprint 去重：已有工作项只关联，不重复建单。
 			a.State = "linked"
 			m.alerts[idx] = a
 			for i := range m.items {
@@ -1094,6 +1194,11 @@ func (m *cosRTMockAdapter) AlertAct(alertID, action, note string, actor cosRTAct
 		}
 		suffix := strings.TrimPrefix(alertID, "AL-")
 		id := "WI-AL-" + suffix
+		if fp := strings.TrimSpace(a.Fingerprint); fp != "" {
+			if _, exists := m.fpToWI[fp]; !exists {
+				m.fpToWI[fp] = id
+			}
+		}
 		cnt := 0
 		if len(a.EvidenceRefs) > 0 {
 			cnt = len(a.EvidenceRefs)

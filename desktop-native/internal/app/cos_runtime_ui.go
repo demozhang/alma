@@ -235,30 +235,24 @@ func cosRTInboxTabs(c *ui.Context, p *theme.Palette, st *cosRTStore, counts map[
 	})
 }
 
-func cosRTInboxFilters(c *ui.Context, p *theme.Palette, st *cosRTStore, f cosRTInboxFilter) {
-	group := func(label string, opts []struct{ V, L string }, cur string, set func(*cosRTInboxFilter, string)) {
+func cosRTInboxFilters(c *ui.Context, p *theme.Palette, st *cosRTStore, f cosRTInboxFilter, meta cosRTFilterMeta) {
+	// 筛选词表来自 adapter.FilterMeta（组件不写死样例城市/类型/来源/岗位）。
+	for _, g := range meta.Groups {
+		g := g
+		if len(g.Options) == 0 {
+			continue
+		}
+		cur := cosRTFilterGroupValue(f, g.Key)
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(4).Children(func() {
-			ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-			for _, o := range opts {
+			ui.Text(c, g.Label).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			for _, o := range g.Options {
 				o := o
-				cosRTChip(c, "rt-f-"+label+"-"+o.V, p, label+" "+o.L, cur == o.V, func() {
-					cosRTFilterApply(st, func(x *cosRTInboxFilter) { set(x, o.V) })
+				cosRTChip(c, "rt-f-"+g.Label+"-"+o.Value, p, g.Label+" "+o.Label, cur == o.Value, func() {
+					cosRTFilterApply(st, func(x *cosRTInboxFilter) { *x = cosRTApplyFilterGroup(*x, g.Key, o.Value) })
 				})
 			}
 		})
 	}
-	group("城市", []struct{ V, L string }{{"", "全部"}, {"青岛", "青岛"}, {"廊坊", "廊坊"}, {"烟台", "烟台"}}, f.City,
-		func(x *cosRTInboxFilter, v string) { x.City = v })
-	group("类型", []struct{ V, L string }{{"", "全部"}, {"alert", "报警"}, {"unload_check", "确定卸货"}, {"task_change", "改任务"}}, f.Type,
-		func(x *cosRTInboxFilter, v string) { x.Type = v })
-	group("优先级", []struct{ V, L string }{{"", "全部"}, {"1", "高"}, {"2", "中"}, {"3", "低"}}, f.Priority,
-		func(x *cosRTInboxFilter, v string) { x.Priority = v })
-	group("来源", []struct{ V, L string }{{"", "全部"}, {"ops_alert", "平台报警"}, {"platform_event", "平台事件"}, {"approval", "审批"}, {"chat", "对话"}, {"timer", "定时"}}, f.Source,
-		func(x *cosRTInboxFilter, v string) { x.Source = v })
-	group("岗位", []struct{ V, L string }{{"", "全部"}, {"运营经理", "运营经理"}, {"所有者", "所有者"}}, f.Owner,
-		func(x *cosRTInboxFilter, v string) { x.Owner = v })
-	group("逾期", []struct{ V, L string }{{"", "全部"}, {"1", "仅超时"}}, f.Overdue,
-		func(x *cosRTInboxFilter, v string) { x.Overdue = v })
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
 		ui.Text(c, "搜索").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		ui.TextInput(c.Key("rt-inbox-q"), &st.Inbox.Filter.Query).Grow(1).MinWidth(120).Height(28).Radius(6).
@@ -331,7 +325,7 @@ func cosRTInboxView(c *ui.Context, p *theme.Palette, st *cosRTStore) {
 				cosRTNoteBox(c, p, cosRTReadonlyNote(actor), "")
 			}
 			cosRTInboxTabs(c, p, st, counts, filter.Tab)
-			cosRTInboxFilters(c, p, st, filter)
+			cosRTInboxFilters(c, p, st, filter, st.FilterMeta)
 		})
 		if loading && len(items) == 0 {
 			cosRTLoadingView(c, p, "正在读取工作项队列…（加载中不代表 0 条）")
@@ -408,7 +402,7 @@ func cosRTWorkItemDetailView(c *ui.Context, p *theme.Palette, st *cosRTStore) {
 				ui.Text(c, w.TypeLabelZH()+" · 优先级"+w.PriorityLabelZH()).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			}
 			ui.Row(c).Grow(1).MinWidth(0)
-			if cosRTBtn(c, "rt-detail-close", p, "关闭", btnGhost, false) {
+			if cosRTBtn(c, "rt-detail-close", p, "关闭详情", btnGhost, false) {
 				st.CloseWorkItem()
 			}
 		})
@@ -442,8 +436,7 @@ func cosRTWorkItemDetailView(c *ui.Context, p *theme.Palette, st *cosRTStore) {
 					cosRTKV(c, p, "风险 / 严重度", cosRTOrMissing(w.RiskLevel)+" · "+w.SeverityLabelZH())
 					cosRTKV(c, p, "负责人 / 岗位", cosRTOrMissing(w.Assignee)+" · "+cosRTOrMissing(w.OwnerRole))
 					cosRTKV(c, p, "SLA", cosRTSLAText(w))
-					scope := strings.Join([]string{w.Scope.Org, w.Scope.Site, w.Scope.Shift, w.Scope.BusinessDay}, " · ")
-					cosRTKV(c, p, "作用域", scope)
+					cosRTKV(c, p, "作用域", cosRTScopeText(w.Scope))
 					cosRTKV(c, p, "下一步", w.NextStep())
 					cosRTIDCopy(c, p, "rt-detail-copy-wi", "工作项 ID", w.ID)
 					if w.TraceID != "" {
@@ -509,7 +502,9 @@ func cosRTWorkItemDetailView(c *ui.Context, p *theme.Palette, st *cosRTStore) {
 				if len(w.Timeline) > 0 {
 					cosRTBox(c, p, func() {
 						cosRTSectionTitle(c, p, "时间线")
-						for _, it := range w.Timeline {
+						// 时间线按时间倒序（最新在前；同时间保持输入逆序稳定）。
+						for i := len(w.Timeline) - 1; i >= 0; i-- {
+							it := w.Timeline[i]
 							ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(6).Children(func() {
 								ui.Text(c, cosRTFormatAsOf(it.At, "")).FontSize(textXs).TextColor(p.MutedForeground).Width(132).MaxLines(1)
 								ui.Text(c, it.Actor+"："+it.Text).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
@@ -527,7 +522,10 @@ func cosRTWorkItemDetailView(c *ui.Context, p *theme.Palette, st *cosRTStore) {
 					for _, a := range w.AllowedActions {
 						switch a {
 						case "open_approval":
-							allowedApproval = true
+							// HUMAN_ONLY 只监督：不渲染审批写入口（回执只读查看不受限）。
+							if !w.HumanOnly {
+								allowedApproval = true
+							}
 						case "view_receipt":
 							allowedReceipt = true
 						}
@@ -653,11 +651,20 @@ func cosRTDecisionCard(c *ui.Context, p *theme.Palette, st *cosRTStore, d *cosRT
 			ui.Text(c, "口径/规则版本："+cosRTOrMissing(dd.RuleVersion)+" · 数据截至 "+cosRTFormatAsOf(dd.AsOf, "")).
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 		})
+		if strings.TrimSpace(dd.PolicyID) != "" || strings.TrimSpace(dd.SolverVersion) != "" {
+			cosRTKV(c, p, "口径 / 求解器版本", "口径 "+cosRTOrMissing(dd.PolicyID)+" · 求解器 "+cosRTOrMissing(dd.SolverVersion))
+		}
 		if strings.TrimSpace(dd.Reviewer) != "" {
 			cosRTKV(c, p, "复核 / 评审", dd.Reviewer)
 		}
-		if strings.TrimSpace(dd.SnapshotHash) != "" || strings.TrimSpace(dd.AIProvenance) != "" {
-			tech := strings.TrimSpace(strings.Join([]string{dd.SnapshotHash, dd.AIProvenance}, " · "))
+		if strings.TrimSpace(dd.SnapshotHash) != "" || strings.TrimSpace(dd.AIProvenance) != "" || strings.TrimSpace(dd.PolicyID) != "" || strings.TrimSpace(dd.SolverVersion) != "" {
+			tech := strings.TrimSpace(strings.Join([]string{
+				"规则版本 " + cosRTOrMissing(dd.RuleVersion),
+				"口径 " + cosRTOrMissing(dd.PolicyID),
+				"求解器 " + cosRTOrMissing(dd.SolverVersion),
+				cosRTOrMissing(dd.SnapshotHash),
+				cosRTOrMissing(dd.AIProvenance),
+			}, " · "))
 			cosHumanTechFoldWithLabel(c, p, "rt-dec-"+dd.ID, "查看技术详情", tech)
 		}
 		if len(dd.EvidenceRefs) > 0 {

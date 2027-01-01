@@ -55,6 +55,7 @@ type cosRTDetailState struct {
 }
 
 type cosRTApprovalState struct {
+	retryID      string
 	Loading      bool
 	Err          string
 	Data         *cosRTApprovalVM
@@ -65,10 +66,12 @@ type cosRTApprovalState struct {
 }
 
 type cosRTReceiptState struct {
+	retryID string
 	Loading bool
 	Err     string
 	Data    *cosRTReceiptVM
 	Note    string
+	NoteID  string // 最近一次提示所属回执（审批/详情内嵌回执按 ID 取提示，避免串到其它回执）
 }
 
 type cosRTAlertState struct {
@@ -101,8 +104,10 @@ type cosRTAgentDockState struct {
 }
 
 type cosRTStore struct {
-	adapter cosRuntimeAdapter
-	Actor   cosRTActor
+	adapter      cosRuntimeAdapter
+	Actor        cosRTActor
+	SessionScope string // 租户+账号+岗位+来源（切换时重置会话态；空=本地未绑定）
+	FilterMeta   cosRTFilterMeta
 
 	Open            bool
 	Mode            string // inbox / dashboard
@@ -113,7 +118,6 @@ type cosRTStore struct {
 	AlertOpen       bool
 	Alerts          cosRTAlertState
 	alertReasonPtrs map[string]*string
-	alertsLoaded    bool
 	Dash            cosRTDashboardState
 	Dock            cosRTAgentDockState
 	BreakerOpen     bool
@@ -121,11 +125,10 @@ type cosRTStore struct {
 	BreakerNote     string
 
 	armed          map[string]bool
-	drafts         map[string]string
 	savedViews     []cosRTSavedView
 	persisted      map[string]cosRTReceiptVM
-	history        []cosRTDeepLink
 	appliedLink    string
+	consumedQuery  string // 已消费的 ?open=&id= 原始 query（关闭/返回后不再重复打开）
 	lastSyncedHash string
 	Note           string
 	// OpenApprovalCenter 由集成壳注入：审批卡「去审批中心」入口（既有审批中心页面；非原地写动作）。
@@ -136,30 +139,62 @@ func newCosRTStore(adapter cosRuntimeAdapter, actor cosRTActor) *cosRTStore {
 	if adapter == nil {
 		adapter = NewCosRTMockAdapter()
 	}
+	dk := cosRTDockThreadKey(actor)
 	return &cosRTStore{
 		adapter:   adapter,
 		Actor:     actor,
 		Inbox:     cosRTInboxState{Filter: cosRTInboxFilter{Tab: cosRTTabTodo}.Normalized()},
-		Alerts:    cosRTAlertState{EvidenceOpen: map[string]bool{}, Notes: map[string]string{}, Reasons: map[string]string{}},
-		Dock:      cosRTAgentDockState{ScopeKey: "runtime-dock", ThreadID: "runtime-dock"},
+		Alerts:    cosRTAlertState{EvidenceOpen: map[string]bool{}, ActionOpen: map[string]string{}, Notes: map[string]string{}, Reasons: map[string]string{}},
+		Dock:      cosRTAgentDockState{ScopeKey: dk, ThreadID: dk},
 		armed:     map[string]bool{},
-		drafts:    map[string]string{},
 		persisted: map[string]cosRTReceiptVM{},
 	}
 }
 
-func cosRTDefaultActor() cosRTActor {
-	return cosRTActor{UserID: "U-2001", Name: "运营负责人", Role: "owner"}
+// cosRTDockThreadKey 常驻侧栏线程/草稿键按账号+角色派生（不再用固定线程键；切换账号/租户由 SetSessionScope 重置）。
+func cosRTDockThreadKey(actor cosRTActor) string {
+	u := strings.TrimSpace(actor.UserID)
+	if u == "" {
+		u = "anonymous"
+	}
+	r := strings.TrimSpace(actor.Role)
+	if r == "" {
+		r = "none"
+	}
+	return "dock:" + u + ":" + r
 }
 
 var cosRTSt *cosRTStore
 
 // cosRTEnsure 取（首次创建）全局统一壳状态仓（本地 mock 适配器；不写真实后端）。
+// 真实 adapter 接好后由集成壳调用 SetSessionScope 注入登录会话 actor/租户作用域。
 func cosRTEnsure() *cosRTStore {
 	if cosRTSt == nil {
-		cosRTSt = newCosRTStore(NewCosRTMockAdapter(), cosRTDefaultActor())
+		ad := NewCosRTMockAdapter()
+		cosRTSt = newCosRTStore(ad, ad.DefaultActor())
 	}
 	return cosRTSt
+}
+
+// SetSessionScope 绑定/切换登录会话作用域（租户+账号+岗位+来源）与 actor：
+// 作用域变化时重置所有会话态（列表/详情/草稿/保存视图/持久回执/消息/深链消费），不串租户/账号；
+// actor 仅用于前端呈现与 mock，真实授权始终由服务端按登录会话硬校验。
+func (st *cosRTStore) SetSessionScope(scopeKey string, actor cosRTActor) {
+	if st == nil {
+		return
+	}
+	scopeKey = strings.TrimSpace(scopeKey)
+	if scopeKey == st.SessionScope {
+		st.Actor = actor
+		return
+	}
+	ad := st.adapter
+	fresh := newCosRTStore(ad, actor)
+	fresh.SessionScope = scopeKey
+	dk := "dock:" + scopeKey + ":" + cosRTDockThreadKey(actor)
+	fresh.Dock.ScopeKey = dk
+	fresh.Dock.ThreadID = dk
+	*st = *fresh
 }
 
 // cosRTResetForTest 测试用：重建全局状态仓（不触碰真实 home/网络）。
@@ -174,6 +209,11 @@ func (st *cosRTStore) AdapterName() string {
 		return ""
 	}
 	return st.adapter.Name()
+}
+
+// AdapterReady 是否已接真实后端（mock/占位 remote 均为 false → 入口默认隐藏）。
+func (st *cosRTStore) AdapterReady() bool {
+	return st != nil && st.adapter != nil && st.adapter.Ready()
 }
 
 // SourceNote 数据来源说明：mock 明说本地只读样例，避免把样例当真数据。
@@ -201,6 +241,7 @@ func (st *cosRTStore) LoadInbox() {
 	st.Inbox.Loading = false
 	st.Inbox.Loaded = true
 	st.Inbox.Data = items
+	st.FilterMeta = st.adapter.FilterMeta()
 	if strings.TrimSpace(st.Inbox.Filter.Tab) == "" {
 		st.Inbox.Filter.Tab = cosRTTabTodo
 	}
@@ -274,6 +315,13 @@ func (st *cosRTStore) OpenWorkItem(id string) {
 		st.syncHash()
 		return
 	}
+	if !cosRTInboxEligible(*w) {
+		// L0 静默项只留审计，不经收件箱/深链/Dock 打开详情（不在收件箱暴露）。
+		st.Detail.Loading = false
+		st.Detail.Err = "L0 静默项不进收件箱，仅审计可查"
+		st.syncHash()
+		return
+	}
 	st.Detail.Item = w
 	if w.DecisionID != "" {
 		d, derr := st.adapter.Decision(w.DecisionID)
@@ -289,6 +337,7 @@ func (st *cosRTStore) OpenWorkItem(id string) {
 			st.Detail.Receipt = &r
 		} else if r, rerr := st.adapter.Receipt(w.ReceiptID); rerr == nil {
 			st.Detail.Receipt = r
+			st.persisted[r.ID] = *r // 会话缓存：内嵌回执可被只读对账/重试命中
 		}
 	}
 	st.Detail.Loading = false
@@ -311,7 +360,7 @@ func (st *cosRTStore) OpenApproval(id string) {
 	st.Detail = cosRTDetailState{}
 	st.Receipt = cosRTReceiptState{}
 	st.AlertOpen = false
-	st.Approval = cosRTApprovalState{Loading: true}
+	st.Approval = cosRTApprovalState{Loading: true, retryID: id}
 	delete(st.armed, "approve:"+id)
 	delete(st.armed, "reject:"+id)
 	ap, err := st.adapter.Approval(id)
@@ -329,6 +378,7 @@ func (st *cosRTStore) OpenApproval(id string) {
 			st.Approval.Receipt = &r
 		} else if r, rerr := st.adapter.Receipt(ap.ReceiptID); rerr == nil {
 			st.Approval.Receipt = r
+			st.persisted[r.ID] = *r // 会话缓存：内嵌回执可被只读对账命中
 		}
 	}
 	st.Dock.Reference = &cosRTRef{Kind: "approval", ID: ap.ID, Name: ap.ActionLabelZH + " · " + ap.Change.Whom}
@@ -502,10 +552,10 @@ func (st *cosRTStore) OpenReceipt(id string) {
 	st.Detail = cosRTDetailState{}
 	st.Approval = cosRTApprovalState{}
 	st.AlertOpen = false
-	st.Receipt = cosRTReceiptState{Loading: true}
+	st.Receipt = cosRTReceiptState{Loading: true, retryID: id}
 	if rc, ok := st.persisted[id]; ok {
 		r := rc
-		st.Receipt = cosRTReceiptState{Data: &r}
+		st.Receipt = cosRTReceiptState{Data: &r, retryID: id}
 		st.syncHash()
 		return
 	}
@@ -518,7 +568,44 @@ func (st *cosRTStore) OpenReceipt(id string) {
 	}
 	st.Receipt.Loading = false
 	st.Receipt.Data = rc
+	st.persisted[rc.ID] = *rc
 	st.syncHash()
+}
+
+// SetReceiptNote 记录回执相关提示并标明所属回执 ID（抽屉/审批/详情内嵌卡片都按 ID 取）。
+func (st *cosRTStore) SetReceiptNote(id, msg string) {
+	st.Receipt.Note = msg
+	st.Receipt.NoteID = strings.TrimSpace(id)
+}
+
+// receiptNote 当前回执提示：仅当 NoteID 为空或匹配该回执 ID 时返回（不串到别的回执）。
+func (st *cosRTStore) receiptNote(id string) string {
+	if st == nil {
+		return ""
+	}
+	if st.Receipt.NoteID != "" && strings.TrimSpace(id) != "" && st.Receipt.NoteID != strings.TrimSpace(id) {
+		return ""
+	}
+	return st.Receipt.Note
+}
+
+// findReceiptForReconcile 回执对账查找顺序：抽屉回执 → 会话持久缓存 → 审批内嵌 → 详情内嵌。
+func (st *cosRTStore) findReceiptForReconcile(id string) *cosRTReceiptVM {
+	id = strings.TrimSpace(id)
+	if st.Receipt.Data != nil && st.Receipt.Data.ID == id {
+		return st.Receipt.Data
+	}
+	if r, ok := st.persisted[id]; ok {
+		cp := r
+		return &cp
+	}
+	if st.Approval.Receipt != nil && st.Approval.Receipt.ID == id {
+		return st.Approval.Receipt
+	}
+	if st.Detail.Receipt != nil && st.Detail.Receipt.ID == id {
+		return st.Detail.Receipt
+	}
+	return nil
 }
 
 func (st *cosRTStore) CloseReceipt() {
@@ -527,40 +614,45 @@ func (st *cosRTStore) CloseReceipt() {
 }
 
 func (st *cosRTStore) ReconcileReceiptTwoClick(id string) {
-	rc := st.Receipt.Data
-	if rc != nil && rc.ID == id {
-	} else if r, ok := st.persisted[id]; ok {
-		rc = &r
-	}
+	id = strings.TrimSpace(id)
+	rc := st.findReceiptForReconcile(id)
 	if rc == nil {
-		st.Receipt.Note = "当前没有可对账的回执"
+		st.SetReceiptNote(id, "当前没有可对账的回执")
 		return
 	}
 	key := "reconcile:" + id
 	if !st.armed[key] {
 		// 对账是只读核验，不是重发写；一次确认说明即可（仍不盲重试）。
 		st.armed[key] = true
-		st.Receipt.Note = "再次点击确认执行只读对账：只查询平台与事件，不会二次调用写口"
+		st.SetReceiptNote(id, "再次点击确认执行只读对账：只查询平台与事件，不会二次调用写口")
 		return
 	}
 	delete(st.armed, key)
 	if st.Actor.Viewer || st.Actor.PlatformDrill || !cosRTActorCanWrite(st.Actor) {
-		st.Receipt.Note = cosRTReadonlyNote(st.Actor)
+		st.SetReceiptNote(id, cosRTReadonlyNote(st.Actor))
 		return
 	}
 	out, err := st.adapter.ReconcileReceipt(id, st.Actor)
 	if err != nil {
-		st.Receipt.Note = "对账未完成：" + err.Error()
+		st.SetReceiptNote(id, "对账未完成："+err.Error())
 		return
 	}
 	st.persisted[out.ID] = out
 	cp := out
-	st.Receipt.Data = &cp
+	if st.Receipt.Data != nil && st.Receipt.Data.ID == out.ID {
+		st.Receipt.Data = &cp
+	}
 	if st.Approval.Data != nil && st.Approval.Data.ReceiptID == out.ID {
 		st.Approval.Receipt = &cp
 	}
-	if st.Receipt.Note == "" {
-		st.Receipt.Note = "只读对账完成：未二次调用平台写口"
+	if st.Approval.Receipt != nil && st.Approval.Receipt.ID == out.ID {
+		st.Approval.Receipt = &cp
+	}
+	if st.Detail.Receipt != nil && st.Detail.Receipt.ID == out.ID {
+		st.Detail.Receipt = &cp
+	}
+	if st.Receipt.NoteID == "" || st.Receipt.NoteID == out.ID {
+		st.SetReceiptNote(out.ID, "只读对账完成：未二次调用平台写口")
 	}
 }
 
@@ -579,7 +671,6 @@ func (st *cosRTStore) ReloadTransient() {
 	st.Alerts.FocusID = ""
 	st.Dash = cosRTDashboardState{}
 	st.armed = map[string]bool{}
-	st.history = nil
 }
 
 // ---- 报警 ----
@@ -652,6 +743,46 @@ func (st *cosRTStore) AlertReason(id string) *string {
 	p := &v
 	st.alertReasonPtrs[id] = p
 	return p
+}
+
+// AlertTap UI 两击确认：ack/escalate/to_workitem 第一击只武装并说明后果，第二击才调用 adapter；
+// ignore/close 走原因输入 + 确认按钮（AlertOpenAction/AlertAction 既有流程）。
+func (st *cosRTStore) AlertTap(id, action string) {
+	if action == "ignore" || action == "close" {
+		if st.Alerts.ActionOpen[id] == action {
+			st.AlertAction(id, action)
+		} else {
+			st.AlertOpenAction(id, action)
+		}
+		return
+	}
+	if st.Actor.Viewer || st.Actor.PlatformDrill || !cosRTActorCanWrite(st.Actor) {
+		note := cosRTReadonlyNote(st.Actor)
+		st.Alerts.Notes[id] = note
+		st.Alerts.Note = note
+		return
+	}
+	key := "alert-tap:" + id + ":" + action
+	if !st.armed[key] {
+		st.armed[key] = true
+		verb := map[string]string{"ack": "确认报警", "escalate": "升级", "to_workitem": "转工作项"}[action]
+		if verb == "" {
+			verb = "该操作"
+		}
+		msg := "再次点击" + verb + "：结果会写入本租户台账/审计（不直接写源平台）"
+		if action == "to_workitem" {
+			msg = "再次点击转工作项：按 fingerprint 去重，已有工作项只关联不重复建单"
+		}
+		st.Alerts.Notes[id] = msg
+		st.Alerts.Note = msg
+		return
+	}
+	delete(st.armed, key)
+	st.AlertAction(id, action)
+}
+
+func (st *cosRTStore) alertTapped(id, action string) bool {
+	return st != nil && st.armed["alert-tap:"+id+":"+action]
 }
 
 // AlertOpenAction 忽略/关单前先展开原因输入（不直接提交）。
@@ -851,7 +982,21 @@ func (st *cosRTStore) BreakerTripClick() {
 	st.BreakerOpen = false
 	st.BreakerReason = ""
 	st.BreakerNote = ""
-	st.Note = "已触发一键停用（熔断）：写动作转只读，重置需 owner 填写原因"
+	msg := "已触发一键停用（熔断）：写动作转只读，重置需 owner 填写原因"
+	st.Note = msg
+	// 可见反馈：给当前回执（抽屉内嵌/详情内嵌）或审批卡写提示，卡片内会渲染。
+	if st.Receipt.Data != nil {
+		st.SetReceiptNote(st.Receipt.Data.ID, msg)
+	}
+	if st.Approval.Receipt != nil {
+		st.SetReceiptNote(st.Approval.Receipt.ID, msg)
+	}
+	if st.Detail.Receipt != nil {
+		st.SetReceiptNote(st.Detail.Receipt.ID, msg)
+	}
+	if st.Approval.Data != nil {
+		st.Approval.Note = msg
+	}
 	if d, err := st.adapter.Dashboard(); err == nil {
 		st.Dash.Data = d
 	}
@@ -877,21 +1022,6 @@ func (st *cosRTStore) DockDraftKey() string {
 	return "dock:" + st.Dock.ThreadID
 }
 
-func (st *cosRTStore) saveDockDraft() {
-	if st.drafts == nil {
-		st.drafts = map[string]string{}
-	}
-	st.drafts[st.DockDraftKey()] = st.Dock.Input
-}
-
-func (st *cosRTStore) RestoreDockDraft() {
-	if st.drafts != nil {
-		if v, ok := st.drafts[st.DockDraftKey()]; ok && st.Dock.Input == "" {
-			st.Dock.Input = v
-		}
-	}
-}
-
 // DockSubmit 常驻侧栏发送：写请求只拒答指引（不调任何写口、不创建审批）；
 // 只读问题仅在找到可引用证据时回答（带 [E#]/来源/数据截至），否则明确「无证据不编」。
 func (st *cosRTStore) DockSubmit() {
@@ -901,7 +1031,6 @@ func (st *cosRTStore) DockSubmit() {
 	}
 	st.Dock.Messages = append(st.Dock.Messages, cosRTAgentMessage{Role: "user", Text: text})
 	st.Dock.Input = ""
-	st.saveDockDraft()
 	if cosRTDockLooksLikeWrite(text) {
 		st.Dock.Messages = append(st.Dock.Messages, cosRTAgentMessage{
 			Role: "assistant", Text: cosRTDockRefusalText(), Refusal: true, Code: "READONLY_FORBIDDEN",
@@ -931,7 +1060,7 @@ func (st *cosRTStore) dockAnswer(text string) cosRTAgentMessage {
 				}
 			}
 			if w == nil {
-				if x, err := st.adapter.WorkItem(ref.ID); err == nil {
+				if x, err := st.adapter.WorkItem(ref.ID); err == nil && cosRTInboxEligible(*x) {
 					w = x
 				}
 			}
@@ -1067,8 +1196,10 @@ func (st *cosRTStore) ApplyDeepLink(raw string) bool {
 }
 
 // ApplyURL 从 Web 地址栏（#hash 或 ?open=&id=）读取并应用深链；返回是否应用。
+// ?open=&id= query 只消费一次：记录 consumedQuery，关闭/返回后同一 query 不再自动重开（直到 query 变化）。
 func (st *cosRTStore) ApplyURL() bool {
 	raw := ""
+	fromQuery := false
 	if h := strings.TrimSpace(cosWebURLHash()); h != "" {
 		if _, ok := cosRTDeepLinkParse(h); ok {
 			raw = h
@@ -1088,13 +1219,27 @@ func (st *cosRTStore) ApplyURL() bool {
 				f := cosRTInboxFilterFromValues(func(k string) string { return cosWebURLQuery(k) })
 				raw = "#/work-inbox?" + cosRTInboxFilterQuery(f)
 			}
+			if _, ok := cosRTDeepLinkParse(raw); ok {
+				fromQuery = true
+			}
 		}
 	}
 	raw = strings.TrimSpace(raw)
-	if raw == "" || raw == st.appliedLink {
+	if raw == "" {
 		return false
 	}
-	return st.ApplyDeepLink(raw)
+	if fromQuery && raw == st.consumedQuery {
+		return false
+	}
+	if raw == st.appliedLink {
+		return false
+	}
+	ok := st.ApplyDeepLink(raw)
+	if ok && fromQuery {
+		st.consumedQuery = raw
+		st.appliedLink = raw
+	}
+	return ok
 }
 
 // CloseOverlay 关闭统一壳覆盖层，回到来源页原位置（筛选/滚动/草稿保留）。

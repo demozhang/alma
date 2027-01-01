@@ -82,7 +82,7 @@ func cosRTApprovalCard(c *ui.Context, p *theme.Palette, st *cosRTStore, inline b
 				}
 			}
 			if !inline {
-				if cosRTBtn(c, "rt-ap-close", p, "关闭", btnGhost, false) {
+				if cosRTBtn(c, "rt-ap-close", p, "关闭审批", btnGhost, false) {
 					st.CloseApproval()
 				}
 			}
@@ -237,10 +237,10 @@ func cosRTApprovalCard(c *ui.Context, p *theme.Palette, st *cosRTStore, inline b
 }
 
 func (st *cosRTStore) ApprovalRetryID() string {
-	if st.Approval.Data != nil {
+	if st.Approval.Data != nil && strings.TrimSpace(st.Approval.Data.ID) != "" {
 		return st.Approval.Data.ID
 	}
-	return ""
+	return strings.TrimSpace(st.Approval.retryID)
 }
 
 // ---- Action Receipt 回执卡 ----
@@ -272,10 +272,8 @@ func cosRTReceiptCard(c *ui.Context, p *theme.Palette, st *cosRTStore, rc *cosRT
 	if r.Readback != nil {
 		r.Readback = append([]cosRTReadbackField(nil), r.Readback...)
 	}
-	note := ""
-	if scope != "approval" {
-		note = st.Receipt.Note
-	}
+	note := st.receiptNote(r.ID)
+	_ = scope
 	actor := st.Actor
 	state := strings.ToLower(strings.TrimSpace(r.State))
 	if state == "unknown_reconcile" {
@@ -379,49 +377,50 @@ func cosRTReceiptCard(c *ui.Context, p *theme.Palette, st *cosRTStore, rc *cosRT
 			raw := strings.TrimSpace(strings.Join([]string{r.ErrorCode, r.ErrorDetail}, " · "))
 			cosHumanTechFoldWithLabel(c, p, "rt-rc-err-"+r.ID, "查看技术详情", raw)
 		}
-		// 下一步：只按服务端 allowed_next 显示；无权限不画按钮。
+		// 下一步：只按服务端 allowed_next 显示；只读导航（查看审计/查看工作项证据）viewer 也可用，
+		// 写/恢复动作（对账/重试/停用）仅写角色（owner/ops 且非只读/平台管理员）渲染。
 		if len(r.AllowedNext) > 0 {
 			cosRTSectionTitle(c, p, "下一步（仅显示服务端允许的入口）")
-			if actor.Viewer || actor.PlatformDrill {
+			canWrite := cosRTActorCanWrite(actor) && !actor.Viewer && !actor.PlatformDrill
+			if !canWrite {
 				ui.Text(c, cosRTReadonlyNote(actor)).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
-			} else {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
-					if cosRTContainsNext(r.AllowedNext, "reconcile") && (state == "unknown") {
-						if cosRTBtn(c, "rt-rc-reconcile", p, "只读对账核验", btnPrimary, false) {
-							st.ReconcileReceiptTwoClick(r.ID)
-						}
-					}
-					if cosRTContainsNext(r.AllowedNext, "manual") {
-						if cosRTBtn(c, "rt-rc-manual", p, "转人工核验", btnOutline, false) {
-							st.Receipt.Note = "请由有权限的人在源平台人工核验；本页不会自动重试，也不会假回滚。"
-						}
-					}
-					if cosRTContainsNext(r.AllowedNext, "retry") {
-						if cosRTBtn(c, "rt-rc-retry", p, "重试（幂等安全）", btnOutline, false) {
-							st.Receipt.Note = "重试需由真人重新提交并沿用同一幂等键；本页不自动重发。"
-						}
-					}
-					if cosRTContainsNext(r.AllowedNext, "breaker") {
-						if cosRTBtn(c, "rt-rc-breaker", p, "一键停用（熔断）", btnDanger, false) {
-							st.BreakerOpenConfirm()
-						}
-					}
-					if cosRTContainsNext(r.AllowedNext, "audit") {
-						if cosRTBtn(c, "rt-rc-audit", p, "查看审计", btnOutline, false) {
-							if strings.TrimSpace(r.EventLogID) != "" {
-								st.Receipt.Note = "审计事件 " + r.EventLogID + "：可在事件查询按审计 ID 查找（只读）。"
-							} else {
-								st.Receipt.Note = "审计事件：未提供（尚未返回审计 ID，不编造）。"
-							}
-						}
-					}
-					if cosRTContainsNext(r.AllowedNext, "evidence") && strings.TrimSpace(r.WorkItemID) != "" {
-						if cosRTBtn(c, "rt-rc-evidence", p, "查看工作项证据", btnOutline, false) {
-							st.OpenWorkItem(r.WorkItemID)
-						}
-					}
-				})
 			}
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
+				if canWrite && cosRTContainsNext(r.AllowedNext, "reconcile") && (state == "unknown") {
+					if cosRTBtn(c, "rt-rc-reconcile", p, "只读对账核验", btnPrimary, false) {
+						st.ReconcileReceiptTwoClick(r.ID)
+					}
+				}
+				if canWrite && cosRTContainsNext(r.AllowedNext, "manual") {
+					if cosRTBtn(c, "rt-rc-manual", p, "转人工核验", btnOutline, false) {
+						st.SetReceiptNote(r.ID, "请由有权限的人在源平台人工核验；本页不会自动重试，也不会假回滚。")
+					}
+				}
+				if canWrite && cosRTContainsNext(r.AllowedNext, "retry") {
+					if cosRTBtn(c, "rt-rc-retry", p, "重试（幂等安全）", btnOutline, false) {
+						st.SetReceiptNote(r.ID, "重试需由真人重新提交并沿用同一幂等键；本页不自动重发。")
+					}
+				}
+				if canWrite && cosRTContainsNext(r.AllowedNext, "breaker") {
+					if cosRTBtn(c, "rt-rc-breaker", p, "一键停用（熔断）", btnDanger, false) {
+						st.BreakerOpenConfirm()
+					}
+				}
+				if cosRTContainsNext(r.AllowedNext, "audit") {
+					if cosRTBtn(c, "rt-rc-audit", p, "查看审计", btnOutline, false) {
+						if strings.TrimSpace(r.EventLogID) != "" {
+							st.SetReceiptNote(r.ID, "审计事件 "+r.EventLogID+"：可在事件查询按审计 ID 查找（只读）。")
+						} else {
+							st.SetReceiptNote(r.ID, "审计事件：未提供（尚未返回审计 ID，不编造）。")
+						}
+					}
+				}
+				if cosRTContainsNext(r.AllowedNext, "evidence") && strings.TrimSpace(r.WorkItemID) != "" {
+					if cosRTBtn(c, "rt-rc-evidence", p, "查看工作项证据", btnOutline, false) {
+						st.OpenWorkItem(r.WorkItemID)
+					}
+				}
+			})
 		}
 		if r.IdempotentReplay == nil && state == "verified" {
 			ui.Text(c, "幂等重放标记：未提供").FontSize(textXs).TextColor(p.MutedForeground)
@@ -450,29 +449,6 @@ func cosRTReceiptCard(c *ui.Context, p *theme.Palette, st *cosRTStore, rc *cosRT
 }
 
 // ---- Alert 报警抽屉 ----
-
-func cosRTAlertLevelRank(lv string) int {
-	switch strings.ToUpper(strings.TrimSpace(lv)) {
-	case "L2":
-		return 0
-	case "L1":
-		return 1
-	}
-	return 2
-}
-
-func (st *cosRTStore) AlertableCount() int {
-	n := 0
-	for _, a := range st.Alerts.Data {
-		if strings.EqualFold(a.Level, "L0") {
-			continue
-		}
-		if a.State == "open" || a.State == "acked" || a.State == "escalated" {
-			n++
-		}
-	}
-	return n
-}
 
 // cosRTAlertDrawerView 报警中心：L2 置顶、L1 留痕；L0 不进收件箱（只画提示条数）；
 // task_error 明确「读不到，不显示为 0」；确认/忽略/升级/转工作项/关单全部服务端允许且写角色才显示。
@@ -615,25 +591,38 @@ func cosRTAlertDrawerView(c *ui.Context, p *theme.Palette, st *cosRTStore) {
 							if cosRTBtn(c, "rt-al-ev-"+a.ID, p, map[bool]string{true: "收起证据", false: "查看证据"}[showEv], btnGhost, false) {
 								st.AlertToggleEvidence(a.ID)
 							}
-							if strings.TrimSpace(a.WorkItemID) != "" && !actor.Viewer && !actor.PlatformDrill {
+							if strings.TrimSpace(a.WorkItemID) != "" {
+								// 只读导航：viewer/平台管理员也可打开同一工作项查看证据（不是写动作）。
 								if cosRTBtn(c, "rt-al-go-"+a.ID, p, "去处理", btnPrimary, false) {
 									st.AlertOpenWorkItem(a.ID)
 								}
 							}
 							if !actor.Viewer && !actor.PlatformDrill && cosRTActorCanWrite(actor) && a.State != "closed" && a.State != "ignored" {
 								if a.Linkable || strings.TrimSpace(a.WorkItemID) != "" {
-									if cosRTBtn(c, "rt-al-link-"+a.ID, p, "转工作项", btnOutline, false) {
-										st.AlertAction(a.ID, "to_workitem")
+									linkLabel := "转工作项"
+									if st.alertTapped(a.ID, "to_workitem") {
+										linkLabel = "再次点击转工作项"
+									}
+									if cosRTBtn(c, "rt-al-link-"+a.ID, p, linkLabel, btnOutline, false) {
+										st.AlertTap(a.ID, "to_workitem")
 									}
 								}
 								if a.Ackable && a.State == "open" {
-									if cosRTBtn(c, "rt-al-ack-"+a.ID, p, "确认报警", btnOutline, false) {
-										st.AlertAction(a.ID, "ack")
+									ackLabel := "确认报警"
+									if st.alertTapped(a.ID, "ack") {
+										ackLabel = "再次点击确认报警"
+									}
+									if cosRTBtn(c, "rt-al-ack-"+a.ID, p, ackLabel, btnOutline, false) {
+										st.AlertTap(a.ID, "ack")
 									}
 								}
 								if a.Escalatable && a.State != "escalated" {
-									if cosRTBtn(c, "rt-al-esc-"+a.ID, p, "升级", btnOutline, false) {
-										st.AlertAction(a.ID, "escalate")
+									escLabel := "升级"
+									if st.alertTapped(a.ID, "escalate") {
+										escLabel = "再次点击升级"
+									}
+									if cosRTBtn(c, "rt-al-esc-"+a.ID, p, escLabel, btnOutline, false) {
+										st.AlertTap(a.ID, "escalate")
 									}
 								}
 								if a.Ignorable {
@@ -691,13 +680,6 @@ func (st *cosRTStore) AlertOpenWorkItem(alertID string) {
 }
 
 // ---- 运营看板（基础） ----
-
-func cosRTKPICollectedTone(v cosRTKPIValue) string {
-	if v.Collected {
-		return "blue"
-	}
-	return ""
-}
 
 func cosRTDashboardView(c *ui.Context, p *theme.Palette, st *cosRTStore) {
 	loading := st.Dash.Loading
@@ -757,7 +739,7 @@ func cosRTDashboardView(c *ui.Context, p *theme.Palette, st *cosRTStore) {
 						cosStatTile(c, p, "失败", itoa(d.Failed), cosRTCountColor(p, d.Failed),
 							cosTileOpts{Sub: "点开看同一队列", Key: "rt-dash-failed", OnClick: func() { st.DashboardDrill(cosRTTabAbnormal) }})
 						cosStatTile(c, p, "熔断次数", itoa(d.BreakerTrips), cosRTCountColor(p, d.BreakerTrips),
-							cosTileOpts{Sub: "点开看报警", Key: "rt-dash-breaker", OnClick: func() { st.OpenAlerts("AL-20270102-004") }})
+							cosTileOpts{Sub: "点开看报警", Key: "rt-dash-breaker", OnClick: func() { st.OpenAlerts(d.BreakerAlertID) }})
 					} else {
 						cosStatTile(c, p, "待审批 / 执行中 / 失败 / 熔断", "待采集", p.MutedForeground,
 							cosTileOpts{Sub: "计数未采集，不显示为 0", Key: "rt-dash-counts-uncollected"})
@@ -1042,6 +1024,11 @@ func cosRTOverlayView(c *ui.Context, p *theme.Palette, st *cosRTStore) {
 				case hasApproval:
 					cosRTApprovalCard(c, p, st, false)
 				case hasReceipt:
+					// 快照：点关闭/返回会清空 st.Receipt，同帧后续只用快照（避免闪一帧空态/空指针）。
+					rcSnap := st.Receipt.Data
+					loadingSnap := st.Receipt.Loading
+					errSnap := st.Receipt.Err
+					retryIDSnap := st.ReceiptRetryID()
 					ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 						ui.Row(c).FillWidth().Shrink(0).Padding(8, 14, 6, 14).AlignItems(ui.Center).Gap(8).Children(func() {
 							if cosRTBtn(c, "rt-rc-back", p, "返回收件箱", btnGhost, false) {
@@ -1049,24 +1036,23 @@ func cosRTOverlayView(c *ui.Context, p *theme.Palette, st *cosRTStore) {
 							}
 							ui.Text(c, "回执详情").FontSize(15).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 							ui.Row(c).Grow(1).MinWidth(0)
-							if cosRTBtn(c, "rt-rc-close", p, "关闭", btnGhost, false) {
+							if cosRTBtn(c, "rt-rc-close", p, "关闭回执", btnGhost, false) {
 								st.CloseReceipt()
 							}
 						})
-						rc := st.Receipt.Data
-						if rc == nil {
-							if st.Receipt.Loading {
+						if rcSnap == nil {
+							if loadingSnap {
 								cosRTLoadingView(c, p, "正在读取回执…")
-							} else if st.Receipt.Err != "" {
+							} else if errSnap != "" {
 								ui.Column(c).Padding(0, 14, 10, 14).Children(func() {
-									cosRTErrorView(c, p, "读取回执失败：", st.Receipt.Err, func() { st.OpenReceipt(st.ReceiptRetryID()) })
+									cosRTErrorView(c, p, "读取回执失败：", errSnap, func() { st.OpenReceipt(retryIDSnap) })
 								})
 							} else {
 								cosEmptyState(c, p, "尚无回执", "等待服务端执行/回读；未产生回执不判成功。", "", nil)
 							}
 							return
 						}
-						r := *rc
+						r := *rcSnap
 						ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 							ui.Column(c).FillWidth().Padding(4, 14, 16, 14).Children(func() {
 								cosRTReceiptCard(c, p, st, &r, "drawer")
@@ -1090,8 +1076,8 @@ func cosRTOverlayView(c *ui.Context, p *theme.Palette, st *cosRTStore) {
 }
 
 func (st *cosRTStore) ReceiptRetryID() string {
-	if st.Receipt.Data != nil {
+	if st.Receipt.Data != nil && strings.TrimSpace(st.Receipt.Data.ID) != "" {
 		return st.Receipt.Data.ID
 	}
-	return ""
+	return strings.TrimSpace(st.Receipt.retryID)
 }

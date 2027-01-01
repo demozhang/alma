@@ -708,6 +708,7 @@ type cosRTDashboardVM struct {
 	Executing         int
 	Failed            int
 	BreakerTrips      int
+	BreakerAlertID    string // 由 adapter 提供（不写死样例 ID；空=打开报警中心不聚焦）
 	DuplicateCount    string // 空=未实测；显示「待实测」不编 0
 	UnauthorizedCount string
 	Buckets           []cosRTBucket
@@ -735,6 +736,7 @@ type cosRTActor struct {
 	UserID        string
 	Name          string
 	Role          string // owner/ops/viewer/...
+	TenantKey     string // 仅用于前端会话隔离（不参与授权；服务端仍按登录会话硬校验）
 	Viewer        bool
 	PlatformDrill bool
 }
@@ -806,6 +808,9 @@ func cosRTApprovalCanAct(a cosRTActor, ap cosRTApprovalVM, action string) (bool,
 	}
 	if a.PlatformDrill {
 		return false, "平台管理员仅只读查看，不代租户审批"
+	}
+	if !cosRTActorCanWrite(a) {
+		return false, cosRTReadonlyNote(a)
 	}
 	if !cosRTHumanPartyKind(ap.RequesterKind) {
 		return false, "AI/系统不能作为申请人，需由真人重新提交申请"
@@ -943,6 +948,20 @@ func cosRTEntityLabel(kind string) string {
 	return "对象"
 }
 
+// cosRTScopeText 作用域四段拼接；全空显示「未提供」（不显示 " · · · "）。
+func cosRTScopeText(sc cosRTScope) string {
+	parts := make([]string, 0, 4)
+	for _, v := range []string{sc.Org, sc.Site, sc.Shift, sc.BusinessDay} {
+		if t := strings.TrimSpace(v); t != "" {
+			parts = append(parts, t)
+		}
+	}
+	if len(parts) == 0 {
+		return "未提供"
+	}
+	return strings.Join(parts, " · ")
+}
+
 func cosRTOrMissing(s string) string {
 	if strings.TrimSpace(s) == "" {
 		return "未提供"
@@ -983,6 +1002,61 @@ func (f cosRTInboxFilter) Normalized() cosRTInboxFilter {
 func (f cosRTInboxFilter) AnyFilter() bool {
 	f = f.Normalized()
 	return f.City != "" || f.Type != "" || f.Priority != "" || f.Source != "" || f.Owner != "" || f.Overdue != "" || f.Query != ""
+}
+
+// 筛选词表由 adapter 提供（不在共享组件里写死样例城市/类型/来源/岗位；真实后端返回自己的元数据）。
+type cosRTOption struct {
+	Value string
+	Label string
+}
+
+type cosRTFilterGroup struct {
+	Key     string // city/type/priority/source/owner/overdue
+	Label   string
+	Options []cosRTOption
+}
+
+type cosRTFilterMeta struct {
+	Groups []cosRTFilterGroup
+}
+
+// cosRTFilterGroupValue 读取筛选组当前值（渲染 chips 高亮用）。
+func cosRTFilterGroupValue(f cosRTInboxFilter, group string) string {
+	switch strings.ToLower(strings.TrimSpace(group)) {
+	case "city":
+		return f.City
+	case "type":
+		return f.Type
+	case "priority":
+		return f.Priority
+	case "source":
+		return f.Source
+	case "owner":
+		return f.Owner
+	case "overdue":
+		return f.Overdue
+	}
+	return ""
+}
+
+// cosRTApplyFilterGroup 按组 key 把选中值写入筛选（未知组忽略）。纯函数，测试靶。
+func cosRTApplyFilterGroup(f cosRTInboxFilter, group, value string) cosRTInboxFilter {
+	switch strings.ToLower(strings.TrimSpace(group)) {
+	case "city":
+		f.City = value
+	case "type":
+		f.Type = value
+	case "priority":
+		f.Priority = value
+	case "source":
+		f.Source = value
+	case "owner":
+		f.Owner = value
+	case "overdue":
+		f.Overdue = value
+	}
+	f.View = ""
+	return f
 }
 
 // cosRTInboxEligible L0 静默报警不进收件箱（空跑/静默只留审计）。
@@ -1055,10 +1129,6 @@ func cosRTInboxTabCountText(tab string, n int) string {
 		return ""
 	}
 	return itoa(n)
-}
-
-func cosRTInboxEmpty(title, detail, action string) (string, string, string) {
-	return title, detail, action
 }
 
 // cosRTInboxEmptyCopy 区分「真无待办」与「筛选无结果」（§3.1 四态）。
@@ -1233,6 +1303,36 @@ func cosRTDeepLinkParse(raw string) (cosRTDeepLink, bool) {
 	return cosRTDeepLink{}, false
 }
 
+// cosRTStripDeepLinkQuery 清理统一 Runtime 的 ?open=&id=（及筛选参数）；其它 query（如 ?open=platform-admin）原样保留。
+// 供 WASM replaceState 使用（纯函数，可在 darwin 单测）。
+func cosRTStripDeepLinkQuery(search string) string {
+	search = strings.TrimSpace(search)
+	if search == "" {
+		return ""
+	}
+	prefix := ""
+	if strings.HasPrefix(search, "?") {
+		prefix = "?"
+	}
+	q, err := url.ParseQuery(strings.TrimPrefix(search, "?"))
+	if err != nil {
+		return search
+	}
+	switch strings.ToLower(strings.TrimSpace(q.Get("open"))) {
+	case "workitem", "work-item", "work_item", "approval", "alert", "receipt", "work-inbox", "inbox", "runtime":
+		q.Del("open")
+		q.Del("id")
+		for _, k := range []string{"tab", "city", "type", "priority", "source", "owner", "overdue", "q", "view"} {
+			q.Del(k)
+		}
+		if enc := q.Encode(); enc != "" {
+			return prefix + enc
+		}
+		return ""
+	}
+	return search
+}
+
 // ---- 看板 / 摘要 ----
 
 func cosRTZeroToleranceText(v string) string {
@@ -1266,7 +1366,7 @@ func cosRTDockLooksLikeWrite(text string) bool {
 			return false
 		}
 	}
-	verbs := []string{"确认卸货", "确认这单", "卸货确认", "派车", "换车", "接替", "改任务", "改期", "改派", "取消任务", "批量", "打开开关", "关闭开关", "改开关", "调限额", "审批通过", "批准一下", "帮我批", "帮我确认", "执行确认", "确认一下", "帮我改", "帮我派", "直接执行", "立即执行", "马上执行"}
+	verbs := []string{"确认卸货", "确认这单", "卸货确认", "派车", "换车", "接替", "改任务", "改期", "改派", "取消任务", "批量", "打开开关", "关闭开关", "改开关", "调限额", "审批通过", "批准一下", "帮我批", "帮我确认", "执行确认", "确认一下", "帮我改", "帮我派", "直接执行", "立即执行", "马上执行", "帮我驳回", "帮我取消", "把开关打开", "把开关关", "打开一下开关", "关掉开关"}
 	for _, v := range verbs {
 		if strings.Contains(t, v) {
 			return true

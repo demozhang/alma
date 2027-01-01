@@ -59,11 +59,15 @@ func (f *cosRTFaultAdapter) Receipt(id string) (*cosRTReceiptVM, error) {
 	return f.cosRTMockAdapter.Receipt(id)
 }
 
+func cosRTDefaultActor() cosRTActor {
+	return cosRTActor{UserID: "U-2001", Name: "运营负责人", Role: "owner"}
+}
+
 func cosRTTestStore(t *testing.T) (*cosRTStore, *cosRTMockAdapter) {
 	t.Helper()
 	cosUXCopyNote = ""
 	m := NewCosRTMockAdapter()
-	st := cosRTResetForTest(m, cosRTDefaultActor())
+	st := cosRTResetForTest(m, m.DefaultActor())
 	return st, m
 }
 
@@ -264,10 +268,23 @@ func TestCosRTDeepLinkParseAndFilterRoundTrip(t *testing.T) {
 	if got := (cosRTDeepLink{Kind: "alert"}).Hash(); got != "" {
 		t.Errorf("空 alert hash = %q", got)
 	}
+	// WASM replaceState 的 query 清理（纯函数）：只清统一 Runtime 深链，不动控制台 ?open=platform-admin
+	for in, want := range map[string]string{
+		"?open=approval&id=APV-1":            "",
+		"?open=approval&id=APV-1&tenant=x":   "?tenant=x",
+		"?open=runtime&tab=abnormal&city=青岛": "",
+		"?open=platform-admin&tenant=T-1":    "?open=platform-admin&tenant=T-1",
+		"?foo=bar":                           "?foo=bar",
+		"":                                   "",
+	} {
+		if got := cosRTStripDeepLinkQuery(in); got != want {
+			t.Errorf("cosRTStripDeepLinkQuery(%q) = %q, want %q", in, got, want)
+		}
+	}
 }
 
 func TestCosRTDockWriteDetection(t *testing.T) {
-	for _, s := range []string{"帮我确认卸货", "确认一下这单", "请派车吧", "把任务换车", "审批通过", "批量取消任务", "帮我打开开关", "直接执行"} {
+	for _, s := range []string{"帮我确认卸货", "确认一下这单", "请派车吧", "把任务换车", "审批通过", "批量取消任务", "帮我打开开关", "直接执行", "帮我驳回", "帮我取消", "把开关打开"} {
 		if !cosRTDockLooksLikeWrite(s) {
 			t.Errorf("应识别为写请求：%q", s)
 		}
@@ -288,12 +305,26 @@ func TestCosRTInboxNormalAndL0Hidden(t *testing.T) {
 	cosRTWantTexts(t, tt, "统一工作收件箱", "本地只读样例", "待卸货超时：任务 DP-20270102-0001",
 		"待审批", "异常", "执行中", "待回读", "已完成", "证据 3 条", "下一步：等待只读取证与分析")
 	cosRTNotWantTexts(t, tt, "L0 静默空跑记录", "READONLY_FORBIDDEN")
-	// L0 不进收件箱：WI 列表也不含 L0 工作项
+	// L0 不进收件箱：数据断言（非空操作）+ 渲染断言
+	foundL0 := false
 	for _, w := range st.Inbox.Data {
 		if w.ID == "WI-20270102-L0" {
-			// 数据可包含，但渲染必须隐藏
-			_ = w
+			foundL0 = true
+			if cosRTInboxEligible(w) {
+				t.Error("L0 工作项不应通过收件箱准入")
+			}
+			for _, tab := range []string{cosRTTabTodo, cosRTTabApproval, cosRTTabAbnormal, cosRTTabExecuting, cosRTTabVerifying, cosRTTabDone} {
+				if cosRTInboxMatch(w, cosRTInboxFilter{Tab: tab}) {
+					t.Errorf("L0 工作项不应匹配收件箱页签 %q", tab)
+				}
+			}
 		}
+	}
+	if !foundL0 {
+		t.Fatal("fixture 应包含 L0 样例以验证准入过滤")
+	}
+	if counts := cosRTInboxCounts(st.Inbox.Data); counts[cosRTTabTodo] != 1 {
+		t.Errorf("counts 不应计入 L0：%+v", counts)
 	}
 	if strings.Contains(cosRTTextAll(tt), "L0 静默空跑记录") {
 		t.Fatal("L0 工作项不应出现在收件箱")
