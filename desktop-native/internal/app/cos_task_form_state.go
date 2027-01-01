@@ -36,6 +36,7 @@ const (
 type cosTaskFormUnitResult struct {
 	UnitNo         int
 	OrderNo        string
+	OriginCode     string
 	DestCode       string
 	DestName       string
 	VehicleCode    string
@@ -117,6 +118,7 @@ type cosTaskFormState struct {
 	results       map[string]*cosTaskFormUnitResult
 	resultOrder   []string
 	submitErr     string
+	layoutErr     string // 排布表 Excel 导出失败提示（成功时清空）
 
 	// 结果区滚动（粘性进度/结果条的「查看结果」与提交开始时自动滚到底；关闭重开保留位置）
 	scroll      *ui.ScrollState
@@ -1028,6 +1030,7 @@ func cosTaskFormClearResults(st *cosTaskFormState) {
 	st.resultOrder = nil
 	st.submission = nil
 	st.submitErr = ""
+	st.layoutErr = ""
 	st.progressTotal, st.progressCur, st.progressDone = 0, 0, 0
 	if st.submittedBatch != "" && st.submittedBatch == st.batchID {
 		cosTaskFormInvalidatePlan(st)
@@ -1091,7 +1094,7 @@ func (a *App) cosTaskFormSubmit(s *cosPanel, retry bool) {
 				continue
 			}
 			st.results[u.OrderNo] = &cosTaskFormUnitResult{
-				UnitNo: u.UnitNo, OrderNo: u.OrderNo, DestCode: u.DestCode, DestName: u.DestName,
+				UnitNo: u.UnitNo, OrderNo: u.OrderNo, OriginCode: u.OriginCode, DestCode: u.DestCode, DestName: u.DestName,
 				VehicleCode: u.VehicleCode, VehicleModel: u.VehicleModel,
 				DistanceKM: u.DistanceKM, DistanceSource: u.DistanceSource, TravelMinutes: u.TravelMinutes,
 				Status: cosTaskFormStatusPending,
@@ -1102,6 +1105,7 @@ func (a *App) cosTaskFormSubmit(s *cosPanel, retry bool) {
 	}
 	st.submitting = true
 	st.submitErr = ""
+	st.layoutErr = ""
 	st.confirming = false
 	st.vehiclePicker = 0
 	st.progressTotal = len(units)

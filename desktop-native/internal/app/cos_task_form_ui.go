@@ -1112,5 +1112,8 @@ func (a *App) cosTaskFormResultsView(c *ui.Context, s *cosPanel, p *theme.Palett
 				}
 			})
 		}
+		if !st.submitting {
+			a.cosTaskFormLayoutSection(c, s, p, st)
+		}
 	})
 }
