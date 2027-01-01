@@ -515,7 +515,9 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 				}
 			}
 		})
-		// 工具栏：Orca 下划线视图 + 右侧真实搜索。
+		// 工具栏（2027-01-02 Orca 化）：风险/类型/分类选项收进带当前值的下拉（7 个 tab 在
+		// 720–900 右栏会被搜索框挤出可视区）；仓库/原因/日期收进「筛选」按钮，默认不铺
+		// 多行 chip。选项、计数、真实请求参数一个不少。
 		cosOrcaToolbar(c, p, func() {
 			switch view {
 			case "balance":
@@ -537,8 +539,9 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 					{"no_threshold", "有货未设阈值", bal.RiskCounts["no_threshold"]},
 					{"normal", "正常", bal.RiskCounts["normal"]},
 				}
-				for _, ch := range chips {
-					ch := ch
+				labels := make([]string, len(chips))
+				cur := chips[0].label
+				for i, ch := range chips {
 					label := ch.label
 					if ch.code == "zero" || ch.code == "no_threshold" || ch.code == "normal" {
 						if v, ok := bal.RiskCounts[ch.code]; ok && has {
@@ -547,13 +550,22 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 					} else if has {
 						label += " " + itoa(ch.count)
 					}
-					cosOrcaViewTab(c, s, p, "wbi-risk-"+ch.code, label, risk == ch.code, func() {
-						if risk != ch.code {
-							cosWBISel.id = ""
-							a.cosInventorySetRisk(s, ch.code)
-						}
-					})
+					labels[i] = label
+					if risk == ch.code {
+						cur = label
+					}
 				}
+				cosWBOrcaSelect(c, p, "风险："+cur, func(m *ui.Menu) {
+					for i, ch := range chips {
+						ch, label := ch, labels[i]
+						if m.Item(label).Radio(risk == ch.code).Chosen() {
+							if risk != ch.code {
+								cosWBISel.id = ""
+								a.cosInventorySetRisk(s, ch.code)
+							}
+						}
+					}
+				})
 			case "movement":
 				var mv *cosInvMovementSummary
 				if data != nil {
@@ -562,8 +574,9 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 				chips := []struct{ code, label string }{
 					{"", "全部"}, {"INBOUND", "入库"}, {"OUTBOUND", "其他出库"}, {"PICKING_OUT", "拣货出库"}, {"ADJUSTMENT", "库存调整"},
 				}
-				for _, ch := range chips {
-					ch := ch
+				labels := make([]string, len(chips))
+				cur := chips[0].label
+				for i, ch := range chips {
 					label := ch.label
 					if mv != nil {
 						cnt := mv.Total
@@ -572,13 +585,22 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 						}
 						label += " " + itoa(cnt)
 					}
-					cosOrcaViewTab(c, s, p, "wbi-type-"+ch.code, label, mtype == ch.code, func() {
-						if mtype != ch.code {
-							cosWBISel.id = ""
-							a.cosInventorySetType(s, ch.code)
-						}
-					})
+					labels[i] = label
+					if mtype == ch.code {
+						cur = label
+					}
 				}
+				cosWBOrcaSelect(c, p, "类型："+cur, func(m *ui.Menu) {
+					for i, ch := range chips {
+						ch, label := ch, labels[i]
+						if m.Item(label).Radio(mtype == ch.code).Chosen() {
+							if mtype != ch.code {
+								cosWBISel.id = ""
+								a.cosInventorySetType(s, ch.code)
+							}
+						}
+					}
+				})
 			case "reconcile":
 				sum := cosInvRecSummary{}
 				cats := []cosInvRecCategory{}
@@ -595,22 +617,33 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 				if has {
 					allLabel += " " + itoa(sum.Negative)
 				}
-				cosOrcaViewTab(c, s, p, "wbi-rec-all", allLabel, recCategory == "", func() {
-					if recCategory != "" {
-						cosWBISel.id = ""
-						a.cosInventorySetRecCategory(s, "")
+				cur := allLabel
+				if recCategory != "" {
+					for _, cat := range cats {
+						if cat.Code == recCategory {
+							cur = cat.Label + " " + itoa(cat.Count)
+							break
+						}
+					}
+				}
+				cosWBOrcaSelect(c, p, "分类："+cur, func(m *ui.Menu) {
+					if m.Item(allLabel).Radio(recCategory == "").Chosen() {
+						if recCategory != "" {
+							cosWBISel.id = ""
+							a.cosInventorySetRecCategory(s, "")
+						}
+					}
+					for _, cat := range cats {
+						cat := cat
+						label := cat.Label + " " + itoa(cat.Count)
+						if m.Item(label).Radio(recCategory == cat.Code).Chosen() {
+							if recCategory != cat.Code {
+								cosWBISel.id = ""
+								a.cosInventorySetRecCategory(s, cat.Code)
+							}
+						}
 					}
 				})
-				for idx, cat := range cats {
-					cat := cat
-					label := cat.Label + " " + itoa(cat.Count)
-					cosOrcaViewTab(c, s, p, "wbi-rec-cat-"+itoa(idx), label, recCategory == cat.Code, func() {
-						if recCategory != cat.Code {
-							cosWBISel.id = ""
-							a.cosInventorySetRecCategory(s, cat.Code)
-						}
-					})
-				}
 			}
 		}, func() {
 			if view != "reconcile" {
@@ -635,6 +668,13 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 				}
 				if mgBtn(c.Key(s.key("wbi-q-search")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "搜索"}).Shrink(0).Clicked() {
 					a.cosInventoryApplyFilters(s)
+				}
+				fltLabel := "筛选"
+				if n := cosWBIFiltersActive(st, view); n > 0 {
+					fltLabel = fmt.Sprintf("筛选 · %d", n)
+				}
+				if mgBtn(c.Key(s.key("wbi-filters")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: fltLabel}).Shrink(0).Clicked() {
+					cosWBOrcaSt.invFiltersOpen = !cosWBOrcaSt.invFiltersOpen
 				}
 				if strings.TrimSpace(qInput) != "" {
 					if mgBtn(c.Key(s.key("wbi-q-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清除搜索"}).Shrink(0).Clicked() {
@@ -673,8 +713,9 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 				}
 			}
 		})
-		if view == "balance" || view == "movement" {
-			// 第二行：真实仓库/原因/日期筛选（后端 /inventory 已支持；余额无 reason/日期）。
+		if (view == "balance" || view == "movement") && cosWBOrcaSt.invFiltersOpen {
+			// 第二行（默认收起，点工具栏「筛选」展开）：真实仓库/原因/日期筛选
+			// （后端 /inventory 已支持；余额无 reason/日期）。
 			ui.Row(c).FillWidth().Shrink(0).Padding(4, 24, 4, 24).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
 				var whs []string
 				if data != nil {
@@ -725,7 +766,8 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 					dfPrev, dfSeen := cosListTextPrev[&st.dateFrom]
 					ui.Box(c).Width(108).Shrink(0).Children(func() {
 						ui.TextInput(c.Key(s.key("wbi-df")), &st.dateFrom).Height(28).Radius(6).
-							Border(1, p.Input).Background(p.Background).Padding(0, 8).Placeholder("日期起")
+							Border(1, p.Input).Background(p.Background).Padding(0, 8).Placeholder("日期起").
+							Label("日期起")
 					})
 					if dfSeen && dfPrev != st.dateFrom {
 						cosListTextPrev[&st.dateFrom] = st.dateFrom
@@ -738,7 +780,8 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 					dtPrev, dtSeen := cosListTextPrev[&st.dateTo]
 					ui.Box(c).Width(108).Shrink(0).Children(func() {
 						ui.TextInput(c.Key(s.key("wbi-dt")), &st.dateTo).Height(28).Radius(6).
-							Border(1, p.Input).Background(p.Background).Padding(0, 8).Placeholder("日期止")
+							Border(1, p.Input).Background(p.Background).Padding(0, 8).Placeholder("日期止").
+							Label("日期止")
 					})
 					if dtSeen && dtPrev != st.dateTo {
 						cosListTextPrev[&st.dateTo] = st.dateTo
@@ -760,6 +803,29 @@ func (a *App) cosWorkbenchInventoryView(c *ui.Context, s *cosPanel, p *theme.Pal
 		cosOrcaNotice(c, p, cosWBILoadedText(view, data, recData, len(rows), len(recRows), recQ))
 		a.cosWBITablePane(c, s, p, view, data, recData, rows, recRows, loading, errText, moreLoading, moreErr, recQ)
 	})
+}
+
+// cosWBIFiltersActive 库存次要筛选生效了几项（显示在「筛选 · N」上）。
+func cosWBIFiltersActive(st *cosInventoryState, view string) int {
+	if st == nil {
+		return 0
+	}
+	n := 0
+	if strings.TrimSpace(st.warehouse) != "" {
+		n++
+	}
+	if view == "movement" {
+		if strings.TrimSpace(st.reason) != "" {
+			n++
+		}
+		if strings.TrimSpace(st.dateFrom) != "" {
+			n++
+		}
+		if strings.TrimSpace(st.dateTo) != "" {
+			n++
+		}
+	}
+	return n
 }
 
 func cosWBIToneColor(p *theme.Palette, tone string) ui.Color {

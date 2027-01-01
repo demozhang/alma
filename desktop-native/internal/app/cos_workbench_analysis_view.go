@@ -224,9 +224,24 @@ func (a *App) cosWorkbenchAnalysisView(c *ui.Context, s *cosPanel, p *theme.Pale
 	st := cosIAGetState()
 	cosIASyncTenant(st, s)
 	cur, _ := s.client.tenantInfo()
+	tabs := cosWBAAnalysisTabs()
+	curTab := st.analysisTab
+	if curTab == "" {
+		curTab = "kpi"
+	}
 	ui.Column(c.Key("cos-wb-analysis")).Grow(1).MinHeight(0).FillWidth().Background(p.Background).Children(func() {
-		cosOrcaHeader(c, s, p, "wba", "分析", cosWBAMeta(s, st, cur), "", nil, cosWBAAnalysisTabs(), st.analysisTab,
-			func(id string) { st.analysisTab = id }, func() {
+		// Orca 式收敛（2027-01-02）：7 个子页签在 720–900 右栏里放不下（会被裁切），
+		// 收进带当前值的下拉；页签表与内容子组件不变。
+		cosOrcaHeader(c, s, p, "wba", "分析", cosWBAMeta(s, st, cur), "", nil, nil, "", nil, func() {
+			cosWBOrcaSelect(c, p, "页签："+cosWBATabLabel(curTab), func(m *ui.Menu) {
+				for _, tb := range tabs {
+					tb := tb
+					if m.Item(tb.label).Radio(curTab == tb.id).Chosen() {
+						st.analysisTab = tb.id
+					}
+				}
+			})
+			{
 				if st.analysisTab == "kpi" {
 					if mgBtn(c.Key(s.key("wba-goto-rules")), p, btnOpt{V: btnGhost, Sm: true, Label: "看全部任务 · 按规则"}).Shrink(0).Clicked() {
 						a.cosEnterSection(s, cosSecBoard)
@@ -238,7 +253,8 @@ func (a *App) cosWorkbenchAnalysisView(c *ui.Context, s *cosPanel, p *theme.Pale
 						a.cosRefreshMain(s)
 					}
 				}
-			})
+			}
+		})
 		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c.Key(s.key("wba-content"))).Grow(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
 				// 既有真实内容子组件（含各自刷新/权限/只读口径，不改它们）。

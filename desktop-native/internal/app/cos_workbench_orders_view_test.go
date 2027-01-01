@@ -333,7 +333,7 @@ func TestCosWorkbenchOrdersViewTemplate(t *testing.T) {
 	for _, want := range []string{
 		"订单", "订单中心", "阶段总览",
 		"数据截至 " + cosalertsTime("2026-12-30T02:04:00Z"),
-		"搜索", "全部状态", "待处理", "已签收",
+		"搜索", "状态：全部状态", "筛选", "已签收",
 		"单号", "客户", "状态", "命中规则 / 异常", "业务日 · 账龄",
 		"2187949303009118-01", "石器时代", "已签收", "R5 缺客户名", "2026-10-19 · 账龄 2 天",
 		"2207431441499136-03", "小焦烧烤", "已拣货",
@@ -342,6 +342,40 @@ func TestCosWorkbenchOrdersViewTemplate(t *testing.T) {
 			t.Errorf("订单列表缺 %q\n%s", want, texts)
 		}
 	}
+	// Orca 式收敛（2027-01-02）：8 个状态选项收进「状态：…」下拉，不再横排一行被搜索框挤出可视区；
+	// 下拉里全部状态都要能选到（不丢任何筛选能力）。
+	if err := tt.Click("状态：全部状态"); err != nil {
+		t.Fatalf("点状态下拉失败: %v", err)
+	}
+	tt.Frame()
+	menu := strings.Join(tt.Texts(), "\n")
+	for _, o := range cosFSStatusOptions {
+		if !strings.Contains(menu, o[1]) {
+			t.Errorf("状态下拉缺选项 %q\n%s", o[1], menu)
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	// 次要筛选（业务日起止/客户/商品/规则/只看命中）默认收进「筛选」按钮，不铺一整行输入框；
+	// 点开后才出现，且展开行支持换行（窄右栏不溢出）。
+	for _, bad := range []string{"业务日起", "客户筛选", "商品筛选", "规则筛选", "只看有规则命中"} {
+		if _, ok := tt.Find(bad); ok {
+			t.Errorf("订单默认态不应铺开次要筛选 %q\n%s", bad, texts)
+		}
+	}
+	if err := tt.Click("筛选"); err != nil {
+		t.Fatalf("点筛选开关失败: %v", err)
+	}
+	tt.Frame()
+	opened := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"业务日起", "业务日止", "客户筛选", "商品筛选", "规则筛选", "只看有规则命中"} {
+		if _, ok := tt.Find(want); !ok {
+			t.Errorf("展开筛选后缺 %q\n%s", want, opened)
+		}
+	}
+	// 关回去，后续行点击不被筛选行影响布局。
+	_ = tt.Click("筛选")
+	tt.Frame()
 	// Orca RailPage 对齐：列表页不再放「一句话/建议」横幅与右侧详情栏。
 	for _, bad := range []string{"建议先看", "本页 2 单", "订单详情", "已选"} {
 		if strings.Contains(texts, bad) {
@@ -408,13 +442,17 @@ func TestCosWorkbenchOrdersViewTemplate(t *testing.T) {
 func TestCosWorkbenchOrdersViewSearchFilterAndEmpty(t *testing.T) {
 	env := cosWBOSetup(t, "owner", cosWBOOrdersFixture())
 	tt := cosWBORender(t, env)
-	// 状态筛选视图（工具栏下划线 tab）：点最上面的「已签收」（列表行里也有同名状态 pill）。
-	rects := tt.FindAll("已签收")
-	if len(rects) == 0 {
-		t.Fatalf("找不到「已签收」筛选")
+	// 状态筛选：打开「状态：全部状态」下拉 → 选「已签收」（列表行里也有同名状态 pill，
+	// 下拉画在最上层，取最后一个匹配项）。
+	if err := tt.Click("状态：全部状态"); err != nil {
+		t.Fatalf("点状态下拉失败: %v", err)
 	}
-	sort.Slice(rects, func(i, j int) bool { return rects[i].Y < rects[j].Y })
-	r := rects[0]
+	tt.Frame()
+	rects := tt.FindAll("已签收")
+	if len(rects) < 2 {
+		t.Fatalf("状态下拉里找不到「已签收」选项（匹配 %d 个）", len(rects))
+	}
+	r := rects[len(rects)-1]
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	cosWaitFor(t, "状态筛选生效（只留已签收）", func() bool {

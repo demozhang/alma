@@ -44,6 +44,11 @@ func TestCosOrderPatrolRowReportAndRun(t *testing.T) {
 		return st != nil && st.patrolDone && st.apDone && st.rulesDone
 	})
 	tt.Frame()
+	// 自动运行分组默认折叠（Orca 次要分组默认收起）：点组头展开后再核对巡检行。
+	if err := tt.Click("自动运行"); err != nil {
+		t.Fatalf("点自动运行组头失败: %v", err)
+	}
+	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"自动运行", "订单巡检助手", "查看报告", "立即巡检", "全部订单 4", "有异常 2", "异常项 2"} {
 		if !strings.Contains(texts, want) {
@@ -107,6 +112,10 @@ func TestCosOrderPatrolRowReadOnlyHasNoRunButton(t *testing.T) {
 		st := cosWBExecSt
 		return st != nil && st.patrolDone
 	})
+	tt.Frame()
+	if err := tt.Click("自动运行"); err != nil {
+		t.Fatalf("点自动运行组头失败: %v", err)
+	}
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(texts, "订单巡检助手") || !strings.Contains(texts, "查看报告") {
