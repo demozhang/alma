@@ -910,17 +910,12 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 	if cosOpsShouldAutoOpenCard(st.openSet, st.open, unloadN) {
 		st.open = true
 	}
-	a.cosBriefCard(c, p, func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "排车 / 派车 / 换车 / 装卸确认").FontSize(textSm).FontWeight(600).
+	cosUVDCard(c, p, func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, "排车 / 派车 / 换车 / 装卸确认").FontSize(textBody).FontWeight(600).
 				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-			if unloadN > 0 {
-				g2Badge(c, fmt.Sprintf("到站待卸 %d 条 · 待确认", unloadN), cvIndAmber(p), ui.Color{}, p.Border)
-			}
 			if st.open {
-				rb := ui.ButtonBase(c.Key(s.key("ops-refresh"))).Shrink(0).Label("刷新")
-				rb.Children(func() { ui.Text(c, "刷新").FontSize(textXs).TextColor(p.Primary) })
-				if rb.Clicked() {
+				if mgBtn(c.Key(s.key("ops-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
 					st.pickTaskID, st.pickCand, st.cands = 0, nil, nil
 					st.swapOldCode, st.swapPreview = "", nil
 					a.cosOpsReload(s)
@@ -930,9 +925,7 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 			if st.open {
 				lbl = "收起"
 			}
-			tb := ui.ButtonBase(c.Key(s.key("ops-toggle"))).Shrink(0).Label(lbl)
-			tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
-			if tb.Clicked() {
+			if mgBtn(c.Key(s.key("ops-toggle")), p, btnOpt{V: btnGhost, Sm: true, Label: lbl}).Shrink(0).Clicked() {
 				st.open = !st.open
 				st.openSet = true
 				if st.open && st.board == nil && !st.loading && st.err == "" {
@@ -940,6 +933,11 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 				}
 			}
 		})
+		if unloadN > 0 {
+			ui.Row(c).FillWidth().Margin(8, 0, 0, 0).Children(func() {
+				g2Badge(c, fmt.Sprintf("到站待卸 %d 条 · 待确认", unloadN), cvIndAmber(p), ui.Color{}, p.Border)
+			})
+		}
 		sub := "排车：今日排班按车分组，待派任务选车派车 · 换车：单任务改车 / 整组换车走审批 · 装卸：到站确认卸货 + 实时单装货确认。写入前都会请你确认。"
 		if unloadN > 0 && canWrite {
 			sub = fmt.Sprintf("有 %d 单已到站或已完成，但还没确认卸货；核对后点下方「确认已卸货」，写入前会请你再确认一次。", unloadN)
@@ -947,12 +945,12 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 			sub = fmt.Sprintf("有 %d 单已到站或已完成，但还没确认卸货。确认卸货需要负责人或运营来操作；当前账号只能查看。", unloadN)
 		}
 		ui.Text(c, sub).
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(8, 0, 0, 0).Wrap()
 		if !st.open {
 			return
 		}
 		if st.msg != "" {
-			ui.Text(c, st.msg).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(4, 0, 0, 0).Wrap()
+			ui.Text(c, st.msg).FontSize(cosTextMeta).TextColor(cosIndGreen(p)).Margin(8, 0, 0, 0).Wrap()
 		}
 		a.cosOpsUnloadSection(c, s, p, t)
 		a.cosOpsBoardSection(c, s, p)
@@ -975,13 +973,13 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	if len(ts) > 0 {
 		countInk = cvIndAmber(p)
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(10, 0, 4, 0).Children(func() {
-		ui.Text(c, "装卸确认 · 到站待卸").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
-		ui.Text(c, fmt.Sprintf("%d 条", len(ts))).FontSize(textXs).FontWeight(600).TextColor(countInk).
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(16, 0, 6, 0).Children(func() {
+		ui.Text(c, "① 装卸确认 · 到站待卸").FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
+		ui.Text(c, fmt.Sprintf("%d 条", len(ts))).FontSize(cosTextMeta).FontWeight(600).TextColor(countInk).
 			Padding(2, 8).Radius(999).Border(1, p.Border.Alpha(0.75)).Background(p.Muted.Alpha(0.3))
 	})
 	if len(ts) == 0 {
-		ui.Text(c, "当前没有到站待卸或待补卸货确认的任务（已卸货的不显示）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		ui.Text(c, "当前没有到站待卸或待补卸货确认的任务（已卸货的不显示）").FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		return
 	}
 	unloadHelp := "这些车已经到站，或任务已被平台标记完成，但还没确认卸货。核对车牌后点「确认已卸货」；为避免误点需要点两次，确认结果以车辆平台为准。"
@@ -989,17 +987,17 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		unloadHelp = "这些车已经到站，或任务已被平台标记完成，但还没确认卸货。确认卸货需要负责人或运营来操作；当前账号只能查看。"
 	}
 	ui.Text(c, unloadHelp).
-		FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).Wrap()
+		FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(2, 0, 8, 0).Wrap()
 	for _, tk := range ts[:min(len(ts), 12)] {
 		tk := tk
 		confirmID, proxy := cosOpsUnloadConfirmTarget(tk)
-		ui.Column(c.Key(s.key(fmt.Sprintf("ops-unload-row-%d", tk.TaskID)))).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).
-			Radius(radiusSm).Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
+		ui.Column(c.Key(s.key(fmt.Sprintf("ops-unload-row-%d", tk.TaskID)))).FillWidth().Padding(10, 12).Margin(0, 0, 8, 0).
+			Radius(radiusMd).Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-						ui.Text(c, orDash(tk.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-						if (ghostIcon{w: 18, radius: radiusMd, icon: 11, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, "复制任务号/ID/状态").Clicked() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
+						ui.Text(c, orDash(tk.TaskNo)).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+						if (ghostIcon{w: 22, radius: radiusMd, icon: 12, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, "复制任务号/ID/状态").Clicked() {
 							c.WriteClipboard(cosUVDTaskCopyText(tk))
 						}
 						cosUVDTaskStatusBadge(c, p, tk.Status)
@@ -1007,7 +1005,7 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 							// completed 只是源平台任务完成，不等于已卸货；缺卸货钟要单独说清。
 							g2Badge(c, cosUVDTaskUnloadBadge(tk.Status), p.MutedForeground, ui.Color{}, p.Border)
 						}
-						ui.Text(c, orDash(tk.PlateNo)).FontSize(textXs).TextColor(p.MutedForeground).
+						ui.Text(c, orDash(tk.PlateNo)).FontSize(cosTextMeta).TextColor(p.MutedForeground).
 							Padding(1, 6).Radius(999).Border(1, p.Border.Alpha(0.7)).Shrink(0).MaxLines(1)
 						if proxy {
 							g2Badge(c, "有货单代点确认", cvIndAmber(p), ui.Color{}, p.Border)
@@ -1017,7 +1015,7 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					if tk.ArrivedAt != "" {
 						route += " · 到站 " + cosalertsTime(tk.ArrivedAt)
 					}
-					ui.Text(c, route).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+					ui.Text(c, route).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 				})
 				if cosRoleCanWriteCard(s) {
 					if st.unloadBusy == confirmID {
@@ -1038,11 +1036,11 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				}
 			})
 			if cosRoleCanWriteCard(s) && st.unloadConfirmID == confirmID && st.unloadBusy != confirmID {
-				ui.Column(c).FillWidth().Padding(8, 10).Margin(6, 0, 0, 0).Radius(radiusSm).
+				ui.Column(c).FillWidth().Padding(10, 12).Margin(8, 0, 0, 0).Radius(radiusMd).
 					Border(1, p.Primary.Alpha(0.35)).Background(p.Primary.Alpha(0.06)).Gap(4).Children(func() {
-					ui.Text(c, "确认这单已经卸完了吗？").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
+					ui.Text(c, "确认这单已经卸完了吗？").FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Wrap()
 					ui.Text(c, "确认后会记下你的名字，并立刻向车辆平台核对结果；核对失败不算完成。").
-						FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+						FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Margin(2, 0, 0, 0).Children(func() {
 						if mgBtn(c.Key(s.key(fmt.Sprintf("ops-unload-confirm-%d", confirmID))), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认已卸货"}).Shrink(0).Clicked() {
 							a.cosOpsConfirmUnload(s, tk)
@@ -1090,18 +1088,18 @@ func (a *App) cosOpsBoardSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if v := cosOpsCountInt(bd.Counts, "total"); v > 0 {
 		total = v
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 2, 0).Children(func() {
-		ui.Text(c, "② 排车 / 派车 · 今日排班").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(14, 0, 6, 0).Children(func() {
+		ui.Text(c, "② 排车 / 派车 · 今日排班").FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
 		lbl := "只看待派"
 		if st.filter == "unassigned" {
 			lbl = "看全部"
 		}
-		fb := ui.ButtonBase(c.Key(s.key("ops-filter"))).Shrink(0).Height(26).Radius(6).Padding(0, 9).
+		fb := ui.ButtonBase(c.Key(s.key("ops-filter"))).Shrink(0).Height(28).Radius(6).Padding(0, 10).
 			Border(1, p.Border.Alpha(0.7)).Label(lbl)
 		if fb.Hovered() {
 			fb.Background(rowHover(p))
 		}
-		fb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+		fb.Children(func() { ui.Text(c, lbl).FontSize(cosTextMeta).TextColor(p.Primary).MaxLines(1) })
 		if fb.Clicked() {
 			if st.filter == "unassigned" {
 				st.filter = "all"
@@ -1169,11 +1167,11 @@ func (a *App) cosOpsGroupBlock(c *ui.Context, s *cosPanel, p *theme.Palette, g c
 	if unassigned {
 		plate = "待派（未排车）"
 	}
-	ui.Column(c.Key(s.key("ops-group-"+g.VehicleCode+plate))).FillWidth().Padding(10).Margin(0, 0, 8, 0).
+	ui.Column(c.Key(s.key("ops-group-"+g.VehicleCode+plate))).FillWidth().Padding(12).Margin(0, 0, 10, 0).
 		Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "🚚 "+plate).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-			ui.Text(c, fmt.Sprintf("%d 趟", len(g.Tasks))).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
+			ui.Text(c, "🚚 "+plate).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+			ui.Text(c, fmt.Sprintf("%d 趟", len(g.Tasks))).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).
 				Padding(1, 7).Radius(999).Border(1, p.Border.Alpha(0.7)).Shrink(0)
 			if g.BatteryPct != nil {
 				ink := p.MutedForeground
@@ -1200,12 +1198,12 @@ func (a *App) cosOpsGroupBlock(c *ui.Context, s *cosPanel, p *theme.Palette, g c
 		})
 		for _, r := range g.Tasks {
 			r := r
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(5, 0, 0, 0).Padding(6, 8).
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(8, 0, 0, 0).Padding(8, 10).
 				Radius(radiusSm).Background(p.Muted.Alpha(0.28)).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
-						ui.Text(c, orDash(r.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-						if (ghostIcon{w: 18, radius: radiusMd, icon: 11, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, "复制任务号/ID/状态").Clicked() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(4).Children(func() {
+						ui.Text(c, orDash(r.TaskNo)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+						if (ghostIcon{w: 22, radius: radiusMd, icon: 12, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, "复制任务号/ID/状态").Clicked() {
 							c.WriteClipboard(cosOpsPlanTaskCopyText(r))
 						}
 						if s := strings.TrimSpace(r.Status); s != "" {
@@ -1223,10 +1221,10 @@ func (a *App) cosOpsGroupBlock(c *ui.Context, s *cosPanel, p *theme.Palette, g c
 						dest = orDash(r.Dest)
 					}
 					if r.PlannedDepartAt != "" {
-						ui.Text(c, line+" → "+dest+" · "+cosalertsTime(r.PlannedDepartAt)).FontSize(textXs).TextColor(p.MutedForeground).
+						ui.Text(c, line+" → "+dest+" · "+cosOpsAlertTime(r.PlannedDepartAt)).FontSize(cosTextMeta).TextColor(p.MutedForeground).
 							MaxLines(1).Ellipsis("…")
 					} else {
-						ui.Text(c, line+" → "+dest).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+						ui.Text(c, line+" → "+dest).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 					}
 				})
 				lbl := "派车"
@@ -1381,10 +1379,10 @@ func (a *App) cosOpsSwapSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if oldLabel == "" {
 		oldLabel = st.swapOldCode
 	}
-	ui.Column(c).FillWidth().Shrink(0).Margin(8, 0, 0, 0).Padding(8).Radius(radiusXs).
+	ui.Column(c).FillWidth().Shrink(0).Margin(12, 0, 0, 0).Padding(12).Radius(radiusMd).
 		Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "③ 换车 · 整组换车（旧车 "+oldLabel+"）").FontSize(textXs).FontWeight(600).
+			ui.Text(c, "③ 换车 · 整组换车（旧车 "+oldLabel+"）").FontSize(textBody).FontWeight(600).
 				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 			cl := ui.ButtonBase(c.Key(s.key("ops-swap-close"))).Shrink(0).Label("收起")
 			cl.Children(func() { ui.Text(c, "收起").FontSize(textXs).TextColor(p.MutedForeground) })
@@ -1506,10 +1504,10 @@ func (a *App) cosOpsRealtimeSection(c *ui.Context, s *cosPanel, p *theme.Palette
 		return
 	}
 	ms := cosOpsMatchedRealtime(st.rtOrders)
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(10, 0, 4, 0).Children(func() {
-		ui.Text(c, "③ 装卸确认 · 实时单装货确认").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(16, 0, 6, 0).Children(func() {
+		ui.Text(c, "④ 装卸确认 · 实时单装货确认").FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
 		if st.rtLoaded {
-			ui.Text(c, fmt.Sprintf("%d 条", len(ms))).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).
+			ui.Text(c, fmt.Sprintf("%d 条", len(ms))).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).
 				Padding(2, 8).Radius(999).Border(1, p.Border.Alpha(0.75)).Background(p.Muted.Alpha(0.3))
 		}
 	})
@@ -1524,16 +1522,16 @@ func (a *App) cosOpsRealtimeSection(c *ui.Context, s *cosPanel, p *theme.Palette
 	}
 	for _, o := range ms[:min(len(ms), 8)] {
 		o := o
-		ui.Column(c.Key(s.key(fmt.Sprintf("ops-load-row-%d", o.ID)))).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).
-			Radius(radiusSm).Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
+		ui.Column(c.Key(s.key(fmt.Sprintf("ops-load-row-%d", o.ID)))).FillWidth().Padding(10, 12).Margin(0, 0, 8, 0).
+			Radius(radiusMd).Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-						ui.Text(c, orDash(o.OrderNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-						ui.Text(c, orDash(o.MatchedPlate)).FontSize(textXs).TextColor(p.MutedForeground).
+				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
+						ui.Text(c, orDash(o.OrderNo)).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+						ui.Text(c, orDash(o.MatchedPlate)).FontSize(cosTextMeta).TextColor(p.MutedForeground).
 							Padding(1, 6).Radius(999).Border(1, p.Border.Alpha(0.7)).Shrink(0).MaxLines(1)
 					})
-					ui.Text(c, orDash(o.PickupName)+" → "+orDash(o.DropoffName)).FontSize(textXs).TextColor(p.MutedForeground).
+					ui.Text(c, orDash(o.PickupName)+" → "+orDash(o.DropoffName)).FontSize(cosTextMeta).TextColor(p.MutedForeground).
 						MaxLines(1).Ellipsis("…")
 				})
 				if st.rtBusy == o.ID {

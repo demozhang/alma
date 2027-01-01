@@ -275,9 +275,19 @@ func TestCosDelayAttributionTabsWired(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	cosBatch2Want(t, "delay wba", texts, []string{
-		"分析", "当前页签：延迟归因 · 业务日 2027-01-01", "运营 KPI", "延迟归因",
+		"分析", "当前页签：延迟归因 · 业务日 2027-01-01", "页签：延迟归因",
 		"延迟归因与异常传导", "未闭环 267 单中 152 单已延迟",
 	})
+	// 子页签下拉里仍能切回运营 KPI（7 个页签收进下拉，不丢页）。
+	if err := tt.Click("页签：延迟归因"); err != nil {
+		t.Fatalf("open 页签 dropdown: %v", err)
+	}
+	tt.Frame()
+	if menu := strings.Join(tt.Texts(), "\n"); !strings.Contains(menu, "运营 KPI") || !strings.Contains(menu, "延迟归因") {
+		t.Errorf("页签下拉应含运营 KPI 与延迟归因\n%s", menu)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 }
 
 func TestCosDelayAttributionClient(t *testing.T) {

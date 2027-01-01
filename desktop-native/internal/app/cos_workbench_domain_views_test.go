@@ -311,8 +311,8 @@ func TestCosWorkbenchAnalysisViewTabs(t *testing.T) {
 	for _, want := range []string{
 		// 标题带 + 一句话（真实 KPI state）+ 真实建议
 		"分析", "当前页签：运营 KPI · 业务日 2026-12-28",
-		// 真实 tabs
-		"运营 KPI", "岗位目标", "工作账本", "学习闭环", "决策账", "专有智能账",
+		// 子页签收进下拉（Orca 式收敛：7 个页签在 720–900 右栏里放不下）
+		"页签：运营 KPI",
 		// KPI 既有真实内容（指标卡 + 规则命中排行）
 		"总体", "正常", "整体平稳", "可算指标", "5/6", "规则命中", "96 单",
 		"规则命中排行", "R4 签收催办", "责任：运营履约",
@@ -323,6 +323,19 @@ func TestCosWorkbenchAnalysisViewTabs(t *testing.T) {
 			t.Errorf("分析新模板缺 %q\n--- texts ---\n%s", want, texts)
 		}
 	}
+	// 子页签下拉里 7 个页签一个不少（不丢任何分析页）。
+	if err := tt.Click("页签：运营 KPI"); err != nil {
+		t.Fatalf("open 页签 dropdown: %v", err)
+	}
+	tt.Frame()
+	menu := strings.Join(tt.Texts(), "\n")
+	for _, tb := range cosWBAAnalysisTabs() {
+		if !strings.Contains(menu, tb.label) {
+			t.Errorf("页签下拉缺 %q\n%s", tb.label, menu)
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 	// 旧页头长说明不得再出现。
 	badOld := "运营 KPI、工作账本、学习闭环、决策账、专有智能账统一归入分析；KPI 页可跳「全部任务 · 按规则」查看。"
 	if strings.Contains(texts, badOld) {
@@ -330,6 +343,10 @@ func TestCosWorkbenchAnalysisViewTabs(t *testing.T) {
 	}
 
 	// 切到「岗位目标」：状态写入既有 cosIAState.analysisTab，并渲染真实岗位目标内容（错误如实显示）。
+	if err := tt.Click("页签：运营 KPI"); err != nil {
+		t.Fatalf("open 页签 dropdown: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("岗位目标"); err != nil {
 		t.Fatalf("click 岗位目标: %v", err)
 	}
@@ -351,6 +368,10 @@ func TestCosWorkbenchAnalysisViewTabs(t *testing.T) {
 	}
 
 	// 切到「工作账本」：渲染既有工作账本内容。
+	if err := tt.Click("页签：岗位目标"); err != nil {
+		t.Fatalf("open 页签 dropdown: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("工作账本"); err != nil {
 		t.Fatalf("click 工作账本: %v", err)
 	}
@@ -370,6 +391,10 @@ func TestCosWorkbenchAnalysisViewTabs(t *testing.T) {
 	}
 
 	// 切回「运营 KPI」：恢复指标内容与下钻按钮。
+	if err := tt.Click("页签：工作账本"); err != nil {
+		t.Fatalf("open 页签 dropdown: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("运营 KPI"); err != nil {
 		t.Fatalf("click 运营 KPI: %v", err)
 	}

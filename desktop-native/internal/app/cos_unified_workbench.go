@@ -143,8 +143,10 @@ type cosWBState struct {
 	showWaiting bool
 	showPlanned bool
 	showClosed  bool
-	chat        map[string][]cosWorkChatMsg
-	input       string
+	// showAuto 右栏「自动运行」分组默认折叠（Orca 次要分组默认收起），点组头展开。
+	showAuto bool
+	chat     map[string][]cosWorkChatMsg
+	input    string
 	// 待发草稿按「岗位 + 会话」隔离（见 cos_wb_draft.go / cos_wb_draft_store.go）：
 	// 内存池保存完整待发态，落盘只保存文字/通知引用/待发 @；写盘失败如实显示未保存提示。
 	drafts map[string]cosWBDraft
@@ -369,6 +371,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.showWaiting = false
 		wb.showPlanned = false
 		wb.showClosed = false
+		wb.showAuto = false
 		wb.chat = map[string][]cosWorkChatMsg{}
 		wb.threadTenant, wb.threadUser = "", ""
 		wb.threadSession = ""
@@ -519,6 +522,7 @@ func cosWBSelectRole(s *cosPanel, key string) {
 	wb.showWaiting = false
 	wb.showPlanned = false
 	wb.showClosed = false
+	wb.showAuto = false
 	wb.chatErr = ""
 	wb.stopThenSend, wb.stopThenSendRole = false, ""
 	wb.selQuote, wb.selScopes = cosWBSelQuoteState{}, nil
@@ -2610,6 +2614,8 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(0, 2, 8, 2).Children(func() {
+				// Orca 式分段（2027-01-02）：只有「需要你决定 / 处理中」默认展开；
+				// 其余分段默认收起（组头整行可点，带计数），空分段不再铺一行「暂时没有…」占位。
 				// 需要你选择：待确认卡（approve/reject），不折叠。
 				a.cosWBGroupHead(c, s, p, "need", "需要你决定", len(cards), false, false, "", nil, "", nil)
 				if len(cards) == 0 {
@@ -2650,25 +2656,19 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 						}
 					}
 				}
-				// 等待中：默认折叠。
+				// 等待中：默认折叠；空了只留组头不铺占位行（搜索态如实说搜空）。
 				a.cosWBGroupHead(c, s, p, "waiting", "等结果", len(waits), len(waits) > 0, wb.showWaiting,
 					"wb-wait-fold", func() { wb.showWaiting = !wb.showWaiting }, "", nil)
-				if len(waits) == 0 {
-					if q != "" {
-						cosWBMutedLine(c, p, "没有符合搜索条件的等结果事项（只搜了已加载的待办）")
-					} else {
-						cosWBMutedLine(c, p, "暂时没有在等结果的事")
-					}
-				} else if wb.showWaiting {
+				if len(waits) == 0 && q != "" {
+					cosWBMutedLine(c, p, "没有符合搜索条件的等结果事项（只搜了已加载的待办）")
+				} else if len(waits) > 0 && wb.showWaiting {
 					for i := range waits {
 						a.cosWorkbenchRightRow(c, s, p, wb, waits[i], wb.selectedID == waits[i].ID)
 					}
 				}
-				// 已计划：未来的提醒 / 升级时间（真值，不预测）；默认只露 3 条。
+				// 已安排：未来的提醒 / 升级时间（真值，不预测）；默认只露 3 条，空了只留组头。
 				a.cosWBGroupHead(c, s, p, "planned", "已安排", len(planned), false, false, "", nil, "", nil)
-				if len(planned) == 0 {
-					cosWBMutedLine(c, p, "暂时没有安排后续提醒的事")
-				} else {
+				if len(planned) > 0 {
 					shownPlanned := planned
 					if !wb.showPlanned && len(shownPlanned) > 3 {
 						shownPlanned = shownPlanned[:3]
@@ -2687,16 +2687,14 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 						}
 					}
 				}
-				// 已完成：今天结束的具体事项（点开可看详情），默认折叠。
+				// 已完成：今天结束的具体事项（点开可看详情），默认折叠；空了只留组头。
 				closedCount := done
 				if q != "" {
 					closedCount = len(doneItems)
 				}
 				a.cosWBGroupHead(c, s, p, "closed", "已完成", closedCount, done > 0, wb.showClosed,
 					"wb-closed-fold", func() { wb.showClosed = !wb.showClosed }, "", nil)
-				if done == 0 {
-					cosWBMutedLine(c, p, "今天暂时没有已完成的事")
-				} else if wb.showClosed {
+				if wb.showClosed {
 					if len(doneItems) == 0 {
 						if q != "" {
 							cosWBMutedLine(c, p, "没有符合搜索条件的已完成事项（只搜了已加载的待办）")
@@ -2718,10 +2716,12 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 						}
 					}
 				}
-				// 自动运行：自动安排的状态 + 已开启的自动规则。
-				a.cosWBGroupHead(c, s, p, "automation", "自动运行", autoCount, false, false, "wb-auto", nil,
-					"管理", func() { a.cosWBAutoManageOpen(s) })
-				a.cosWBAutomationRows(c, s, p, execSt)
+				// 自动运行：自动安排的状态 + 已开启的自动规则（默认折叠，点组头展开；「管理」常驻组头）。
+				a.cosWBGroupHead(c, s, p, "automation", "自动运行", autoCount, true, wb.showAuto,
+					"wb-auto-fold", func() { wb.showAuto = !wb.showAuto }, "管理", func() { a.cosWBAutoManageOpen(s) })
+				if wb.showAuto {
+					a.cosWBAutomationRows(c, s, p, execSt)
+				}
 			})
 		})
 		a.cosWBRightResizeHandle(c, s, p, wb)

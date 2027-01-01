@@ -4,6 +4,9 @@ package app
 // 点条目直接开统一处理窗口；不显示「当前事项」详情面板。
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -78,11 +81,31 @@ func TestCosWBStatusGroupsShowPlannedAndClosed(t *testing.T) {
 	}
 	for _, want := range []string{
 		"需要你决定", "处理中", "等结果", "已安排", "已完成", "自动运行",
-		"提醒 · " + dayOf(now.Add(2*time.Hour)), "升级 · " + dayOf(now.Add(4*time.Hour)), "自动安排处理",
+		"提醒 · " + dayOf(now.Add(2*time.Hour)), "升级 · " + dayOf(now.Add(4*time.Hour)),
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("状态分组缺 %q\n%s", want, texts)
 		}
+	}
+	// Orca 式默认折叠：次要分段（自动运行）默认收起，点组头才展开。
+	if strings.Contains(texts, "自动安排处理") {
+		t.Errorf("自动运行分组默认应收起（堆砌）\n%s", texts)
+	}
+	if err := tt.Click("自动运行"); err != nil {
+		t.Fatalf("点自动运行组头失败: %v", err)
+	}
+	tt.Frame()
+	expandedAuto := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(expandedAuto, "自动安排处理") {
+		t.Errorf("展开自动运行应显示自动化内容\n%s", expandedAuto)
+	}
+	if err := tt.Click("自动运行"); err != nil {
+		t.Fatalf("再点自动运行组头失败: %v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "自动安排处理") {
+		t.Errorf("再点自动运行组头应收起\n%s", texts)
 	}
 	if strings.Contains(texts, "当前事项") {
 		t.Errorf("右栏不再顶部挂当前事项面板\n%s", texts)
@@ -96,14 +119,15 @@ func TestCosWBStatusGroupsShowPlannedAndClosed(t *testing.T) {
 		t.Fatalf("已计划行应打开 card:CC-1 处理窗口，got open=%v id=%q origin=%q", st.open, st.item.ID, st.origin)
 	}
 	cosTreatClose()
-	// 展开「已关闭」（等待中组也有展开按钮，按顺序取第二个）。
-	expand := tt.FindAll("展开")
-	if len(expand) < 2 {
-		t.Fatalf("应有等待中/已关闭两个展开按钮，got %d", len(expand))
+	// 组头整行可点：点「已完成」组头展开（不再有独立「展开」小按钮）。
+	for _, gone := range []string{"展开", "收起"} {
+		if cosWBRightExactTexts(tt.Texts(), gone) {
+			t.Errorf("分组折叠不应再放独立 %q 小按钮（整行可点）\n%s", gone, strings.Join(tt.Texts(), "\n"))
+		}
 	}
-	// 每个 mgBtn 的 Label 与子 Text 都会记一条，取最下方的「展开」（已关闭组）即可。
-	last := expand[len(expand)-1]
-	tt.ClickAt(last.X+last.W/2, last.Y+last.H/2)
+	if err := tt.Click("已完成"); err != nil {
+		t.Fatalf("点已完成组头失败: %v", err)
+	}
 	tt.Frame()
 	closed := strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(closed, "SO-DONE-1") {
@@ -146,6 +170,10 @@ func TestCosWBAutomationGroupShowsAutopilotAndEnabledRules(t *testing.T) {
 		t.Fatalf("自动化状态未加载: %+v", st)
 	}
 	tt.Frame()
+	if err := tt.Click("自动运行"); err != nil {
+		t.Fatalf("点自动运行组头失败: %v", err)
+	}
+	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"自动运行", "自动安排处理", "上次运行", "仍在处理的自动委托 2",
@@ -158,6 +186,76 @@ func TestCosWBAutomationGroupShowsAutopilotAndEnabledRules(t *testing.T) {
 	if strings.Contains(texts, "停用规则") {
 		t.Errorf("停用规则不应算启用中的自动化\n%s", texts)
 	}
+}
+
+// Orca 式右栏待办默认态（2027-01-02）：只有「需要你决定 / 处理中」默认展开；
+// 次要分组（等结果/已完成/自动运行）默认收起且整行可点；空分组只留组头计数，
+// 不再铺「暂时没有…」占位句（堆砌）。组头里的行内动作先拿点击，不触发展开。
+func TestCosWBRightTodoOrcaDefaultCollapse(t *testing.T) {
+	old := cosWBExecSt
+	t.Cleanup(func() { cosWBExecSt = old })
+	cosWBExecSt = nil
+	cosTreatTestReset(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wbo-"}
+	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(8))
+	a := &App{}
+	tt := cosWBRenderTester(t, a, panel)
+	texts := strings.Join(tt.Texts(), "\n")
+	// 主分组默认展开：待决定卡 + 处理中前 5 条 + 再显示入口。
+	for _, want := range []string{"需要你决定", "处理中", "10720 申请改期到 12-31", "SO-10001", "再显示 2 项"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("默认待办缺主分组内容 %q\n%s", want, texts)
+		}
+	}
+	// 次要分组默认收起；空分组只留组头计数，不铺占位句。
+	for _, bad := range []string{
+		"SO-WAIT-1", "今天暂时没有已完成的事", "暂时没有安排后续提醒的事", "自动安排处理",
+	} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("默认待办不应铺开次要/空分组内容 %q\n%s", bad, texts)
+		}
+	}
+	// 空分组仍保留组头（计数 0 也要看得见）。
+	for _, want := range []string{"等结果", "已安排", "已完成", "自动运行"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("默认待办缺分组头 %q\n%s", want, texts)
+		}
+	}
+	// 点「等结果」整行（组头按钮）展开 → 显示真实等待项；再点收起。
+	if err := tt.Click("等结果"); err != nil {
+		t.Fatalf("点等结果组头失败: %v", err)
+	}
+	tt.Frame()
+	opened := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(opened, "SO-WAIT-1") {
+		t.Errorf("展开等结果应显示等待项\n%s", opened)
+	}
+	if err := tt.Click("等结果"); err != nil {
+		t.Fatalf("再点等结果组头失败: %v", err)
+	}
+	tt.Frame()
+	if strings.Contains(strings.Join(tt.Texts(), "\n"), "SO-WAIT-1") {
+		t.Errorf("再点组头应收起等结果\n%s", strings.Join(tt.Texts(), "\n"))
+	}
+	// 组头行内「管理」按钮：打开管理抽屉，不把自动运行分组展开。
+	if err := tt.Click("管理"); err != nil {
+		t.Fatalf("点自动运行组头「管理」失败: %v", err)
+	}
+	tt.Frame()
+	if !wb.autoManageOpen {
+		t.Errorf("点「管理」应打开自动化管理抽屉")
+	}
+	if wb.showAuto {
+		t.Errorf("点组头行内「管理」不应顺带展开自动运行分组")
+	}
+	wb.autoManageOpen = false
+	tt.Frame()
 }
 
 // cosWBChatTestData1 轻量真实收件箱（1 张待确认卡），避免自动化分组测试和别的会话数据耦合。

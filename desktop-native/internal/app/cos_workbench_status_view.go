@@ -13,9 +13,12 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
+// cosWBGroupHead Orca 式分组头（2027-01-02）：可折叠时整行是按钮（点任意位置展开/收起，
+// hover 有行底、右侧小箭头提示方向），不再是右侧一个独立「展开/收起」小按钮；
+// 组内动作（如「管理」）做行内小按钮，内层先拿点击，不触发展开。
 func (a *App) cosWBGroupHead(c *ui.Context, s *cosPanel, p *theme.Palette, key, label string, count int,
 	foldable, open bool, toggleKey string, onToggle func(), actionLabel string, onAction func()) {
-	ui.Row(c).FillWidth().Padding(9, 6, 2, 3).AlignItems(ui.Center).Gap(6).Children(func() {
+	body := func() {
 		dot := p.MutedForeground.Alpha(0.6)
 		switch key {
 		case "need":
@@ -29,18 +32,36 @@ func (a *App) cosWBGroupHead(c *ui.Context, s *cosPanel, p *theme.Palette, key, 
 		ui.Text(c, label).FontSize(cosTextMeta).FontWeight(600).TextColor(p.MutedForeground).Grow(1).MinWidth(0)
 		ui.Text(c, fmt.Sprintf("%d", count)).FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 		if foldable {
-			lbl := "展开"
+			glyph := "▸"
 			if open {
-				lbl = "收起"
+				glyph = "▾"
 			}
-			if mgBtn(c.Key(s.key(toggleKey)), p, btnOpt{V: btnGhost, Sm: true, Label: lbl}).Shrink(0).Clicked() && onToggle != nil {
-				onToggle()
-			}
+			ui.Text(c, glyph).FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 		}
 		if actionLabel != "" {
 			if mgBtn(c.Key(s.key(toggleKey+"-act")), p, btnOpt{V: btnGhost, Sm: true, Label: actionLabel}).Shrink(0).Clicked() && onAction != nil {
 				onAction()
 			}
+		}
+	}
+	if !foldable {
+		ui.Row(c).FillWidth().Shrink(0).Height(30).Padding(0, 6).AlignItems(ui.Center).Gap(6).Children(body)
+		return
+	}
+	b := ui.ButtonBase(c.Key(s.key(toggleKey))).FillWidth().Shrink(0).Height(30).Radius(radiusSm).
+		Padding(0, 6).AlignItems(ui.Center).Gap(6).Label(label).KeepFocus()
+	tip := "展开"
+	if open {
+		tip = "收起"
+	}
+	b.Tooltip(tip)
+	if b.Hovered() {
+		b.Background(rowHover(p))
+	}
+	b.Children(body)
+	b.OnClick(func() {
+		if onToggle != nil {
+			onToggle()
 		}
 	})
 }

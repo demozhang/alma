@@ -129,9 +129,9 @@ func (a *App) cosUVDReadonlyCard(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 		}
 	}
-	a.cosBriefCard(c, p, func() {
-		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "跨日待卸 / 查单 / 详情（只读）").FontSize(textSm).FontWeight(600).
+	cosUVDCard(c, p, func() {
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, "跨日待卸 / 查单 / 详情（只读）").FontSize(textBody).FontWeight(600).
 				TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(2)
 			if st.open {
 				if mgBtn(c.Key(s.key("uvd-ro-refresh")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
@@ -154,7 +154,7 @@ func (a *App) cosUVDReadonlyCard(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 		})
 		ui.Text(c, "只读查询（不改状态、不触发确认卸货）：跨日待卸默认今天+前 2 天、分页不截断；查单支持单号/任务号/车牌/状态；详情含源状态、时间线、证据与报警基础。").
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(8, 0, 0, 0).Wrap()
 		cosUVDReadonlyShowNote(c, p)
 		if !st.open {
 			return
@@ -270,10 +270,10 @@ func (a *App) cosUVDReadonlyPendingTab(c *ui.Context, s *cosPanel, p *theme.Pale
 func (a *App) cosUVDReadonlyPendingRow(c *ui.Context, s *cosPanel, p *theme.Palette, x cosPlatformPendingUnload, threshold float64) {
 	tid := cosUVDPendingTaskID(x)
 	rowKey := fmt.Sprintf("%d-%s-%s", tid, x.TaskNo, x.TaskDate)
-	ui.Column(c).Key(s.key("uvd-ro-pend-row-"+rowKey)).FillWidth().Padding(7, 8).Margin(0, 3, 0, 0).
-		Radius(radiusSm).Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
-		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(5).Children(func() {
-			ui.Text(c, orDash(x.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+	ui.Column(c).Key(s.key("uvd-ro-pend-row-"+rowKey)).FillWidth().Padding(10, 12).Margin(0, 6, 0, 0).
+		Radius(radiusMd).Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, orDash(x.TaskNo)).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
 			stLabel := strings.TrimSpace(x.StatusLabel)
 			if stLabel == "" {
 				stLabel = cosUVDStatusCN(x.Status)
@@ -296,9 +296,9 @@ func (a *App) cosUVDReadonlyPendingRow(c *ui.Context, s *cosPanel, p *theme.Pale
 		if x.ArrivedAt != "" {
 			route += " · 到站 " + cosUVDTimeText(x.ArrivedAt)
 		}
-		ui.Text(c, route).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		ui.Text(c, route).FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(5, 0, 0, 0).Wrap()
 		if x.Text != "" {
-			ui.Text(c, x.Text).FontSize(textXs).TextColor(p.Foreground.Alpha(0.8)).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, x.Text).FontSize(cosTextMeta).TextColor(p.Foreground.Alpha(0.8)).Margin(2, 0, 0, 0).Wrap()
 		}
 		ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Center).Margin(4, 0, 0, 0).Children(func() {
 			if tid > 0 {
@@ -396,10 +396,10 @@ func (a *App) cosUVDReadonlyTaskRow(c *ui.Context, s *cosPanel, p *theme.Palette
 		st = t.Status
 	}
 	rowKey := fmt.Sprintf("%d-%s", t.TaskID, t.TaskNo)
-	ui.Column(c).Key(s.key("uvd-ro-task-row-"+rowKey)).FillWidth().Padding(7, 8).Margin(0, 3, 0, 0).
-		Radius(radiusSm).Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
-		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(5).Children(func() {
-			ui.Text(c, orDash(t.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+	ui.Column(c).Key(s.key("uvd-ro-task-row-"+rowKey)).FillWidth().Padding(10, 12).Margin(0, 6, 0, 0).
+		Radius(radiusMd).Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, orDash(t.TaskNo)).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
 			a11y := cosUVDTaskStatusA11y(st)
 			g2Badge(c, cosUVDQueryStatusLabel(t), cosUVDStatusInk(p, st), ui.Color{}, p.Border).Label(a11y).Tooltip(a11y)
 			if t.PendingUnload {
@@ -419,8 +419,8 @@ func (a *App) cosUVDReadonlyTaskRow(c *ui.Context, s *cosPanel, p *theme.Palette
 		if t.EstimatedFare != nil {
 			line += fmt.Sprintf(" · 估价 ¥%.2f", *t.EstimatedFare)
 		}
-		ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-		ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Center).Margin(4, 0, 0, 0).Children(func() {
+		ui.Text(c, line).FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(5, 0, 0, 0).Wrap()
+		ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Margin(6, 0, 0, 0).Children(func() {
 			if t.TaskID > 0 {
 				if mgBtn(c.Key(s.key("uvd-ro-task-detail-"+rowKey)), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "详情"}).Shrink(0).Clicked() {
 					a.cosUVDReadonlyOpenDetail(s, t.TaskID, t.TaskDate, cosUVDReadonlyTabQuery)

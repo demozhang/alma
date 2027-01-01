@@ -211,6 +211,9 @@ func cosOrcaSearchInput(c *ui.Context, s *cosPanel, p *theme.Palette, key string
 type cosWBOrcaState struct {
 	tenant       string
 	ordersDetail bool
+	// 次要筛选默认收进「筛选」按钮（Orca：次要动作收进下拉/弹层，不把整行输入框铺在列表上）。
+	ordersFiltersOpen bool
+	invFiltersOpen    bool
 }
 
 var cosWBOrcaSt cosWBOrcaState
@@ -223,5 +226,14 @@ func cosWBOrcaSyncTenant(s *cosPanel) {
 	if cosWBOrcaSt.tenant != cur {
 		cosWBOrcaSt.tenant = cur
 		cosWBOrcaSt.ordersDetail = false
+		cosWBOrcaSt.ordersFiltersOpen = false
+		cosWBOrcaSt.invFiltersOpen = false
 	}
+}
+
+// cosWBOrcaSelect 工具栏下拉选择器（Orca 式：选项多时用一个带当前值的下拉代替一排横排 tab，
+// 窄右栏（720–900）不再把选项挤出可视区）。current 为当前显示值，build 里用 m.Item(...).Radio/Chosen。
+func cosWBOrcaSelect(c *ui.Context, p *theme.Palette, label string, build func(m *ui.Menu)) {
+	ui.PopoverMenuButton(c, label, build).Shrink(0).Height(28).Radius(6).Padding(0, 10).
+		Border(1, p.Input).Background(p.Background)
 }
