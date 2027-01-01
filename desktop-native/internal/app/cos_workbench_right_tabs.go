@@ -289,7 +289,7 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 		}
 		ui.PopoverBase(c, more, &open, func(panel ui.Element) {
 			panel.Margin(sgMenuGap, 0, 0, 0)
-			popShadow(panel.Width(212).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
+			mgMaterialPanel(panel.Width(212).Clip(), p, mgMatPopover)
 			panel.Children(func() {
 				ui.Column(c).Padding(4).Children(func() {
 					ui.Text(c, "功能模块").FontSize(cosTextMeta).TextColor(p.MutedForeground).Padding(2, 6, 3, 6)

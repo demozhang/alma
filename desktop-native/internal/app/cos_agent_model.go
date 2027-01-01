@@ -397,7 +397,7 @@ func (a *App) cosAskModelPicker(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	ui.PopoverBase(c, trig, &open, func(panel ui.Element) {
 		panel.Margin(sgMenuGap, 0, 0, 0)
-		popShadow(panel.Width(272).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
+		mgMaterialPanel(panel.Width(272).Clip(), p, mgMatPopover)
 		panel.Children(func() {
 			ui.Column(c).Padding(3.25).Children(func() {
 				a.cosAskModelRow(c, p, s, section, "", "默认（跟随机器人）", true)

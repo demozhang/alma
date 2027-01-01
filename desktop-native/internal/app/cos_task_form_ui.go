@@ -63,8 +63,7 @@ func (a *App) cosTaskFormOverlay(c *ui.Context, s *cosPanel, p *theme.Palette) {
 
 // cosTaskFormPanel 面板本体：标题带 + 关闭 + 可滚动内容（确认态/表单态）。
 func (a *App) cosTaskFormPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTaskFormState, width, scrollH float32) {
-	panel := ui.Column(c.Key(s.key("tf-panel"))).Width(width).Radius(12).
-		Border(1, p.Border).Background(p.Popover)
+	panel := mgMaterialPanel(ui.Column(c.Key(s.key("tf-panel"))).Width(width), p, mgMatModal)
 	panel.Children(func() {
 		ui.Row(c).FillWidth().Padding(10, 14, 8, 14).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, "任务生成单").FontSize(textSm).FontWeight(600).TextColor(cosWBOrangeInk(p)).Shrink(0)

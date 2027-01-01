@@ -15,17 +15,18 @@ func mgBtnShell(c *ui.Context, p *theme.Palette, v btnVariant, sm, disabled bool
 		h, px = 26, sgButtonSmX
 	}
 	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
-		Label(label).Disabled(disabled)
+		Label(label).Disabled(disabled).FocusRing(true)
 	polDenBtn(b, h, false) // ui.density (sx)
 	hovered := b.Hovered() && !disabled
-	bg, fg := btnColors(p, v, hovered)
+	pressed := b.Pressed() && !disabled
+	bg, fg := mgBtnSurface(p, v, hovered, pressed)
 	b.Background(bg)
 	wv := v
 	if wv == btnDanger {
 		wv = btnGhost // retro skins leave it a text button
 	}
-	fg = w3Button(b, wv, hovered, b.Pressed() && !disabled, fg) // w3_retro.go
-	mgPress(b, .96, b.Pressed() && !disabled)
+	fg = w3Button(b, wv, hovered, pressed, fg) // w3_retro.go
+	mgPress(b, .96, pressed)
 	b.Transition(colorFade(hoverDuration))
 	return b, fg
 }

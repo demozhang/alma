@@ -235,7 +235,7 @@ func (a *App) cosWBChatSettingsButton(c *ui.Context, s *cosPanel, p *theme.Palet
 	}
 	ui.PopoverBase(c, gear, &open, func(panel ui.Element) {
 		panel.Margin(sgMenuGap, 0, 0, 0)
-		popShadow(panel.Width(252).Radius(12).Clip().Background(p.Popover).Border(1, p.Border), p)
+		mgMaterialPanel(panel.Width(252).Clip(), p, mgMatPopover)
 		panel.Children(func() {
 			ui.Column(c).Padding(5).Children(func() {
 				fs := cosWBChatFontSize(wb)
