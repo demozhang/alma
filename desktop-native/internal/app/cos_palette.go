@@ -469,10 +469,10 @@ func (a *App) cosPaletteOverlay(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					ui.Text(c, "会话结果仅来自当前账号本机已保存的会话（最多 50 个 / 每个最近 100 条消息）；不搜服务端或其他设备。").
 						FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 2, 0, 0).Wrap()
 				}
-				ui.Row(c).FillWidth().Margin(8, 2, 0, 0).Gap(10).Children(func() {
-					ui.Text(c, "↑↓ 选择").FontSize(textXs).TextColor(p.MutedForeground)
-					ui.Text(c, "Enter 执行").FontSize(textXs).TextColor(p.MutedForeground)
-					ui.Text(c, "Esc 关闭").FontSize(textXs).TextColor(p.MutedForeground)
+				ui.Row(c).FillWidth().Margin(8, 2, 0, 0).Gap(10).AlignItems(ui.Center).Children(func() {
+					cosKeycapHint(c, p, "↑↓", "选择")
+					cosKeycapHint(c, p, "↵", "执行")
+					cosKeycapHint(c, p, "esc", "关闭")
 				})
 			})
 		})

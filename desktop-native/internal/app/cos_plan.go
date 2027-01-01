@@ -563,7 +563,7 @@ func (a *App) cosPlanSummaryCard(c *ui.Context, p *theme.Palette, d *cosPlanTask
 }
 
 func (a *App) cosPlanRowCard(c *ui.Context, s *cosPanel, p *theme.Palette, r cosPlanTaskRow, st *cosplanState) {
-	ui.Column(c.Key("cos-plan-task-"+r.TaskNo)).FillWidth().Padding(8).Margin(0, 0, 5, 0).
+	ui.Column(c.Key("cos-plan-task-"+r.TaskNo)).FillWidth().Padding(cosCardPadY()).Margin(0, 0, cosCardGap(), 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, r.TaskNo).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")

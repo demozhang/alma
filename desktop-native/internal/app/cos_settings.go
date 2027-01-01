@@ -217,6 +217,11 @@ func (a *App) cosSettingsBreadcrumb(c *ui.Context, s *cosPanel, p *theme.Palette
 // cosTopGhostButton 顶栏统一幽灵按钮（刷新/设置/退出）：同高 28、圆角 7、细边框、hover 统一；
 // active=true 为柔和品牌高亮（设置按钮在设置中心/设置成员页时）。
 func cosTopGhostButton(c *ui.Context, key, label string, active bool, icon *ui.SVG, p *theme.Palette, onClick func()) {
+	// Raycast：搜索按钮旁标 ⌘K（按钮本身仍可点）；窄窗口不显示键帽，避免挤掉租户/账号信息。
+	hint := ""
+	if strings.HasSuffix(key, "topbar-search") {
+		hint = "⌘K"
+	}
 	b := ui.ButtonBase(c.Key(key)).Shrink(0).Height(28).Radius(7).Padding(0, 10).
 		Gap(5).AlignItems(ui.Center).Border(1, p.Border.Alpha(0.7)).Label(label)
 	fg := p.Foreground.Alpha(0.82)
@@ -236,6 +241,11 @@ func cosTopGhostButton(c *ui.Context, key, label string, active bool, icon *ui.S
 			ui.Icon(c, icon).Size(13.5, 13.5).Shrink(0).TextColor(fg)
 		}
 		ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(fg).MaxLines(1)
+		if hint != "" {
+			if w, _ := c.Size(); w >= 760 {
+				cosKeycap(c, p, hint)
+			}
+		}
 	})
 	if b.Clicked() {
 		onClick()

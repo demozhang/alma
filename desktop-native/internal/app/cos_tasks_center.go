@@ -1547,7 +1547,7 @@ func (a *App) cosTasksFoldRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 		chevron = "▾"
 	}
 	b := ui.ButtonBase(c.Key(s.key("tasks-fold-"+fg.Key))).FillWidth().Shrink(0).Radius(4).
-		Padding(5, 8).Margin(0, 0, 1, 0).AlignItems(ui.Start).Label(cosTasksFoldLabel(fg, now))
+		MinHeight(cosTableRowH()).Padding(cosTablePadY(), 8).Margin(0, 0, 1, 0).AlignItems(ui.Start).Label(cosTasksFoldLabel(fg, now))
 	if b.Hovered() {
 		b.Background(rowHover(p))
 	}
@@ -1592,7 +1592,7 @@ func (a *App) cosTasksRowLayout(c *ui.Context, s *cosPanel, p *theme.Palette, st
 	}
 	statusLabel := cosTasksStatusLabel(in)
 	b := ui.ButtonBase(c.Key(s.key("tasks-row-"+in.ID))).FillWidth().Shrink(0).Radius(4).
-		Padding(5, 8).Margin(0, 0, 1, 0).AlignItems(ui.Start).Label(label)
+		MinHeight(cosTableRowH()).Padding(cosTablePadY(), 8).Margin(0, 0, 1, 0).AlignItems(ui.Start).Label(label)
 	if b.Hovered() {
 		b.Background(rowHover(p))
 	}

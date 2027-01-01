@@ -608,7 +608,7 @@ func (a *App) cosWBOTablePane(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 							}
 						})
 					}
-					ui.Row(c).FillWidth().Shrink(0).Padding(4, 10, 4, 10).AlignItems(ui.Center).Gap(6).
+					ui.Row(c).FillWidth().Shrink(0).Height(cosTableHeadH()).Padding(4, 10, 4, 10).AlignItems(ui.Center).Gap(6).
 						BorderWidth(0, 0, 1, 0).BorderColor(cosWBOLineSoft(p)).Children(func() {
 						ui.Text(c, "单号").Width(140).FontSize(cosTextMeta).FontWeight(600).TextColor(cosWBOFaint(p)).MaxLines(1)
 						ui.Text(c, "客户").Width(110).FontSize(cosTextMeta).FontWeight(600).TextColor(cosWBOFaint(p)).MaxLines(1)
