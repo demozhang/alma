@@ -360,7 +360,7 @@ func (a *App) cosPaletteOpenSession(s *cosPanel, role, sessionID string) {
 	// 第 1 批合入：⌘K 打开会话同样按「岗位 + 会话」存旧草稿、载入目标草稿，避免草稿串到别的会话。
 	oldRoleKey := cosWBChatRoleKey(s)
 	oldSession := strings.TrimSpace(wb.sessionID)
-	cosWBDraftStore(wb, oldRoleKey, oldSession)
+	a.cosWBDraftStorePersist(s, wb, oldRoleKey, oldSession)
 	wb.rolePinned = true
 	wb.sessionID, wb.sessionTitle = sessionID, ""
 	wb.chatErr = ""

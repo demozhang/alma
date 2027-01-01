@@ -270,10 +270,14 @@ func TestCosUVDIntegrationSingleSourceAndHotfixSourceGuard(t *testing.T) {
 			t.Errorf("cos_uvd_workbench.go 缺整合片段 %q", want)
 		}
 	}
-	for _, want := range []string{"wb-task-form", "cosTaskFormIntercept", "cosWBThreadSubject", "wb-uvd-right-drawer", "wb-uvd-right-expand"} {
+	for _, want := range []string{"wb-task-form", "cosTaskFormIntercept", "cosWBThreadTitle", "wb-uvd-right-drawer", "wb-uvd-right-expand"} {
 		if !strings.Contains(unified, want) {
 			t.Errorf("cos_unified_workbench.go 缺整合/热修片段 %q", want)
 		}
+	}
+	// Orca 风格去掉了助手消息头的 Re: 主题，真实首条用户消息标题仍在本地会话 helper 里。
+	if !strings.Contains(read("cos_wb_threads_local.go"), "cosWBThreadSubject") {
+		t.Errorf("cos_wb_threads_local.go 缺真实会话主题片段 %q", "cosWBThreadSubject")
 	}
 	if !strings.Contains(uiSrc, "已复制诊断信息:") || !strings.Contains(statusSrc, "cosUVDTaskStatusDefs") {
 		t.Errorf("cos_ui.go/cos_uvd_task_status.go 缺回执分账或 9 态单源")

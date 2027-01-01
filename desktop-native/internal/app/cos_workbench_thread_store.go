@@ -91,6 +91,7 @@ type cosWBStoredMsg struct {
 	WorkedSeconds int                     `json:"worked_seconds,omitempty"`
 	Failed        bool                    `json:"failed,omitempty"`
 	Cancelled     bool                    `json:"cancelled,omitempty"`
+	Retried       bool                    `json:"retried,omitempty"`
 	Quote         *cosWBChatQuote         `json:"quote,omitempty"`
 	SentAt        int64                   `json:"sent_at,omitempty"`
 	Images        []cosWBChatImage        `json:"images,omitempty"`      // 已发送图片的小预览（≤3；原图不落盘）
@@ -226,11 +227,15 @@ func cosWBThreadsEnsure(s *cosPanel, wb *cosWBState) {
 		// 切租户/账号/会话：旧消息只能写回旧身份+旧会话，绝不写到新身份/新会话下。
 		cosWBThreadsSaveForSession(wb, oldTenant, oldUser, oldSession)
 		if identityChanged {
-			// 换账号/租户时待发草稿不能跟着走；旧草稿池与输入区一并清空。
+			// 换账号/租户时待发草稿不能跟着走：先按旧身份写回本机草稿文件，再清空内存池，
+			// 随后按新身份从本机草稿文件载入（切回旧身份还能恢复文字/引用/@）。
+			cosWBDraftStore(wb, cosWBChatRoleKey(s), oldSession)
+			cosWBDraftsSaveAllFor(wb, oldTenant, oldUser)
 			wb.drafts = map[string]cosWBDraft{}
 			wb.input = ""
 			wb.pendingMentions = nil
 			wb.notice = nil
+			wb.draftLostAttach, wb.draftUnsaved = false, false
 			wb.stopThenSend, wb.stopThenSendRole = false, ""
 		}
 		wb.chat = map[string][]cosWorkChatMsg{}
@@ -250,6 +255,20 @@ func cosWBThreadsEnsure(s *cosPanel, wb *cosWBState) {
 		wb.stopThenSend, wb.stopThenSendRole = false, ""
 	}
 	wb.threadTenant, wb.threadUser, wb.threadSession = tenant, user, sess
+	// 首次绑定身份或切身份时，把本机草稿文件里该身份的草稿槽载入内存池；
+	// 内存已有同槽草稿则保留内存值（不覆盖刚输入的内容）。
+	if identityChanged || (oldTenant == "" && oldUser == "") {
+		if loaded := cosWBDraftLoadIdentity(tenant, user); len(loaded) > 0 {
+			if wb.drafts == nil {
+				wb.drafts = map[string]cosWBDraft{}
+			}
+			for k, v := range loaded {
+				if _, exists := wb.drafts[k]; !exists {
+					wb.drafts[k] = v
+				}
+			}
+		}
+	}
 	cosWBThreadsLoadIntoSession(wb, tenant, user, sess)
 }
 
@@ -362,6 +381,7 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 		WorkedSeconds: m.WorkedSeconds,
 		Failed:        m.Failed,
 		Cancelled:     m.Cancelled,
+		Retried:       m.Retried,
 		Mentions:      cosWBCloneChatMentions(m.Mentions),
 		SentAt:        m.SentAt,
 		ImagePurpose:  cosWBNormalizeImageChoice(m.ImagePurpose),
@@ -475,6 +495,7 @@ func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
 			WorkedSeconds: m.WorkedSeconds,
 			Failed:        m.Failed,
 			Cancelled:     m.Cancelled,
+			Retried:       m.Retried,
 			Mentions:      cosWBCloneChatMentions(m.Mentions),
 			SentAt:        m.SentAt,
 			ImagePurpose:  cosWBNormalizeImageChoice(m.ImagePurpose),

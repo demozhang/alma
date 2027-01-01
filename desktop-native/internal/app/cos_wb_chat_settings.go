@@ -182,26 +182,66 @@ func (a *App) cosWBMarkdownOptions(wb *cosWBState) markdown.Options {
 
 func (a *App) cosWBMarkdownOptionsFor(wb *cosWBState, agent bool) markdown.Options {
 	o := a.md
+	fs := float32(cosWBChatFontSize(wb))
+	// COS 会话代码块单独走 cosWBCodeBlock（对齐 Orca NativeChatCodeBlock），
+	// 不改 a.md，Alma 其它聊天页仍用原来的 w5CodeBlock。
+	o.CodeBlock = a.cosWBCodeBlockFor(fs)
 	if a.md.Theme != nil {
 		th := *a.md.Theme
-		fs := float32(cosWBChatFontSize(wb))
-		ui := cosWBChatUISize(wb)
+		uiSize := cosWBChatUISize(wb)
 		th.FontSize = fs
 		th.LineHeight = cosWBChatLineHeight(wb)
 		th.CodeSize = 0.9
 		th.CodeLineHeight = 1.625
+		// 代码块由 cosWBCodeBlock 按 Orca px-3 / pt-0.5 / pb-3 自己排版，Body 的
+		// CodeBlockPadding 置 0，避免再叠一层内边距。
+		th.CodeBlockPadding = 0
 		th.TableFontSize = 0.9285714286
 		th.Headings[0].Size = 1.2857142857
 		th.Headings[1].Size = 1.1428571429
 		th.Headings[2].Size = 1.0714285714
 		// Orca HEADING_SPACING：mt-5 / mb-2.5，随 UI 字号（默认 14 → 20/10px）。
 		for i := 0; i < 3; i++ {
-			th.Headings[i].Top = (ui * 10 / 7) / fs
-			th.Headings[i].Bottom = (ui * 5 / 7) / fs
+			th.Headings[i].Top = (uiSize * 10 / 7) / fs
+			th.Headings[i].Bottom = (uiSize * 5 / 7) / fs
 		}
 		th.StrongWeight = 600
 		if agent {
 			th.StrongWeight = 700
+		}
+		// Orca comment-markdown document 块间距与造型：
+		//   p my-2（8px）、ul/ol my-2 space-y-1（4px）、table/code my-3（12px）、
+		//   blockquote my-3 border-s-2 ps-3 text-muted-foreground、
+		//   表格圆角细边 + 表头 muted/60 + 单元格 px-2 py-1.5、
+		//   行内代码圆角 4、padding 1px 4px、0.9em、前景 6%（深色 10%）透明底。
+		th.BlockSpacing = 8 / fs
+		th.FigureSpacing = 12 / fs
+		th.ItemSpacing = 4 / fs
+		th.ListItemPadding = 2 / fs
+		th.QuoteBarWidth = 2
+		th.QuotePadding = 12 / fs
+		th.QuoteText = th.Muted
+		th.TableCellPadding = [2]float32{8 / fs, 6 / fs}
+		// Orca table：min-w-full 铺满列宽（fill），圆角边框（mygo fill 分支已配 radius+clip）。
+		th.TableFill, th.TableFit, th.TableNoFrame = true, false, false
+		codeSize := fs * th.CodeSize
+		th.CodePadding = [2]float32{4 / codeSize, 1 / codeSize}
+		th.CodeRadius = 4
+		th.Code = th.Text
+		wash := float32(0.06)
+		if a.mdDark {
+			wash = 0.10
+		}
+		if p := a.mdPal; p != nil {
+			th.CodeBackground = p.Foreground.Alpha(wash)
+			th.TableBorder = p.Border.Alpha(0.5)
+			th.TableHeader = p.Muted.Alpha(0.6)
+			th.QuoteBar = p.Border.Alpha(0.7)
+		} else {
+			th.CodeBackground = th.Text.Alpha(wash)
+			th.TableBorder = th.Muted.Alpha(0.4)
+			th.TableHeader = th.Text.Alpha(0.05)
+			th.QuoteBar = th.Muted.Alpha(0.4)
 		}
 		o.Theme = &th
 	}

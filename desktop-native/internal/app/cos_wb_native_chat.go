@@ -47,22 +47,35 @@ func cosWBThreadSubject(wb *cosWBState, chatRole string, idx int) string {
 // 本项目图标表里没有这两枚，按 lucide 原始路径补上，消息操作行统一为 24px 图标钮，
 // 不再把「分叉」画成文字按钮（与 Orca NativeChatAgentControls 对齐）。
 var (
-	luWBReply = lucide(`<polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path>`)
-	luWBFork  = lucide(`<circle cx="12" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><circle cx="18" cy="6" r="3"></circle><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"></path><path d="M12 12v3"></path>`)
+	luWBReply   = lucide(`<polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path>`)
+	luWBFork    = lucide(`<circle cx="12" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><circle cx="18" cy="6" r="3"></circle><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"></path><path d="M12 12v3"></path>`)
+	luWBHistory = lucide(`<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path>`)
 )
+
+// cosWBHintColor 对齐 Orca --chat-hint：把 faint（MutedForeground）按 72% 叠到画布上，
+// 比正文弱一档，只用于消息操作行图标和次要时间戳；hover 时再回到 Foreground。
+func cosWBHintColor(p *theme.Palette) ui.Color {
+	if p == nil {
+		return ui.Color{}
+	}
+	return p.MutedForeground.Alpha(0.72)
+}
 
 // cosWBWorkStatus 对应 Orca NativeChatWorkingStatus 的文案优先级：
 // pendingLabel（realtime 活动）> 实时耗时「已工作 X」>「工作了 X」> 失败「X 后失败」。
 // 第二个返回值表示是否需要逐秒重绘。
 func cosWBWorkStatus(wb *cosWBState, m cosWorkChatMsg, now time.Time) (string, bool) {
 	if m.WorkedSeconds > 0 {
+		status := "工作了 " + cosWBDurationText(m.WorkedSeconds)
 		if m.Cancelled {
-			return "已停止生成 · 工作了 " + cosWBDurationText(m.WorkedSeconds), false
+			status = "已停止生成 · 工作了 " + cosWBDurationText(m.WorkedSeconds)
+		} else if m.Failed {
+			status = cosWBDurationText(m.WorkedSeconds) + " 后失败"
 		}
-		if m.Failed {
-			return cosWBDurationText(m.WorkedSeconds) + " 后失败", false
+		if m.Retried {
+			status += " · 已重试"
 		}
-		return "工作了 " + cosWBDurationText(m.WorkedSeconds), false
+		return status, false
 	}
 	if m.StartedAt > 0 {
 		if wb != nil && wb.busy && strings.TrimSpace(wb.status) != "" {
@@ -195,7 +208,7 @@ func (a *App) cosWBCopyAction(c *ui.Context, p *theme.Palette, controlKey, state
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	label, icon, fg := "复制消息", luCopy, p.MutedForeground
+	label, icon, fg := "复制消息", luCopy, cosWBHintColor(p)
 	if a.ux21Copied(c, stateKey) {
 		label, icon, fg = "已复制", luCheck, cosIndGreen(p)
 	}
@@ -216,7 +229,7 @@ func (a *App) cosWBQuoteMessageAction(c *ui.Context, s *cosPanel, p *theme.Palet
 	if wb == nil || s == nil || strings.TrimSpace(text) == "" {
 		return
 	}
-	btn := ghostIcon{w: 24, radius: 6, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground,
+	btn := ghostIcon{w: 24, radius: 6, icon: 14, fg: cosWBHintColor(p), hoverFg: p.Foreground,
 		hoverBg: p.Muted.Alpha(0.5), dur: 200 * time.Millisecond}
 	if btn.build(c.Key(s.key("wb-quote-"+msgKey)), p, luWBReply, "引用这条消息").Clicked() {
 		at := ""
@@ -237,7 +250,7 @@ func (a *App) cosWBScrollTopAction(c *ui.Context, s *cosPanel, p *theme.Palette,
 	if wb == nil || wb.scroll == nil || s == nil {
 		return
 	}
-	btn := ghostIcon{w: 24, radius: 6, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground,
+	btn := ghostIcon{w: 24, radius: 6, icon: 14, fg: cosWBHintColor(p), hoverFg: p.Foreground,
 		hoverBg: p.Muted.Alpha(0.5), dur: 200 * time.Millisecond}
 	if !btn.build(c.Key(s.key("wb-msg-top-"+msgKey)), p, cosICArrowUp, "将此消息滚动到顶部").Clicked() {
 		return
@@ -401,7 +414,7 @@ func (a *App) cosWBNotifyOpenChat(s *cosPanel, it cosMention) {
 	}
 	if newSession != oldSession {
 		// 进出来源会话时也把待发草稿归到旧会话，避免把旧草稿/图片带进通知来源会话。
-		cosWBDraftStore(wb, oldRoleKey, oldSession)
+		a.cosWBDraftStorePersist(s, wb, oldRoleKey, oldSession)
 	}
 	wb.sessionID = newSession
 	wb.stopThenSend, wb.stopThenSendRole = false, ""
@@ -440,7 +453,7 @@ func (a *App) cosWBSessionGoHome(s *cosPanel) {
 	roleKey := cosWBChatRoleKey(s)
 	oldSession := strings.TrimSpace(wb.sessionID)
 	if oldSession != "" {
-		cosWBDraftStore(wb, roleKey, oldSession)
+		a.cosWBDraftStorePersist(s, wb, roleKey, oldSession)
 	}
 	wb.sessionID, wb.sessionTitle, wb.notice = "", "", nil
 	wb.stopThenSend, wb.stopThenSendRole = false, ""
@@ -481,6 +494,8 @@ func (a *App) cosWBComposerQuoteStrip(c *ui.Context, s *cosPanel, p *theme.Palet
 		}
 		if btn.build(c.Key(s.key("wb-notice-clear")), p, luX, clearTip).Clicked() {
 			wb.notice = nil
+			// 清掉引用同步回草稿槽与落盘文件，否则重启/重新载入草稿会把取消掉的引用又带回来。
+			a.cosWBDraftStorePersist(s, wb, cosWBChatRoleKey(s), strings.TrimSpace(wb.sessionID))
 		}
 	})
 }

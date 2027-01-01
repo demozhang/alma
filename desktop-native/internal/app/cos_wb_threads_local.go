@@ -24,10 +24,8 @@ func cosWBThreadTitle(wb *cosWBState, roleKey string) string {
 	if !strings.HasPrefix(strings.TrimSpace(wb.sessionID), "local:") {
 		return strings.TrimSpace(wb.sessionTitle)
 	}
-	for _, m := range wb.chat[roleKey] {
-		if m.Role == "user" && strings.TrimSpace(m.Text) != "" {
-			return cosChatStreamClip(strings.TrimSpace(strings.ReplaceAll(m.Text, "\n", " ")), 32)
-		}
+	if subject := cosWBThreadSubject(wb, roleKey, len(wb.chat[roleKey])-1); subject != "" {
+		return cosChatStreamClip(subject, 32)
 	}
 	return ""
 }
@@ -43,7 +41,7 @@ func (a *App) cosWBThreadSwitchLocal(s *cosPanel, sessionID string) {
 		return
 	}
 	roleKey := cosWBChatRoleKey(s)
-	cosWBDraftStore(wb, roleKey, wb.sessionID)
+	a.cosWBDraftStorePersist(s, wb, roleKey, wb.sessionID)
 	wb.sessionID, wb.sessionTitle, wb.notice = sessionID, "", nil
 	wb.queue = map[string][]string{}
 	wb.stopThenSend, wb.stopThenSendRole = false, ""
@@ -90,7 +88,7 @@ func (a *App) cosWBThreadFork(s *cosPanel, roleKey string, upTo int) {
 		return
 	}
 	roleScopeKey := cosWBChatRoleKey(s)
-	cosWBDraftStore(wb, roleScopeKey, wb.sessionID)
+	a.cosWBDraftStorePersist(s, wb, roleScopeKey, wb.sessionID)
 	wb.sessionID, wb.sessionTitle, wb.notice = newSID, "", nil
 	wb.queue = map[string][]string{}
 	wb.stopThenSend, wb.stopThenSendRole = false, ""

@@ -380,205 +380,211 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					// 统一 Runtime 共享壳覆盖层（同区域切换，不跳页；关闭后回到原分区原位置）。
 					a.cosRTOverlay(c, s, p)
 				} else {
-					a.cosSettingsBreadcrumb(c, s, p)
-					a.cosCoachStrip(c, s, p)
-					switch s.section {
-					case cosSecSettings:
-						// 无人车进新统一壳设置首页；其它租户保持既有设置页。
-						a.cosSettingsHomeContent(c, s, p)
-					case cosSecPlatformAdmin:
-						a.cosPlatformAdminContent(c, s, p)
-					case cosSecWork:
-						a.cosMyWorkContent(c, s, p)
-					case cosSecKanban:
-						a.cosKanbanContent(c, s, p)
-					case cosSecFollow:
-						a.cosFollowContent(c, s, p)
-					case cosSecAI:
-						a.cosAIContent(c, s, p)
-					case cosSecTodo:
-						a.cosTodoContent(c, s, p)
-					case cosSecMentions:
-						if cosTenantIsUnmanned(s) {
-							a.cosmentionsContent(c, s, p)
-						} else {
-							// 通知归档（非无人车）= 右栏「通知」模块：主区保持会话，消息就地看、就地处理。
-							a.cosUnifiedWorkbenchContent(c, s, p)
-						}
-					case cosSecBrief:
-						if cosTenantIsUnmanned(s) {
-							// 无人车：今日运营套进统一工作台壳（主区=今日运营，右栏=真实模块）。
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							// 2026-12-30 创始人确认「功能模块全移右栏」：主区只留会话；
-							// 看板在右栏显示（cosWBRightTabsPanel 按 section 选 cosWorkbenchBoardView）。
-							a.cosUnifiedWorkbenchContent(c, s, p)
-						}
-					case cosSecInbox:
-						a.cosUnifiedWorkbenchContent(c, s, p)
-					case cosSecAnalysis:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							// 分析 = 右栏模块（主区会话不动）。
-							a.cosUnifiedWorkbenchContent(c, s, p)
-						}
-					case cosSecKPI:
-						a.coskpiContent(c, s, p)
-					case cosSecCustomers:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							// 客户 = 右栏模块（主区会话不动）。
-							a.cosUnifiedWorkbenchContent(c, s, p)
-						}
-					case cosSecInventory:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							// 库存 = 右栏模块（主区会话不动）。
-							a.cosUnifiedWorkbenchContent(c, s, p)
-						}
-					case cosSecOrders:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							// 订单 = 右栏模块（主区会话不动）。
-							a.cosUnifiedWorkbenchContent(c, s, p)
-						}
-					case cosSecAlerts:
-						a.cosalertsContent(c, s, p)
-					case cosSecOpsAlerts:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							a.cosOpsAlertsContent(c, s, p)
-						}
-					case cosSecNotify:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							a.cosNotifyContent(c, s, p)
-						}
-					case cosSecRules:
-						a.cosrulesContent(c, s, p)
-					case cosSecApprovalCenter:
-						a.cosapprovalcenterContent(c, s, p)
-					case cosSecSources:
-						a.cossourcesContent(c, s, p)
-					case cosSecConnectors:
-						a.cosconnectorsContent(c, s, p)
-					case cosSecCapabilities:
-						a.coscapabilitiesContent(c, s, p)
-					case cosSecPluginTools:
-						a.cospluginToolsContent(c, s, p)
-					case cosSecWorkLedger:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							a.cosWLContent(c, s, p)
-						}
-					case cosSecAutomations:
-						a.cosAutomationsContent(c, s, p)
-					case cosSecWorkflows:
-						a.cosWorkflowsContent(c, s, p)
-					case cosSecApps:
-						a.cosAppsContent(c, s, p)
-					case cosSecNotices:
-						a.cosNoticesContent(c, s, p)
-					case cosSecWorkspaceFiles:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							// 资料 = 右栏模块（主区会话不动）。
-							a.cosUnifiedWorkbenchContent(c, s, p)
-						}
-					case cosSecProprietary:
-						a.cosProprietaryContent(c, s, p)
-					case cosSecOnboarding:
-						a.cosOnboardingContent(c, s, p)
-					case cosSecOrderMonitor:
-						a.cosOrderMonitorContent(c, s, p)
-					case cosSecConfigCenter:
-						a.cosConfigCenterContent(c, s, p)
-					case cosSecSystem:
-						a.cosSystemContent(c, s, p)
-					case cosSecSysExtra:
-						a.cosSystemExtraContent(c, s, p)
-					case cosSecSsoGroups:
-						a.cosSsoGroupsContent(c, s, p)
-					case cosSecOpsIntel:
-						if cosTenantIsUnmanned(s) {
-							a.cosOpsIntelContent(c, s, p)
-						} else {
-							// 运维与智能 = 右栏模块（主区会话不动），与全部任务/分析/资料同一新壳模板。
-							a.cosUnifiedWorkbenchContent(c, s, p)
-						}
-					case cosSecLlmGateway:
-						a.cosLlmGatewayContent(c, s, p)
-					case cosSecMy2FA:
-						a.cosMy2FAContent(c, s, p)
-					case cosSecVehicles:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							a.cosvehiclesContent(c, s, p)
-						}
-					case cosSecReconcile:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							a.cosreconcileContent(c, s, p)
-						}
-					case cosSecPlan:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							a.cosplanContent(c, s, p)
-						}
-					case cosSecPatrol:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							cosEmptyLine(c, p, "「巡检」仅无人车租户可用。")
-						}
-					case cosSecBilling:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							a.cosbillingContent(c, s, p)
-						}
-					case cosSecVehicleOps:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							a.cosVehicleOpsContent(c, s, p)
-						}
-					case cosSecMembers:
-						a.cosmembersContent(c, s, p)
-					case cosSecLearning:
-						a.coslearningContent(c, s, p)
-					case cosSecLedger:
-						a.cosledgerContent(c, s, p)
-					case cosSecBoard:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							// 全部任务/流程看板/按规则/Agent 改进/跟单 = 右栏模块（主区会话不动）。
-							a.cosUnifiedWorkbenchContent(c, s, p)
-						}
-					// 无人车「工作台」= 今日运营（真实任务与车辆）套统一壳；盛包=岗位首页（cosRoleHomeContent）。
-					case cosSecWorkbench:
-						if cosTenantIsUnmanned(s) {
-							a.cosUVDWorkbenchContent(c, s, p)
-						} else {
-							a.cosWorkbenchHomeContent(c, s, p)
-						}
-					default:
-						// 默认=工作台（运营视角 IA：运营 80% 时间在这）；审批双栏从
-						// 工作台「详情」进入（2'6 闭环照旧可达）。
-						a.cosUnifiedWorkbenchContent(c, s, p)
+					switchLabel := ""
+					if s.section != cosSecInbox {
+						switchLabel = "回到工作台"
 					}
+					a.cosSectionBoundary(c, s, p, "main:"+s.section, "这个页面", 0, switchLabel, cosSecInbox, func() {
+						a.cosSettingsBreadcrumb(c, s, p)
+						a.cosCoachStrip(c, s, p)
+						switch s.section {
+						case cosSecSettings:
+							// 无人车进新统一壳设置首页；其它租户保持既有设置页。
+							a.cosSettingsHomeContent(c, s, p)
+						case cosSecPlatformAdmin:
+							a.cosPlatformAdminContent(c, s, p)
+						case cosSecWork:
+							a.cosMyWorkContent(c, s, p)
+						case cosSecKanban:
+							a.cosKanbanContent(c, s, p)
+						case cosSecFollow:
+							a.cosFollowContent(c, s, p)
+						case cosSecAI:
+							a.cosAIContent(c, s, p)
+						case cosSecTodo:
+							a.cosTodoContent(c, s, p)
+						case cosSecMentions:
+							if cosTenantIsUnmanned(s) {
+								a.cosmentionsContent(c, s, p)
+							} else {
+								// 通知归档（非无人车）= 右栏「通知」模块：主区保持会话，消息就地看、就地处理。
+								a.cosUnifiedWorkbenchContent(c, s, p)
+							}
+						case cosSecBrief:
+							if cosTenantIsUnmanned(s) {
+								// 无人车：今日运营套进统一工作台壳（主区=今日运营，右栏=真实模块）。
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								// 2026-12-30 创始人确认「功能模块全移右栏」：主区只留会话；
+								// 看板在右栏显示（cosWBRightTabsPanel 按 section 选 cosWorkbenchBoardView）。
+								a.cosUnifiedWorkbenchContent(c, s, p)
+							}
+						case cosSecInbox:
+							a.cosUnifiedWorkbenchContent(c, s, p)
+						case cosSecAnalysis:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								// 分析 = 右栏模块（主区会话不动）。
+								a.cosUnifiedWorkbenchContent(c, s, p)
+							}
+						case cosSecKPI:
+							a.coskpiContent(c, s, p)
+						case cosSecCustomers:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								// 客户 = 右栏模块（主区会话不动）。
+								a.cosUnifiedWorkbenchContent(c, s, p)
+							}
+						case cosSecInventory:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								// 库存 = 右栏模块（主区会话不动）。
+								a.cosUnifiedWorkbenchContent(c, s, p)
+							}
+						case cosSecOrders:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								// 订单 = 右栏模块（主区会话不动）。
+								a.cosUnifiedWorkbenchContent(c, s, p)
+							}
+						case cosSecAlerts:
+							a.cosalertsContent(c, s, p)
+						case cosSecOpsAlerts:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								a.cosOpsAlertsContent(c, s, p)
+							}
+						case cosSecNotify:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								a.cosNotifyContent(c, s, p)
+							}
+						case cosSecRules:
+							a.cosrulesContent(c, s, p)
+						case cosSecApprovalCenter:
+							a.cosapprovalcenterContent(c, s, p)
+						case cosSecSources:
+							a.cossourcesContent(c, s, p)
+						case cosSecConnectors:
+							a.cosconnectorsContent(c, s, p)
+						case cosSecCapabilities:
+							a.coscapabilitiesContent(c, s, p)
+						case cosSecPluginTools:
+							a.cospluginToolsContent(c, s, p)
+						case cosSecWorkLedger:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								a.cosWLContent(c, s, p)
+							}
+						case cosSecAutomations:
+							a.cosAutomationsContent(c, s, p)
+						case cosSecWorkflows:
+							a.cosWorkflowsContent(c, s, p)
+						case cosSecApps:
+							a.cosAppsContent(c, s, p)
+						case cosSecNotices:
+							a.cosNoticesContent(c, s, p)
+						case cosSecWorkspaceFiles:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								// 资料 = 右栏模块（主区会话不动）。
+								a.cosUnifiedWorkbenchContent(c, s, p)
+							}
+						case cosSecProprietary:
+							a.cosProprietaryContent(c, s, p)
+						case cosSecOnboarding:
+							a.cosOnboardingContent(c, s, p)
+						case cosSecOrderMonitor:
+							a.cosOrderMonitorContent(c, s, p)
+						case cosSecConfigCenter:
+							a.cosConfigCenterContent(c, s, p)
+						case cosSecSystem:
+							a.cosSystemContent(c, s, p)
+						case cosSecSysExtra:
+							a.cosSystemExtraContent(c, s, p)
+						case cosSecSsoGroups:
+							a.cosSsoGroupsContent(c, s, p)
+						case cosSecOpsIntel:
+							if cosTenantIsUnmanned(s) {
+								a.cosOpsIntelContent(c, s, p)
+							} else {
+								// 运维与智能 = 右栏模块（主区会话不动），与全部任务/分析/资料同一新壳模板。
+								a.cosUnifiedWorkbenchContent(c, s, p)
+							}
+						case cosSecLlmGateway:
+							a.cosLlmGatewayContent(c, s, p)
+						case cosSecMy2FA:
+							a.cosMy2FAContent(c, s, p)
+						case cosSecVehicles:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								a.cosvehiclesContent(c, s, p)
+							}
+						case cosSecReconcile:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								a.cosreconcileContent(c, s, p)
+							}
+						case cosSecPlan:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								a.cosplanContent(c, s, p)
+							}
+						case cosSecPatrol:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								cosEmptyLine(c, p, "「巡检」仅无人车租户可用。")
+							}
+						case cosSecBilling:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								a.cosbillingContent(c, s, p)
+							}
+						case cosSecVehicleOps:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								a.cosVehicleOpsContent(c, s, p)
+							}
+						case cosSecMembers:
+							a.cosmembersContent(c, s, p)
+						case cosSecLearning:
+							a.coslearningContent(c, s, p)
+						case cosSecLedger:
+							a.cosledgerContent(c, s, p)
+						case cosSecBoard:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								// 全部任务/流程看板/按规则/Agent 改进/跟单 = 右栏模块（主区会话不动）。
+								a.cosUnifiedWorkbenchContent(c, s, p)
+							}
+						// 无人车「工作台」= 今日运营（真实任务与车辆）套统一壳；盛包=岗位首页（cosRoleHomeContent）。
+						case cosSecWorkbench:
+							if cosTenantIsUnmanned(s) {
+								a.cosUVDWorkbenchContent(c, s, p)
+							} else {
+								a.cosWorkbenchHomeContent(c, s, p)
+							}
+						default:
+							// 默认=工作台（运营视角 IA：运营 80% 时间在这）；审批双栏从
+							// 工作台「详情」进入（2'6 闭环照旧可达）。
+							a.cosUnifiedWorkbenchContent(c, s, p)
+						}
+					})
 				}
 				// 操作反馈 toast（右下角，4 秒自动消失）：在常驻对话条上方。
 				a.cosToastView(c, s, p)

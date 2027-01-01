@@ -39,8 +39,9 @@ func cosWBChatTimeFull(at time.Time) string {
 	return at.Local().Format("2006年1月2日 15:04:05")
 }
 
-// cosWBChatTime 画会话消息时间；字号走 Orca --text-xs（由调用方传入）。
-func cosWBChatTime(c *ui.Context, p *theme.Palette, at time.Time, fs float32) {
+// cosWBChatTime 画会话消息时间；字号走 Orca --text-xs（由调用方传入），opacity 用于
+// 操作行 hover 才显现（Orca NativeChatAgentControls 的 timestamp 渐显）。
+func cosWBChatTime(c *ui.Context, p *theme.Palette, at time.Time, fs float32, opacity float32) {
 	if at.IsZero() {
 		return
 	}
@@ -49,5 +50,5 @@ func cosWBChatTime(c *ui.Context, p *theme.Palette, at time.Time, fs float32) {
 		return
 	}
 	ui.Text(c, label).FontSize(fs).TextColor(p.MutedForeground).Shrink(0).
-		Tooltip(cosWBChatTimeFull(at))
+		Opacity(opacity).Tooltip(cosWBChatTimeFull(at))
 }

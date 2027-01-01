@@ -87,6 +87,10 @@ type qwNtNotification struct {
 	OnDismiss func()
 	// cardOnly: the system refused it (hdn_notify.go), so the card shows it.
 	cardOnly bool
+	// Priority: goes ahead of ordinary cards waiting in the queue (an
+	// approval or an alert outranks a batch of chat notices). Several
+	// priority cards keep their own order.
+	Priority bool
 }
 
 type qwNtItem struct {
@@ -267,8 +271,15 @@ func (a *App) qwNtTest() string {
 func (a *App) qwNtPump() {
 	m := &qwNt
 	for len(m.visible) < qwNtMaxVisible && len(m.queue) > 0 {
-		it := m.queue[0]
-		m.queue = m.queue[1:]
+		next := 0
+		for i, q := range m.queue {
+			if q.n.Priority {
+				next = i
+				break
+			}
+		}
+		it := m.queue[next]
+		m.queue = slices.Delete(m.queue, next, next+1)
 		it.index = len(m.visible)
 		m.visible = append(m.visible, it)
 		a.qwNtEnsureWindow(it)

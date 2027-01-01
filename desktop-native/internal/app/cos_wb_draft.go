@@ -3,7 +3,8 @@ package app
 // 工作台待发草稿与发送长度预检（2026-12-31 Orca 第二轮第 1 批）：
 //   - 草稿（输入文本/图片/附件/@待发/通知引用/附件错误）按「岗位 + 会话」隔离；
 //     切岗位、切本地/来源会话只做“存当前、载目标”，不再把 A 岗位的草稿、图片、待发 @ 带到 B 岗位。
-//   - 仅本机内存草稿池，不落盘；跨重启持久化留给后续批次。
+//   - 内存草稿池按「租户 + 账号 + 岗位 + 会话」隔离；文字/通知引用/待发 @ 另由
+//     cos_wb_draft_store.go 落盘（图片/附件不落盘，恢复时如实提示），跨重启可恢复。
 //   - 发送前按后端 ChatIn.question 的 2000 字上限预检；含引用通知/系统补充后的最终问句也校验，避免发出去才 422。
 
 import (
@@ -27,6 +28,9 @@ type cosWBDraft struct {
 	PendingMentions []cosWBMentionMember
 	Notice          *cosWBChatQuote
 	AttachErr       string
+	// DroppedAttached 表示从本机草稿恢复时，原草稿带过图片/附件但未随草稿落盘，
+	// 需要提示用户重新添加（只在从落盘草稿载入时置位）。
+	DroppedAttached bool
 }
 
 func cosWBDraftScopeKey(roleKey, sessionID string) string {
@@ -80,6 +84,7 @@ func cosWBDraftClearFields(wb *cosWBState) {
 	wb.pendingMentions = nil
 	wb.notice = nil
 	wb.attachErr = ""
+	wb.draftLostAttach = false
 }
 
 // cosWBDraftStore 把当前待发态存入「岗位 + 会话」草稿槽；没有草稿内容时删掉旧槽。
@@ -134,6 +139,7 @@ func cosWBDraftRestore(wb *cosWBState, roleKey, sessionID string) {
 	if len(d.PendingMentions) > 0 {
 		wb.pendingMentions = append([]cosWBMentionMember(nil), d.PendingMentions...)
 	}
+	wb.draftLostAttach = d.DroppedAttached
 }
 
 // cosWBQuestionRunes 与后端 ChatIn.question 一致，按 Unicode 字符（rune）计数。

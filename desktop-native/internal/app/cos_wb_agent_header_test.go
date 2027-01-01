@@ -1,7 +1,8 @@
 package app
 
-// Orca 代理消息头 / Re: 主题对齐：截图里的「智能开发·commitment-os Re: …」在
-// 我们的数据里只能落到真实的代理名 + 真实首条用户消息，不编造 bot-mail 主题。
+// 会话格式对齐 Orca NativeChatAssistantMessageRow（2027-01-02 创始人反馈「对话的格式和风格跟
+// Orca 比差很远」）：助手回复不再画「代理名 + Re: 主题」的重复标题行，只留一条 slim 工作状态行；
+// 会话主题（首条真实用户消息）仍由 cosWBThreadSubject 供本地会话标题使用，不编造主题。
 
 import (
 	"strings"
@@ -10,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestCosWBAgentMessageHeaderUsesRealThreadSubject(t *testing.T) {
+func TestCosWBAssistantRowIsSlimWithoutRepeatedHeader(t *testing.T) {
 	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
 	panel := &cosPanel{client: c, prefix: "agh-", section: cosSecInbox}
 	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
@@ -31,9 +32,15 @@ func TestCosWBAgentMessageHeaderUsesRealThreadSubject(t *testing.T) {
 	if roleLabel == "" {
 		t.Fatal("测试前提：应能取到当前代理名")
 	}
-	for _, want := range []string{roleLabel, "Re: 请查今天订单 和异常"} {
+	// 回复本体只有 slim 状态行 + 正文；不再重复代理名与 Re: 主题。
+	for _, bad := range []string{"Re:", roleLabel} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("助手回复不应再有重复标题行 %q：%s", bad, texts)
+		}
+	}
+	for _, want := range []string{"工作了 2 秒", "好的"} {
 		if !strings.Contains(texts, want) {
-			t.Errorf("助手消息头缺 %q：%s", want, texts)
+			t.Errorf("助手回复缺 %q：%s", want, texts)
 		}
 	}
 	if got := cosWBThreadSubject(wb, role, 1); got != "请查今天订单 和异常" {
@@ -44,5 +51,15 @@ func TestCosWBAgentMessageHeaderUsesRealThreadSubject(t *testing.T) {
 	}}
 	if got := cosWBThreadSubject(noUser, role, 0); got != "" {
 		t.Errorf("没有用户消息时不应凭空产生主题，got %q", got)
+	}
+	// 本地会话标题仍复用同一份真实主题（截 32 字）。
+	local := &cosWBState{
+		sessionID: "local:one",
+		chat: map[string][]cosWorkChatMsg{
+			role: {{RoleKey: role, Role: "user", Text: "请查今天订单\n和异常"}},
+		},
+	}
+	if got := cosWBThreadTitle(local, role); got != "请查今天订单 和异常" {
+		t.Errorf("本地会话标题 = %q，want 真实首条用户消息", got)
 	}
 }

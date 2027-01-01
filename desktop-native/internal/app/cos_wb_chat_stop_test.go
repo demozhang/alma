@@ -144,6 +144,16 @@ func TestCosWBCancelledStatePersistsInThreadStore(t *testing.T) {
 	if len(back) != 1 || !back[0].Cancelled || back[0].Text != "半截" {
 		t.Fatalf("runtime roundtrip = %+v", back)
 	}
+	// 重试标记也必须落盘恢复：重载后旧失败半截仍应标「已重试」，不退化成刚失败。
+	retried := cosWorkChatMsg{Role: "assistant", Text: "半截", StartedAt: 1, WorkedSeconds: 2, Failed: true, Retried: true}
+	smR, okR := cosWBMsgToStored(retried)
+	if !okR || !smR.Retried {
+		t.Fatalf("stored retried = %+v ok=%v", smR, okR)
+	}
+	backR := cosWBStoredToRuntime([]cosWBStoredMsg{smR})
+	if len(backR) != 1 || !backR[0].Retried || !backR[0].Failed {
+		t.Fatalf("runtime retried roundtrip = %+v", backR)
+	}
 	empty := cosWorkChatMsg{Role: "assistant", StartedAt: 1, WorkedSeconds: 2, Cancelled: true}
 	sm2, ok2 := cosWBMsgToStored(empty)
 	if !ok2 || !sm2.Cancelled {
@@ -151,8 +161,9 @@ func TestCosWBCancelledStatePersistsInThreadStore(t *testing.T) {
 	}
 }
 
-// 队列编辑：只有输入框为空才把该项放回输入框并从队列移除；输入非空/超限/越界时拒绝并提示，
-// 输入与队列都不变，不自动发送。
+// 队列编辑：输入框为空时把该项放回输入框并从队列移除；输入框已有纯文本草稿时与草稿交换
+// （原草稿留在队列原位，两段文字都不丢）；输入框有待发图片/附件、队列项为空/超限/越界时拒绝并提示，
+// 输入与队列都不变，不自动发送。队列项支持上移/下移调整顺序。
 func TestCosWBQueueEditMovesToInputAndProtects(t *testing.T) {
 	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
 	panel := &cosPanel{client: c, prefix: "wbe-"}
@@ -164,18 +175,38 @@ func TestCosWBQueueEditMovesToInputAndProtects(t *testing.T) {
 			t.Fatalf("%s 应入队", q)
 		}
 	}
-	// 输入框非空：拒绝放回，输入与队列都不变，并给出清晰提示。
+	// 输入框有纯文本草稿：与队列项交换，两段文字都不丢，不自动发送。
 	wb.input = "正在写的草稿"
-	if a.cosWBQueueEdit(panel, roleKey, 0) {
-		t.Fatal("输入框非空时不应搬运队列项")
+	wb.attachErr = "旧提示"
+	if !a.cosWBQueueEdit(panel, roleKey, 0) {
+		t.Fatal("输入框有纯文本草稿时应与队列项交换")
 	}
-	if wb.input != "正在写的草稿" || len(wb.queue[roleKey]) != 3 || wb.queue[roleKey][0] != "排队一" {
+	if wb.input != "排队一" {
+		t.Fatalf("交换后输入框应为队列项文本: %q", wb.input)
+	}
+	if q := wb.queue[roleKey]; len(q) != 3 || q[0] != "正在写的草稿" || q[1] != "排队二" || q[2] != "排队三" {
+		t.Fatalf("交换后原草稿应留在队列原位、其他项不动: %v", q)
+	}
+	if wb.attachErr != "" || !wb.focusComposer {
+		t.Fatalf("交换后应清提示并聚焦输入框: attachErr=%q focus=%v", wb.attachErr, wb.focusComposer)
+	}
+	if wb.busy || len(wb.chat[roleKey]) != 0 {
+		t.Fatalf("交换不应触发发送: busy=%v msgs=%d", wb.busy, len(wb.chat[roleKey]))
+	}
+	// 输入框有图片/附件：拒绝编辑，避免把图/附件配到另一段文字上；输入与队列都不变。
+	wb.input = "带图的草稿"
+	wb.images = []string{"data:image/png;base64,AAA"}
+	if a.cosWBQueueEdit(panel, roleKey, 1) {
+		t.Fatal("输入框有待发图片时不应交换队列项")
+	}
+	if wb.input != "带图的草稿" || len(wb.queue[roleKey]) != 3 || wb.queue[roleKey][1] != "排队二" {
 		t.Fatalf("拒绝编辑后输入/队列不应变化: input=%q queue=%v", wb.input, wb.queue[roleKey])
 	}
-	if !strings.Contains(wb.attachErr, "输入框已有内容") {
-		t.Fatalf("输入框非空应提示真实原因: %q", wb.attachErr)
+	if !strings.Contains(wb.attachErr, "图片") && !strings.Contains(wb.attachErr, "附件") {
+		t.Fatalf("应提示待发图片/附件原因: %q", wb.attachErr)
 	}
-	// 清空输入后：编辑中间项 → 该项回输入框并从队列移除，其他项顺序不变，不自动发送。
+	wb.images, wb.imageThumbs, wb.imageNames = nil, nil, nil
+	// 输入框为空（或全空白）：编辑中间项放回输入框并从队列移除，其他项顺序不变，不自动发送。
 	wb.input = "   "
 	if !a.cosWBQueueEdit(panel, roleKey, 1) {
 		t.Fatal("输入框为空时编辑应成功")
@@ -183,7 +214,7 @@ func TestCosWBQueueEditMovesToInputAndProtects(t *testing.T) {
 	if wb.input != "排队二" {
 		t.Fatalf("编辑后输入框应为队列项文本: %q", wb.input)
 	}
-	if q := wb.queue[roleKey]; len(q) != 2 || q[0] != "排队一" || q[1] != "排队三" {
+	if q := wb.queue[roleKey]; len(q) != 2 || q[0] != "正在写的草稿" || q[1] != "排队三" {
 		t.Fatalf("编辑后其他队列项应保持不变: %v", q)
 	}
 	if wb.attachErr != "" {
@@ -194,6 +225,22 @@ func TestCosWBQueueEditMovesToInputAndProtects(t *testing.T) {
 	}
 	if wb.busy || len(wb.chat[roleKey]) != 0 {
 		t.Fatalf("编辑不应触发发送: busy=%v msgs=%d", wb.busy, len(wb.chat[roleKey]))
+	}
+	// 上下移动调整顺序；越界安全忽略。
+	if !a.cosWBQueueMove(roleKey, 1, -1) {
+		t.Fatal("第二条应能上移")
+	}
+	if q := wb.queue[roleKey]; q[0] != "排队三" || q[1] != "正在写的草稿" {
+		t.Fatalf("上移后顺序不对: %v", q)
+	}
+	if a.cosWBQueueMove(roleKey, 0, -1) || a.cosWBQueueMove(roleKey, 1, 1) {
+		t.Fatal("越界移动应安全忽略")
+	}
+	if !a.cosWBQueueMove(roleKey, 0, 1) {
+		t.Fatal("第一条应能下移")
+	}
+	if q := wb.queue[roleKey]; q[0] != "正在写的草稿" || q[1] != "排队三" {
+		t.Fatalf("下移后顺序不对: %v", q)
 	}
 	// 队列项超限（防御：历史/异常数据）拒绝放回，队列与输入不变。
 	wb.input = ""
@@ -207,10 +254,45 @@ func TestCosWBQueueEditMovesToInputAndProtects(t *testing.T) {
 	if !strings.Contains(wb.attachErr, "2000") {
 		t.Fatalf("超限应提示 2000 字上限: %q", wb.attachErr)
 	}
+	// 输入框草稿超限时也拒绝交换（否则队列里会出现永远发不出的项）。
+	wb.input = strings.Repeat("字", cosWBQueueTextMax+1)
+	wb.queue[roleKey] = []string{"排队三"}
+	if a.cosWBQueueEdit(panel, roleKey, 0) {
+		t.Fatal("超长草稿不应交换进队列")
+	}
+	if wb.input != strings.Repeat("字", cosWBQueueTextMax+1) || len(wb.queue[roleKey]) != 1 || wb.queue[roleKey][0] != "排队三" {
+		t.Fatalf("超长草稿拒绝后输入/队列不应变化: inputLen=%d queue=%v", len([]rune(wb.input)), wb.queue[roleKey])
+	}
+	if !strings.Contains(wb.attachErr, "2000") {
+		t.Fatalf("超长草稿应提示 2000 字上限: %q", wb.attachErr)
+	}
 	// 越界与未入队岗位键安全忽略。
 	wb.attachErr = ""
 	if a.cosWBQueueEdit(panel, roleKey, 99) || a.cosWBQueueEdit(panel, "财务经理", 0) {
 		t.Fatal("越界/非当前岗位不应编辑成功")
+	}
+}
+
+// 队列编辑交换时清掉通知引用：引用只属于原草稿文本，不能错带到排队项上。
+func TestCosWBQueueEditSwapClearsNoticeQuote(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wben-"}
+	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	a := &App{}
+	roleKey := "运营经理"
+	if !a.cosWBQueueEnqueue(panel, roleKey, "排队项") {
+		t.Fatal("应入队")
+	}
+	wb.input = "正在写的草稿"
+	wb.notice = &cosWBChatQuote{Kind: "notice", Sender: "系统", Text: "待办提醒", RoleKey: roleKey}
+	if !a.cosWBQueueEdit(panel, roleKey, 0) {
+		t.Fatal("应交换")
+	}
+	if wb.input != "排队项" || wb.queue[roleKey][0] != "正在写的草稿" {
+		t.Fatalf("交换结果不对: input=%q queue=%v", wb.input, wb.queue[roleKey])
+	}
+	if wb.notice != nil {
+		t.Fatalf("交换后不应把原草稿的通知引用带到排队项上: %+v", wb.notice)
 	}
 }
 
