@@ -254,12 +254,12 @@ func (c *cosClient) delayAttribution() (*cosDelayAttribution, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		if resp.StatusCode == 404 {
-			return nil, cosErrf(404, "当前租户没有延迟归因数据源（盛包 WayLink 订单专属）")
+			return nil, cosErrf(404, "这个页面暂时没有可用的订单数据。延迟归因目前只支持盛包（WayLink）的订单；如果已经开通，可能是服务还没恢复，可以稍后点「重试」。")
 		}
 		if resp.StatusCode == 403 {
-			return nil, cosErrf(403, "当前账号无权查看盛包订单延迟归因（订单仅所有者可见）")
+			return nil, cosErrf(403, "当前账号暂时看不到延迟归因。这部分数据仅对所有者开放，可以请所有者查看或调整权限。")
 		}
-		return nil, cosErrf(resp.StatusCode, "延迟归因拉取失败（HTTP %d）", resp.StatusCode)
+		return nil, cosErrf(resp.StatusCode, "延迟归因暂时没加载出来，请稍后点「重试」；如果一直这样，请把这个问题告诉管理员。")
 	}
 	var out cosDelayAttribution
 	if err := decodeJSONBody(resp.Body, &out); err != nil {

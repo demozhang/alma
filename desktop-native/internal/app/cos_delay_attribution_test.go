@@ -228,14 +228,14 @@ func TestCosDelayAttributionEmptyAndError(t *testing.T) {
 	cosBatch2NoLeak(t, "delay empty", texts, []string{"100 单", "65.8%", "157 单变化"})
 
 	// 错误态：真实错误 + 重试按钮；不伪造数据。
-	cosDelaySt = &cosDelayAttributionState{tenant: tenant, err: "当前租户没有延迟归因数据源（盛包 WayLink 订单专属）"}
+	cosDelaySt = &cosDelayAttributionState{tenant: tenant, err: "这个页面暂时没有可用的订单数据。延迟归因目前只支持盛包（WayLink）的订单；如果已经开通，可能是服务还没恢复，可以稍后点「重试」。"}
 	tt2 := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(1200).Height(600).Children(func() { (&App{}).cosDelayAttributionContent(c, panel, themeLightForTest()) })
 	}, 1220, 620)
 	tt2.Frame()
 	texts2 := strings.Join(tt2.Texts(), "\n")
-	cosBatch2Want(t, "delay error", texts2, []string{"当前租户没有延迟归因数据源", "重试"})
-	cosBatch2NoLeak(t, "delay error", texts2, []string{"未闭环 267 单", "157 单变化"})
+	cosBatch2Want(t, "delay error", texts2, []string{"这个页面暂时没有可用的订单数据", "延迟归因目前只支持盛包（WayLink）的订单", "重试"})
+	cosBatch2NoLeak(t, "delay error", texts2, []string{"未闭环 267 单", "157 单变化", "当前租户", "数据源", "订单专属"})
 }
 
 func TestCosDelayAttributionTabsWired(t *testing.T) {
@@ -321,7 +321,7 @@ func TestCosDelayAttributionClient(t *testing.T) {
 	}
 	c.tenant = "TEN-NO"
 	_, err = c.delayAttribution()
-	if err == nil || !strings.Contains(err.Error(), "没有延迟归因数据源") {
-		t.Errorf("404 应如实提示无数据源，得到：%v", err)
+	if err == nil || !strings.Contains(err.Error(), "暂时没有可用的订单数据") {
+		t.Errorf("404 应说明暂时没有可用的订单数据，得到：%v", err)
 	}
 }
