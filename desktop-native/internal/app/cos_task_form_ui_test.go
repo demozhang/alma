@@ -572,7 +572,7 @@ func TestCosTaskFormOriginOnlyParseOpensFormToCompleteDestinations(t *testing.T)
 }
 
 // 粘性进度/结果条：固定在标题与滚动区之间，提交中显示「正在建单 x/N…」、结束后显示
-// 「建单完成：已预排 A · 未预排 B · 失败/冲突 C」，附「查看结果」滚到底部；关闭重开仍在。
+// 「建单完成：已预排 A · 未预排 B · 失败/冲突 C」，附「查看结果」滚到底部；关闭后下次打开是新单，不再带上一单结果。
 func TestCosTaskFormStickyProgressBarAndViewResults(t *testing.T) {
 	cosTaskFormTestReset(t)
 	f := newCosTaskFormFixture(t)
@@ -662,7 +662,7 @@ func TestCosTaskFormStickyProgressBarAndViewResults(t *testing.T) {
 	if st.scroll.Y <= 0 {
 		t.Errorf("点查看结果应滚到底部：Y=%v MaxY=%v", st.scroll.Y, st.scroll.MaxY)
 	}
-	// 关闭 overlay 再重开：结果条仍在（results 保留）
+	// 关闭 overlay 再点建单：这次是空白新单，上一单的结果条/汇总/输入都不能带过来。
 	cosTaskFormClose(st)
 	tt.Frame()
 	if _, ok := tt.Find("查看结果"); ok {
@@ -671,10 +671,13 @@ func TestCosTaskFormStickyProgressBarAndViewResults(t *testing.T) {
 	a.cosTaskFormOpen(panel)
 	tt.Frame()
 	reTexts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{wantSummary, "查看结果"} {
-		if !strings.Contains(reTexts, want) {
-			t.Errorf("重开浮层后缺 %q\n%s", want, reTexts)
+	for _, gone := range []string{wantSummary, "查看结果", "建单结果"} {
+		if strings.Contains(reTexts, gone) {
+			t.Errorf("重开浮层后不应残留上一单 %q\n%s", gone, reTexts)
 		}
+	}
+	if st.plan != nil || len(st.resultOrder) != 0 || st.batchID != "" || st.text != "" || len(st.results) != 0 {
+		t.Errorf("重开应是空白新单：plan=%v results=%d batch=%q text=%q", st.plan != nil, len(st.results), st.batchID, st.text)
 	}
 	// 提交中：顶部显示「正在建单 x/N…」，不显示完成汇总
 	st.submitting = true

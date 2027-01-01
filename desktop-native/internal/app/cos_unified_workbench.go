@@ -1206,13 +1206,13 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							build(c, p, luPaperclip, "添加 PDF / Excel 文件").Clicked() && !attachFilesDisabled {
 							a.cosWBPickFiles(s)
 						}
-						// 无人车租户 + 可写角色：任务生成单入口（群消息识别/手选站点 → 预览 → 二次确认 → 逐台建单并调车）。
+						// 无人车租户 + 可写角色：任务生成单入口（群消息识别/手选站点 → 预览 → 二次确认 → 逐台建单并系统内预排）。
 						if isUVD && s.client != nil && s.client.cosCanOperate() {
 							tfBtn := mgBtn(c.Key(s.key("wb-task-form")), p, btnOpt{
 								V: btnGhost, Sm: true, Icon: luSquarePen, Label: "建单",
 							})
 							tfBtn.Shrink(0)
-							tfBtn.Tooltip("任务生成单：粘贴群消息识别 → 改站点/数量 → 预览 → 二次确认 → 逐台建单并调车")
+							tfBtn.Tooltip("任务生成单：粘贴群消息识别 → 改站点/数量 → 预览 → 二次确认 → 逐台建单并系统内预排")
 							if tfBtn.Clicked() {
 								a.cosTaskFormOpen(s)
 							}

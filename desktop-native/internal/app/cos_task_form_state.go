@@ -1,7 +1,8 @@
 package app
 
 // 无人车「任务生成单」状态与交互（2027-01-01）：
-//   - 状态独立于工作台 cosWBState（cosTaskFormState 单例，按租户隔离，重开保留/清空有章）；
+//   - 状态独立于工作台 cosWBState（cosTaskFormState 单例，按租户隔离；关闭即结束这一单，
+//     再点「建单」从空白新单开始，同租户目录缓存复用）；
 //   - 目录/解析/测算/提交全部异步回主线程（cosMutateState），不阻塞渲染；租户切换/换输入用
 //     generation 号让旧回调失效；
 //   - 提交严格逐台顺序（禁并发）：报价 → 建单（到达时间按提交时刻重算）→ 自动调车 → 回读；
@@ -123,7 +124,7 @@ type cosTaskFormState struct {
 	submitErr     string
 	layoutErr     string // 排布表 Excel 导出失败提示（成功时清空）
 
-	// 结果区滚动（粘性进度/结果条的「查看结果」与提交开始时自动滚到底；关闭重开保留位置）
+	// 结果区滚动（粘性进度/结果条的「查看结果」与提交开始时自动滚到底；新单从顶部开始）
 	scroll      *ui.ScrollState
 	scrollToEnd bool
 
@@ -154,19 +155,28 @@ func cosTaskFormReset(st *cosTaskFormState) {
 	}
 }
 
-// cosTaskFormClose 关闭浮层：保留输入/预览/结果（成功结果直到手动「清空结果」才清）。
-func cosTaskFormClose(st *cosTaskFormState) {
+// cosTaskFormResetDraft 新开一单：清空上一单的输入、预览、确认、批次号、提交结果和失败重试线索；
+// 保留同租户目录缓存（站点/车型不重拉），避免每次点「建单」都等待目录。
+func cosTaskFormResetDraft(st *cosTaskFormState) {
 	if st == nil {
 		return
 	}
-	st.open = false
-	st.confirming = false
-	st.pickFor = ""
-	st.pickQuery = ""
-	st.vehiclePicker = 0
-	st.showPlanDetails = false
-	st.showBlockedVehicles = false
-	st.scrollToEnd = false
+	tenant := st.tenant
+	catalog, catalogTenant, catalogGen := st.catalog, st.catalogTenant, st.catalogGen
+	catalogLoading, catalogErr := st.catalogLoading, st.catalogErr
+	cosTaskFormReset(st)
+	st.tenant = tenant
+	st.catalog, st.catalogTenant, st.catalogGen = catalog, catalogTenant, catalogGen
+	st.catalogLoading, st.catalogErr = catalogLoading, catalogErr
+}
+
+// cosTaskFormClose 关闭浮层即结束这一单：清掉输入/预览/确认/结果，下次点「建单」从空白新单开始。
+// 提交中不允许关闭：逐台提交还在跑，关掉会丢掉失败项重试入口，旧单回调也可能混进下一单。
+func cosTaskFormClose(st *cosTaskFormState) {
+	if st == nil || st.submitting {
+		return
+	}
+	cosTaskFormResetDraft(st)
 }
 
 // cosTaskFormCanUse 入口权限：无人车租户 + 可写角色（owner/ops；与控制台写动作同口径）。
@@ -187,6 +197,11 @@ func (a *App) cosTaskFormOpen(s *cosPanel) {
 		return
 	}
 	st := cosTaskFormGet()
+	if st.submitting {
+		// 上一单还在逐台提交：不能重开成空白新单，保持当前提交界面（提交结束再关闭）。
+		st.open = true
+		return
+	}
 	if st.tenant != cur {
 		cosTaskFormReset(st)
 		st.tenant = cur
@@ -199,6 +214,9 @@ func (a *App) cosTaskFormOpen(s *cosPanel) {
 	}
 	if len(st.rows) == 0 {
 		st.rows = []cosTaskFormRow{{Quantity: 1}}
+	}
+	if st.catalog != nil {
+		cosTaskFormApplyCatalog(st, st.catalog)
 	}
 	st.open = true
 	st.confirming = false
@@ -1050,7 +1068,7 @@ func cosTaskFormClearResults(st *cosTaskFormState) {
 	st.submittedBatch = ""
 }
 
-// cosTaskFormSubmit 点「确认建单并调车」（retry=false）或「重试失败项」（retry=true）。
+// cosTaskFormSubmit 点「确认建单」（retry=false）或「重试失败项」（retry=true）。
 func (a *App) cosTaskFormSubmit(s *cosPanel, retry bool) {
 	st := cosTaskFormGet()
 	if s == nil || s.client == nil || st.submitting {
@@ -1289,11 +1307,11 @@ func cosTaskFormSubmitOne(client *cosClient, tenant string, u cosTaskFormSubmitU
 	}
 	// 3) 自动调车：即使没指定车辆也调用，让后端算法派；拿到明确 dispatched/skipped 后重试不再重复调用
 	if res.TaskID != "" && !res.AutoDone {
-		publish(res, "自动调车中")
+		publish(res, "系统内预排中")
 		var out cosTaskFormAutoDispatchOut
 		err := client.cosTenantPostJSONFor(tenant, "/transport/auto-dispatch", cosTaskFormAutoDispatchBody(res.TaskID), &out, 60*time.Second)
 		if err != nil {
-			res.AutoErr = "自动调车请求失败：" + err.Error()
+			res.AutoErr = "系统内预排请求失败：" + err.Error()
 		} else {
 			hitD, hitS := cosTaskFormPickAutoResult(out, res.TaskID)
 			switch {
@@ -1304,12 +1322,12 @@ func cosTaskFormSubmitOne(client *cosClient, tenant string, u cosTaskFormSubmitU
 				res.Skipped, res.Dispatched = hitS, nil
 				res.AutoDone, res.AutoErr = true, ""
 			default:
-				res.AutoErr = "自动调车没有返回本任务（task_id " + res.TaskID + "）的结果"
+				res.AutoErr = "系统内预排没有返回本任务（task_id " + res.TaskID + "）的结果"
 			}
 		}
 		publish(res, "")
 	} else if res.TaskID == "" {
-		res.AutoErr = "建单响应缺少 task_id，无法自动调车；请到派车页核对"
+		res.AutoErr = "建单响应缺少 task_id，无法系统内预排；请到派车页核对"
 	}
 	// 4) 回读（无论 dispatched / skipped / auto 失败，只要已建单就 GET dispatches/{commitment_id}）
 	if res.CommitmentID != "" {

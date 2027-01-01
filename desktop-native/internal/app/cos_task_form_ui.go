@@ -57,7 +57,12 @@ func (a *App) cosTaskFormOverlay(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		})
 	})
 	if !open {
-		cosTaskFormClose(st)
+		if st.submitting {
+			// 提交中忽略遮罩/Esc 关闭：保留当前进度和失败项重试入口，提交结束再关闭。
+			st.open = true
+		} else {
+			cosTaskFormClose(st)
+		}
 	}
 }
 
@@ -68,7 +73,7 @@ func (a *App) cosTaskFormPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 		ui.Row(c).FillWidth().Padding(10, 14, 8, 14).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, "任务生成单").FontSize(textSm).FontWeight(600).TextColor(cosWBOrangeInk(p)).Shrink(0)
 			ui.Box(c).Grow(1)
-			if mgBtn(c.Key(s.key("tf-close")), p, btnOpt{V: btnGhost, Sm: true, Label: "关闭"}).Shrink(0).Clicked() {
+			if mgBtn(c.Key(s.key("tf-close")), p, btnOpt{V: btnGhost, Sm: true, Label: "关闭", Disabled: st.submitting}).Shrink(0).Clicked() && !st.submitting {
 				cosTaskFormClose(st)
 			}
 		})
@@ -158,7 +163,7 @@ func cosTaskFormProgressText(st *cosTaskFormState) string {
 	return text
 }
 
-// cosTaskFormProgressBar 固定进度/结果条（st.submitting 或有 results 时显示；关闭重开仍在）。
+// cosTaskFormProgressBar 固定进度/结果条（st.submitting 或有 results 时显示；关闭后下次打开是新单，不再带旧结果）。
 // 「查看结果」把滚动区滚到底部（TrackScroll + ScrollState.Y=MaxFloat32，同工作台会话滚动）。
 func (a *App) cosTaskFormProgressBar(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTaskFormState) {
 	if st == nil || (!st.submitting && len(st.resultOrder) == 0) {
@@ -1081,7 +1086,7 @@ func (a *App) cosTaskFormResultsView(c *ui.Context, s *cosPanel, p *theme.Palett
 			cosTaskFormErrText(c, p, st.submitErr)
 		}
 		if len(st.resultOrder) > 0 {
-			cosTaskFormNoteText(c, p, "结果保留到手动「清空结果」；关闭浮层/刷新页面不丢。重试只跑失败/未建单/未完成项（同一幂等单号），已成功不重跑。")
+			cosTaskFormNoteText(c, p, "关闭后下次点「建单」会从空白新单开始。重试只补失败/未建单/未完成项（同一幂等单号）。")
 			cosTaskFormWarnText(c, p, "仅建单并系统内预排，不会给无人车下发任务。")
 		}
 		for _, no := range st.resultOrder {
