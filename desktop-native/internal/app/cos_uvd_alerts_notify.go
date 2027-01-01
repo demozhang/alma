@@ -218,6 +218,17 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
+				// 交看板的常驻行内反馈（与今日运营报警横幅同一口径，不只依赖底部 4 秒 toast）。
+				if note := strings.TrimSpace(s.boardNote); note != "" {
+					ink := p.MutedForeground
+					switch s.boardNoteTone {
+					case "ok":
+						ink = cosIndGreen(p)
+					case "err":
+						ink = p.Destructive
+					}
+					ui.Text(c, note).FontSize(textXs).TextColor(ink).Margin(0, 0, 6, 0).Wrap()
+				}
 				if d.TaskError != "" {
 					ui.Text(c, "任务数据读取失败："+d.TaskError).FontSize(textXs).TextColor(p.Destructive).Margin(0, 0, 6, 0).Wrap()
 				}

@@ -735,6 +735,17 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, "任务数据读取失败，暂时无法判断任务延误；请刷新重试或查看全部报警。").
 				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
 		}
+		// 交看板的常驻行内反馈：紧贴报警操作区，不再只靠屏幕底部 4 秒 toast。
+		if note := strings.TrimSpace(s.boardNote); note != "" {
+			ink := p.MutedForeground
+			switch s.boardNoteTone {
+			case "ok":
+				ink = cosIndGreen(p)
+			case "err":
+				ink = p.Destructive
+			}
+			ui.Text(c, note).FontSize(textXs).TextColor(ink).Margin(6, 0, 0, 0).Wrap()
+		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(8, 0, 0, 0).Children(func() {
 			ui.Text(c, "点「查看全部报警」可看全部分类明细并处理。").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 			if mgBtn(c.Key(s.key("ops-alerts-view-all")), p, btnOpt{V: btnGhost, Sm: true, Label: "查看全部报警"}).Shrink(0).Clicked() {
@@ -896,6 +907,11 @@ var cosOpsLowBattExpanded bool
 
 // cosOpsAlertBoardAction 一条报警的看板动作：已关联显示状态+打开看板；未关联显示「交看板」。
 func (a *App) cosOpsAlertBoardAction(c *ui.Context, s *cosPanel, p *theme.Palette, ref cosBoardRef, title, detail, link string) {
+	key := ref.Key()
+	if s.boardBusy != nil && s.boardBusy[key] {
+		ui.Text(c, "交看板中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+		return
+	}
 	if _, ok := cosBoardSyncGet(ref); ok {
 		a.cosBoardStatusBadge(c, p, ref)
 		ob := ui.ButtonBase(c.Key(s.key("ops-alert-board-open-" + ref.Key()))).Shrink(0).Label("打开看板")
@@ -903,6 +919,17 @@ func (a *App) cosOpsAlertBoardAction(c *ui.Context, s *cosPanel, p *theme.Palett
 		if ob.Clicked() {
 			a.cosOpenBoardPage()
 		}
+		return
+	}
+	if s.boardErrs != nil && strings.TrimSpace(s.boardErrs[key]) != "" {
+		ui.Column(c).Shrink(0).AlignItems(ui.End).Children(func() {
+			rb := ui.ButtonBase(c.Key(s.key("ops-alert-board-retry-" + ref.Key()))).Shrink(0).Label("重试")
+			rb.Children(func() { ui.Text(c, "重试").FontSize(textXs).TextColor(p.Primary) })
+			if rb.Clicked() {
+				a.cosSendToBoardRef(s, title, detail, link, ref, "无人车报警")
+			}
+			ui.Text(c, "交看板失败").FontSize(10).TextColor(p.Destructive).MaxLines(1)
+		})
 		return
 	}
 	bb := ui.ButtonBase(c.Key(s.key("ops-alert-board-" + ref.Key()))).Shrink(0).Label("交看板")
