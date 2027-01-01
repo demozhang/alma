@@ -504,32 +504,49 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 				ui.Text(c, cosUVDTaskStatusLegend).FontSize(textXs).TextColor(p.MutedForeground).
 					Margin(6, 0, 0, 0).Wrap()
 			})
+			// 排车 / 派车 / 换车 / 装卸确认（2026-12-28 创始人「在客户端实现排车、派车、换车和装卸确认」）
+			// 2027-01-01 12:14 CST 适配裁决：先放可操作卡，UP0-04 只读卡后移到它下面（仅调整顺序，
+			// 不隐藏/不折叠/不改默认展开与任何只读功能）——RC UP0-04 只读卡原本插在任务列表与排车卡之间，
+			// 把 compact 让出的高度又顶回去（509×1008 实测排车卡 y=898.5，已到视口底边）；后移后
+			// 排车卡紧跟任务列表回到首屏可读可操作区，只读卡紧接其后仍默认展开可查。
+			a.cosOpsCard(c, s, p, t)
 			// UP0-04 只读闭环：跨日待卸 / 查单 / 任务详情（全 GET，不触发写；旧后端 404 降级）
 			a.cosUVDReadonlyCard(c, s, p)
-			// 排车 / 派车 / 换车 / 装卸确认（2026-12-28 创始人「在客户端实现排车、派车、换车和装卸确认」）
-			a.cosOpsCard(c, s, p, t)
 
 		})
 	})
 }
 
 // cosUVDSummaryStrip 无人车今日运营的紧凑静态汇总条（无点击动作，纯 info）：
-// 每项同一行「标签 + 数值 + 真实副注」，窄右栏自动换行；对齐既有 textXs/textSm 字阶，
-// 不使用 cosMetricStrip 的大数字卡占位。保持全部真实字段，不编造/不隐藏 0。
+// 2 列 × 2 行紧凑格（2027-01-01 12:14 CST 适配 RC UP0-02 9 态口径）：每格第一行「标签 + 数值」，
+// 第二行真实副注（长文案在格内换行，不截断/不缩短语义）；对齐既有 textXs/textSm 字阶，
+// 不使用 cosMetricStrip 的大数字卡占位。合入 RC 后副注变长（源平台已完成/待发车/在途/到站等），
+// 原单行流式排布在 509px 右栏折成 3 行（跨度 50px）；改 2×2 格后 509/360 均稳定 2 行（实测跨度 31px，阈值 ≤32），
+// 保持全部真实字段，不编造/不隐藏 0。
 func (a *App) cosUVDSummaryStrip(c *ui.Context, p *theme.Palette, metrics []cosMetric) {
 	if len(metrics) == 0 {
 		return
 	}
 	ui.Column(c).FillWidth().Shrink(0).Padding(0, 10, 6, 10).Children(func() {
-		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(10).Padding(5, 8).Radius(radiusSm).
+		ui.Column(c).FillWidth().Gap(2).Padding(5, 8).Radius(radiusSm).
 			Border(1, p.Border.Alpha(0.55)).Background(p.Muted.Alpha(0.18)).Children(func() {
-			for _, m := range metrics {
-				m := m
-				ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-					ui.Text(c, m.Label).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-					ui.Text(c, m.Value).FontSize(textSm).FontWeight(650).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-					if d := strings.TrimSpace(m.Delta); d != "" {
-						ui.Text(c, d).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			for i := 0; i < len(metrics); i += 2 {
+				row := []cosMetric{metrics[i]}
+				if i+1 < len(metrics) {
+					row = append(row, metrics[i+1])
+				}
+				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8).Children(func() {
+					for _, m := range row {
+						m := m
+						ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(0).Children(func() {
+							ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+								ui.Text(c, m.Label).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+								ui.Text(c, m.Value).FontSize(textSm).FontWeight(650).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+							})
+							if d := strings.TrimSpace(m.Delta); d != "" {
+								ui.Text(c, d).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+							}
+						})
 					}
 				})
 			}
