@@ -302,7 +302,67 @@ func (a *App) cosBoardStatusBadge(c *ui.Context, p *theme.Palette, ref cosBoardR
 	return true
 }
 
+// cosBoardSendStart / Finish / Fail 写看板动作的行内反馈（经 cosMutateState，只在 UI 线程改）。
+func (a *App) cosBoardSendStart(s *cosPanel, ref cosBoardRef) {
+	if s == nil {
+		return
+	}
+	a.cosMutateState(s, func() {
+		if s.boardBusy == nil {
+			s.boardBusy = map[string]bool{}
+		}
+		if s.boardErrs == nil {
+			s.boardErrs = map[string]string{}
+		}
+		key := ref.Key()
+		s.boardBusy[key] = true
+		delete(s.boardErrs, key)
+		s.boardNote = "正在交给看板…"
+		s.boardNoteTone = "pending"
+		s.note = s.boardNote
+	})
+}
+
+func (a *App) cosBoardSendFinish(s *cosPanel, ref cosBoardRef, note, tone string) {
+	if s == nil {
+		return
+	}
+	a.cosMutateState(s, func() {
+		key := ref.Key()
+		if s.boardBusy != nil {
+			delete(s.boardBusy, key)
+		}
+		if s.boardErrs != nil {
+			delete(s.boardErrs, key)
+		}
+		s.boardNote = note
+		s.boardNoteTone = tone
+		s.note = note
+	})
+}
+
+func (a *App) cosBoardSendFail(s *cosPanel, ref cosBoardRef, msg string) {
+	if s == nil {
+		return
+	}
+	a.cosMutateState(s, func() {
+		if s.boardBusy == nil {
+			s.boardBusy = map[string]bool{}
+		}
+		if s.boardErrs == nil {
+			s.boardErrs = map[string]string{}
+		}
+		key := ref.Key()
+		delete(s.boardBusy, key)
+		s.boardErrs[key] = msg
+		s.boardNote = msg
+		s.boardNoteTone = "err"
+		s.note = msg
+	})
+}
+
 // cosSendToBoardRef 带 COS 关联的一键交看板：已有同关联卡片则复用并提示当前状态，不重复建卡。
+// 点击后立刻显示「交看板中…」，成功/失败都写回 s.boardNote 供报警卡行内显示（不只靠底部 toast）。
 func (a *App) cosSendToBoardRef(s *cosPanel, title, detail, link string, ref cosBoardRef, kindLabel string) {
 	if s == nil {
 		return
@@ -311,12 +371,16 @@ func (a *App) cosSendToBoardRef(s *cosPanel, title, detail, link string, ref cos
 		a.cosSendToBoard(s, title, detail, link)
 		return
 	}
+	key := ref.Key()
+	if s.boardBusy != nil && s.boardBusy[key] {
+		return
+	}
 	bd := a.bdSt()
 	if bd.be == nil {
 		bd.be = a.bdBackend(bd)
 	}
 	if bd.be == nil {
-		a.cosMutateState(s, func() { s.note = "看板服务未连接（Herdr 未就绪）" })
+		a.cosBoardSendFail(s, ref, "交看板失败：看板服务未连接（Herdr 未就绪）")
 		return
 	}
 	tenant, tname := "", ""
@@ -336,14 +400,15 @@ func (a *App) cosSendToBoardRef(s *cosPanel, title, detail, link string, ref cos
 	if marker := cosBoardRefMarker(ref); marker != "" {
 		body += "\n\n" + marker
 	}
+	a.cosBoardSendStart(s, ref)
 	go func() {
 		board, err := a.cosBoardEnsureTenantBoard(bd, tenant, tname)
 		if err != nil {
-			a.cosMutateState(s, func() { s.note = "交看板失败：" + err.Error() })
+			a.cosBoardSendFail(s, ref, "交看板失败："+err.Error())
 			return
 		}
 		if board == nil || board.ID == "" {
-			a.cosMutateState(s, func() { s.note = "交看板失败：未找到/创建租户看板" })
+			a.cosBoardSendFail(s, ref, "交看板失败：未找到/创建租户看板")
 			return
 		}
 		// 同关联已有卡片：不重复建；把当前看板状态回写本地缓存并提示。
@@ -359,9 +424,7 @@ func (a *App) cosSendToBoardRef(s *cosPanel, title, detail, link string, ref cos
 						Column: strings.ToLower(strings.TrimSpace(cd.Column)), Status: cosBoardColumnStatus(cd.Column),
 					}
 					a.cosBoardSyncSetOne(tenant, ref, info)
-					a.cosMutateState(s, func() {
-						s.note = "已在看板「" + board.Name + "」：" + info.Status + " · " + cd.Title
-					})
+					a.cosBoardSendFinish(s, ref, "已在看板「"+board.Name+"」："+info.Status+" · "+cd.Title, "ok")
 					return
 				}
 			}
@@ -373,11 +436,11 @@ func (a *App) cosSendToBoardRef(s *cosPanel, title, detail, link string, ref cos
 		if err := a.bdCall(bd, http.MethodPost, bdPath(board.ID, "cards"), map[string]any{
 			"title": title, "body": body, "column": "todo",
 		}, &out); err != nil {
-			a.cosMutateState(s, func() { s.note = "加卡片失败：" + err.Error() })
+			a.cosBoardSendFail(s, ref, "交看板失败："+err.Error())
 			return
 		}
 		if out.Error != nil {
-			a.cosMutateState(s, func() { s.note = fmt.Sprintf("加卡片失败：%v", out.Error) })
+			a.cosBoardSendFail(s, ref, fmt.Sprintf("交看板失败：%v", out.Error))
 			return
 		}
 		cardID := ""
@@ -398,9 +461,7 @@ func (a *App) cosSendToBoardRef(s *cosPanel, title, detail, link string, ref cos
 		if label != "" {
 			label = "（" + label + "）"
 		}
-		a.cosMutateState(s, func() {
-			s.note = "已放到看板「" + board.Name + "」待跟进" + label + "：" + title
-		})
+		a.cosBoardSendFinish(s, ref, "已放到看板「"+board.Name+"」待跟进"+label+"："+title, "ok")
 	}()
 }
 

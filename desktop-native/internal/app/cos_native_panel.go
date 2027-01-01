@@ -654,6 +654,13 @@ type cosPanel struct {
 	loading   bool
 	err       string
 	note      string // 最近一次操作的结果提示
+	// 交看板动作的常驻行内反馈（报警卡里紧贴操作区，不只靠屏幕底部 4 秒 toast）：
+	// boardBusy 按关联 key 防重复点击；boardErrs 保存每个失败项供行内「重试」；
+	// boardNoteTone 取 pending / ok / err。
+	boardNote     string
+	boardNoteTone string
+	boardBusy     map[string]bool
+	boardErrs     map[string]string
 
 	// —— 主栏功能区的分区状态（cos_sections.go；独立窗不用这些）——
 	section string // "approvals"（默认）| "todo" | "brief"

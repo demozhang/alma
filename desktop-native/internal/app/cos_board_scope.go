@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 const cosBoardBase = "承诺 OS 跟进"
@@ -107,7 +108,12 @@ func cosBoardCardIsUnmanned(cd bdCard) bool {
 
 // cosBoardEnsureTenantBoard 找到/创建当前租户的承诺 OS 跟进看板。
 // 盛包沿用历史板并改名；无人车新建板并复制旧板里的无人车卡片（不删旧卡，保留对话）。
+// 串行执行：连续点两条「交看板」时不会并发各建一块同名板，后一个请求会拿到已建好的板。
+var cosBoardEnsureMu sync.Mutex
+
 func (a *App) cosBoardEnsureTenantBoard(bd *bdState, tenant, tname string) (*bdBoard, error) {
+	cosBoardEnsureMu.Lock()
+	defer cosBoardEnsureMu.Unlock()
 	if bd == nil {
 		return nil, fmt.Errorf("看板服务未连接")
 	}
@@ -135,10 +141,10 @@ func (a *App) cosBoardEnsureTenantBoard(bd *bdState, tenant, tname string) (*bdB
 			runCwd, runAgent = b.Cwd, b.Agent
 		}
 	}
-	// 看板必须有运行位置（workspace 或 cwd），否则卡片点开始会报
-	// 「Say where it runs: set the board's workspace or folder (or the card's)」。
-	// 新建/已存在但缺 cwd 的租户板自动继承历史板的 cwd/agent；同 store 没有板可继承
-	// （多租户 Alma 独立数据目录）时用默认运行位置兜底。
+	// 看板能解析到运行位置（workspace 或 cwd）时自动继承/补齐；桌面端可在卡片点开始时
+	// 直接跑 Agent。Web/云端进程没有本地工作目录（cwd 解析为空）时不阻塞「交看板」：
+	// 看板与卡片先正常建好用于跟进，之后点「开始」再由服务端明确提示设置运行位置。
+	// （2027-01-01 创始人反馈「点击交给看板没反馈」：原逻辑因没有默认 cwd 直接拒绝建板。）
 	var defaultCwd, defaultAgent string
 	defaultResolved := false
 	defaultRunCtx := func() (string, string) {
@@ -160,7 +166,8 @@ func (a *App) cosBoardEnsureTenantBoard(bd *bdState, tenant, tname string) (*bdB
 			agent = "pi"
 		}
 		if strings.TrimSpace(cwd) == "" {
-			return b, fmt.Errorf("看板 %q 缺少运行位置，且未找到默认工作目录", b.Name)
+			// 不写空 cwd；已有板照常返回，后续加卡/打开看板不受影响。
+			return b, nil
 		}
 		patch := map[string]any{"cwd": cwd}
 		if strings.TrimSpace(b.Agent) == "" && strings.TrimSpace(agent) != "" {
@@ -213,8 +220,8 @@ func (a *App) cosBoardEnsureTenantBoard(bd *bdState, tenant, tname string) (*bdB
 		}
 		return &b, nil
 	}
-	// 其他租户（含无人车）：新建自己的板，不共享 legacy；继承 cwd/agent 让卡片能开始，
-	// 无继承板时带默认运行位置兜底。
+	// 其他租户（含无人车）：新建自己的板，不共享 legacy；能解析运行位置就继承/带上，
+	// 解析不到（Web 无本地文件系统）就只建看板本体，不写空 cwd。
 	createCwd, createAgent := runCwd, runAgent
 	if strings.TrimSpace(createCwd) == "" {
 		createCwd, createAgent = defaultRunCtx()
@@ -222,10 +229,11 @@ func (a *App) cosBoardEnsureTenantBoard(bd *bdState, tenant, tname string) (*bdB
 	if strings.TrimSpace(createAgent) == "" {
 		createAgent = "pi"
 	}
-	if strings.TrimSpace(createCwd) == "" {
-		return nil, fmt.Errorf("新建看板 %q 缺少运行位置：未找到默认工作目录", target)
+	req := map[string]any{"name": target, "parallel": 0}
+	if strings.TrimSpace(createCwd) != "" {
+		req["cwd"] = createCwd
+		req["agent"] = createAgent
 	}
-	req := map[string]any{"name": target, "parallel": 0, "cwd": createCwd, "agent": createAgent}
 	var created struct {
 		Board bdBoard `json:"board"`
 	}
