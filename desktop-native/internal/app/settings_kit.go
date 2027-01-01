@@ -144,7 +144,7 @@ func mgBtn(c *ui.Context, p *theme.Palette, o btnOpt) ui.Element {
 		h, px = 26, sgButtonSmX
 	}
 	b := ui.ButtonBase(c).Height(h).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
-		Label(o.Label).Disabled(o.Disabled)
+		Label(o.Label).Disabled(o.Disabled).FocusRing(true)
 	if o.IconOnly {
 		b.Width(h).Tooltip(o.Label)
 	} else {
@@ -152,14 +152,15 @@ func mgBtn(c *ui.Context, p *theme.Palette, o btnOpt) ui.Element {
 	}
 	polDenBtn(b, h, o.IconOnly) // ui.density (sx)
 	hovered := b.Hovered() && !o.Disabled
-	bg, fg := btnColors(p, o.V, hovered)
+	pressed := b.Pressed() && !o.Disabled
+	bg, fg := mgBtnSurface(p, o.V, hovered, pressed)
 	b.Background(bg)
 	v := o.V
 	if v == btnDanger {
 		v = btnGhost // retro skins leave it a text button
 	}
-	fg = w3Button(b, v, hovered, b.Pressed() && !o.Disabled, fg) // w3_retro.go
-	mgPress(b, .96, b.Pressed() && !o.Disabled)
+	fg = w3Button(b, v, hovered, pressed, fg) // w3_retro.go
+	mgPress(b, .96, pressed)
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
 		icon := o.Icon
@@ -183,15 +184,19 @@ func mgBtn(c *ui.Context, p *theme.Palette, o btnOpt) ui.Element {
 // sIconButton is Magpie's .icon: no ground until the pointer is on it,
 // then --pill, the glyph --muted turning --fg.
 func sIconButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, w, h float32) ui.Element {
-	b := ui.ButtonBase(c).Size(w, h).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
+	b := ui.ButtonBase(c).Size(w, h).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).FocusRing(true)
 	fg := p.MutedForeground
-	if b.Hovered() {
+	pressed := b.Pressed()
+	if pressed {
+		b.Background(p.Muted.Mix(p.Foreground, stateAlpha(p, mgStatePressed)))
+		fg = p.Foreground
+	} else if b.Hovered() {
 		b.Background(p.Muted)
 		fg = p.Foreground
 	}
 	b.Transition(colorFade(hoverDuration))
-	fg = w3Button(b, btnOutline, b.Hovered(), b.Pressed(), fg) // w3_retro.go
-	mgPress(b, .9, b.Pressed())
+	fg = w3Button(b, btnOutline, b.Hovered(), pressed, fg) // w3_retro.go
+	mgPress(b, .9, pressed)
 	return b.Children(func() { ui.Icon(c, icon).Size(15, 15).TextColor(fg) })
 }
 
@@ -523,8 +528,7 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 		// sideOffset 4 plus data-[side=bottom]:translate-y-1.
 		panel.Margin(sgMenuOffset, 0, 0, 0)
 		tw := trig.Bounds().W
-		popShadow(panel.MinWidth(max(tw, 104)).MaxHeight(300).Padding(sgStep4).Radius(radiusMd).Clip().
-			Background(p.Popover).Border(1, p.Border), p)
+		mgMaterialPanel(panel.MinWidth(max(tw, 104)).MaxHeight(300).Padding(sgStep4).Clip(), p, mgMatPopover)
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		if h := panel.Bounds().H; h > 0 {

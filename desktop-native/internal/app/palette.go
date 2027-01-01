@@ -63,12 +63,12 @@ type paletteDeepItem struct {
 // Geometry (CSS px at the compact density, from the Electron DOM).
 const (
 	palWidth      = 640
-	palRadius     = 13    // rounded-2xl
-	palInputH     = 39    // h-12
-	palListMax    = 360   // max-h-[360px]
-	palGroupPad   = 3.25  // p-1
-	palItemH      = 26    // py-1.5 + text-sm
-	palItemGap    = 1.625 // mb-0.5
+	palRadius     = radiusXl // Material modal role (Apple sheet)
+	palInputH     = 39       // h-12
+	palListMax    = 360      // max-h-[360px]
+	palGroupPad   = 3.25     // p-1
+	palItemH      = 26       // py-1.5 + text-sm
+	palItemGap    = 1.625    // mb-0.5
 	palThreadH    = 39
 	palFooterPadY = 6.5
 	palFooterPadX = 9.75

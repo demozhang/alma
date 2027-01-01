@@ -401,8 +401,7 @@ func (a *App) cosPaletteOverlay(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			st.open = false
 		}
 		back.Children(func() {
-			panel := ui.Column(c.Key("cos-pal")).Width(440).Padding(10).Radius(radiusMd).
-				Border(1, p.Border).Background(p.Popover)
+			panel := mgMaterialPanel(ui.Column(c.Key("cos-pal")).Width(440).Padding(10), p, mgMatModal)
 			panel.Children(func() {
 				q := ui.TextInput(c.Key("cos-pal-q"), &st.query).FillWidth().AutoFocus().
 					Placeholder("搜索功能、设置、动作、本机会话…（↑↓ 选择 · Enter 执行 · Esc 关闭）")

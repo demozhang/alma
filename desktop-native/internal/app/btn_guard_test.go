@@ -59,7 +59,8 @@ var btnGuardAllow = map[string]bool{
 	// 沿用既有 COS 卡片/行样式，登记为非文本 ButtonBase。
 	"cos_workbench_chat_cards.go:cosWBCardDecision": true,
 	"cos_workbench_chat_cards.go:cosWBItemRow":      true,
-	"cos_workbench_right_tabs.go:cosWBRightHeader":  true,
+	// cosWBRightHeader：2027-01-01 Material 角色改造后，其浮层不再在函数体内直接写
+	// ButtonBase+Border，守卫按自身提示移除这条过期白名单（不是新增处罚）。
 	// COS（承诺 OS）界面为独立设计系统：卡片/行/胶囊/徽标走 cos 自有样式，
 	// 不套 mgBtn（上游守卫只约束上游控件；新增 COS 手写文本按钮仍会被本守卫点名）。
 	"cos_ai_assistants.go:cosAIChat":                   true,

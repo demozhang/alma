@@ -28,10 +28,7 @@ func hoverText(p *theme.Palette) ui.Color {
 // rowHover is a list row's hover wash: visible on a glass popover as on
 // a card, where a 3–4% wash of the text colour vanished.
 func rowHover(p *theme.Palette) ui.Color {
-	if p.Dark {
-		return p.Foreground.Alpha(0.09) // Magpie's --pill on --card
-	}
-	return p.Foreground.Alpha(0.06)
+	return rowHoverState(p)
 }
 
 // popShadow gives a floating menu, dropdown, or popover a restrained, tucked
@@ -40,12 +37,7 @@ func rowHover(p *theme.Palette) ui.Color {
 // toolbars, paired with a crisp contact edge. In light mode ui.FlatShadows
 // drops the blur so the 1px border edges it.
 func popShadow(el ui.Element, p *theme.Palette) ui.Element {
-	if p.Dark {
-		return el.FloatShadow(0, 4, 12, -3, ui.RGBA(0, 0, 0, 0.28)).
-			FloatShadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.16))
-	}
-	return el.FloatShadow(0, 4, 12, -3, ui.RGBA(20, 22, 30, 0.12)).
-		FloatShadow(0, 1, 3, 0, ui.RGBA(20, 22, 30, 0.06))
+	return mgMaterialShadow(el, p, mgMatPopover)
 }
 
 // tipShadow gives a tooltip or compact floating pill a tight contact lift
@@ -54,12 +46,7 @@ func popShadow(el ui.Element, p *theme.Palette) ui.Element {
 // beneath it. In light mode ui.FlatShadows drops the blur so the 1px border
 // edges it.
 func tipShadow(el ui.Element, p *theme.Palette) ui.Element {
-	if p.Dark {
-		return el.FloatShadow(0, 2, 6, -1, ui.RGBA(0, 0, 0, 0.25)).
-			FloatShadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.18))
-	}
-	return el.FloatShadow(0, 2, 6, -1, ui.RGBA(20, 22, 30, 0.12)).
-		FloatShadow(0, 1, 2, 0, ui.RGBA(20, 22, 30, 0.06))
+	return mgMaterialShadow(el, p, mgMatTooltip)
 }
 
 // rowMenuHover is an action menu's row under the pointer (the sidebar's
