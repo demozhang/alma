@@ -172,6 +172,7 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		return
 	}
 	a.cosOpsAlertsEnsure(s, false)
+	a.cosBoardSyncEnsureIfAvailable(s, false)
 	d := cosOpsAlertsSnapshot()
 	if d == nil {
 		if err := cosOpsAlertsErr(); err != "" {
@@ -180,6 +181,7 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 				ui.Row(c).FillWidth().Padding(0, 12, 0, 0).Children(func() {
 					ui.Button(c, "重试").Key(s.key("uvd-alerts-retry")).Shrink(0).OnClick(func() {
 						a.cosOpsAlertsEnsure(s, true)
+						a.cosBoardSyncEnsureIfAvailable(s, true)
 					})
 				})
 			})
@@ -194,6 +196,7 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		cosOrcaHeader(c, s, p, "uvd-alerts", "报警", cosOpsAlertsHeaderMeta(d), "", nil, nil, "", nil, func() {
 			if mgBtn(c.Key(s.key("uvd-alerts-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
 				a.cosOpsAlertsEnsure(s, true)
+				a.cosBoardSyncEnsureIfAvailable(s, true)
 			}
 		})
 		// 一排四个指标卡（复用全站 cosMetricStrip：低电量/在线执行/任务延误/待卸货；数据日在标题带）。

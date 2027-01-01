@@ -654,6 +654,8 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		return
 	}
 	a.cosOpsAlertsEnsure(s, false)
+	// 已交看板的报警刷新后仍要显示当前看板列状态；只读关联，不写平台/看板。
+	a.cosBoardSyncEnsureIfAvailable(s, false)
 	d := cosOpsAlertsSnapshot()
 	if d == nil {
 		if err := cosOpsAlertsErr(); err != "" {
@@ -662,6 +664,7 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				if cosUXErrRetryable(err) {
 					if mgBtn(c.Key(s.key("ops-alerts-banner-retry")), p, btnOpt{V: btnGhost, Sm: true, Label: "重试"}).Shrink(0).Clicked() {
 						a.cosOpsAlertsEnsure(s, true)
+						a.cosBoardSyncEnsureIfAvailable(s, true)
 					}
 				}
 			})
@@ -708,6 +711,7 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			rb.Children(func() { ui.Text(c, "刷新").FontSize(textXs).TextColor(p.MutedForeground) })
 			if rb.Clicked() {
 				a.cosOpsAlertsEnsure(s, true)
+				a.cosBoardSyncEnsureIfAvailable(s, true)
 			}
 		})
 		ui.Text(c, fmt.Sprintf("数据日 %s · 低电合计 %d 台 · 只读平台数据", orDash(d.Day), lowTotal)).

@@ -267,6 +267,19 @@ func (a *App) cosBoardSyncEnsure(s *cosPanel, force bool) {
 	}()
 }
 
+// cosBoardSyncEnsureIfAvailable 在页面渲染时刷新看板关联，但本地看板后端尚未就绪时
+// （如桌面 Herdr 未启动/单元测试）静默跳过，避免把「看板服务未连接」写进全局错误状态。
+func (a *App) cosBoardSyncEnsureIfAvailable(s *cosPanel, force bool) {
+	if a == nil || s == nil || s.client == nil {
+		return
+	}
+	bd := a.bdSt()
+	if bd == nil || a.bdBackend(bd) == nil {
+		return
+	}
+	a.cosBoardSyncEnsure(s, force)
+}
+
 func (a *App) cosBoardSyncRefresh(s *cosPanel) {
 	if s == nil {
 		return
