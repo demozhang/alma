@@ -307,6 +307,10 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		cosConsoleDrillClear() // 退出控制台模式即清「目标租户」选择（cos_console_drill.go）
 	}
 	a.cosPaletteKey(c, s) // ⌘K 搜索/命令面板（cos_palette.go）
+	// 统一 Runtime 深链（#/work-item/:id、#/approval/:id、#/alert/:id、#/receipt/:id、#/work-inbox?筛选）：
+	// 先绑定登录会话作用域（首帧不重置已开覆盖层/深链），再应用深链；只 replaceState，不刷新页面（H-20270102-02）。
+	a.cosRTBindSession(s)
+	a.cosRTSyncDeepLink(s)
 	ui.Column(c).Fill().Children(func() {
 		// 顶栏对齐 Alma 标题带（度量参考 mainpane.go topBar/topBarH，不搬它的结构）：
 		// 同高、垂直居中，文字走标题带字阶（textSm/500/Foreground）。
@@ -334,6 +338,11 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 			})
 			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
+				if cosRTRuntimeEntryVisible() {
+					cosTopGhostButton(c, s.key("runtime-inbox"), "收件箱", cosRTEnsure().Open, cosIRuntimeInbox, p, func() {
+						a.cosRTOpenFromTopbar(s)
+					})
+				}
 				cosTopGhostButton(c, s.key("topbar-search"), "搜索", false, luSearch, p, func() {
 					a.cosPaletteOpen(s)
 				})
@@ -367,6 +376,9 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				curT, _ := s.client.tenantInfo()
 				if cosSectionHiddenForMain(curT, s.section) {
 					cosEmptyLine(c, p, cosAvailHiddenHint(s.section))
+				} else if cosRTRuntimeEntryVisible() && cosRTEnsure().Open {
+					// 统一 Runtime 共享壳覆盖层（同区域切换，不跳页；关闭后回到原分区原位置）。
+					a.cosRTOverlay(c, s, p)
 				} else {
 					a.cosSettingsBreadcrumb(c, s, p)
 					a.cosCoachStrip(c, s, p)

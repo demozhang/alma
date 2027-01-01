@@ -988,6 +988,11 @@ var cosWebWriteCookieHook func(string, string, int)
 var cosWebNavigateHook func(string)
 var cosWebQueryHook func(string) string
 
+// cosWebHashHook / cosWebReplaceHashHook 统一 Runtime 深链（#/work-item/:id 等）测试钩子：
+// 读地址栏 hash / 只 replaceState 不导航；桌面端默认空/no-op。
+var cosWebHashHook func() string
+var cosWebReplaceHashHook func(string)
+
 const cosAlmaTenantCookie = "cos_alma_tenant"
 
 func cosWebMode() bool { return webBuild || cosWebModeOverride }

@@ -41,3 +41,18 @@ func cosWebNavigate(path string) {
 		cosWebNavigateHook(path)
 	}
 }
+
+// cosWebURLHash 桌面端无地址栏 hash，直接空（测试可用 hook 模拟 Web 深链）。
+func cosWebURLHash() string {
+	if cosWebHashHook != nil {
+		return cosWebHashHook()
+	}
+	return ""
+}
+
+// cosWebReplaceHash 桌面端 no-op（测试可用 hook 断言深链只 replaceState 不导航）。
+func cosWebReplaceHash(hash string) {
+	if cosWebReplaceHashHook != nil {
+		cosWebReplaceHashHook(hash)
+	}
+}

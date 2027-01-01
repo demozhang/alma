@@ -96,3 +96,40 @@ func cosWebNavigate(path string) {
 		loc.Call("assign", path)
 	}
 }
+
+// cosWebURLHash Web 构建：读地址栏 hash（如 #/work-item/<id>）。
+func cosWebURLHash() string {
+	if cosWebHashHook != nil {
+		return cosWebHashHook()
+	}
+	loc := js.Global().Get("location")
+	if !loc.Truthy() {
+		return ""
+	}
+	return strings.TrimSpace(loc.Get("hash").String())
+}
+
+// cosWebReplaceHash Web 构建：只 replaceState hash（不整页导航、不刷新、不清空页面）。
+func cosWebReplaceHash(hash string) {
+	if cosWebReplaceHashHook != nil {
+		cosWebReplaceHashHook(hash)
+		return
+	}
+	loc := js.Global().Get("location")
+	if !loc.Truthy() {
+		return
+	}
+	search := cosRTStripDeepLinkQuery(loc.Get("search").String())
+	target := strings.TrimSpace(hash)
+	if target == "" {
+		target = loc.Get("pathname").String() + search
+	} else if !strings.HasPrefix(target, "#") {
+		target = loc.Get("pathname").String() + search + "#" + target
+	} else {
+		target = loc.Get("pathname").String() + search + target
+	}
+	hist := js.Global().Get("history")
+	if hist.Truthy() {
+		hist.Call("replaceState", nil, "", target)
+	}
+}
