@@ -326,7 +326,30 @@ func cosToneInk(p *theme.Palette, tone string) ui.Color {
 
 // ---- 视图 ----
 
-// cosUnmannedBriefContent 无人车版「今日运营」：任务指标 + 车辆指标 + 值班解释 + 进行中任务。
+// cosUVDSectionHead 今日运营右栏的分段标题（cosTitle 15.6/600 + 可选右侧动作/计数）。
+// 2027-01-02 创始人截图反馈「设计太拥挤，根本没法看清楚全部，也不好操作和发现问题」：
+// 分段靠大标题与留白分层，不再层层套卡片/细线分隔。
+func cosUVDSectionHead(c *ui.Context, p *theme.Palette, title string, right func()) {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(0, 0, 8, 0).Children(func() {
+		ui.Text(c, title).FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+		if right != nil {
+			right()
+		}
+	})
+}
+
+// cosUVDCard 今日运营面板里的卡片容器：圆角细边 + 卡底 + 12/14 内边距 + 段间 14 留白。
+// 不用旧 cosBriefCard 的嵌入态细线（那套 4px 顶距会把卡片内容压得喘不过气）。
+func cosUVDCard(c *ui.Context, p *theme.Palette, children func()) {
+	ui.Column(c).FillWidth().Padding(12, 14).Margin(0, 0, 14, 0).Radius(radiusMd).
+		Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(children)
+}
+
+// cosUnmannedBriefContent 无人车版「今日运营」：报警 → 今日概览 → 值班解释 → 今日任务 → 排车/装卸 → 只读查询。
+// 2027-01-02 彻底改版（创始人截图反馈）：全部内容收进同一条滚动区（以前报警卡+汇总钉死在顶部，
+// 占掉一半多高度，下面能滚的空间只剩一小截）；每段大标题 + 留白；正文 13px、元信息 12px
+// （原满屏 11px）；报警分类改 2×2 大卡（标签完整、可点面积翻倍）；任务行改三层（任务号+状态 /
+// 路线 / 车牌+时间）；时间用 2027-01-02 12:30 易读格式（不再裸露带 T/秒的 ISO 串）。
 func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	a.cosUnmannedEnsure(s)
 	st := cosUnmannedGet()
@@ -339,7 +362,13 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 	}
 	// 右栏嵌入态由 activity bar 胶囊显示模块名，这里用盛包同款 cosOrcaHeader（44px）只显示
 	// 数据日/来源，避免「今日运营」标题重复；独立页仍显示完整标题。
-	cosOrcaHeader(c, s, p, "uvd-brief", "今日运营 · 任务与车辆（无人车）", meta, "", nil, nil, "", nil, nil)
+	cosOrcaHeader(c, s, p, "uvd-brief", "今日运营 · 任务与车辆（无人车）", meta, "", nil, nil, "", nil, func() {
+		if mgBtn(c.Key(s.key("uvd-brief-refresh-all")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新全部"}).Shrink(0).Clicked() {
+			a.cosUnmannedReload(s)
+			a.cosOpsAlertsEnsure(s, true)
+			a.cosBoardSyncEnsureIfAvailable(s, true)
+		}
+	})
 	if st == nil {
 		cosLoadingLine(c, p)
 		return
@@ -366,25 +395,7 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 		return
 	}
 	t, v := st.tasks, st.veh
-	// 低电量/任务延误报警（有告警才显红；无告警显示绿色正常；数据只读）。
-	a.cosOpsAlertsBanner(c, s, p)
-	// 额外标识：数据可能过期 / 部分数据未取到（不归为空态，不隐藏已到手的数据）。
-	if fr := cosUXFreshnessLabel(st.fetchedAt, time.Now()); fr != "" {
-		ui.Row(c).FillWidth().Padding(6, 12).AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
-			g2Badge(c, "数据可能过期", cvIndAmber(p), ui.Color{}, p.Border)
-			ui.Text(c, fr).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-		})
-	}
-	if st.partialErr != "" {
-		ui.Row(c).FillWidth().Padding(6, 12).AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
-			g2Badge(c, "部分数据未取到", cvIndAmber(p), ui.Color{}, p.Border)
-			ui.Text(c, st.partialErr+"（已显示其余数据）").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-			if mgBtn(c.Key(s.key("uvd-brief-partial-retry")), p, btnOpt{V: btnGhost, Sm: true, Label: "重试"}).Shrink(0).Clicked() {
-				a.cosUnmannedReload(s)
-			}
-		})
-	}
-	// 顶部指标带（三段等高：值/副行；缺数据「—」不编）
+	// 顶部指标（四格；缺数据「—」不编）
 	vehOnline, vehCharging, vehOffline := 0, 0, 0
 	if v != nil {
 		vehOnline = v.Counts["online"]
@@ -420,59 +431,81 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 				Delta: fmt.Sprintf("维保 %d 台", v.Maintenance)},
 		)
 	}
-	// 静态汇总条：今日任务/进行中/车辆/低电车辆。原 cosMetricStrip 大卡在 480–509px 右栏占约 180px
-	// （且这些只是静态说明、没有点击动作），2027-01-01 创始人截图反馈压住下方任务列表/改车/装卸。
-	// 改为紧凑内联摘要（仍全部真实字段+副注；窄栏自动换行，不再抢走下方可操作区的可视高度）。
-	a.cosUVDSummaryStrip(c, p, m)
 
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-		ui.Column(c).Padding(12).Children(func() {
-			// 计数口径可解释：按有效状态统计；与落库差异列出来（不藏原始计数）。
-			if basis := cosUVDTaskCountsBasis(t); basis != "" {
-				ui.Text(c, basis).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+		ui.Column(c).FillWidth().Padding(14, 14, 20, 14).Children(func() {
+			// ① 需要处理：低电量/任务延误/待卸货（有告警显红/黄；全清显绿）。
+			a.cosOpsAlertsBanner(c, s, p)
+			// 额外标识：数据可能过期 / 部分数据未取到（不归为空态，不隐藏已到手的数据）。
+			if fr := cosUXFreshnessLabel(st.fetchedAt, time.Now()); fr != "" {
+				ui.Row(c).FillWidth().Padding(8, 12).Margin(0, 0, 12, 0).Radius(radiusMd).
+					Border(1, cvIndAmber(p).Alpha(0.35)).Background(cvIndAmber(p).Alpha(0.07)).
+					AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
+					g2Badge(c, "数据可能过期", cvIndAmber(p), ui.Color{}, p.Border)
+					ui.Text(c, fr).FontSize(cosTextMeta).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+				})
 			}
-			// 值班解释（screen-brief lines；tone 语义色点 + 原文）
+			if st.partialErr != "" {
+				ui.Row(c).FillWidth().Padding(8, 12).Margin(0, 0, 12, 0).Radius(radiusMd).
+					Border(1, cvIndAmber(p).Alpha(0.35)).Background(cvIndAmber(p).Alpha(0.07)).
+					AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
+					g2Badge(c, "部分数据未取到", cvIndAmber(p), ui.Color{}, p.Border)
+					ui.Text(c, st.partialErr+"（已显示其余数据）").FontSize(cosTextMeta).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+					if mgBtn(c.Key(s.key("uvd-brief-partial-retry")), p, btnOpt{V: btnGhost, Sm: true, Label: "重试"}).Shrink(0).Clicked() {
+						a.cosUnmannedReload(s)
+					}
+				})
+			}
+			// ② 今日概览 + 计数口径说明（按有效状态统计；与落库差异列出来，不藏原始计数）。
+			a.cosUVDSummaryStrip(c, p, m, cosUVDTaskCountsBasis(t))
+			// ③ 值班解释（screen-brief lines；tone 语义色点 + 原文）
 			if sc := st.screen; sc != nil && len(sc.Lines) > 0 {
-				a.cosBriefCard(c, p, func() {
-					ui.Text(c, sc.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+				ui.Column(c).FillWidth().Margin(0, 0, 16, 0).Children(func() {
+					title := strings.TrimSpace(sc.Title)
+					if title == "" {
+						title = "值班解释"
+					}
+					cosUVDSectionHead(c, p, title, nil)
 					for _, ln := range sc.Lines {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-							ui.Box(c).Width(6).Height(6).Radius(3).Background(cosToneInk(p, ln.Tone))
-							ui.Text(c, ln.Text).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).
+						ln := ln
+						ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8).Margin(8, 0, 0, 0).Children(func() {
+							ui.Box(c).Width(6).Height(6).Radius(3).Margin(7, 0, 0, 0).Background(cosToneInk(p, ln.Tone)).Shrink(0)
+							ui.Text(c, ln.Text).FontSize(textBody).LineHeight(lhSm).TextColor(p.Foreground).
 								Grow(1).MinWidth(0).Wrap()
 						})
 					}
 				})
 			}
-			// 整体任务进行情况：无搜索词时 = 进行中/待发任务（enroute 在前、计划发车升序；最多 10 条）；
+			// ④ 今日任务：无搜索词时 = 进行中/待发任务（enroute 在前、计划发车升序；最多 10 条）；
 			// 有搜索词时 = 当日全部已加载任务里匹配项（含已完成/已取消），不再先截前 10 条。
 			act := cosActiveTasks(t.Items, 10)
 			q := strings.TrimSpace(st.search)
-			// 本地搜索（后端没有关键词参数 → 仅当日已加载任务本地过滤）
-			ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Margin(8, 0, 0, 0).Children(func() {
-				cosListSearchInput(c, p, s.key("unmanned"), "搜索", "搜任务号 / 车牌 / 起终点 / 状态", &st.search, nil)
-				if q != "" {
-					cosLocalFilterNote(c, p, fmt.Sprintf("这里只在今天已加载的任务里搜索（%s），暂不搜历史日期。", orDash(t.Day)))
-				}
-			})
-			a.cosBriefCard(c, p, func() {
-				// 卡片级数据时间/来源：不依赖页头，卡片单独截图也说得清数据是哪天的、什么时候读的。
-				cardMeta := fmt.Sprintf("截至 %s · 来自%s", orDash(t.Day), cosUVDSourceLabel(t.Source))
-				if ft := cosUXFetchedAtLabel(st.fetchedAt); ft != "" {
-					cardMeta += " · 读取于 " + ft
-				}
-				ui.Text(c, cardMeta).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 4).Wrap()
+			ui.Column(c).FillWidth().Margin(0, 0, 16, 0).Children(func() {
+				cosUVDSectionHead(c, p, "今日任务", nil)
 				cosUXCopyReceiptLine(c, p, st.copyNote)
+				if q == "" && !(t.Total == 0 && len(t.Items) == 0) {
+					ui.Text(c, fmt.Sprintf("进行中与待发任务 · %d 条（今日共 %d）", len(act), t.Total)).
+						FontSize(textBody).FontWeight(600).TextColor(p.Foreground)
+					ui.Text(c, "含待发车/已发车/在途/已到站/已卸货/异常；已完成、已取消、已结算可在搜索里查看。").
+						FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+				}
+				// 本地搜索（后端没有关键词参数 → 仅当日已加载任务本地过滤）
+				ui.Column(c).FillWidth().Margin(10, 0, 0, 0).Children(func() {
+					cosListSearchInput(c, p, s.key("unmanned"), "搜索", "搜任务号 / 车牌 / 起终点 / 状态", &st.search, nil)
+					if q != "" {
+						cosLocalFilterNote(c, p, fmt.Sprintf("这里只在今天已加载的任务里搜索（%s），暂不搜历史日期。", orDash(t.Day)))
+					}
+				})
 				if q != "" {
 					matched := cosSearchTasks(t.Items, q)
 					ui.Text(c, fmt.Sprintf("今日任务 · 匹配 %d 条（今日共 %d）", len(matched), t.Total)).
-						FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
+						FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Margin(12, 0, 0, 0)
 					if len(matched) == 0 {
 						ui.Text(c, fmt.Sprintf("今日任务里没有匹配“%s”（已搜今日全部 %d 条）", q, t.Total)).
-							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+							FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 						ui.Text(c, "下一步：清空搜索查看「进行中与待发」，或换任务号/车牌/状态关键词。").
-							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).Wrap()
-						if mgBtn(c.Key(s.key("uvd-brief-clear-search")), p, btnOpt{V: btnOutlineSm, Label: "清除搜索"}).Shrink(0).Clicked() {
+							FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+						if mgBtn(c.Key(s.key("uvd-brief-clear-search")), p, btnOpt{V: btnOutlineSm, Label: "清除搜索"}).Shrink(0).Margin(8, 0, 0, 0).Clicked() {
 							st.search = ""
 						}
 						return
@@ -488,69 +521,61 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 					})
 					return
 				}
-				ui.Text(c, fmt.Sprintf("进行中与待发任务 · %d 条（今日共 %d）", len(act), t.Total)).
-					FontSize(textSm).FontWeight(600).TextColor(p.Foreground)
-				ui.Text(c, "含待发车/已发车/在途/已到站/已卸货/异常；已完成、已取消、已结算可在搜索里查看。").
-					FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
 				if len(act) == 0 {
 					ui.Text(c, fmt.Sprintf("当前没有在途或待发任务（今日共 %d 条：平台标记已完成 %d · 已取消 %d）。可在上方搜索框查今日已完成/已取消任务。",
 						t.Total, cosUVDTaskStatusCount(counts, "completed"), cosUVDTaskStatusCount(counts, "cancelled"))).
-						FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+						FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(8, 0, 0, 0).Wrap()
 					return
 				}
 				for _, tk := range act {
 					a.cosUnmannedBriefTaskRow(c, s, p, tk, false)
 				}
-				ui.Text(c, cosUVDTaskStatusLegend).FontSize(textXs).TextColor(p.MutedForeground).
-					Margin(6, 0, 0, 0).Wrap()
+				ui.Text(c, cosUVDTaskStatusLegend).FontSize(cosTextMeta).TextColor(p.MutedForeground).
+					Margin(8, 0, 0, 0).Wrap()
 			})
-			// 排车 / 派车 / 换车 / 装卸确认（2026-12-28 创始人「在客户端实现排车、派车、换车和装卸确认」）
+			// ⑤ 排车 / 派车 / 换车 / 装卸确认（2026-12-28 创始人「在客户端实现排车、派车、换车和装卸确认」）
 			// 2027-01-01 12:14 CST 适配裁决：先放可操作卡，UP0-04 只读卡后移到它下面（仅调整顺序，
-			// 不隐藏/不折叠/不改默认展开与任何只读功能）——RC UP0-04 只读卡原本插在任务列表与排车卡之间，
-			// 把 compact 让出的高度又顶回去（509×1008 实测排车卡 y=898.5，已到视口底边）；后移后
-			// 排车卡紧跟任务列表回到首屏可读可操作区，只读卡紧接其后仍默认展开可查。
+			// 不隐藏/不折叠/不改默认展开与任何只读功能）；2027-01-02 改版保持该顺序，只读卡仍紧跟其后。
 			a.cosOpsCard(c, s, p, t)
-			// UP0-04 只读闭环：跨日待卸 / 查单 / 任务详情（全 GET，不触发写；旧后端 404 降级）
+			// ⑥ UP0-04 只读闭环：跨日待卸 / 查单 / 任务详情（全 GET，不触发写；旧后端 404 降级）
 			a.cosUVDReadonlyCard(c, s, p)
-
 		})
 	})
 }
 
-// cosUVDSummaryStrip 无人车今日运营的紧凑静态汇总条（无点击动作，纯 info）：
-// 2 列 × 2 行紧凑格（2027-01-01 12:14 CST 适配 RC UP0-02 9 态口径）：每格第一行「标签 + 数值」，
-// 第二行真实副注（长文案在格内换行，不截断/不缩短语义）；对齐既有 textXs/textSm 字阶，
-// 不使用 cosMetricStrip 的大数字卡占位。合入 RC 后副注变长（源平台已完成/待发车/在途/到站等），
-// 原单行流式排布在 509px 右栏折成 3 行（跨度 50px）；改 2×2 格后 509/360 均稳定 2 行（实测跨度 31px，阈值 ≤32），
-// 保持全部真实字段，不编造/不隐藏 0。
-func (a *App) cosUVDSummaryStrip(c *ui.Context, p *theme.Palette, metrics []cosMetric) {
-	if len(metrics) == 0 {
+// cosUVDSummaryStrip 无人车今日运营的「今日概览」：2×2 大数字卡（标签 12px / 数值 20px / 真实副注 12px），
+// 缺数据不编；改版前是 11px 的紧凑内联小字（创始人反馈看不清），现改为标准指标卡并保留全部真实字段。
+func (a *App) cosUVDSummaryStrip(c *ui.Context, p *theme.Palette, metrics []cosMetric, basis string) {
+	if len(metrics) == 0 && strings.TrimSpace(basis) == "" {
 		return
 	}
-	ui.Column(c).FillWidth().Shrink(0).Padding(0, 10, 6, 10).Children(func() {
-		ui.Column(c).FillWidth().Gap(2).Padding(5, 8).Radius(radiusSm).
-			Border(1, p.Border.Alpha(0.55)).Background(p.Muted.Alpha(0.18)).Children(func() {
-			for i := 0; i < len(metrics); i += 2 {
-				row := []cosMetric{metrics[i]}
-				if i+1 < len(metrics) {
-					row = append(row, metrics[i+1])
-				}
-				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8).Children(func() {
-					for _, m := range row {
-						m := m
-						ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(0).Children(func() {
-							ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-								ui.Text(c, m.Label).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-								ui.Text(c, m.Value).FontSize(textSm).FontWeight(650).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-							})
-							if d := strings.TrimSpace(m.Delta); d != "" {
-								ui.Text(c, d).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
-							}
-						})
-					}
-				})
+	ui.Column(c).FillWidth().Shrink(0).Margin(0, 0, 16, 0).Children(func() {
+		cosUVDSectionHead(c, p, "今日概览", nil)
+		for i := 0; i < len(metrics); i += 2 {
+			row := []cosMetric{metrics[i]}
+			if i+1 < len(metrics) {
+				row = append(row, metrics[i+1])
 			}
-		})
+			ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(8).Margin(0, 0, 8, 0).Children(func() {
+				for _, m := range row {
+					m := m
+					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(10, 12).Radius(radiusMd).
+						Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
+						ui.Text(c, m.Label).FontSize(cosTextMeta).FontWeight(500).TextColor(p.MutedForeground).MaxLines(1)
+						ui.Text(c, m.Value).FontSize(20).FontWeight(650).TextColor(p.Foreground).Margin(2, 0, 0, 0).MaxLines(1)
+						if d := strings.TrimSpace(m.Delta); d != "" {
+							ui.Text(c, d).FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+						}
+					})
+				}
+				if len(row) == 1 {
+					ui.Box(c).Grow(1).Basis(0)
+				}
+			})
+		}
+		if b := strings.TrimSpace(basis); b != "" {
+			ui.Text(c, b).FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
+		}
 	})
 }
 
@@ -562,46 +587,51 @@ func (a *App) cosUVDSummaryStrip(c *ui.Context, p *theme.Palette, metrics []cosM
 func (a *App) cosUnmannedBriefTaskRow(c *ui.Context, s *cosPanel, p *theme.Palette, tk cosPlatformTask, searchResult bool) {
 	stt := cosUVDTaskEffectiveStatus(tk)
 	timeRaw := tk.PlannedDepartAt
+	timeLabel := "计划发车 "
 	if searchResult && stt == "completed" && tk.CompletedAt != "" {
 		timeRaw = tk.CompletedAt
+		timeLabel = "完成 "
 	}
-	ui.Column(c.Key(s.key("unmanned-act-"+tk.TaskNo))).FillWidth().Padding(7, 9).Margin(0, 4, 0, 0).
-		Radius(radiusSm).Border(1, p.Border.Alpha(0.75)).Background(p.Card).Children(func() {
+	ui.Column(c.Key(s.key("unmanned-act-"+tk.TaskNo))).FillWidth().Padding(10, 12).Margin(0, 8, 0, 0).
+		Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
-					ui.Text(c, orDash(tk.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-					if copyText := cosUVDTaskCopyText(tk); strings.TrimSpace(copyText) != "" {
-						no := strings.TrimSpace(tk.TaskNo)
-						keySuffix := no
-						if keySuffix == "" {
-							keySuffix = itoa(tk.TaskID)
-						}
-						receipt := "已复制任务信息"
-						if no != "" {
-							receipt = "已复制任务号 " + no
-						}
-						// 任务行复制：内容走 UP0-02 的 cosUVDTaskCopyText（任务号/ID/落库状态 raw/有效状态），
-						// 按钮与可见回执保留 UP0-11 的 UX 层（mgBtn + 卡片顶部回执行）。
-						cosUXCopyButton(c, s.key("unmanned-copy-"+keySuffix), p, "复制", copyText, receipt, func() {
-							if st := cosUnmannedGet(); st != nil {
-								st.copyNote = receipt
-							}
-						})
-					}
-					cosUVDTaskStatusBadge(c, p, stt)
-					ui.Text(c, orDash(tk.PlateNo)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-				})
-				ui.Text(c, orDash(tk.Origin)+" → "+orDash(tk.Dest)).FontSize(textXs).TextColor(p.MutedForeground).
-					MaxLines(1).Ellipsis("…")
-				if diag := cosUVDTaskStatusDiagLine(tk); diag != "" {
-					ui.Text(c, diag).Selectable().FontSize(textXs).TextColor(p.MutedForeground).MaxLines(2).Wrap()
+			ui.Text(c, orDash(tk.TaskNo)).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+			cosUVDTaskStatusBadge(c, p, stt)
+			ui.Box(c).Grow(1).MinWidth(0)
+			if copyText := cosUVDTaskCopyText(tk); strings.TrimSpace(copyText) != "" {
+				no := strings.TrimSpace(tk.TaskNo)
+				keySuffix := no
+				if keySuffix == "" {
+					keySuffix = itoa(tk.TaskID)
 				}
-			})
-			if timeRaw != "" {
-				ui.Text(c, cosalertsTime(timeRaw)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				receipt := "已复制任务信息"
+				if no != "" {
+					receipt = "已复制任务号 " + no
+				}
+				// 任务行复制：内容走 UP0-02 的 cosUVDTaskCopyText（任务号/ID/落库状态 raw/有效状态），
+				// 按钮与可见回执保留 UP0-11 的 UX 层（mgBtn + 列表顶部回执行）。
+				cosUXCopyButton(c, s.key("unmanned-copy-"+keySuffix), p, "复制", copyText, receipt, func() {
+					if st := cosUnmannedGet(); st != nil {
+						st.copyNote = receipt
+					}
+				})
 			}
 		})
+		ui.Text(c, orDash(tk.Origin)+" → "+orDash(tk.Dest)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
+			Margin(6, 0, 0, 0).Wrap()
+		meta := make([]string, 0, 2)
+		if plate := strings.TrimSpace(tk.PlateNo); plate != "" {
+			meta = append(meta, "车牌 "+plate)
+		}
+		if tv := strings.TrimSpace(timeRaw); tv != "" {
+			meta = append(meta, timeLabel+cosOpsAlertTime(tv))
+		}
+		if len(meta) > 0 {
+			ui.Text(c, strings.Join(meta, " · ")).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		}
+		if diag := cosUVDTaskStatusDiagLine(tk); diag != "" {
+			ui.Text(c, diag).Selectable().FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
+		}
 	})
 }
 

@@ -361,7 +361,7 @@ func (a *App) cosOpsAlertBatteryRow(c *ui.Context, s *cosPanel, p *theme.Palette
 		bg = cvIndAmber(p).Alpha(0.05)
 		border = cvIndAmber(p).Alpha(0.28)
 	}
-	ui.Column(c).FillWidth().Padding(9, 10, 9, 10).Margin(0, 0, 6, 0).Radius(radiusSm).
+	ui.Column(c).FillWidth().Padding(10, 12).Margin(0, 0, 8, 0).Radius(radiusMd).
 		Border(1, border).Background(bg).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			switch {
@@ -376,7 +376,7 @@ func (a *App) cosOpsAlertBatteryRow(c *ui.Context, s *cosPanel, p *theme.Palette
 			if strings.TrimSpace(main) == "" {
 				main = fmt.Sprintf("%s 电量 %.0f%%", orDash(strings.TrimSpace(x.PlateNo)), x.BatteryPercent)
 			}
-			ui.Text(c, main).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+			ui.Text(c, main).FontSize(textBody).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 			a.cosOpsAlertBoardAction(c, s, p, ref, "无人车低电量 · "+x.PlateNo,
 				fmt.Sprintf("%s · %s\n%s\n电量 %.0f%% · 状态 %s%s", d.Day, x.PlateNo, x.Text, x.BatteryPercent, cosOpsLowBatteryStatusLabel(x.Status),
 					map[bool]string{true: " · 维修中", false: ""}[x.InMaintenance]),
@@ -390,11 +390,11 @@ func (a *App) cosOpsAlertBatteryRow(c *ui.Context, s *cosPanel, p *theme.Palette
 		if st := strings.TrimSpace(x.Status); st != "" {
 			meta = append(meta, "状态 "+cosOpsLowBatteryStatusLabel(st))
 		}
-		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		ui.Text(c, strings.Join(meta, " · ")).FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(5, 0, 0, 0).Wrap()
 		if len(x.TaskNos) > 0 {
-			ui.Text(c, "在办任务："+strings.Join(x.TaskNos, "、")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "在办任务："+strings.Join(x.TaskNos, "、")).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		} else if x.PendingTaskCount > 0 {
-			ui.Text(c, fmt.Sprintf("在办任务：%d 个（单号未返回）", x.PendingTaskCount)).FontSize(textXs).
+			ui.Text(c, fmt.Sprintf("在办任务：%d 个（单号未返回）", x.PendingTaskCount)).FontSize(cosTextMeta).
 				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
 	})
@@ -403,7 +403,7 @@ func (a *App) cosOpsAlertBatteryRow(c *ui.Context, s *cosPanel, p *theme.Palette
 // cosOpsAlertTaskRow 报警页的一张任务延误行卡（徽标 + 文案 + 计划发车/路线 + 交看板）。
 func (a *App) cosOpsAlertTaskRow(c *ui.Context, s *cosPanel, p *theme.Palette, d *cosOpsAlerts, x cosOpsTaskDelay) {
 	ref := cosBoardRef{Kind: "unmanned", RefID: "task_delay:" + x.TaskNo}
-	ui.Column(c).FillWidth().Padding(9, 10, 9, 10).Margin(0, 0, 6, 0).Radius(radiusSm).
+	ui.Column(c).FillWidth().Padding(10, 12).Margin(0, 0, 8, 0).Radius(radiusMd).
 		Border(1, cvIndAmber(p).Alpha(0.28)).Background(cvIndAmber(p).Alpha(0.05)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			g2Badge(c, "计划发车已过", cvIndAmber(p), ui.Color{}, p.Border)
@@ -411,7 +411,7 @@ func (a *App) cosOpsAlertTaskRow(c *ui.Context, s *cosPanel, p *theme.Palette, d
 			if strings.TrimSpace(main) == "" {
 				main = fmt.Sprintf("%s 已延误 %d 分钟仍未发车", orDash(strings.TrimSpace(x.TaskNo)), x.LateMinutes)
 			}
-			ui.Text(c, main).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+			ui.Text(c, main).FontSize(textBody).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 			a.cosOpsAlertBoardAction(c, s, p, ref, "无人车任务延误 · "+x.TaskNo,
 				fmt.Sprintf("%s · %s\n%s\n计划发车 %s · 起点 %s · 终点 %s · 已延误 %d 分钟",
 					d.Day, x.TaskNo, x.Text, x.PlannedDepartAt, x.Origin, x.Dest, x.LateMinutes),
@@ -438,7 +438,7 @@ func (a *App) cosOpsAlertTaskRow(c *ui.Context, s *cosPanel, p *theme.Palette, d
 			meta = append(meta, "路线 "+o+" → "+de)
 		}
 		if len(meta) > 0 {
-			ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			ui.Text(c, strings.Join(meta, " · ")).FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(5, 0, 0, 0).Wrap()
 		}
 	})
 }

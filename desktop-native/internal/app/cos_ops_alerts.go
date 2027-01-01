@@ -696,14 +696,14 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	bg := p.Muted.Alpha(0.25)
 	if urgent {
 		border = p.Destructive.Alpha(0.45)
-		bg = p.Destructive.Alpha(0.08)
+		bg = p.Destructive.Alpha(0.06)
 	} else if hasAny {
 		border = cvIndAmber(p).Alpha(0.5)
-		bg = cvIndAmber(p).Alpha(0.08)
+		bg = cvIndAmber(p).Alpha(0.07)
 	}
-	ui.Column(c).FillWidth().Padding(8).Radius(radiusSm).Border(1, border).Background(bg).Margin(0, 0, 8, 0).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "无人车报警").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+	ui.Column(c).FillWidth().Padding(14).Radius(radiusMd).Border(1, border).Background(bg).Margin(0, 0, 16, 0).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, "无人车报警").FontSize(cosTitle).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			status, statusInk := "正常", cosIndGreen(p)
 			if urgent {
 				status, statusInk = "有紧急项 · 需立即处理", p.Destructive
@@ -711,20 +711,18 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				status, statusInk = "需关注", cvIndAmber(p)
 			}
 			g2Badge(c, status, statusInk, ui.Color{}, p.Border)
-			rb := ui.ButtonBase(c.Key(s.key("ops-alerts-refresh"))).Shrink(0).Label("刷新")
-			rb.Children(func() { ui.Text(c, "刷新").FontSize(textXs).TextColor(p.MutedForeground) })
-			if rb.Clicked() {
+			if mgBtn(c.Key(s.key("ops-alerts-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
 				a.cosOpsAlertsEnsure(s, true)
 				a.cosBoardSyncEnsureIfAvailable(s, true)
 			}
 		})
 		ui.Text(c, fmt.Sprintf("截至 %s · 车辆平台数据 · 低电共 %d 台", orDash(d.Day), lowTotal)).
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 		if taskErr != "" {
-			ui.Text(c, "任务数据读取失败："+taskErr).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "任务数据读取失败："+taskErr).FontSize(cosTextMeta).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
 		}
-		// 一排 4 个紧凑分类 KPI 卡（2027-01-01 创始人截图反馈：2×2 在窄右栏占高过多，
-		// 把下方任务/改车/装卸内容挤到屏外；改为同排单行，信息与点击切换能力不变）。
+		// 2×2 分类大卡（2027-01-02 改版：原单行 4 张挤在 480 宽右栏里，每张约 100px、标签截断、字号 11px，
+		// 创始人反馈「太拥挤、看不清、不好点」；2×2 后标签完整、可点面积翻倍，当前分类一眼高亮）。
 		delayHint := "计划发车已过"
 		if d.Thresholds.TaskDelayMinutes > 0 {
 			delayHint = fmt.Sprintf("超 %d 分钟未发车", d.Thresholds.TaskDelayMinutes)
@@ -733,9 +731,11 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		if unloadN > 0 && cosOpsUnloadAnyError(d) {
 			unloadHint = "有超时未确认"
 		}
-		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(6).Margin(6, 0, 0, 0).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(8).Margin(12, 0, 0, 0).Children(func() {
 			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabExecuting, "执行中低电", execN, "最需优先处理", active == cosOpsAlertTabExecuting, execN > 0)
 			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabOnlineIdle, "在线空闲低电", idleN, "建议充电", active == cosOpsAlertTabOnlineIdle, idleN > 0)
+		})
+		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(8).Margin(8, 0, 0, 0).Children(func() {
 			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabDelay, "任务延误", delayN, delayHint, active == cosOpsAlertTabDelay, delayN > 0)
 			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabUnload, "待卸货", unloadN, unloadHint, active == cosOpsAlertTabUnload, unloadN > 0)
 		})
@@ -745,10 +745,10 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			a.cosOpsAlertBannerDetail(c, s, p, d, active)
 		} else if allClear {
 			ui.Text(c, "当前没有低电量车辆，也没有任务延误或待卸货。").
-				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				FontSize(textSm).TextColor(p.MutedForeground).Margin(10, 0, 0, 0).Wrap()
 		} else if taskErr != "" {
 			ui.Text(c, "任务数据读取失败，暂时无法判断任务延误；请刷新重试或查看全部报警。").
-				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
+				FontSize(cosTextMeta).TextColor(cvIndAmber(p)).Margin(10, 0, 0, 0).Wrap()
 		}
 		// 交看板的常驻行内反馈：紧贴报警操作区，不再只靠屏幕底部 4 秒 toast。
 		if note := strings.TrimSpace(s.boardNote); note != "" {
@@ -759,11 +759,11 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			case "err":
 				ink = p.Destructive
 			}
-			ui.Text(c, note).FontSize(textXs).TextColor(ink).Margin(6, 0, 0, 0).Wrap()
+			ui.Text(c, note).FontSize(cosTextMeta).TextColor(ink).Margin(8, 0, 0, 0).Wrap()
 		}
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(8, 0, 0, 0).Children(func() {
-			ui.Text(c, "点「查看全部报警」可看全部分类明细并处理。").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
-			if mgBtn(c.Key(s.key("ops-alerts-view-all")), p, btnOpt{V: btnGhost, Sm: true, Label: "查看全部报警"}).Shrink(0).Clicked() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(12, 0, 0, 0).Children(func() {
+			ui.Text(c, "点「查看全部报警」可看全部分类明细并处理。").FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+			if mgBtn(c.Key(s.key("ops-alerts-view-all")), p, btnOpt{V: btnOutlineSm, Label: "查看全部报警"}).Shrink(0).Clicked() {
 				a.cosEnterSection(s, cosSecOpsAlerts)
 			}
 		})
@@ -772,7 +772,7 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			if strings.HasPrefix(msg, "没能确认已卸货") {
 				ink = p.Destructive
 			}
-			ui.Text(c, msg).FontSize(textXs).TextColor(ink).Margin(4, 0, 0, 0).Wrap()
+			ui.Text(c, msg).FontSize(cosTextMeta).TextColor(ink).Margin(6, 0, 0, 0).Wrap()
 		}
 	})
 }
@@ -801,31 +801,34 @@ func (a *App) cosOpsAlertKPICard(c *ui.Context, s *cosPanel, p *theme.Palette, d
 			}
 		}
 	}
-	border := p.Border.Alpha(0.75)
+	if count == 0 {
+		ink = p.MutedForeground
+	}
+	border := p.Border.Alpha(0.85)
 	bg := p.Card
 	if active {
 		border = p.Primary.Alpha(0.65)
 		bg = p.Primary.Alpha(0.08)
 	}
 	card := ui.ButtonBase(c.Key(s.key("ops-alert-kpi-"+tab))).Grow(1).Basis(0).MinWidth(0).Shrink(0).
-		Padding(5, 7).Radius(radiusSm).Border(1, border).Background(bg).AlignItems(ui.Start).Label(label)
+		Padding(10, 12).Radius(radiusMd).Border(1, border).Background(bg).AlignItems(ui.Start).Label(label)
 	if clickable && card.Hovered() && !active {
 		card.Background(rowHover(p))
 	}
 	card.Children(func() {
 		// ButtonBase 默认横向排布子元素；KPI 必须用竖向 Column 分三层（标签→数字→提示），
 		// 否则三段会挤在同一行甚至重叠（右栏真实版式回归）。
-		ui.Column(c).FillWidth().MinWidth(0).Gap(0).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(cosSpace1).Children(func() {
-				ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		ui.Column(c).FillWidth().MinWidth(0).Gap(2).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, label).FontSize(textSm).FontWeight(500).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
 				if clickable {
-					if hint := cosOpsAlertShortcutHint(tab, count); hint != "" {
-						cosKeycap(c, p, hint)
+					if keyHint := cosOpsAlertShortcutHint(tab, count); keyHint != "" {
+						cosKeycap(c, p, keyHint)
 					}
 				}
 			})
-			ui.Text(c, strconv.Itoa(count)).FontSize(17).FontWeight(650).TextColor(ink).Margin(1, 0, 0, 0)
-			ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			ui.Text(c, strconv.Itoa(count)).FontSize(20).FontWeight(650).TextColor(ink).Margin(2, 0, 0, 0)
+			ui.Text(c, hint).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 		})
 	})
 	if clickable {
@@ -835,25 +838,25 @@ func (a *App) cosOpsAlertKPICard(c *ui.Context, s *cosPanel, p *theme.Palette, d
 
 // cosOpsAlertOtherRow 次要“其他低电（离线/充电/无任务）”行：显示真实数量，数量>0 可切换详情。
 func (a *App) cosOpsAlertOtherRow(c *ui.Context, s *cosPanel, p *theme.Palette, n int, active bool) {
-	border := p.Border.Alpha(0.75)
+	border := p.Border.Alpha(0.85)
 	bg := p.Card
 	accent := p.Primary
 	if active {
 		border = p.Primary.Alpha(0.65)
 		bg = p.Primary.Alpha(0.08)
 	}
-	row := ui.ButtonBase(c.Key(s.key("ops-alert-kpi-"+cosOpsAlertTabOther))).FillWidth().Shrink(0).Height(34).
-		Padding(0, 10).Radius(radiusSm).Border(1, border).Background(bg).AlignItems(ui.Center).Gap(6).Label("其他低电")
+	row := ui.ButtonBase(c.Key(s.key("ops-alert-kpi-"+cosOpsAlertTabOther))).FillWidth().Shrink(0).Height(40).
+		Padding(0, 12).Margin(8, 0, 0, 0).Radius(radiusMd).Border(1, border).Background(bg).AlignItems(ui.Center).Gap(8).Label("其他低电")
 	if n > 0 && row.Hovered() && !active {
 		row.Background(rowHover(p))
 	}
 	row.Children(func() {
-		ui.Text(c, "其他低电（离线/充电/无任务）").FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-		ui.Text(c, fmt.Sprintf("%d 台", n)).FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).Shrink(0)
+		ui.Text(c, "其他低电（离线/充电/无任务）").FontSize(textSm).FontWeight(500).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		ui.Text(c, fmt.Sprintf("%d 台", n)).FontSize(textSm).FontWeight(600).TextColor(p.MutedForeground).Shrink(0)
 		if active {
-			ui.Text(c, "当前").FontSize(textXs).TextColor(accent).Shrink(0)
+			ui.Text(c, "当前").FontSize(textSm).TextColor(accent).Shrink(0)
 		} else if n > 0 {
-			ui.Text(c, "查看 ›").FontSize(textXs).TextColor(accent).Shrink(0)
+			ui.Text(c, "查看 ›").FontSize(textSm).TextColor(accent).Shrink(0)
 		}
 	})
 	if n > 0 {
@@ -867,16 +870,16 @@ func (a *App) cosOpsAlertBannerDetail(c *ui.Context, s *cosPanel, p *theme.Palet
 	execN, idleN, delayN, unloadN, otherN := cosOpsAlertCategoryCounts(d)
 	switch tab {
 	case cosOpsAlertTabExecuting:
-		ui.Text(c, fmt.Sprintf("执行中低电（%d 台）", execN)).FontSize(textXs).FontWeight(600).TextColor(p.Destructive).Margin(8, 0, 2, 0)
+		ui.Text(c, fmt.Sprintf("执行中低电（%d 台）", execN)).FontSize(textBody).FontWeight(600).TextColor(p.Destructive).Margin(14, 0, 6, 0)
 		a.cosOpsAlertBatteryCards(c, s, p, d, executing)
 	case cosOpsAlertTabOnlineIdle:
-		ui.Text(c, fmt.Sprintf("在线空闲低电（%d 台）", idleN)).FontSize(textXs).FontWeight(600).TextColor(cvIndAmber(p)).Margin(8, 0, 2, 0)
+		ui.Text(c, fmt.Sprintf("在线空闲低电（%d 台）", idleN)).FontSize(textBody).FontWeight(600).TextColor(cvIndAmber(p)).Margin(14, 0, 6, 0)
 		a.cosOpsAlertBatteryCards(c, s, p, d, onlineIdle)
 	case cosOpsAlertTabOther:
-		ui.Text(c, fmt.Sprintf("其他低电（离线/充电/无任务，%d 台）", otherN)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(8, 0, 2, 0)
+		ui.Text(c, fmt.Sprintf("其他低电（离线/充电/无任务，%d 台）", otherN)).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Margin(14, 0, 6, 0)
 		a.cosOpsAlertBatteryCards(c, s, p, d, others)
 	case cosOpsAlertTabDelay:
-		ui.Text(c, fmt.Sprintf("任务延误（%d 条，按延误分钟降序）", delayN)).FontSize(textXs).FontWeight(600).TextColor(cvIndAmber(p)).Margin(8, 0, 2, 0)
+		ui.Text(c, fmt.Sprintf("任务延误（%d 条，按延误分钟降序）", delayN)).FontSize(textBody).FontWeight(600).TextColor(cvIndAmber(p)).Margin(14, 0, 6, 0)
 		items := cosOpsSortTaskDelays(d.TaskDelay)
 		if len(items) == 0 {
 			if delayN > 0 {
@@ -899,7 +902,7 @@ func (a *App) cosOpsAlertBannerDetail(c *ui.Context, s *cosPanel, p *theme.Palet
 		if d.Thresholds.UnloadWaitMinutes > 0 {
 			label = fmt.Sprintf("待卸货（%d 条 · 等待超 %.0f 分钟标红）", unloadN, d.Thresholds.UnloadWaitMinutes)
 		}
-		ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(cvIndAmber(p)).Margin(8, 0, 2, 0)
+		ui.Text(c, label).FontSize(textBody).FontWeight(600).TextColor(cvIndAmber(p)).Margin(14, 0, 6, 0)
 		a.cosOpsUnloadRows(c, s, p, d)
 		if unloadN > 0 && len(d.PendingUnload) == 0 {
 			ui.Text(c, "待卸货明细未返回（查看全部报警或刷新重试）。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
@@ -1178,7 +1181,7 @@ func (a *App) cosOpsAlertUnloadRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 		badge = "等待超时"
 	}
 	stMeta := cosUVDTaskStatusMetaOf(x.Status)
-	ui.Column(c).FillWidth().Padding(9, 10, 9, 10).Margin(0, 0, 6, 0).Radius(radiusSm).
+	ui.Column(c).FillWidth().Padding(10, 12).Margin(0, 0, 8, 0).Radius(radiusMd).
 		Border(1, border).Background(bg).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			be := g2Badge(c, badge, badgeInk, ui.Color{}, p.Border)
@@ -1186,7 +1189,7 @@ func (a *App) cosOpsAlertUnloadRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 				tip := stMeta.A11y + "；待卸队列标记：" + badge
 				be.Label(tip).Tooltip(tip)
 			}
-			ui.Text(c, "任务 "+taskNo).FontSize(textSm).FontWeight(600).TextColor(ink).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			ui.Text(c, "任务 "+taskNo).FontSize(textBody).FontWeight(600).TextColor(ink).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if (ghostIcon{w: 18, radius: radiusMd, icon: 11, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, "复制任务号/ID/状态").Clicked() {
 				c.WriteClipboard(cosUVDUnloadCopyText(x))
 			}
@@ -1232,7 +1235,7 @@ func (a *App) cosOpsAlertUnloadRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 				meta = append(meta, txt)
 			}
 		}
-		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+		ui.Text(c, strings.Join(meta, " · ")).FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		if armed == id && busy != id && cosRoleCanWriteCard(s) {
 			ui.Column(c).FillWidth().Padding(8, 10).Margin(8, 0, 0, 0).Radius(radiusSm).
 				Border(1, p.Primary.Alpha(0.35)).Background(p.Primary.Alpha(0.06)).Gap(4).Children(func() {
