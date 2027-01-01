@@ -495,6 +495,25 @@ func cosOpsSwapVehicles(vs []cosOpsVehicle, oldCode, oldPlate string) []cosOpsVe
 	return out
 }
 
+// cosOpsPlanTaskCopyText 排班任务行复制文案：任务号 + 任务ID + 落库状态(raw) +
+// 平台汇总视图标签（若有）。raw 状态与 ID 都可复制，未知态原样保留。
+func cosOpsPlanTaskCopyText(r cosOpsPlanRow) string {
+	parts := make([]string, 0, 4)
+	if no := strings.TrimSpace(r.TaskNo); no != "" {
+		parts = append(parts, "任务号 "+no)
+	}
+	if r.TaskID > 0 {
+		parts = append(parts, "任务ID "+itoa(r.TaskID))
+	}
+	parts = append(parts, "源平台落库状态 "+cosUVDTaskStatusLabelWithRaw(r.Status))
+	if s := strings.TrimSpace(r.SurfaceStatusLabel); s != "" {
+		parts = append(parts, "平台汇总视图 "+s)
+	} else if s := strings.TrimSpace(r.SurfaceStatus); s != "" {
+		parts = append(parts, "平台汇总视图 "+cosPlanSurfaceStatusLabel(s))
+	}
+	return strings.Join(parts, " · ")
+}
+
 func cosOpsVehicleLabel(v cosOpsVehicle) string {
 	if v.PlateNo != "" {
 		return v.PlateNo
@@ -971,13 +990,18 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 						ui.Text(c, orDash(tk.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+						if (ghostIcon{w: 18, radius: radiusMd, icon: 11, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, "复制任务号/ID/状态").Clicked() {
+							c.WriteClipboard(cosUVDTaskCopyText(tk))
+						}
+						cosUVDTaskStatusBadge(c, p, tk.Status)
+						if cosUVDTaskStatusMetaOf(tk.Status).Key == "completed" {
+							// completed 只是源平台任务完成，不等于已卸货；缺卸货钟要单独说清。
+							g2Badge(c, cosUVDTaskUnloadBadge(tk.Status), p.MutedForeground, ui.Color{}, p.Border)
+						}
 						ui.Text(c, orDash(tk.PlateNo)).FontSize(textXs).TextColor(p.MutedForeground).
 							Padding(1, 6).Radius(999).Border(1, p.Border.Alpha(0.7)).Shrink(0).MaxLines(1)
 						if proxy {
 							g2Badge(c, "有货单代点确认", cvIndAmber(p), ui.Color{}, p.Border)
-						}
-						if strings.EqualFold(tk.Status, "completed") {
-							g2Badge(c, "已完成待补确认", p.MutedForeground, ui.Color{}, p.Border)
 						}
 					})
 					route := orDash(tk.Origin) + " → " + orDash(tk.Dest)
@@ -1133,7 +1157,7 @@ func (a *App) cosOpsGroupBlock(c *ui.Context, s *cosPanel, p *theme.Palette, g c
 				ui.Text(c, "电量 "+cosOpsPct(g.BatteryPct)).FontSize(textXs).TextColor(ink).Shrink(0)
 			}
 			if g.VehicleStatus != "" {
-				g2Badge(c, g.VehicleStatus, p.MutedForeground, ui.Color{}, p.Border)
+				g2Badge(c, cosVehiclePlatformStatusText(g.VehicleStatus), p.MutedForeground, ui.Color{}, p.Border)
 			}
 			ui.Box(c).Grow(1)
 			if !unassigned && g.VehicleCode != "" {
@@ -1153,7 +1177,17 @@ func (a *App) cosOpsGroupBlock(c *ui.Context, s *cosPanel, p *theme.Palette, g c
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(5, 0, 0, 0).Padding(6, 8).
 				Radius(radiusSm).Background(p.Muted.Alpha(0.28)).Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-					ui.Text(c, orDash(r.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+						ui.Text(c, orDash(r.TaskNo)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+						if (ghostIcon{w: 18, radius: radiusMd, icon: 11, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, "复制任务号/ID/状态").Clicked() {
+							c.WriteClipboard(cosOpsPlanTaskCopyText(r))
+						}
+						if s := strings.TrimSpace(r.Status); s != "" {
+							cosUVDTaskStatusBadge(c, p, s)
+						} else if s := strings.TrimSpace(r.SurfaceStatusLabel); s != "" {
+							g2Badge(c, s, p.MutedForeground, ui.Color{}, p.Border)
+						}
+					})
 					line := orDash(r.OriginName)
 					if line == "—" {
 						line = orDash(r.Origin)
@@ -1276,7 +1310,7 @@ func (a *App) cosOpsPickerBlock(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 		for i := 0; i < limit; i++ {
 			cd := st.cands[i]
-			meta := cd.VehicleStatus
+			meta := cosVehiclePlatformStatusText(cd.VehicleStatus)
 			if cd.BatteryPct != nil {
 				meta += " · 电量 " + cosOpsPct(cd.BatteryPct)
 			}
@@ -1395,7 +1429,7 @@ func (a *App) cosOpsSwapSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 		sm := pv.Summary
 		ui.Text(c, fmt.Sprintf("预览：%s 名下 %d 趟未发车 → %s（%s · 电量 %s）→ %s",
-			orDash(sm.OldVehiclePlate), sm.TaskCount, orDash(sm.NewVehiclePlate), orDash(sm.NewVehicleStatus),
+			orDash(sm.OldVehiclePlate), sm.TaskCount, orDash(sm.NewVehiclePlate), orDash(cosVehiclePlatformStatusText(sm.NewVehicleStatus)),
 			cosOpsPct(sm.BatteryPct), orDash(sm.OldVehicleCode))).
 			FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
 		if sm.ConflictCount > 0 {
@@ -1458,7 +1492,7 @@ func (a *App) cosOpsRealtimeSection(c *ui.Context, s *cosPanel, p *theme.Palette
 		return
 	}
 	if len(ms) == 0 {
-		ui.Text(c, fmt.Sprintf("当前没有待装货的实时单（最近 %d 单里 matched = 0）", len(st.rtOrders))).
+		ui.Text(c, fmt.Sprintf("当前没有待装货的实时单（最近 %d 单里已匹配待装货 = 0）", len(st.rtOrders))).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		return
 	}

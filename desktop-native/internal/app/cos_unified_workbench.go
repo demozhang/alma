@@ -921,7 +921,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 	}
 	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Children(func() {
 		// 一条标题带（不再有第二条“岗位收件箱”大标题 + 重复刷新）
-		ui.Row(c).FillWidth().Shrink(0).Padding(10, 14, 8, 14).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Row(c).FillWidth().Shrink(0).Padding(10, 14, 8, 14).AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
 			ui.Text(c, roleLabel).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Row(c).AlignItems(ui.Center).Gap(5).Shrink(0).Children(func() {
 				ui.Text(c, cosWBThreadAsOf(s, d)).FontSize(cosTextMeta).TextColor(p.MutedForeground)
@@ -944,7 +944,31 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				}
 			}
 			a.cosWBChatSettingsButton(c, s, p, wb)
-			if cosWBRightCollapsed(s, wb) {
+			if isUVD {
+				rs := cosUVDRightGet()
+				if rs.drawer {
+					// 窄屏：右栏=抽屉，标题带保留「模块」入口（显示当前模块名），点开/收起抽屉。
+					label := "模块"
+					if def := cosUVDRightTabBySec(cosUVDRightActiveTab(s)); def != nil {
+						label = def.label
+					}
+					if rs.drawerOpen {
+						label += " · 收起"
+					}
+					tb := mgBtn(c.Key(s.key("wb-uvd-right-drawer")), p, btnOpt{V: btnGhost, Sm: true, Label: label})
+					tb.Shrink(0)
+					tb.Tooltip("打开/收起右栏模块（窄屏为抽屉）")
+					if tb.Clicked() {
+						rs.drawerOpen = !rs.drawerOpen
+						rs.menuOpen = false
+					}
+				} else if rs.collapsed {
+					// 宽屏右栏收起后保留「展开右栏」入口（此前无人车缺少该入口）。
+					if mgBtn(c.Key(s.key("wb-uvd-right-expand")), p, btnOpt{V: btnGhost, Sm: true, Label: "展开右栏"}).Shrink(0).Clicked() {
+						rs.collapsed = false
+					}
+				}
+			} else if cosWBRightCollapsed(s, wb) {
 				if mgBtn(c.Key(s.key("wb-right-expand")), p, btnOpt{V: btnGhost, Sm: true, Label: "展开右栏"}).Shrink(0).Clicked() {
 					wb.rightCollapsed = false
 				}
@@ -1087,7 +1111,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 					if isUVD {
 						suggestions = []string{"今日有哪些在途任务？", "今天有低电量车辆需要处理吗？", "待卸确认还剩多少？"}
 					}
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 8, 0).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Margin(0, 0, 8, 0).Children(func() {
 						for _, q := range suggestions {
 							qq := q
 							if mgBtn(c.Key(s.key("wb-sug-"+qq)), p, btnOpt{V: btnGhost, Sm: true, Label: qq}).Shrink(0).Clicked() {
@@ -1171,7 +1195,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						wb.focusComposer = false
 					}
 					a.cosVoiceStatusLine(c, p, cosVoiceTargetWB)
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(2, 0, 0, 0).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(4).Margin(2, 0, 0, 0).Children(func() {
 						attachDisabled := wb.busy || len(wb.images) >= cosWBMaxImages
 						if (ghostIcon{w: 28, radius: 14, icon: 15, fg: p.MutedForeground,
 							disabled: attachDisabled, hoverBg: p.Muted.Alpha(0.5)}).
@@ -1231,7 +1255,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						if db.Clicked() && !deepDisabled {
 							wb.deep = !wb.deep
 						}
-						ui.Box(c).Grow(1)
+						ui.Box(c).Grow(1).MinWidth(0)
 						// 模型名仍展示本轮真实响应值；点击打开真实可选模型菜单（下一轮生效）。
 						a.cosWBModelButton(c, s, p, wb, modelLabel, modelActual)
 						a.cosVoiceMicButton(c, s, p, cosVoiceTargetWB, 28)
