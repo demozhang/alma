@@ -496,7 +496,12 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					case cosSecSsoGroups:
 						a.cosSsoGroupsContent(c, s, p)
 					case cosSecOpsIntel:
-						a.cosOpsIntelContent(c, s, p)
+						if cosTenantIsUnmanned(s) {
+							a.cosOpsIntelContent(c, s, p)
+						} else {
+							// 运维与智能 = 右栏模块（主区会话不动），与全部任务/分析/资料同一新壳模板。
+							a.cosUnifiedWorkbenchContent(c, s, p)
+						}
 					case cosSecLlmGateway:
 						a.cosLlmGatewayContent(c, s, p)
 					case cosSecMy2FA:

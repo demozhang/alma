@@ -20,7 +20,7 @@ import (
 // longer loads. macOS (a signed bundle swapped whole), the zip swap, the
 // AppImage and .deb/.rpm installs replace the whole folder and leave none.
 
-var wb1Versioned = lazyre.New(`^(alma\.[0-9a-f]{8,64}\.wasm|wasm_exec\.[0-9a-f]{8,64}\.js|[a-z-]+\.[0-9a-f]{12}\.(bin|ttf|wav))(\.gz)?$`)
+var wb1Versioned = lazyre.New(`^(alma\.[0-9a-f]{8,64}\.wasm|wasm_exec\.[0-9a-f]{8,64}\.js|[a-z-]+\.[0-9a-f]{12}\.(bin|ttf|wav))(\.gz|\.br)?$`)
 
 // Wb1PruneWeb clears the Web UI of the app at exe of earlier versions'
 // files, on Windows.
@@ -48,7 +48,8 @@ func wb1Prune(dir string) (n int, freed int64) {
 		return 0, 0
 	}
 	used := func(name string) bool {
-		return strings.Contains(string(page), `"`+strings.TrimSuffix(name, ".gz")+`"`)
+		plain := strings.TrimSuffix(strings.TrimSuffix(name, ".gz"), ".br")
+		return strings.Contains(string(page), `"`+plain+`"`)
 	}
 	var stale []os.DirEntry
 	kept := 0

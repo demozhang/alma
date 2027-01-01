@@ -328,7 +328,7 @@ func cosWorkbenchSidebarActive() bool {
 	// 不再一跳去看板/订单就切回旧「分区导航」。设置等工具页仍走原壳。
 	switch cosMainSt.section {
 	case cosSecBrief, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecAnalysis, cosSecWorkspaceFiles,
-		cosSecBoard, cosSecMentions, cosSecKanban: // 「全部任务」/通知归档/跟进看板等从右栏模块或入口可达：也留在统一壳内
+		cosSecBoard, cosSecMentions, cosSecKanban, cosSecOpsIntel: // 「全部任务」/通知/运维与智能/跟进看板等从右栏模块或入口可达：也留在统一壳内
 		return true
 	}
 	return false
