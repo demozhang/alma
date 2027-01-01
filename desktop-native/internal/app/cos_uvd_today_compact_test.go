@@ -78,11 +78,11 @@ func TestCosUVDTodayCompactAt509(t *testing.T) {
 	tt, texts := cosUVDCompactRender(t, panel, 509, 1008)
 	cosBatch2Want(t, "uvd today compact", texts, []string{
 		"无人车报警", "执行中低电", "在线空闲低电", "任务延误", "待卸货",
-		"无", "建议充电", "超 10 分钟未发车", "有超时待卸",
-		"今日任务", "267", "源平台已完成 27 · 已取消 63",
+		"无", "建议充电", "超 10 分钟未发车", "有超时未确认",
+		"今日任务", "267", "平台标记已完成 27 · 已取消 63",
 		"进行中与待发", "176", "待发车 163 · 在途 13 · 到站 0",
 		"车辆", "99", "在线 42 · 充电 1 · 离线 56", "低电车辆", "29", "维保 1 台",
-		"计数口径：按源平台落库状态（旧接口无有效状态计数）",
+		"统计方式：按平台记录的状态（旧接口没有最新状态）",
 		"排车 / 派车 / 换车 / 装卸确认",
 	})
 
@@ -142,7 +142,7 @@ func TestCosUVDTodayCompactAt509(t *testing.T) {
 		t.Errorf("静态汇总起点 y=%.1f > 440（原大卡 526；应紧凑上移）", minY)
 	}
 	// 副注必须全部保留（RC 9 态口径：源平台已完成/已取消、待发车/在途/到站；不因紧凑而丢字段）。
-	for _, want := range []string{"源平台已完成 27 · 已取消 63", "待发车 163 · 在途 13 · 到站 0", "在线 42 · 充电 1 · 离线 56", "维保 1 台"} {
+	for _, want := range []string{"平台标记已完成 27 · 已取消 63", "待发车 163 · 在途 13 · 到站 0", "在线 42 · 充电 1 · 离线 56", "维保 1 台"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("紧凑汇总丢了真实副注 %q", want)
 		}
@@ -185,7 +185,7 @@ func TestCosUVDTodayCompactAt509(t *testing.T) {
 func TestCosUVDTodayCompactAt360(t *testing.T) {
 	panel := cosUVDCompactFixture(t)
 	tt, texts := cosUVDCompactRender(t, panel, 360, 900)
-	for _, want := range []string{"执行中低电", "在线空闲低电", "任务延误", "待卸货", "今日任务", "进行中与待发", "车辆", "低电车辆", "源平台已完成 27 · 已取消 63", "待发车 163 · 在途 13 · 到站 0", "在线 42 · 充电 1 · 离线 56", "维保 1 台"} {
+	for _, want := range []string{"执行中低电", "在线空闲低电", "任务延误", "待卸货", "今日任务", "进行中与待发", "车辆", "低电车辆", "平台标记已完成 27 · 已取消 63", "待发车 163 · 在途 13 · 到站 0", "在线 42 · 充电 1 · 离线 56", "维保 1 台"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("360px 窄栏缺 %q", want)
 		}

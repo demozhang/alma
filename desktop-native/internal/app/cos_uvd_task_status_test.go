@@ -253,7 +253,7 @@ func TestCosUVDTaskDisplayCountsEffectiveBasisNoMutation(t *testing.T) {
 		t.Errorf("EffectiveCounts 被改写：%+v", tasks.EffectiveCounts)
 	}
 	basis := cosUVDTaskCountsBasis(tasks)
-	for _, want := range []string{"按有效状态", "待发车 5→4", "已完成 80→78", "已到站 1→2"} {
+	for _, want := range []string{"按平台最新状态", "待发车 5→4", "已完成 80→78", "已到站 1→2"} {
 		if !strings.Contains(basis, want) {
 			t.Errorf("basis 缺 %q：%q", want, basis)
 		}
@@ -268,10 +268,10 @@ func TestCosUVDTaskDisplayCountsEffectiveBasisNoMutation(t *testing.T) {
 	if used2 || c2["planned"] != 2 || c2["completed"] != 1 {
 		t.Fatalf("raw fallback counts = %+v used=%v", c2, used2)
 	}
-	if b := cosUVDTaskCountsBasis(rawOnly); !strings.Contains(b, "落库状态") {
+	if b := cosUVDTaskCountsBasis(rawOnly); !strings.Contains(b, "按平台记录的状态") {
 		t.Errorf("raw basis = %q", b)
 	}
-	if b := cosUVDTaskCountsBasis(&cosPlatformTasks{Total: 2, Counts: map[string]int{"planned": 1, "enroute": 1}, EffectiveCounts: map[string]int{"planned": 1, "enroute": 1}}); !strings.Contains(b, "按有效状态") || strings.Contains(b, "差异") {
+	if b := cosUVDTaskCountsBasis(&cosPlatformTasks{Total: 2, Counts: map[string]int{"planned": 1, "enroute": 1}, EffectiveCounts: map[string]int{"planned": 1, "enroute": 1}}); !strings.Contains(b, "按平台最新状态") || strings.Contains(b, "不同") {
 		t.Errorf("same counts basis = %q", b)
 	}
 
@@ -397,9 +397,9 @@ func TestCosUnmannedBriefRendersNineStatesUnknownDiagAndBasis(t *testing.T) {
 		"进行中与待发任务 · 7 条（今日共 10）",
 		"待发车", "已发车", "在途", "已到站", "已卸货", "异常", "weird",
 		"落库状态：待发车",
-		"源平台已完成 1 · 已取消 1",
-		"计数口径：按有效状态（平台派生）",
-		"与落库计数差异",
+		"平台标记已完成 1 · 已取消 1",
+		"统计方式：按平台最新状态",
+		"与平台原始记录不同",
 		"状态口径：源平台任务状态",
 		"「已完成」≠「已卸货」",
 	} {

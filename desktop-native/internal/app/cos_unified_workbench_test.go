@@ -82,10 +82,10 @@ func TestCosUnifiedWorkbenchRenderAndFold(t *testing.T) {
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"运营经理", "需要你选择 1 · 进行中 7 · 等待中 1 · 已关闭 2",
-		"现在需要你选择 1 件、进行中 7 件，等待中 1 件；今日已关闭 2 件。",
+		"运营经理", "待你决定 1 · 处理中 7 · 等结果 1 · 已完成 2",
+		"有 1 件事需要你拍板；另外 7 件正在处理，1 件在等结果。今天已关闭 2 件。",
 		"10720 申请改期到 12-31",
-		"待办清单已在右侧按状态分组列出（待办 8 件 · 等待中 1 件）；点右栏一条直接打开处理窗口。",
+		"清单已经在右侧按进度分好；点一条就能处理。",
 		"再显示 2 项", "需要你选择", "进行中", "等待中", "已计划", "已关闭", "自动化",
 		"发送",
 	} {
@@ -466,8 +466,8 @@ func TestCosUnifiedWorkbenchContentUnmannedNoWorkInbox(t *testing.T) {
 	}, 1420, 920)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "无人车运营 Agent") {
-		t.Errorf("无人车工作台应渲染无人车运营 Agent 会话\n%s", texts)
+	if !strings.Contains(texts, "无人车运营助手") {
+		t.Errorf("无人车工作台应渲染无人车运营助手会话\n%s", texts)
 	}
 	for _, bad := range []string{"运营经理", "需要你", "自动调度", "10720 申请改期到 12-31", "岗位 Agent", "流程看板"} {
 		if strings.Contains(texts, bad) {
@@ -570,7 +570,7 @@ func TestCosWorkbenchHomeContentUnmannedUsesBrief(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"无人车运营 Agent", "当前没有报警；右栏「今日运营」可查任务与车辆。", "463", "98", "13", "进行中与待发任务",
+		"无人车运营助手", "现在没有需要马上处理的报警；详细情况可在右栏「今日运营」查看。", "463", "98", "13", "进行中与待发任务",
 		"待你拍板的审批 2 条、未结任务 3 条", "排车 / 派车 / 换车 / 装卸确认",
 	} {
 		if !strings.Contains(texts, want) {

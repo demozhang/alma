@@ -241,7 +241,7 @@ func (a *App) cosUVDReadonlyPendingTab(c *ui.Context, s *cosPanel, p *theme.Pale
 	if len(d.Items) == 0 {
 		ui.Text(c, "所选日期范围内没有待卸任务（到站未卸，或已完成缺卸货确认；已卸货/OP- 空车不计）。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-		ui.Text(c, "只读列表不提供确认卸货：确认写仍请走上方的「报警 / 装卸确认」卡（owner/ops 两击确认）。").
+		ui.Text(c, "这里只能查看，不能直接确认卸货；请回到上方「报警 / 装卸确认」卡，由负责人或运营核对后确认。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		return
 	}

@@ -177,7 +177,8 @@ func cosUVDThreadSubtitle() string {
 	return strings.Join(parts, " · ")
 }
 
-// cosUVDAlertsSummary 把右栏今日运营的真实报警计数压成一行摘要（数量为 0 的项不写，不造假）。
+// cosUVDAlertsSummary 把右栏今日运营的真实报警计数写成一句「先关注什么」的提醒。
+// 数量为 0 的项不写，不造假；措辞用运营听得懂的话，不出现内部字段或实现术语。
 func cosUVDAlertsSummary(d *cosOpsAlerts) string {
 	if d == nil {
 		return ""
@@ -200,24 +201,80 @@ func cosUVDAlertsSummary(d *cosOpsAlerts) string {
 	}
 	parts := make([]string, 0, 3)
 	if low > 0 {
-		part := fmt.Sprintf("低电车辆 %d 台", low)
+		part := fmt.Sprintf("%d 台车电量偏低", low)
 		if exec > 0 {
-			part += fmt.Sprintf("（在线执行 %d 台）", exec)
+			part += fmt.Sprintf("（其中 %d 台正在执行任务）", exec)
 		}
 		parts = append(parts, part)
 	} else if exec > 0 {
-		parts = append(parts, fmt.Sprintf("在线执行低电 %d 台", exec))
+		parts = append(parts, fmt.Sprintf("%d 台正在执行任务的车电量偏低", exec))
 	}
 	if delay > 0 {
-		parts = append(parts, fmt.Sprintf("任务延误 %d 条", delay))
+		parts = append(parts, fmt.Sprintf("%d 单已过计划发车时间还没走", delay))
 	}
 	if unloadN := cosOpsUnloadCount(d); unloadN > 0 {
-		parts = append(parts, fmt.Sprintf("待卸货 %d 条", unloadN))
+		parts = append(parts, fmt.Sprintf("%d 单已到站但还没确认卸货", unloadN))
 	}
 	if len(parts) == 0 {
-		return "当前没有报警；右栏「今日运营」可查任务与车辆。"
+		return "现在没有需要马上处理的报警；详细情况可在右栏「今日运营」查看。"
 	}
-	return "当前报警：" + strings.Join(parts, " · ") + "；右栏「今日运营」可看明细。"
+	return "先关注：" + strings.Join(parts, "；") + "。处理入口在右栏「今日运营」。"
+}
+
+// cosUVDSourceLabel 把数据来源的内部标识翻成用户能懂的名称；未知来源不把英文枚举直接露出来。
+func cosUVDSourceLabel(src string) string {
+	s := strings.ToLower(strings.TrimSpace(src))
+	switch {
+	case s == "" || strings.Contains(s, "platform"):
+		return "车辆平台"
+	case strings.Contains(s, "excel"):
+		return "导入的表格"
+	case strings.Contains(s, "cache") || strings.Contains(s, "snapshot"):
+		return "最近一次记录"
+	default:
+		return "系统记录"
+	}
+}
+
+// cosUVDTodayFocus 用真实数据回答「今天先做什么」：有紧急项先说最急的，没有异常就如实说。
+// 只给方向和下一步，不杜撰数量、不替人做写入决定。
+func cosUVDTodayFocus(t *cosPlatformTasks, v *cosVehicleSummary, d *cosOpsAlerts) string {
+	if d != nil {
+		execN, idleN, delayN, unloadN, _ := cosOpsAlertCategoryCounts(d)
+		lowN := cosOpsLowBatteryTotal(d)
+		switch {
+		case execN > 0:
+			return fmt.Sprintf("先处理在线低电车辆：%d 台车正在执行任务，电量已偏低，建议尽快安排换车或充电。", execN)
+		case cosOpsUnloadAnyError(d):
+			return "先确认到站卸货：有车辆等待确认已经超时，核对车牌后再确认是否已卸完。"
+		case unloadN > 0:
+			return fmt.Sprintf("先确认到站卸货：有 %d 单已到站或已完成，但还没确认卸货，核对车牌后再确认。", unloadN)
+		case delayN > 0:
+			return fmt.Sprintf("先看任务延误：有 %d 单已过计划发车时间还没走，先核实原因再安排。", delayN)
+		case lowN > 0:
+			return fmt.Sprintf("今天暂时没有紧急异常；有 %d 台车电量偏低，可安排充电或换车。", lowN)
+		case idleN > 0:
+			return "今天暂时没有紧急异常；有在线车辆电量偏低但当前没有任务，可提前安排充电。"
+		case t != nil:
+			return "今天暂时没有需要马上处理的报警，可以看看下面的任务，或在右侧处理日常事项。"
+		default:
+			return ""
+		}
+	}
+	if t == nil {
+		return ""
+	}
+	counts, _ := cosUVDTaskDisplayCounts(t)
+	if arrived := cosUVDTaskStatusCount(counts, "arrived"); arrived > 0 {
+		return fmt.Sprintf("有 %d 单已到站但还没确认卸货，核对车牌后再确认。", arrived)
+	}
+	if enroute := cosUVDTaskStatusCount(counts, "enroute"); enroute > 0 {
+		return fmt.Sprintf("今天有 %d 单正在路上，可以问我查看明细。", enroute)
+	}
+	if abnormal := cosUVDTaskStatusCount(counts, "abnormal"); abnormal > 0 {
+		return fmt.Sprintf("有 %d 单任务出现异常，建议先核实原因。", abnormal)
+	}
+	return "今天暂时没有需要马上处理的异常。"
 }
 
 // cosUVDWorkbenchSummary 无人车会话顶部值班摘要：只报真实今日运营计数（任务/车辆/低电），
@@ -232,41 +289,46 @@ func (a *App) cosUVDWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palett
 				Background(p.Muted.Alpha(0.65)).Children(func() {
 				ui.Icon(c, cosWBRoleIcon(cosUVDChatRoleKey)).Size(14, 14).TextColor(p.Foreground.Alpha(0.75))
 			})
-			ui.Text(c, cosUVDChatRoleKey+" Agent").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
-			ui.Text(c, "值班摘要 · 今日运营").FontSize(cosTextMeta).TextColor(p.MutedForeground)
+			ui.Text(c, cosUVDChatRoleKey+"助手").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
+			ui.Text(c, "今天先做什么").FontSize(cosTextMeta).TextColor(p.MutedForeground)
 		})
 		switch {
 		case st == nil || (st.loading && st.tasks == nil):
-			ui.Text(c, "正在读取今日运营…").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
+			ui.Text(c, "正在了解今天的情况…").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
 		case st.err != "":
 			ui.Text(c, cosUnmannedErrSummary(st.err)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Wrap()
 		case st.tasks == nil:
-			ui.Text(c, "今日运营数据尚未就绪").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
+			ui.Text(c, "今天的情况还没有准备好，稍等一下再刷新。").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
 		default:
 			t := st.tasks
 			counts, usedEff := cosUVDTaskDisplayCounts(t)
-			body := fmt.Sprintf("今日任务 %d 件（源平台已完成 %d · 已取消 %d · 在途 %d · 待发车 %d）",
+			alertsNow := cosOpsAlertsSnapshotFor(s)
+			if focus := cosUVDTodayFocus(t, st.veh, alertsNow); focus != "" {
+				ui.Text(c, focus).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
+			}
+			body := fmt.Sprintf("今日任务 %d 件：平台标记已完成 %d · 已取消 %d · 在途 %d · 待发车 %d",
 				t.Total, cosUVDTaskStatusCount(counts, "completed"), cosUVDTaskStatusCount(counts, "cancelled"),
 				cosUVDTaskStatusCount(counts, "enroute"), cosUVDTaskStatusCount(counts, "planned"))
 			if n := cosUVDTaskStatusCount(counts, "arrived"); n > 0 {
-				body += fmt.Sprintf(" · 到站待卸 %d", n)
+				body += fmt.Sprintf(" · 已到站 %d", n)
 			}
 			if n := cosUVDTaskStatusCount(counts, "abnormal"); n > 0 {
 				body += fmt.Sprintf(" · 异常 %d", n)
 			}
 			if usedEff {
-				body += "（按有效状态计）"
+				body += "（按最新状态统计）"
 			}
 			if v := st.veh; v != nil {
-				body += fmt.Sprintf("；车辆 %d 台（在线 %d · 充电 %d · 离线 %d）",
+				body += fmt.Sprintf("。车辆 %d 台：在线 %d · 充电 %d · 离线 %d",
 					v.Total, v.Counts["online"], v.Counts["charging"], v.Counts["offline"])
 				if v.LowBattery > 0 {
 					body += fmt.Sprintf("，低电 %d 台", v.LowBattery)
 				}
 			}
-			ui.Text(c, body).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
-			if ad := cosOpsAlertsSnapshotFor(s); ad != nil {
-				if line := cosUVDAlertsSummary(ad); line != "" {
+			ui.Text(c, body).FontSize(textXs).LineHeight(lhSm).TextColor(p.MutedForeground).
+				Margin(4, 0, 0, 0).Wrap()
+			if alertsNow != nil {
+				if line := cosUVDAlertsSummary(alertsNow); line != "" {
 					ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).
 						Margin(4, 0, 0, 6).Wrap()
 				}
@@ -274,10 +336,20 @@ func (a *App) cosUVDWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palett
 		}
 		if st != nil && st.tasks != nil {
 			ui.Row(c).Gap(5).Margin(2, 0, 0, 0).Children(func() {
-				ui.Text(c, "数据日 "+orDash(st.tasks.Day)+" · 来源 "+orDash(st.tasks.Source)).FontSize(textXs).
+				ui.Text(c, "截至 "+orDash(st.tasks.Day)+" · 来自"+cosUVDSourceLabel(st.tasks.Source)).FontSize(textXs).
 					TextColor(p.MutedForeground).Padding(2, 6).Radius(5).Background(p.Muted.Alpha(0.35))
 			})
 		}
+	})
+}
+
+// cosUVDStarterCard 无人车工作台的开场建议卡：三张可直接点选的问题卡，点一下按原问法发送。
+// 与追问卡保持一致：只发用户看得到的那句自然语言，不暴露命令或参数。
+func (a *App) cosUVDStarterCard(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	a.cosWBStarterCard(c, s, p, []cosWBStarterPrompt{
+		{Q: "今天有哪些车还在路上？", Hint: "看还在跑的单和车牌"},
+		{Q: "哪些车电量低，需要先处理？", Hint: "先看正在执行任务且电量偏低的车"},
+		{Q: "还有几单到了没确认卸货？", Hint: "看已到站、待核对卸货的清单"},
 	})
 }
 

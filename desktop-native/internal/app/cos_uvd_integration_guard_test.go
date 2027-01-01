@@ -265,7 +265,7 @@ func TestCosUVDIntegrationSingleSourceAndHotfixSourceGuard(t *testing.T) {
 			t.Errorf("cos_unmanned_brief.go 缺整合片段 %q", want)
 		}
 	}
-	for _, want := range []string{"cosUVDDrawerOverlay", "cosTaskFormOverlay", "cosUVDTaskDisplayCounts", "源平台已完成"} {
+	for _, want := range []string{"cosUVDDrawerOverlay", "cosTaskFormOverlay", "cosUVDTaskDisplayCounts", "平台标记已完成", "今天先做什么"} {
 		if !strings.Contains(wb, want) {
 			t.Errorf("cos_uvd_workbench.go 缺整合片段 %q", want)
 		}

@@ -507,7 +507,7 @@ func TestCosUVDReadonlyCardPendingStatesAndNoTruncation(t *testing.T) {
 		if !tt.HasText("所选日期范围内没有待卸任务（到站未卸，或已完成缺卸货确认；已卸货/OP- 空车不计）。") {
 			t.Fatalf("empty state missing: %v", tt.Texts())
 		}
-		if !tt.HasText("只读列表不提供确认卸货：确认写仍请走上方的「报警 / 装卸确认」卡（owner/ops 两击确认）。") {
+		if !tt.HasText("这里只能查看，不能直接确认卸货；请回到上方「报警 / 装卸确认」卡，由负责人或运营核对后确认。") {
 			t.Fatalf("empty readonly hint missing: %v", tt.Texts())
 		}
 	})

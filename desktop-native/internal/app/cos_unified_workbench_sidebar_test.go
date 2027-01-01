@@ -71,7 +71,7 @@ func TestCosWorkbenchSidebarOrcaCopyAndBadges(t *testing.T) {
 	texts, list := cosWBSidebarRender(t, data)
 
 	for _, want := range []string{
-		"岗位 Agent", "6 个岗位", "运营经理", "自动调度", "全部岗位",
+		"岗位助手", "6 个岗位", "运营经理", "自动调度", "全部岗位",
 		"共 3 件需要你", "等待 1 · 今日完成 2", "等待 2", "今日完成 4",
 		"系统 · 派单 / 催办 / 回读",
 		"供应 · 采购核对", "数据 · 同步巡检", "总览 · 拍板升级",

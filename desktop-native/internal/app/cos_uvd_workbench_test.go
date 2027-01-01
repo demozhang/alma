@@ -43,19 +43,19 @@ func TestCosUVDWorkbenchShellRendersUnifiedTemplate(t *testing.T) {
 	}, 1420, 1220)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	// 主区 = 无人车运营 Agent 会话（值班摘要 + 真实计数 + 建议问法）。
+	// 主区 = 无人车运营助手会话（先做什么 + 真实概览 + 建议问题卡）。
 	for _, want := range []string{
-		"无人车运营 Agent", "任务 463 · 在途 1 · 待发车 6 · 车辆 98 · 低电 13",
-		"值班摘要 · 今日运营", "今日任务 463 件", "车辆 98 台",
-		"当前报警：低电车辆 17 台（在线执行 5 台） · 任务延误 1 条 · 待卸货 6 条；右栏「今日运营」可看明细。",
-		"今日有哪些在途任务？",
+		"无人车运营助手", "任务 463 · 在途 1 · 待发车 6 · 车辆 98 · 低电 13",
+		"今天先做什么", "今日任务 463 件", "车辆 98 台", "来自车辆平台",
+		"先关注：17 台车电量偏低（其中 5 台正在执行任务）；1 单已过计划发车时间还没走；6 单已到站但还没确认卸货。处理入口在右栏「今日运营」。",
+		"今天有哪些车还在路上？", "哪些车电量低，需要先处理？", "还有几单到了没确认卸货？",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("无人车统一壳主区缺 %q\n%s", want, texts)
 		}
 	}
 	// 右栏默认模块「今日运营」真实内容（activity bar 胶囊 + 今日运营页）；嵌入态不再重复模块大标题。
-	for _, want := range []string{"今日运营", "数据日 2026-12-30 · 来源 platform（只读）", "待你拍板的审批 2 条、未结任务 3 条", "排车 / 派车 / 换车 / 装卸确认"} {
+	for _, want := range []string{"今日运营", "截至 2026-12-30 · 来自车辆平台", "待你拍板的审批 2 条、未结任务 3 条", "排车 / 派车 / 换车 / 装卸确认"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("无人车右栏默认今日运营模块缺 %q\n%s", want, texts)
 		}
@@ -93,10 +93,10 @@ func TestCosUVDThreadSubtitleAndAlertsSummary(t *testing.T) {
 	d.Counts.TaskDelay = 1
 	d.Counts.PendingUnload = 6
 	if got, want := cosUVDAlertsSummary(d),
-		"当前报警：低电车辆 17 台（在线执行 5 台） · 任务延误 1 条 · 待卸货 6 条；右栏「今日运营」可看明细。"; got != want {
+		"先关注：17 台车电量偏低（其中 5 台正在执行任务）；1 单已过计划发车时间还没走；6 单已到站但还没确认卸货。处理入口在右栏「今日运营」。"; got != want {
 		t.Fatalf("alerts summary = %q, want %q", got, want)
 	}
-	if got, want := cosUVDAlertsSummary(&cosOpsAlerts{}), "当前没有报警；右栏「今日运营」可查任务与车辆。"; got != want {
+	if got, want := cosUVDAlertsSummary(&cosOpsAlerts{}), "现在没有需要马上处理的报警；详细情况可在右栏「今日运营」查看。"; got != want {
 		t.Fatalf("empty alerts summary = %q, want %q", got, want)
 	}
 	// 无数据时不编数字。
@@ -133,7 +133,7 @@ func TestCosUVDEmbeddedBriefHeaderAndStandaloneTitle(t *testing.T) {
 	if strings.Contains(embedded, "今日运营 · 任务与车辆（无人车）") {
 		t.Fatalf("嵌入态不应显示重复模块标题\n%s", embedded)
 	}
-	for _, want := range []string{"数据日 2026-12-29 · 来源 platform（只读）", "进行中与待发任务", "排车 / 派车 / 换车 / 装卸确认"} {
+	for _, want := range []string{"截至 2026-12-29 · 来自车辆平台", "进行中与待发任务", "排车 / 派车 / 换车 / 装卸确认"} {
 		if !strings.Contains(embedded, want) {
 			t.Errorf("嵌入态今日运营缺 %q\n%s", want, embedded)
 		}
@@ -231,7 +231,7 @@ func TestCosUVDRightModuleContentReachesRealData(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"数据日 2026-12-29 · 只读平台数据",
+		"截至 2026-12-29 · 来自车辆平台",
 		"低电量车辆", "在线执行低电", "低电 <15% · 在线 1 · 离线/充电 0",
 		"重点：在线且执行任务（1 台）", "任务延误（1 条）",
 		"DP-1 已过计划发车 30 分钟仍未发车",
@@ -315,8 +315,8 @@ func TestCosUVDComposerRendersUnifiedInput(t *testing.T) {
 	}, 1420, 1220)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	// 统一 composer：无人车运营 Agent 模型标签 + 无人车建议问法。
-	for _, want := range []string{"无人车运营 Agent", "今日有哪些在途任务？", "待卸确认还剩多少？"} {
+	// 统一 composer：无人车运营助手标签 + 开场建议问题卡。
+	for _, want := range []string{"无人车运营助手", "今天有哪些车还在路上？", "哪些车电量低，需要先处理？", "还有几单到了没确认卸货？"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("无人车工作台底部应出现统一 composer 元素 %q\n%s", want, texts)
 		}

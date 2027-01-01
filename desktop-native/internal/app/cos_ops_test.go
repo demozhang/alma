@@ -151,7 +151,7 @@ func TestCosOpsUnloadSectionRender(t *testing.T) {
 	}, 1120, 920)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, w := range []string{"2 条", "确认卸货", "DP-261229-170", "DP-261229-173", "有货单代点确认"} {
+	for _, w := range []string{"2 条", "确认已卸货", "这些车已经到站", "核对车牌后点", "为避免误点需要点两次", "DP-261229-170", "DP-261229-173", "有货单代点确认"} {
 		if !strings.Contains(texts, w) {
 			t.Fatalf("待卸分区缺 %q\n--- texts ---\n%s", w, texts)
 		}
@@ -159,13 +159,30 @@ func TestCosOpsUnloadSectionRender(t *testing.T) {
 	if strings.Contains(texts, "OP-50068888") {
 		t.Fatalf("OP- 空车不应出现在待卸分区\n--- texts ---\n%s", texts)
 	}
-	// 两击确认：第一击变「再点确认」
-	if err := tt.Click("确认卸货"); err != nil {
-		t.Fatalf("点确认卸货失败：%v", err)
+	// 第一次点「确认已卸货」只在行内展开确认卡，还不会写入；卡片里说明后果。
+	if err := tt.Click("确认已卸货"); err != nil {
+		t.Fatalf("点确认已卸货失败：%v", err)
 	}
 	tt.Frame()
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "再点确认") {
-		t.Fatal("第一击后应显示「再点确认」")
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, w := range []string{"取消", "确认这单已经卸完了吗？", "确认后会记下你的名字，并立刻向车辆平台核对结果；核对失败不算完成。", "先不确认"} {
+		if !strings.Contains(texts, w) {
+			t.Fatalf("展开确认卡后缺 %q\n--- texts ---\n%s", w, texts)
+		}
+	}
+	if cosOpsSt.unloadConfirmID == 0 {
+		t.Fatal("第一次点击后应进入待确认状态，此时尚未写入")
+	}
+	if cosOpsSt.unloadBusy != 0 {
+		t.Fatal("展开确认卡不应触发写请求")
+	}
+	if err := tt.Click("先不确认"); err != nil {
+		t.Fatalf("点先不确认失败：%v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "确认这单已经卸完了吗？") || cosOpsSt.unloadConfirmID != 0 {
+		t.Fatal("点先不确认后应关闭确认卡并清掉待确认状态")
 	}
 }
 
@@ -178,6 +195,35 @@ func TestCosOpsMatchedRealtime(t *testing.T) {
 	})
 	if len(got) != 2 || got[0].OrderNo != "RT-1" || got[1].OrderNo != "RT-3" {
 		t.Fatalf("matched 筛选不对：%+v", got)
+	}
+}
+
+// 只读账号在今日运营页只能看到待卸说明，不应出现确认卸货入口或确认卡。
+func TestCosOpsUnloadSectionViewerReadOnly(t *testing.T) {
+	cosOpsSt = &cosOpsState{}
+	defer func() { cosOpsSt = &cosOpsState{} }()
+	tk := &cosPlatformTasks{Items: []cosPlatformTask{{
+		TaskNo: "DP-261229-180", TaskID: 278510, Status: "arrived", EffectiveStatus: "arrived",
+		PlateNo: "鲁B20131T", Origin: "上马", Dest: "青岛华骏", ArrivedAt: "2026-12-29T21:28:28",
+	}}}
+	panel := &cosPanel{client: &cosClient{role: "viewer", tenant: "TEN-X"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1100).Height(900).Children(func() {
+			(&App{}).cosOpsUnloadSection(c, panel, themeLightForTest(), tk)
+		})
+	}, 1120, 920)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "确认卸货需要负责人或运营来操作；当前账号只能查看。") {
+		t.Fatalf("只读账号应看到清楚的只读说明\n%s", texts)
+	}
+	for _, bad := range []string{"确认已卸货", "先不确认", "确认这单已经卸完了吗？"} {
+		if strings.Contains(texts, bad) {
+			t.Fatalf("只读账号不应看到操作入口 %q\n%s", bad, texts)
+		}
+	}
+	if cosOpsSt.unloadConfirmID != 0 || cosOpsSt.unloadBusy != 0 {
+		t.Fatal("只读渲染不应改变确认或写入状态")
 	}
 }
 

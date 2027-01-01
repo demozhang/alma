@@ -73,7 +73,7 @@ func TestCosUnmannedBriefSearchRender(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	cosBatch2Want(t, "unmanned search", texts, []string{
-		"搜索", "后端任务接口没有关键词参数——仅搜今日已加载任务（数据日 2026-12-29）；不搜历史/跨日。",
+		"搜索", "这里只在今天已加载的任务里搜索（2026-12-29），暂不搜历史日期。",
 		"今日任务 · 匹配 1 条（今日共 2）", "鲁B20132T",
 	})
 	cosBatch2NoLeak(t, "unmanned search", texts, []string{
@@ -196,7 +196,7 @@ func TestCosUnmannedBriefSearchIncludesCompletedAndEmptyState(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	cosBatch2Want(t, "unmanned completed search", texts, []string{
 		"今日任务 · 匹配 1 条（今日共 15）", "DP-261231-013", "已完成",
-		"仅搜今日已加载任务（数据日 2026-12-31）",
+		"这里只在今天已加载的任务里搜索（2026-12-31），暂不搜历史日期。",
 	})
 	if strings.Contains(texts, "DP-261231-014") || strings.Contains(texts, "DP-261231-001") {
 		t.Errorf("搜索只应显示命中的已完成任务，不应带出未命中任务\n%s", texts)

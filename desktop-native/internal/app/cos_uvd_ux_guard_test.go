@@ -196,8 +196,8 @@ func TestCosUnmannedBriefFreshnessAndPartialBadges(t *testing.T) {
 	tt := cosUXRenderBrief(t, a, panel, 640, 1600)
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"数据日 2026-12-31 · 来源 platform live（只读） · 读取于 15:04", // 页头/卡片都带读取时间
-		"源平台已完成 1 · 已取消 0", "进行中与待发任务 · 1 条",
+		"截至 2026-12-31 · 来自车辆平台 · 读取于 15:04", // 页头/卡片都带读取时间
+		"平台标记已完成 1 · 已取消 0", "进行中与待发任务 · 1 条",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("成功态缺 %q\n%s", want, texts)
@@ -585,7 +585,7 @@ func TestCosUVDResponsiveLayoutAndDrawer(t *testing.T) {
 		}, width, h)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
-		if !strings.Contains(texts, "无人车运营 Agent") {
+		if !strings.Contains(texts, "无人车运营助手") {
 			t.Fatalf("width %d: 缺主区会话标题\n%s", width, texts)
 		}
 		overflow := cosUXOverflowTexts(tt, float32(width))
@@ -640,7 +640,7 @@ func TestCosUVDResponsiveLayoutAndDrawer(t *testing.T) {
 			if strings.Contains(ct, "模块 · 今日运营") {
 				t.Errorf("width %d: Esc 应关闭抽屉\n%s", width, ct)
 			}
-			if !strings.Contains(ct, "无人车运营 Agent") {
+			if !strings.Contains(ct, "无人车运营助手") {
 				t.Errorf("width %d: Esc 关闭抽屉后应回到主会话\n%s", width, ct)
 			}
 			// 再开一次用「关闭」按钮关。

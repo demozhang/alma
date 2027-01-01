@@ -389,10 +389,10 @@ func cosUVDTaskCountsBasis(t *cosPlatformTasks) string {
 		return ""
 	}
 	if len(t.EffectiveCounts) == 0 {
-		return "计数口径：按源平台落库状态（旧接口无有效状态计数）"
+		return "统计方式：按平台记录的状态（旧接口没有最新状态）"
 	}
 	if !cosUVDCountsDiffer(t.Counts, t.EffectiveCounts) {
-		return "计数口径：按有效状态（平台派生）"
+		return "统计方式：按平台最新状态"
 	}
 	keys := map[string]bool{}
 	for k := range t.Counts {
@@ -420,5 +420,5 @@ func cosUVDTaskCountsBasis(t *cosPlatformTasks) string {
 		// 按映射 Rank 排（用 "→" 前的标签反查不稳定，这里直接按字符串保稳定即可）
 		return list[i] < list[j]
 	})
-	return "计数口径：按有效状态（平台派生）；与落库计数差异：" + strings.Join(list, "、")
+	return "统计方式：按平台最新状态；与平台原始记录不同：" + strings.Join(list, "、")
 }

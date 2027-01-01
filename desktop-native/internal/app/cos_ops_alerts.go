@@ -634,14 +634,14 @@ func cosOpsSortTaskDelays(items []cosOpsTaskDelay) []cosOpsTaskDelay {
 	return out
 }
 
-// cosOpsAlertsHeaderMeta 报警独立页标题带的精简口径：只留数据日与只读标识。
+// cosOpsAlertsHeaderMeta 报警独立页标题带的精简口径：数据时间和来源用用户能看懂的话。
 // 低电/延误/待卸阈值移到各自指标卡副说明——窄栏（右栏约 460px）标题带只容一行，
 // 长串阈值会被省略号截掉，连数据日都看不见；阈值跟着对应指标反而更好读。
 func cosOpsAlertsHeaderMeta(d *cosOpsAlerts) string {
 	if d == nil {
 		return ""
 	}
-	return "数据日 " + orDash(d.Day) + " · 只读平台数据"
+	return "截至 " + orDash(d.Day) + " · 来自车辆平台"
 }
 
 // cosOpsAlertsBanner 今日运营/今日工作顶部报警卡（状态头 + 分类 KPI + 当前分类详情）。
@@ -714,7 +714,7 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				a.cosBoardSyncEnsureIfAvailable(s, true)
 			}
 		})
-		ui.Text(c, fmt.Sprintf("数据日 %s · 低电合计 %d 台 · 只读平台数据", orDash(d.Day), lowTotal)).
+		ui.Text(c, fmt.Sprintf("截至 %s · 车辆平台数据 · 低电共 %d 台", orDash(d.Day), lowTotal)).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		if taskErr != "" {
 			ui.Text(c, "任务数据读取失败："+taskErr).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
@@ -725,9 +725,9 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		if d.Thresholds.TaskDelayMinutes > 0 {
 			delayHint = fmt.Sprintf("超 %d 分钟未发车", d.Thresholds.TaskDelayMinutes)
 		}
-		unloadHint := "待人工确认"
+		unloadHint := "需要你确认"
 		if unloadN > 0 && cosOpsUnloadAnyError(d) {
-			unloadHint = "有超时待卸"
+			unloadHint = "有超时未确认"
 		}
 		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(6).Margin(6, 0, 0, 0).Children(func() {
 			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabExecuting, "执行中低电", execN, "最需优先处理", active == cosOpsAlertTabExecuting, execN > 0)
@@ -765,7 +765,7 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		})
 		if _, _, msg := cosOpsAlertsConfirmState(); msg != "" {
 			ink := p.MutedForeground
-			if strings.HasPrefix(msg, "确认卸货失败") {
+			if strings.HasPrefix(msg, "没能确认已卸货") {
 				ink = p.Destructive
 			}
 			ui.Text(c, msg).FontSize(textXs).TextColor(ink).Margin(4, 0, 0, 0).Wrap()
@@ -1009,7 +1009,19 @@ func cosOpsAlertsConfirmState() (armed, busy, msg string) {
 	return cosOpsAlertsSt.unloadArmed, cosOpsAlertsSt.unloadBusy, cosOpsAlertsSt.unloadMsg
 }
 
-// cosOpsAlertsConfirmUnload 卸货两击确认：第一击选中（按钮变「再点确认」），第二击发写口。
+// cosOpsAlertsCancelUnload 收起待卸确认卡，不发任何请求。
+func cosOpsAlertsCancelUnload() {
+	cosOpsAlertsSt.mu.Lock()
+	defer cosOpsAlertsSt.mu.Unlock()
+	if cosOpsAlertsSt.unloadBusy != "" {
+		return
+	}
+	cosOpsAlertsSt.unloadArmed = ""
+	cosOpsAlertsSt.unloadMsg = ""
+}
+
+// cosOpsAlertsConfirmUnload 卸货二次确认：第一击在卡片里展开「确认这单已经卸完了吗？」的确认卡，
+// 第二击才发写口；必须由本人再次确认，确认后会记名并向车辆平台核对。
 // 写口复用服务端代理 POST /platform/tasks/{confirm_task_id}/confirm-unload（body.proxy 用后端给的
 // 代点标记，owner/ops 闸与服务端状态机保留）。viewer 无按钮不经过这里。
 func (a *App) cosOpsAlertsConfirmUnload(s *cosPanel, item *cosOpsPendingUnload) {
@@ -1038,7 +1050,7 @@ func (a *App) cosOpsAlertsConfirmUnload(s *cosPanel, item *cosOpsPendingUnload) 
 	if !ok {
 		cosOpsAlertsSt.mu.Lock()
 		cosOpsAlertsSt.unloadBusy = ""
-		cosOpsAlertsSt.unloadMsg = "无法确认卸货：任务编号缺失（后端数据不全）"
+		cosOpsAlertsSt.unloadMsg = "没能确认已卸货：缺少任务编号，请刷新后再试。"
 		cosOpsAlertsSt.mu.Unlock()
 		return
 	}
@@ -1052,7 +1064,7 @@ func (a *App) cosOpsAlertsConfirmUnload(s *cosPanel, item *cosOpsPendingUnload) 
 			cosOpsAlertsSt.mu.Lock()
 			cosOpsAlertsSt.unloadBusy = ""
 			if err != nil {
-				cosOpsAlertsSt.unloadMsg = "确认卸货失败：" + err.Error()
+				cosOpsAlertsSt.unloadMsg = "没能确认已卸货：" + cosHumanError(err)
 			} else {
 				cosOpsAlertsSt.unloadMsg = "已确认卸货：" + item.TaskNo
 			}
@@ -1135,7 +1147,7 @@ func cosUVDUnloadCopyText(x cosOpsPendingUnload) string {
 }
 
 // cosOpsAlertUnloadRow 一张待卸货卡片：待卸徽标（统一映射派生）/ 任务号 / 车牌 / 路线 /
-// 等待分钟 / 代点标记 + owner/ops 两击确认（viewer 只读不显示按钮）。
+// 等待分钟 / 代点标记 + 负责人或运营二次确认（其他人只能查看，不显示操作按钮）。
 // 确认逻辑沿用 cosOpsAlertsConfirmUnload 不变；徽标明确不把 completed 写成已卸货。
 func (a *App) cosOpsAlertUnloadRow(c *ui.Context, s *cosPanel, p *theme.Palette, x cosOpsPendingUnload) {
 	armed, busy, _ := cosOpsAlertsConfirmState()
@@ -1177,15 +1189,15 @@ func (a *App) cosOpsAlertUnloadRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 			if x.Proxy {
 				g2Badge(c, "代点", p.Primary, ui.Color{}, p.Border)
 			}
-			if s.client.cosCanOperate() {
+			if cosRoleCanWriteCard(s) {
 				if busy == id {
 					ui.Spinner(c).FontSize(textXs)
-				} else {
-					label := "确认卸货"
-					if armed == id {
-						label = "再点确认"
+				} else if armed == id {
+					if mgBtn(c.Key(s.key("ops-alert-unload-cancel-top-"+id)), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+						cosOpsAlertsCancelUnload()
 					}
-					if mgBtn(c.Key(s.key("ops-alert-unload-"+id)), p, btnOpt{V: btnOutlineSm, Label: label}).Shrink(0).Clicked() {
+				} else {
+					if mgBtn(c.Key(s.key("ops-alert-unload-"+id)), p, btnOpt{V: btnOutlineSm, Label: "确认已卸货"}).Shrink(0).Clicked() {
 						a.cosOpsAlertsConfirmUnload(s, &x)
 					}
 				}
@@ -1217,5 +1229,21 @@ func (a *App) cosOpsAlertUnloadRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 			}
 		}
 		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+		if armed == id && busy != id && cosRoleCanWriteCard(s) {
+			ui.Column(c).FillWidth().Padding(8, 10).Margin(8, 0, 0, 0).Radius(radiusSm).
+				Border(1, p.Primary.Alpha(0.35)).Background(p.Primary.Alpha(0.06)).Gap(4).Children(func() {
+				ui.Text(c, "确认这单已经卸完了吗？").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
+				ui.Text(c, "确认后会记下你的名字，并立刻向车辆平台核对结果；核对失败不算完成。").
+					FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Margin(2, 0, 0, 0).Children(func() {
+					if mgBtn(c.Key(s.key("ops-alert-unload-confirm-"+id)), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认已卸货"}).Shrink(0).Clicked() {
+						a.cosOpsAlertsConfirmUnload(s, &x)
+					}
+					if mgBtn(c.Key(s.key("ops-alert-unload-cancel-"+id)), p, btnOpt{V: btnGhost, Sm: true, Label: "先不确认"}).Shrink(0).Clicked() {
+						cosOpsAlertsCancelUnload()
+					}
+				})
+			})
+		}
 	})
 }

@@ -746,7 +746,7 @@ func (a *App) cosOpsConfirmUnload(s *cosPanel, tk cosPlatformTask) {
 	}
 	confirmID, proxy := cosOpsUnloadConfirmTarget(tk)
 	if confirmID <= 0 {
-		st.msg = "确认卸货失败：任务编号缺失"
+		st.msg = "没能确认已卸货：缺少任务编号，请刷新后再试。"
 		return
 	}
 	st.unloadBusy = confirmID
@@ -763,7 +763,7 @@ func (a *App) cosOpsConfirmUnload(s *cosPanel, tk cosPlatformTask) {
 			st.unloadBusy = 0
 			st.unloadConfirmID = 0
 			if err != nil {
-				st.msg = "确认卸货失败：" + err.Error()
+				st.msg = "没能确认已卸货：" + cosHumanError(err)
 				return
 			}
 			st.msg = "已确认卸货：" + tk.TaskNo
@@ -904,6 +904,7 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 	if t != nil {
 		unloadN = len(cosOpsUnloadTargets(t.Items))
 	}
+	canWrite := cosRoleCanWriteCard(s)
 	// 有待卸任务且用户从没手动收起过 → 默认展开，让「确认卸货」一眼可见（2026-12-29 创始人
 	// 反馈「确认卸货功能没有实现」：卡默认收起且打开后 0 条，看不到入口）。
 	if cosOpsShouldAutoOpenCard(st.openSet, st.open, unloadN) {
@@ -939,9 +940,11 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 				}
 			}
 		})
-		sub := "排车：今日排班按车分组，待派任务选车派车 · 换车：单任务改车 / 整组换车走审批 · 装卸：到站确认卸货 + 实时单装货确认。写操作都要确认。"
-		if unloadN > 0 {
-			sub = fmt.Sprintf("有 %d 条到站待卸/待补卸货确认未处理，点下方「确认卸货」完成（两击确认）。写操作都要确认。", unloadN)
+		sub := "排车：今日排班按车分组，待派任务选车派车 · 换车：单任务改车 / 整组换车走审批 · 装卸：到站确认卸货 + 实时单装货确认。写入前都会请你确认。"
+		if unloadN > 0 && canWrite {
+			sub = fmt.Sprintf("有 %d 单已到站或已完成，但还没确认卸货；核对后点下方「确认已卸货」，写入前会请你再确认一次。", unloadN)
+		} else if unloadN > 0 {
+			sub = fmt.Sprintf("有 %d 单已到站或已完成，但还没确认卸货。确认卸货需要负责人或运营来操作；当前账号只能查看。", unloadN)
 		}
 		ui.Text(c, sub).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
@@ -973,7 +976,7 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		countInk = cvIndAmber(p)
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(10, 0, 4, 0).Children(func() {
-		ui.Text(c, "① 装卸确认 · 到站待卸").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
+		ui.Text(c, "装卸确认 · 到站待卸").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0)
 		ui.Text(c, fmt.Sprintf("%d 条", len(ts))).FontSize(textXs).FontWeight(600).TextColor(countInk).
 			Padding(2, 8).Radius(999).Border(1, p.Border.Alpha(0.75)).Background(p.Muted.Alpha(0.3))
 	})
@@ -981,6 +984,12 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		ui.Text(c, "当前没有到站待卸或待补卸货确认的任务（已卸货的不显示）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		return
 	}
+	unloadHelp := "这些车已经到站，或任务已被平台标记完成，但还没确认卸货。核对车牌后点「确认已卸货」；为避免误点需要点两次，确认结果以车辆平台为准。"
+	if !cosRoleCanWriteCard(s) {
+		unloadHelp = "这些车已经到站，或任务已被平台标记完成，但还没确认卸货。确认卸货需要负责人或运营来操作；当前账号只能查看。"
+	}
+	ui.Text(c, unloadHelp).
+		FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).Wrap()
 	for _, tk := range ts[:min(len(ts), 12)] {
 		tk := tk
 		confirmID, proxy := cosOpsUnloadConfirmTarget(tk)
@@ -1010,24 +1019,41 @@ func (a *App) cosOpsUnloadSection(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					}
 					ui.Text(c, route).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 				})
-				if st.unloadBusy == confirmID {
-					ui.Spinner(c).FontSize(textXs)
-					return
-				}
-				label := "确认卸货"
-				if st.unloadConfirmID == confirmID {
-					label = "再点确认"
-				}
-				b := ui.PrimaryButton(c, label).Key(s.key(fmt.Sprintf("ops-unload-%d", confirmID))).Shrink(0).Height(28).Radius(6).Padding(0, 10)
-				if b.Clicked() {
-					st.msg = ""
+				if cosRoleCanWriteCard(s) {
+					if st.unloadBusy == confirmID {
+						ui.Spinner(c).FontSize(textXs)
+						return
+					}
 					if st.unloadConfirmID == confirmID {
-						a.cosOpsConfirmUnload(s, tk)
+						if mgBtn(c.Key(s.key(fmt.Sprintf("ops-unload-cancel-top-%d", confirmID))), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+							st.unloadConfirmID = 0
+							st.msg = ""
+						}
 					} else {
-						st.unloadConfirmID = confirmID
+						if mgBtn(c.Key(s.key(fmt.Sprintf("ops-unload-%d", confirmID))), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "确认已卸货"}).Shrink(0).Clicked() {
+							st.msg = ""
+							st.unloadConfirmID = confirmID
+						}
 					}
 				}
 			})
+			if cosRoleCanWriteCard(s) && st.unloadConfirmID == confirmID && st.unloadBusy != confirmID {
+				ui.Column(c).FillWidth().Padding(8, 10).Margin(6, 0, 0, 0).Radius(radiusSm).
+					Border(1, p.Primary.Alpha(0.35)).Background(p.Primary.Alpha(0.06)).Gap(4).Children(func() {
+					ui.Text(c, "确认这单已经卸完了吗？").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
+					ui.Text(c, "确认后会记下你的名字，并立刻向车辆平台核对结果；核对失败不算完成。").
+						FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Margin(2, 0, 0, 0).Children(func() {
+						if mgBtn(c.Key(s.key(fmt.Sprintf("ops-unload-confirm-%d", confirmID))), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认已卸货"}).Shrink(0).Clicked() {
+							a.cosOpsConfirmUnload(s, tk)
+						}
+						if mgBtn(c.Key(s.key(fmt.Sprintf("ops-unload-cancel-%d", confirmID))), p, btnOpt{V: btnGhost, Sm: true, Label: "先不确认"}).Shrink(0).Clicked() {
+							st.unloadConfirmID = 0
+							st.msg = ""
+						}
+					})
+				})
+			}
 		})
 	}
 	if len(ts) > 12 {

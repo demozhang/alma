@@ -31,7 +31,7 @@ func TestCosWBAgentMessageHeaderUsesRealThreadSubject(t *testing.T) {
 	if roleLabel == "" {
 		t.Fatal("测试前提：应能取到当前代理名")
 	}
-	for _, want := range []string{roleLabel + " Agent", "Re: 请查今天订单 和异常"} {
+	for _, want := range []string{roleLabel, "Re: 请查今天订单 和异常"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("助手消息头缺 %q：%s", want, texts)
 		}

@@ -295,7 +295,7 @@ func TestCosWBRightBoardFullViewInRightPanel(t *testing.T) {
 		cosValueStreamHeadline(cosWorkbenchSt.data.ValueStream),
 		"全部 4", "R4", "签收", "SO-9001", "R1", "数据同步", "SO-9002",
 		"R5", "备货", "SO-9003", "F-01",
-		"发送", "现在需要你选择 1 件、进行中 2 件，等待中 1 件；今日已关闭 2 件。",
+		"发送", "有 1 件事需要你拍板；另外 2 件正在处理，1 件在等结果。今天已关闭 2 件。",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("右栏完整看板缺 %q\n%s", want, texts)
@@ -397,7 +397,7 @@ func TestCosWBRightOrdersFullViewLoaderAndRowClick(t *testing.T) {
 		t.Errorf("右栏订单模块惰性 loader 请求数 = %d，want 1（多帧不重复请求）", gotReqs)
 	}
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"订单中心", "阶段总览", "SO-7001", "客户甲", "待处理", "SO-7002", "已签收", "发送", "现在需要你选择 1 件、进行中 2 件，等待中 1 件；今日已关闭 2 件。"} {
+	for _, want := range []string{"订单中心", "阶段总览", "SO-7001", "客户甲", "待处理", "SO-7002", "已签收", "发送", "有 1 件事需要你拍板；另外 2 件正在处理，1 件在等结果。今天已关闭 2 件。"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("右栏完整订单缺 %q\n%s", want, texts)
 		}
@@ -525,7 +525,7 @@ func TestCosWBRightTabsCollapseExpandAndTenantReset(t *testing.T) {
 			t.Errorf("收起后右栏内容 %q 不应再显示\n%s", gone, texts)
 		}
 	}
-	for _, want := range []string{"运营经理", "现在需要你选择 1 件、进行中 7 件，等待中 1 件；今日已关闭 2 件。", "发送", "展开右栏"} {
+	for _, want := range []string{"运营经理", "有 1 件事需要你拍板；另外 7 件正在处理，1 件在等结果。今天已关闭 2 件。", "发送", "展开右栏"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("收起后中列应保留/且给展开入口 %q\n%s", want, texts)
 		}

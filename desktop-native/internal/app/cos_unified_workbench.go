@@ -631,7 +631,7 @@ func cosWBRolePurpose(role string) string {
 	case "所有者":
 		return "总览 · 拍板升级"
 	}
-	return "岗位 Agent"
+	return "岗位助手"
 }
 
 // cosWBNeedsYouText 对齐 Orca BotNeedsYouBadge：超过三位数显示 999+，避免胶囊撑宽挤掉文案；
@@ -707,7 +707,7 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 			}
 			cosWBInitRole(s, wi.data)
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(2, 6, 4, 6).Children(func() {
-				ui.Text(c, "岗位 Agent").FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1)
+				ui.Text(c, "岗位助手").FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1)
 				ui.Text(c, fmt.Sprintf("%d 个岗位", len(wi.data.Roles))).FontSize(cosTextMeta).
 					TextColor(p.MutedForeground).Shrink(0)
 			})
@@ -1103,18 +1103,17 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		ui.Column(c).FillWidth().Shrink(0).Padding(8, 16, 16, 16).Children(func() {
 			ui.Column(c).FillWidth().MaxWidth(cosWBChatMaxWidth(wb)).AlignSelf(ui.Center).Children(func() {
 				if len(chatMsgs) == 0 {
-					suggestions := []string{"今天最急的几单？", "今天还有哪些需要我处理？", "R10 为什么卡住？"}
 					if isUVD {
-						suggestions = []string{"今日有哪些在途任务？", "今天有低电量车辆需要处理吗？", "待卸确认还剩多少？"}
+						// 无人车：改成一张开场建议卡（自然语言问题 + 点选即发送），不再散放技术词按钮。
+						a.cosUVDStarterCard(c, s, p)
+					} else {
+						// 盛包等客户：同一张开场建议卡，问题改用本岗位的业务说法，点一下直接发送。
+						a.cosWBStarterCard(c, s, p, []cosWBStarterPrompt{
+							{Q: "今天最急的几单？", Hint: "先看今天最急的几单"},
+							{Q: "今天还有哪些需要我处理？", Hint: "看今天还要处理的事项"},
+							{Q: "哪些订单卡住了，先处理哪一单？", Hint: "先看卡住的订单和下一步"},
+						})
 					}
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Margin(0, 0, 8, 0).Children(func() {
-						for _, q := range suggestions {
-							qq := q
-							if mgBtn(c.Key(s.key("wb-sug-"+qq)), p, btnOpt{V: btnGhost, Sm: true, Label: qq}).Shrink(0).Clicked() {
-								a.cosWBSend(s, qq)
-							}
-						}
-					})
 				}
 				a.cosWBRewindBar(c, s, p, wb, chatRoleKey)
 				a.cosWBQueueList(c, s, p, wb, chatRoleKey)
@@ -1122,7 +1121,10 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 					ui.Text(c, wb.attachErr).FontSize(textXs).TextColor(p.Destructive).
 						Margin(2, 4, 0, 4).Wrap()
 				}
-				modelLabel := roleLabel + " Agent"
+				modelLabel := roleLabel + "助手"
+				if isUVD {
+					modelLabel = "无人车运营助手"
+				}
 				modelActual := false
 				for i := len(chatMsgs) - 1; i >= 0; i-- {
 					if chatMsgs[i].Role == "assistant" && strings.TrimSpace(chatMsgs[i].Model) != "" {
@@ -1357,12 +1359,12 @@ func cosWBThreadAsOf(s *cosPanel, d *cosWorkInboxResp) string {
 	if s != nil && cosTenantIsUnmanned(s) {
 		st := cosUnmannedGet()
 		if st != nil && st.tasks != nil {
-			return "数据日 " + orDash(st.tasks.Day) + " · 来源 " + orDash(st.tasks.Source)
+			return "截至 " + orDash(st.tasks.Day) + " · 来自" + cosUVDSourceLabel(st.tasks.Source)
 		}
 		return ""
 	}
 	if d != nil {
-		return "数据截至 " + orDash(d.AsOfLabel)
+		return "截至 " + orDash(d.AsOfLabel)
 	}
 	return ""
 }
@@ -1373,7 +1375,65 @@ func cosWBThreadSubtitle(s *cosPanel, cards, active, waiting, done int) string {
 	if s != nil && cosTenantIsUnmanned(s) {
 		return cosUVDThreadSubtitle()
 	}
-	return fmt.Sprintf("需要你选择 %d · 进行中 %d · 等待中 %d · 已关闭 %d", cards, active, waiting, done)
+	return fmt.Sprintf("待你决定 %d · 处理中 %d · 等结果 %d · 已完成 %d", cards, active, waiting, done)
+}
+
+// cosWBStarterCard 各客户工作台共用的开场建议卡：只发用户看得到的那句自然语言，
+// 不暴露命令或参数；问题与提示由各岗位按自己的业务给。
+func (a *App) cosWBStarterCard(c *ui.Context, s *cosPanel, p *theme.Palette, starters []cosWBStarterPrompt) {
+	ui.Column(c).FillWidth().Shrink(0).Padding(10, 12).Margin(0, 0, 8, 0).Radius(10).
+		Border(1, p.Border.Alpha(0.8)).Background(p.Muted.Alpha(0.16)).Children(func() {
+		ui.Text(c, "不知道先问什么？可以直接点：").FontSize(textXs).TextColor(p.MutedForeground).
+			Margin(0, 0, 6, 0).Wrap()
+		ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
+			for _, qa := range starters {
+				q := qa.Q
+				b := mgBtn(c.Key(s.key("wb-sug-"+q)), p, btnOpt{V: btnOutlineSm, Sm: true, Label: q})
+				b.Shrink(0).Tooltip(qa.Hint)
+				if b.Clicked() {
+					a.cosWBSend(s, q)
+				}
+			}
+		})
+	})
+}
+
+// cosWBStarterPrompt 一张开场问题卡：Q 是直接发送的自然语言，Hint 是鼠标悬停的一句说明。
+type cosWBStarterPrompt struct {
+	Q    string
+	Hint string
+}
+
+// cosWBFocusLine 工作台摘要的第一句：先说今天最需要人做什么，再补正在处理和等结果的数量。
+func cosWBFocusLine(cards, active, waiting, done int) string {
+	var b strings.Builder
+	switch {
+	case cards > 0:
+		fmt.Fprintf(&b, "有 %d 件事需要你拍板", cards)
+		switch {
+		case active > 0 && waiting > 0:
+			fmt.Fprintf(&b, "；另外 %d 件正在处理，%d 件在等结果", active, waiting)
+		case active > 0:
+			fmt.Fprintf(&b, "；另外 %d 件正在处理", active)
+		case waiting > 0:
+			fmt.Fprintf(&b, "；另外 %d 件在等结果", waiting)
+		}
+		b.WriteString("。")
+	case active > 0:
+		fmt.Fprintf(&b, "现在没有需要你拍板的事；%d 件正在处理", active)
+		if waiting > 0 {
+			fmt.Fprintf(&b, "，%d 件在等结果", waiting)
+		}
+		b.WriteString("。")
+	case waiting > 0:
+		fmt.Fprintf(&b, "现在没有需要你拍板的事；%d 件在等结果。", waiting)
+	default:
+		b.WriteString("现在没有待处理的事。")
+	}
+	if done > 0 {
+		fmt.Fprintf(&b, "今天已关闭 %d 件。", done)
+	}
+	return b.String()
 }
 
 func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState, wb *cosWBState,
@@ -1384,29 +1444,25 @@ func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				Background(p.Muted.Alpha(0.65)).Children(func() {
 				ui.Icon(c, cosWBRoleIcon(cosWBRoleKey(wi))).Size(14, 14).TextColor(p.Foreground.Alpha(0.75))
 			})
-			ui.Text(c, roleLabel+" Agent").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
-			ui.Text(c, "值班摘要 · 当前收件箱").FontSize(cosTextMeta).TextColor(p.MutedForeground)
+			ui.Text(c, roleLabel+"助手").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
+			ui.Text(c, "今天先做什么").FontSize(cosTextMeta).TextColor(p.MutedForeground)
 		})
 		cards := cosWBCountCards(roleTodos)
 		active := todo - cards
 		if active < 0 {
 			active = 0
 		}
-		body := fmt.Sprintf("现在需要你选择 %d 件、进行中 %d 件，等待中 %d 件；今日已关闭 %d 件。", cards, active, waiting, done)
+		body := cosWBFocusLine(cards, active, waiting, done)
 		ui.Text(c, body).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
 		rightTodo := cosWBRightShowsTodo(s, wb)
 		switch {
 		case rightTodo && len(roleTodos) > 0:
 			// 2026-12-31 创始人：「中间和右边会不会重复呢」——右栏「待办」展开且就在待办 tab 时，
 			// 右栏是待办主列表；摘要只报数量并指向右栏，不再把同批事项再列一遍。
-			line := fmt.Sprintf("待办清单已在右侧按状态分组列出（待办 %d 件", len(roleTodos))
-			if len(roleWaiting) > 0 {
-				line += fmt.Sprintf(" · 等待中 %d 件", len(roleWaiting))
-			}
-			line += "）；点右栏一条直接打开处理窗口。"
-			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6).Wrap()
+			ui.Text(c, "清单已经在右侧按进度分好；点一条就能处理。").FontSize(textXs).
+				TextColor(p.MutedForeground).Margin(4, 0, 0, 6).Wrap()
 		case rightTodo && len(roleWaiting) > 0 && wb != nil && wb.showWaiting:
-			ui.Text(c, fmt.Sprintf("等待中的 %d 件已在右侧展开列出；点右栏一条直接打开处理窗口。", len(roleWaiting))).
+			ui.Text(c, fmt.Sprintf("等结果的 %d 件已在右侧展开；点一条就能处理。", len(roleWaiting))).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6).Wrap()
 		case len(roleTodos) > 0 || len(roleWaiting) > 0:
 			items := roleTodos
@@ -1429,14 +1485,14 @@ func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				rest = 0
 			}
 			if rest > 0 {
-				ui.Text(c, fmt.Sprintf("其余 %d 件在右侧按状态分组；点一条直接打开处理窗口。", rest)).
+				ui.Text(c, fmt.Sprintf("其余 %d 件在右侧按进度列好了；点一条就能处理。", rest)).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6)
 			}
 		default:
 			ui.Text(c, "这个岗位现在没有待处理事项 ✓").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6)
 		}
 		ui.Row(c).Gap(5).Margin(2, 0, 0, 0).Children(func() {
-			ui.Text(c, "数据截至 "+orDash(wbAsOf(wi))).FontSize(textXs).TextColor(p.MutedForeground).
+			ui.Text(c, "截至 "+orDash(wbAsOf(wi))).FontSize(textXs).TextColor(p.MutedForeground).
 				Padding(2, 6).Radius(5).Background(p.Muted.Alpha(0.35))
 		})
 	})
@@ -1607,8 +1663,12 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		// Orca 代理消息头：头像 + 代理名 + 「Re: 会话主题」。主题只取真实首条用户消息，
 		// 没有就只显示代理名；不编造 Orca 截图里的 bot-mail 主题。
 		agentName := strings.TrimSpace(cosWBChatRoleLabel(s))
-		if agentName != "" {
-			agentName += " Agent"
+		if s != nil && cosTenantIsUnmanned(s) {
+			// 消息头用展示名「无人车运营助手」，线程键仍保留「无人车运营」。
+			agentName = "无人车运营助手"
+		} else if agentName != "" && !strings.HasSuffix(agentName, "助手") {
+			// 盛包等客户统一叫「{岗位}助手」，不再显示「运营经理 Agent」。
+			agentName += "助手"
 		}
 		subject := cosWBThreadSubject(wb, chatRole, idx)
 		if agentName != "" {
@@ -1820,24 +1880,29 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 					}
 				})
 			}
-			// 第1增量：下一问卡片（后端 choices；旧后端只有 suggestions 时回退）。点击发 say，不是 label。
+			// AI 追问选择卡：后端 choices（旧后端只有 suggestions 时回退）。点一张卡发该卡的自然语言 say。
 			if len(m.Choices) > 0 {
-				ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(5).Margin(8, 0, 0, 0).Children(func() {
-					for j, ch := range m.Choices {
-						if j >= 4 {
-							break
+				ui.Column(c).FillWidth().Shrink(0).Padding(10, 12).Margin(8, 0, 0, 0).Radius(10).
+					Border(1, p.Border.Alpha(0.8)).Background(p.Muted.Alpha(0.16)).Children(func() {
+					ui.Text(c, "接下来想先看哪一项？").FontSize(textXs).TextColor(p.MutedForeground).
+						Margin(0, 0, 6, 0).Wrap()
+					ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
+						for j, ch := range m.Choices {
+							if j >= 4 {
+								break
+							}
+							ch := ch
+							disabled := wb != nil && wb.busy
+							cb := mgBtn(c.Key(s.key(fmt.Sprintf("wb-choice-%s-%d", msgKey, j))), p, btnOpt{
+								V: btnOutlineSm, Sm: true, Label: ch.Label, Disabled: disabled,
+							})
+							cb.Shrink(0)
+							cb.Tooltip("点击直接发送：" + ch.Say)
+							if cb.Clicked() && !disabled {
+								a.cosWBSend(s, ch.Say)
+							}
 						}
-						ch := ch
-						disabled := wb != nil && wb.busy
-						cb := mgBtn(c.Key(s.key(fmt.Sprintf("wb-choice-%s-%d", msgKey, j))), p, btnOpt{
-							V: btnGhost, Sm: true, Label: ch.Label, Disabled: disabled,
-						})
-						cb.Shrink(0)
-						cb.Tooltip("下一问：" + ch.Say)
-						if cb.Clicked() && !disabled {
-							a.cosWBSend(s, ch.Say)
-						}
-					}
+					})
 				})
 			}
 			// 本轮真实模型/深度分析/tokens/耗时/是否估算；旧消息没有 usage 不渲染。
@@ -2365,11 +2430,11 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 		a.cosWBRightHeader(c, s, p, wb)
 		ui.Row(c).FillWidth().Padding(2, 6, 4, 0).Children(func() {
 			ui.TextInput(c.Key(s.key("wb-todo-search")), &wi.todoQuery).FillWidth().Height(30).Radius(6).
-				Placeholder("搜单号 / 客户 / 规则 / 标题（仅当前已加载待办）")
+				Placeholder("搜单号、客户、规则或标题（只查已加载的待办）")
 		})
 		if q != "" {
 			ui.Row(c).FillWidth().Padding(0, 6, 4, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "只筛待办事项（需要你选择/进行中/等待中/已关闭）；已计划与自动化不随搜索变化").
+				ui.Text(c, "只筛选待办；已计划和自动化不会跟着变。").
 					FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 				if mgBtn(c.Key(s.key("wb-todo-search-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清空"}).Shrink(0).Clicked() {
 					wi.todoQuery = ""
@@ -2377,7 +2442,7 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 			})
 		}
 		ui.Row(c).FillWidth().Padding(4, 6, 2, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "数据截至 "+orDash(d.AsOfLabel)).FontSize(cosTextMeta).TextColor(p.MutedForeground).
+			ui.Text(c, "截至 "+orDash(d.AsOfLabel)).FontSize(cosTextMeta).TextColor(p.MutedForeground).
 				Grow(1).MinWidth(0).MaxLines(1)
 			if label := cosWBRightLoadedLabel(todo, loadedTodos, len(todos), q); label != "" {
 				ui.Text(c, label).FontSize(cosTextMeta).

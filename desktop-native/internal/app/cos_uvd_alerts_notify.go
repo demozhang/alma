@@ -209,9 +209,9 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		if d.Thresholds.TaskDelayMinutes > 0 {
 			delayDelta = fmt.Sprintf("计划发车已过 >%d 分钟", d.Thresholds.TaskDelayMinutes)
 		}
-		unloadDelta := "人工两击确认并回读"
+		unloadDelta := "核对后确认两次"
 		if d.Thresholds.UnloadWaitMinutes > 0 {
-			unloadDelta = fmt.Sprintf("等待超 %.0f 分钟标红 · 两击确认", d.Thresholds.UnloadWaitMinutes)
+			unloadDelta = fmt.Sprintf("等待超 %.0f 分钟标红 · 核对后确认两次", d.Thresholds.UnloadWaitMinutes)
 		}
 		a.cosMetricStrip(c, p, []cosMetric{
 			{Label: "低电量车辆", Value: fmt.Sprintf("%d", cosOpsLowBatteryTotal(d)), Delta: lowDelta},
@@ -301,7 +301,7 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 								FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 							g2Badge(c, fmt.Sprintf("已过计划发车 >%d 分钟", d.Thresholds.TaskDelayMinutes), cvIndAmber(p), ui.Color{}, p.Border)
 						})
-						ui.Text(c, "以下任务超过阈值仍未发车；核实原因后可交看板继续跟进。").
+						ui.Text(c, "以下任务已超过规定时间还没发车；核实原因后可交看板继续跟进。").
 							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 6, 0).Wrap()
 						for _, x := range cosOpsSortTaskDelays(d.TaskDelay) {
 							a.cosOpsAlertTaskRow(c, s, p, d, x)
@@ -319,16 +319,16 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 									cvIndAmber(p), ui.Color{}, p.Border)
 							}
 						})
-						ui.Text(c, "到站未卸或已完成但缺卸货确认；由负责人/运营两次点击确认并回读，只读角色仅可查看。").
+						ui.Text(c, "这些车已经到站，或任务已被平台标记完成，但还没确认卸货。负责人或运营核对车牌后点「确认已卸货」；为避免误点需要点两次，确认结果以车辆平台为准；其他人只能查看。").
 							FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 6, 0).Wrap()
 						a.cosOpsAlertUnloadRows(c, s, p, d, 0)
 						if unloadN > 0 && len(d.PendingUnload) == 0 {
-							ui.Text(c, "待卸货明细未返回（可刷新重试）。").FontSize(textXs).
+							ui.Text(c, "待卸货清单暂时没拿到，可以点右上角刷新重试。").FontSize(textXs).
 								TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 						}
 						if _, _, msg := cosOpsAlertsConfirmState(); msg != "" {
 							ink := p.MutedForeground
-							if strings.HasPrefix(msg, "确认卸货失败") {
+							if strings.HasPrefix(msg, "没能确认已卸货") {
 								ink = p.Destructive
 							}
 							ui.Text(c, msg).FontSize(textXs).TextColor(ink).Margin(4, 0, 0, 0).Wrap()
@@ -336,7 +336,7 @@ func (a *App) cosOpsAlertsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 					})
 				}
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(2, 2, 0, 0).Children(func() {
-					ui.Text(c, "本页不派车、不改任务；「交看板」= 交给 Alma 看板长期跟踪；待卸货确认 = 人工两击确认并回读（结果以平台回读为准）。").
+					ui.Text(c, "这里不会派车，也不会改动任务；「交看板」只是放进跟进看板继续跟踪。确认卸货需要负责人或运营核对车牌后点两次，确认后会再向车辆平台核实。").
 						FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 					if len(d.Caveats) > 0 {
 						ui.Row(c).Shrink(0).Children(func() {

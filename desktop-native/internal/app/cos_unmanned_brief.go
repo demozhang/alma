@@ -332,7 +332,7 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 	st := cosUnmannedGet()
 	meta := ""
 	if st != nil && st.tasks != nil {
-		meta = "数据日 " + orDash(st.tasks.Day) + " · 来源 " + orDash(st.tasks.Source) + "（只读）"
+		meta = "截至 " + orDash(st.tasks.Day) + " · 来自" + cosUVDSourceLabel(st.tasks.Source)
 		if ft := cosUXFetchedAtLabel(st.fetchedAt); ft != "" {
 			meta += " · 读取于 " + ft
 		}
@@ -392,7 +392,7 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 		vehOffline = v.Counts["offline"]
 	}
 	// 顶部计数一律走有效状态口径（effective_counts 优先；缺字段退回落库 counts），
-	// 文案写明“源平台已完成”，避免与 COS 派工/审批/履约的“完成”混淆。
+	// 文案写明“平台标记已完成”，避免与 COS 派工/审批/履约的“完成”混淆。
 	counts, _ := cosUVDTaskDisplayCounts(t)
 	activeN := cosUVDTaskActiveCount(counts)
 	activeDelta := fmt.Sprintf("待发车 %d · 在途 %d · 到站 %d",
@@ -408,7 +408,7 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 	}
 	m := []cosMetric{
 		{Label: "今日任务", Value: fmt.Sprintf("%d", t.Total),
-			Delta: fmt.Sprintf("源平台已完成 %d · 已取消 %d",
+			Delta: fmt.Sprintf("平台标记已完成 %d · 已取消 %d",
 				cosUVDTaskStatusCount(counts, "completed"), cosUVDTaskStatusCount(counts, "cancelled"))},
 		{Label: "进行中与待发", Value: fmt.Sprintf("%d", activeN), Delta: activeDelta},
 	}
@@ -452,12 +452,12 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 			ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Margin(8, 0, 0, 0).Children(func() {
 				cosListSearchInput(c, p, s.key("unmanned"), "搜索", "搜任务号 / 车牌 / 起终点 / 状态", &st.search, nil)
 				if q != "" {
-					cosLocalFilterNote(c, p, fmt.Sprintf("后端任务接口没有关键词参数——仅搜今日已加载任务（数据日 %s）；不搜历史/跨日。", orDash(t.Day)))
+					cosLocalFilterNote(c, p, fmt.Sprintf("这里只在今天已加载的任务里搜索（%s），暂不搜历史日期。", orDash(t.Day)))
 				}
 			})
 			a.cosBriefCard(c, p, func() {
 				// 卡片级数据时间/来源：不依赖页头，卡片单独截图也说得清数据是哪天的、什么时候读的。
-				cardMeta := fmt.Sprintf("数据日 %s · 来源 %s（只读）", orDash(t.Day), orDash(t.Source))
+				cardMeta := fmt.Sprintf("截至 %s · 来自%s", orDash(t.Day), cosUVDSourceLabel(t.Source))
 				if ft := cosUXFetchedAtLabel(st.fetchedAt); ft != "" {
 					cardMeta += " · 读取于 " + ft
 				}
@@ -483,7 +483,7 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 					return
 				}
 				if t.Total == 0 && len(t.Items) == 0 {
-					cosEmptyState(c, p, "今日暂无任务", "平台今天还没有任务记录（真实空结果）。可以刷新，或去会话里问运营 Agent「今天有哪些任务？」。", "刷新", func() {
+					cosEmptyState(c, p, "今日暂无任务", "平台今天还没有任务记录。可以刷新，或去会话里问运营助手「今天有哪些任务？」。", "刷新", func() {
 						a.cosUnmannedReload(s)
 					})
 					return
@@ -493,7 +493,7 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 				ui.Text(c, "含待发车/已发车/在途/已到站/已卸货/异常；已完成、已取消、已结算可在搜索里查看。").
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
 				if len(act) == 0 {
-					ui.Text(c, fmt.Sprintf("当前没有在途或待发任务（今日共 %d 条：源平台已完成 %d · 已取消 %d）。可在上方搜索框查今日已完成/已取消任务。",
+					ui.Text(c, fmt.Sprintf("当前没有在途或待发任务（今日共 %d 条：平台标记已完成 %d · 已取消 %d）。可在上方搜索框查今日已完成/已取消任务。",
 						t.Total, cosUVDTaskStatusCount(counts, "completed"), cosUVDTaskStatusCount(counts, "cancelled"))).
 						FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 					return

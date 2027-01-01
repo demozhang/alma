@@ -72,7 +72,7 @@ func TestCosWBTodoSearchFiltersLoadedItemsAndClearRestores(t *testing.T) {
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"SO-10002", "已加载 4 项 · 匹配 1 项", "只筛待办事项", "没有匹配的等待中事项（仅搜当前已加载待办）"} {
+	for _, want := range []string{"SO-10002", "已加载 4 项 · 匹配 1 项", "只筛选待办", "没有匹配的等待中事项（仅搜当前已加载待办）"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("搜索渲染缺少 %q\n%s", want, texts)
 		}
@@ -118,7 +118,7 @@ func TestCosWBTodoSearchEmptyStateKeepsPlannedRows(t *testing.T) {
 	for _, want := range []string{
 		"没有匹配的待选事项（仅搜当前已加载待办）",
 		"没有匹配的进行中事项（仅搜当前已加载待办）",
-		"已计划与自动化不随搜索变化",
+		"已计划和自动化不会跟着变",
 		"SO-PLAN-77",
 		"已加载 5 项 · 匹配 0 项",
 	} {
