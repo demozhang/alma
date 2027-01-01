@@ -1143,6 +1143,11 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			if mgBtn(c.Key(s.key("board-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
 				a.cosboardFetch(s)
 			}
+			if cosWLReadbackVisible(s) {
+				if mgBtn(c.Key(s.key("board-readback-open")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "回读核销"}).Shrink(0).Clicked() {
+					a.cosWLReadbackOpen(s)
+				}
+			}
 		})
 		// 紧凑筛选条（后端 q/日期/负责人 真参数；「我的」也是后端参数）。
 		ui.Column(c).FillWidth().Shrink(0).Padding(6, 24, 4, 24).Gap(4).Children(func() {
@@ -1221,6 +1226,7 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				}
 			})
 		})
+		a.cosWLReadbackOverlay(c, s, p, func() { a.cosboardFetch(s) })
 	})
 }
 

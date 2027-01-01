@@ -44,6 +44,11 @@ func (a *App) cosWLListView(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 		if mgBtn(c.Key(s.key("wl-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
 			a.cosWLFetch(s)
 		}
+		if cosWLReadbackVisible(s) {
+			if mgBtn(c.Key(s.key("wl-readback-open")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "回读核销"}).Shrink(0).Clicked() {
+				a.cosWLReadbackOpen(s)
+			}
+		}
 		if canWrite {
 			if mgBtn(c.Key(s.key("wl-create-open")), p, btnOpt{V: btnGhost, Sm: true, Label: "新建工作项"}).Shrink(0).Clicked() {
 				st.form = "create"
@@ -208,6 +213,7 @@ func (a *App) cosWLListView(c *ui.Context, s *cosPanel, p *theme.Palette, st *co
 			}
 		})
 	})
+	a.cosWLReadbackOverlay(c, s, p, func() { a.cosWLFetch(s) })
 }
 
 func (a *App) cosWLItemCard(c *ui.Context, s *cosPanel, p *theme.Palette, it cosWLItem) {
