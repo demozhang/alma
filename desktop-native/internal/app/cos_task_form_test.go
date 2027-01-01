@@ -157,17 +157,17 @@ func TestCosTaskFormSkipReasonText(t *testing.T) {
 	cases := []struct {
 		reason, plate, want string
 	}{
-		{"no_vehicle", "", "当前可派池没有合适车辆（不硬派）"},
-		{"over_capacity", "", "今日趟数/里程已达上限，不硬派"},
-		{"not_due_yet", "", "到达窗还没到，后台自动调度到点会派车"},
-		{"approval_required", "", "派车被治理闸拦下，已留待审批"},
-		{"plate_hint_unavailable", "X6T0001", "指定车辆 X6T0001 当前不可派（不偷偷换车）"},
-		{"plate_hint_unavailable", "", "指定车辆当前不可派（不偷偷换车）"},
-		{"already_auto_dispatched", "", "这张任务已经自动派过车"},
-		{"daily_ramp_limit", "", "当日自动调车额度已用完，任务保持待派"},
-		{"receipt_failed", "", "调车回执失败，任务保留待派"},
-		{"missing_trips", "", "任务缺少趟次信息，未自动派车"},
-		{"unknown_future_reason", "", "未自动派车（原因：unknown_future_reason）"},
+		{"no_vehicle", "", "当前没有合适车辆（不硬排）"},
+		{"over_capacity", "", "今日趟数或里程已达上限"},
+		{"not_due_yet", "", "还没到出发时间窗"},
+		{"approval_required", "", "预排被治理闸拦下，待审批"},
+		{"plate_hint_unavailable", "X6T0001", "指定车辆 X6T0001 当前不可用（不换车）"},
+		{"plate_hint_unavailable", "", "指定车辆当前不可用（不换车）"},
+		{"already_auto_dispatched", "", "这张任务已经预排过"},
+		{"daily_ramp_limit", "", "今日预排额度已用完"},
+		{"receipt_failed", "", "内部预排回执失败，任务保留待排"},
+		{"missing_trips", "", "任务缺少趟次信息，未预排"},
+		{"unknown_future_reason", "", "未预排（原因：unknown_future_reason）"},
 	}
 	for _, c := range cases {
 		if got := cosTaskFormSkipReasonText(c.reason, c.plate); got != c.want {
@@ -307,11 +307,17 @@ func TestCosTaskFormPlanGroupsAndPossibleUnassigned(t *testing.T) {
 	if n := cosTaskFormPossibleUnassigned(st); n != 2 {
 		t.Fatalf("可能未派 = %d，want 2（#1 指定超限车 + #2 不指定）", n)
 	}
-	// 车辆可选文案含车牌/车型/短原因；超限车不再重复一遍今日趟数。
+	// 短选项只留车牌与一句状态；车型由上方统一选择，超限车不重复趟数。
 	lbl := cosTaskFormVehicleOptionLabel(plan.Vehicles[2])
-	for _, want := range []string{"冀A10090", "X6", "今日已排满 3 趟", "不可派"} {
-		if !strings.Contains(lbl, want) {
-			t.Errorf("车辆选项文案缺 %q：%s", want, lbl)
+	if lbl != "冀A10090 · 今日已排满 3 趟" {
+		t.Errorf("超限车选项 = %q", lbl)
+	}
+	if lbl := cosTaskFormVehicleOptionLabel(plan.Vehicles[0]); lbl != "冀A10001 · 已排 0 趟" {
+		t.Errorf("可用车选项 = %q", lbl)
+	}
+	for _, unwanted := range []string{"选择 ", "X6", "不可派："} {
+		if strings.Contains(lbl, unwanted) {
+			t.Errorf("车辆短选项不应含 %q：%s", unwanted, lbl)
 		}
 	}
 }
@@ -329,10 +335,10 @@ func TestCosTaskFormReadbackAndStatusText(t *testing.T) {
 			t.Errorf("回读文案缺 %q：%s", want, txt)
 		}
 	}
-	if got := cosTaskFormResultStatusText(&cosTaskFormUnitResult{Status: cosTaskFormStatusSkipped}); got != "已建单 · 未自动派车" {
+	if got := cosTaskFormResultStatusText(&cosTaskFormUnitResult{Status: cosTaskFormStatusSkipped}); got != "已建单 · 未预排" {
 		t.Errorf("skipped 状态文案 = %q（不能写成功派车）", got)
 	}
-	if got := cosTaskFormResultStatusText(&cosTaskFormUnitResult{Status: cosTaskFormStatusDispatched}); got != "已自动派车" {
+	if got := cosTaskFormResultStatusText(&cosTaskFormUnitResult{Status: cosTaskFormStatusDispatched}); got != "已建单 · 已预排" {
 		t.Errorf("dispatched 状态文案 = %q", got)
 	}
 	if got := cosTaskFormResultStatusText(&cosTaskFormUnitResult{Status: cosTaskFormStatusConflict}); !strings.Contains(got, "单号已存在") {

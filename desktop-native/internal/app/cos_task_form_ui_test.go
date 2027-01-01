@@ -288,14 +288,14 @@ func TestCosTaskFormVehicleOverrideConfirmAndProgress(t *testing.T) {
 	tt := cosTaskFormTestTester(t, a, panel, 1200, 1800)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"共 2 台 · 车型 X6 · 出发", "改选车辆 #01", "改选车辆 #02"} {
+	for _, want := range []string{"2 台 · X6 · ", "出发", "改选 #01", "改选 #02", "里程 · 预计到达"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("预览缺 %q\n%s", want, texts)
 		}
 	}
 	// 改选 #01：点开车辆列表（展示车牌/车型/状态/今日已排趟数/不可用原因）
-	if err := tt.Click("改选车辆 #01"); err != nil {
-		t.Fatalf("点击改选车辆 #01 失败：%v", err)
+	if err := tt.Click("改选 #01"); err != nil {
+		t.Fatalf("点击改选 #01 失败：%v", err)
 	}
 	tt.Frame()
 	if st.vehiclePicker != 1 {
@@ -305,20 +305,23 @@ func TestCosTaskFormVehicleOverrideConfirmAndProgress(t *testing.T) {
 	blocked := cosTaskFormVehicle{VehicleCode: "X6T9002", PlateNo: "冀A90002", Model: "X6", Status: "charging",
 		DBStatus: "offline", TodayTrips: 0, DerivedStatus: "charging", BlockedReason: "charging"}
 	blockedLabel := cosTaskFormVehicleOptionLabel(blocked)
-	for _, want := range []string{"不指定，待调车", "选择 冀A10001 · X6 · 今日已排 1 趟", "查看不可派车辆（3）"} {
+	for _, want := range []string{"不指定，待排", "冀A10001 · 已排 1 趟", "不可用车辆（3）"} {
 		if !strings.Contains(pickTexts, want) {
 			t.Errorf("车辆列表缺 %q\n%s", want, pickTexts)
 		}
 	}
-	if strings.Contains(pickTexts, blockedLabel) || strings.Contains(pickTexts, "不可派：") {
+	if blockedLabel != "冀A90002 · 充电中" {
+		t.Fatalf("不可用车辆短选项 = %q，want 冀A90002 · 充电中", blockedLabel)
+	}
+	if strings.Contains(pickTexts, blockedLabel) || strings.Contains(pickTexts, "选择 ") || strings.Contains(pickTexts, "X6 · 今日已排") {
 		t.Errorf("不可派车辆默认应收起\n%s", pickTexts)
 	}
-	if err := tt.Click("查看不可派车辆（3）"); err != nil {
-		t.Fatalf("展开不可派车辆失败：%v", err)
+	if err := tt.Click("不可用车辆（3）"); err != nil {
+		t.Fatalf("展开不可用车辆失败：%v", err)
 	}
 	tt.Frame()
 	pickTexts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"不指定，待调车", blockedLabel, "不可派：充电中", "收起不可派车辆"} {
+	for _, want := range []string{"不指定，待排", blockedLabel, "冀A90001 · 今日已排满 3 趟", "冀A90003 · 离线", "收起不可派"} {
 		if !strings.Contains(pickTexts, want) {
 			t.Errorf("展开后车辆列表缺 %q\n%s", want, pickTexts)
 		}
@@ -326,7 +329,7 @@ func TestCosTaskFormVehicleOverrideConfirmAndProgress(t *testing.T) {
 	if strings.Contains(pickTexts, "charging") {
 		t.Errorf("不可派原因不应显示后端英文原值\n%s", pickTexts)
 	}
-	// 指定不可派/充电车：允许指定，但显示警示，最终以调车结果为准
+	// 指定充电车：允许指定，行内只写车牌、手动指定和短原因；不在这里重复一段长警示。
 	if err := tt.Click(blockedLabel); err != nil {
 		t.Fatalf("点击候选车失败：%v（label=%q）", err, blockedLabel)
 	}
@@ -338,17 +341,20 @@ func TestCosTaskFormVehicleOverrideConfirmAndProgress(t *testing.T) {
 		t.Fatalf("改选车辆不应让预览失效")
 	}
 	afterPick := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"手动指定", "当前不可派：充电中；仍可指定，最终以调车结果为准"} {
+	for _, want := range []string{"冀A90002 · 手动指定 · 充电中"} {
 		if !strings.Contains(afterPick, want) {
 			t.Errorf("指定不可派车后缺警示 %q\n%s", want, afterPick)
 		}
 	}
-	// 改选 #02 → 不指定，待调车
-	if err := tt.Click("改选车辆 #02"); err != nil {
-		t.Fatalf("点击改选车辆 #02 失败：%v", err)
+	if strings.Contains(afterPick, "以调车结果为准") {
+		t.Errorf("短版行内不应再铺长段调车承诺\n%s", afterPick)
+	}
+	// 改选 #02 → 不指定，待排
+	if err := tt.Click("改选 #02"); err != nil {
+		t.Fatalf("点击改选 #02 失败：%v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("不指定，待调车"); err != nil {
+	if err := tt.Click("不指定，待排"); err != nil {
 		t.Fatalf("点击不指定失败：%v", err)
 	}
 	tt.Frame()
@@ -358,7 +364,7 @@ func TestCosTaskFormVehicleOverrideConfirmAndProgress(t *testing.T) {
 	if got := cosTaskFormPossibleUnassigned(st); got != 2 {
 		t.Fatalf("可能未派 = %d，want 2（#01 充电车 + #02 不指定）", got)
 	}
-	// 二次确认：列出每台站点+车辆+预计到达+估算标记+可能未派数量
+	// 二次确认：短列台账列出每台站点+车辆+预计到达+估算标记，并说明只做系统内预排。
 	if err := tt.Click("确认建单"); err != nil {
 		t.Fatalf("点击确认建单失败：%v", err)
 	}
@@ -368,13 +374,18 @@ func TestCosTaskFormVehicleOverrideConfirmAndProgress(t *testing.T) {
 	}
 	confirmTexts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"确认建单", "共 2 台 · 1 个站点", "可能未派：2 台",
-		"确认建单并调车", "返回修改", "估算（非实测）",
-		"316FN 顺丰速运（后屯店）", "预计到达", "手动指定", "车辆：不指定，待调车",
-		"⚠ 指定车辆当前不可派：充电中", "提交时按当前时刻重算到达时间。",
+		"确认提交", "确认建单", "2 台 · 1 站 · X6 · 临时需求 · 计费：开", "可能未预排：2 台",
+		"返回修改", "（估算）", "只建单和系统内预排，不会给无人车下发任务。",
+		"#", "站点", "车辆", "预计到达", "316FN", "冀A90002 · 手动指定 · 充电中", "待排",
+		"到达时间按提交时重算；估算距离不是实测。",
 	} {
 		if !strings.Contains(confirmTexts, want) {
 			t.Errorf("确认区缺 %q\n%s", want, confirmTexts)
+		}
+	}
+	for _, gone := range []string{"确认建单并调车", "可能未派：", "以调车结果为准", "提交后自动调车", "车辆：", "共 2 台"} {
+		if strings.Contains(confirmTexts, gone) {
+			t.Errorf("确认区仍有旧长文或真实调车承诺 %q\n%s", gone, confirmTexts)
 		}
 	}
 	if strings.Contains(confirmTexts, "no_vehicle") || strings.Contains(confirmTexts, "charging") {
@@ -384,8 +395,8 @@ func TestCosTaskFormVehicleOverrideConfirmAndProgress(t *testing.T) {
 		t.Fatal("确认区阶段不应提交任何写请求")
 	}
 	// 二次确认 → 提交
-	if err := tt.Click("确认建单并调车"); err != nil {
-		t.Fatalf("点击确认建单并调车失败：%v", err)
+	if err := tt.Click("确认建单"); err != nil {
+		t.Fatalf("点击确认建单失败：%v", err)
 	}
 	cosTaskFormWait(t, "提交完成", func() bool {
 		return !st.submitting && len(st.resultOrder) == 2 &&
@@ -403,8 +414,8 @@ func TestCosTaskFormVehicleOverrideConfirmAndProgress(t *testing.T) {
 	tt.Frame()
 	resTexts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"建单结果", "已自动派车", "已建单 · 未自动派车",
-		"指定车辆 X6T9002 当前不可派（不偷偷换车）", "（plate_hint_unavailable）", "回读：",
+		"建单结果", "已建单 · 已预排", "已建单 · 未预排", "未预排（skipped）：指定车辆 X6T9002 当前不可用（不换车）",
+		"（plate_hint_unavailable）", "仅建单并系统内预排，不会给无人车下发任务。", "内部预排车辆：", "回读：",
 	} {
 		if !strings.Contains(resTexts, want) {
 			t.Errorf("提交结果缺 %q\n%s", want, resTexts)
@@ -561,7 +572,7 @@ func TestCosTaskFormOriginOnlyParseOpensFormToCompleteDestinations(t *testing.T)
 }
 
 // 粘性进度/结果条：固定在标题与滚动区之间，提交中显示「正在建单 x/N…」、结束后显示
-// 「建单完成：已派车 A · 未派车 B · 失败/冲突 C」，附「查看结果」滚到底部；关闭重开仍在。
+// 「建单完成：已预排 A · 未预排 B · 失败/冲突 C」，附「查看结果」滚到底部；关闭重开仍在。
 func TestCosTaskFormStickyProgressBarAndViewResults(t *testing.T) {
 	cosTaskFormTestReset(t)
 	f := newCosTaskFormFixture(t)
@@ -602,12 +613,12 @@ func TestCosTaskFormStickyProgressBarAndViewResults(t *testing.T) {
 	// 窗口较矮：内容超出滚动区，验证粘性条始终可见 + 查看结果真的滚到底
 	tt := cosTaskFormTestTester(t, a, panel, 1200, 900)
 	tt.Frame()
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "确认建单并调车") {
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "确认建单") {
 		t.Fatal("确认区未渲染")
 	}
 	st.scroll = &ui.ScrollState{} // 从顶部开始
-	if err := tt.Click("确认建单并调车"); err != nil {
-		t.Fatalf("点击确认建单并调车失败：%v", err)
+	if err := tt.Click("确认建单"); err != nil {
+		t.Fatalf("点击确认建单失败：%v", err)
 	}
 	cosTaskFormWait(t, "提交完成", func() bool {
 		return !st.submitting && len(st.resultOrder) == 3 &&
@@ -621,7 +632,7 @@ func TestCosTaskFormStickyProgressBarAndViewResults(t *testing.T) {
 	if st.scroll.Y <= 0 {
 		t.Errorf("提交开始应自动滚到底部一次：Y=%v MaxY=%v", st.scroll.Y, st.scroll.MaxY)
 	}
-	wantSummary := "建单完成：已派车 1 · 未派车 1 · 失败/冲突 1"
+	wantSummary := "建单完成：已预排 1 · 未预排 1 · 失败/冲突 1"
 	if got := cosTaskFormProgressText(st); got != wantSummary {
 		t.Errorf("进度/结果条文案 = %q，want %q", got, wantSummary)
 	}

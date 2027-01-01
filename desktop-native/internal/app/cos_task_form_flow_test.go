@@ -795,8 +795,8 @@ func TestCosTaskFormPlanAndSubmitSequentialFlow(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"建单结果", "已处理 3 台", "已自动派车", "已建单 · 未自动派车",
-		"指定车辆 X6T9001 当前不可派（不偷偷换车）", "回读：", "承诺 CMT-", "回读：承诺 CMT-",
+		"建单结果", "已处理 3 台", "已建单 · 已预排", "已建单 · 未预排",
+		"指定车辆 X6T9001 当前不可用（不换车）", "内部预排车辆：", "回读：", "承诺 CMT-", "回读：承诺 CMT-",
 		"提交时重算预计到达", "本批次已提交；要建新一批", "清空结果",
 	} {
 		if !strings.Contains(texts, want) {
@@ -853,29 +853,29 @@ func TestCosTaskFormConfirmPreviewAndInvalidation(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"任务生成单", "预览", "共 15 台", "3 台待调车",
-		"历史均距（3 趟）", "坐标估算（非实测）", "估算（非实测）",
-		"316Z065 顺丰速运（永清同场营业分店）", "316BG 顺丰速运（固安分店）",
-		"暂无推荐车辆，提交后自动调车。", "改选车辆 #01", "确认建单", "测算说明 · 1 条提醒",
+		"任务生成单", "预览", "15 台 · X6 · ", "出发", "3 台待排", "待排",
+		"里程 · 预计到达", "历史3趟", "估算", "12.3km 估算 · 25分 · ", "10.2km 估算 · 21分 · ",
+		"15.9km 历史3趟 · 32分 · ", "21.1km 历史1趟 · 43分 · ",
+		"316Z065", "316BG", "改选 #01", "确认建单", "说明 · 1 条提醒",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("预览浮层缺 %q\n%s", want, texts)
 		}
 	}
 	// 默认只留结果与摘要：测算说明、后端提醒/说明和批次号都收起，不占屏。
-	for _, hidden := range []string{"推荐车辆来源：", "车辆来源：实时平台车辆", "测试后端提醒", "里程上限未假装核对", "到达时间 = 出发时间", "批次 "} {
+	for _, hidden := range []string{"推荐车辆来源：", "车辆来源：实时平台车辆", "测试后端提醒", "里程上限未假装核对", "到达时间 = 出发时间", "批次 ", "历史均距（3 趟）", "坐标估算（非实测）", "估算（非实测）"} {
 		if strings.Contains(texts, hidden) {
 			t.Errorf("测算说明默认应隐藏 %q\n%s", hidden, texts)
 		}
 	}
 	// 点「测算说明」才看到后端原始提醒、说明、来源、公式和批次号；再点收起。
-	if err := tt.Click("测算说明 · 1 条提醒"); err != nil {
-		t.Fatalf("点击测算说明失败：%v", err)
+	if err := tt.Click("说明 · 1 条提醒"); err != nil {
+		t.Fatalf("点击说明失败：%v", err)
 	}
 	tt.Frame()
 	detailTexts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"收起说明", "车辆来源：实时平台车辆",
+		"收起", "车辆来源：实时平台车辆",
 		"到达时间 = 出发时间 + 行程（按 30 km/h，最低 15 分钟），由后端测算，不可手填。",
 		"说明：里程上限未假装核对（实时 distance_km 多为空）",
 		"提醒：测试后端提醒：坐标估算非实测，请核对", "批次 ", "重试沿用同一单号",
@@ -884,17 +884,26 @@ func TestCosTaskFormConfirmPreviewAndInvalidation(t *testing.T) {
 			t.Errorf("展开后的测算说明缺 %q\n%s", want, detailTexts)
 		}
 	}
-	if err := tt.Click("收起说明"); err != nil {
-		t.Fatalf("点击收起说明失败：%v", err)
+	if err := tt.Click("收起"); err != nil {
+		t.Fatalf("点击收起失败：%v", err)
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	if strings.Contains(texts, "车辆来源：实时平台车辆") || strings.Contains(texts, "重试沿用同一单号") {
 		t.Errorf("收起后测算说明应再次隐藏\n%s", texts)
 	}
-	// 估算来源的 316FN 行带估算标记；历史均距的 316BH 行不标估算
-	if strings.Contains(texts, "历史均距（3 趟） · 估算") {
-		t.Errorf("历史均距不应被标成估算\n%s", texts)
+	// 短表里估算行写「估算」；历史行写「历史N趟」，不能混标成估算。
+	sawHistory := false
+	for _, line := range tt.Texts() {
+		if strings.Contains(line, "km 历史3趟 · ") {
+			sawHistory = true
+			if strings.Contains(line, "估算") {
+				t.Errorf("历史均距行不应被标成估算：%q", line)
+			}
+		}
+	}
+	if !sawHistory {
+		t.Errorf("没有找到历史均距的短表行\n%s", texts)
 	}
 	// 到达时间不可手填：不存在「到达时间」输入框/占位符
 	for _, tx := range tt.Texts() {
@@ -916,11 +925,17 @@ func TestCosTaskFormConfirmPreviewAndInvalidation(t *testing.T) {
 	}
 	ctexts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"确认建单", "共 15 台 · 7 个站点", "可能未派：3 台",
-		"确认建单并调车", "返回修改", "估算（非实测）", "预计到达", "提交时按当前时刻重算到达时间。",
+		"确认建单", "15 台 · 7 站 · X6 · 临时需求 · ", "可能未预排：3 台",
+		"返回修改", "（估算）", "预计到达", "到达时间按提交时重算；估算距离不是实测。",
+		"只建单和系统内预排，不会给无人车下发任务。", "01", "316FN", "316BG",
 	} {
 		if !strings.Contains(ctexts, want) {
 			t.Errorf("确认区缺 %q\n%s", want, ctexts)
+		}
+	}
+	for _, gone := range []string{"确认建单并调车", "已自动派车", "自动调车结果：已派车"} {
+		if strings.Contains(ctexts, gone) {
+			t.Errorf("确认区仍承诺真实调车 %q\n%s", gone, ctexts)
 		}
 	}
 	// 返回修改 → 回到表单，plan 仍在
@@ -1126,10 +1141,10 @@ func TestCosTaskFormSubmitFailureSkipConflictReadbackRetry(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"失败原因：报价失败：", "QUOTE_UNAVAILABLE", "幂等单号：" + order1,
-		"当前可派池没有合适车辆（不硬派）", "（no_vehicle）", "已建单 · 未自动派车",
+		"当前没有合适车辆（不硬排）", "（no_vehicle）", "已建单 · 未预排",
 		"单号已存在（未重复提交）", "ORDER_ALREADY_DISPATCHED",
 		"已建单，回读失败：", "READBACK_FAILED", "重试失败项（2）",
-		"自动调车结果：已派车",
+		"内部预排车辆：", "仅建单并系统内预排，不会给无人车下发任务。",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("首轮结果缺 %q\n%s", want, texts)
@@ -1201,7 +1216,7 @@ func TestCosTaskFormSubmitFailureSkipConflictReadbackRetry(t *testing.T) {
 	}
 	tt.Frame()
 	after := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"已处理 4 台：已派车 2 · 未派车 1 · 调车未完成 0 · 失败 0 · 单号冲突 1", "单号已存在（未重复提交）"} {
+	for _, want := range []string{"已处理 4 台：已预排 2 · 未预排 1 · 预排未完成 0 · 失败 0 · 单号冲突 1", "单号已存在（未重复提交）"} {
 		if !strings.Contains(after, want) {
 			t.Errorf("重试后结果缺 %q\n%s", want, after)
 		}
