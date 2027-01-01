@@ -152,6 +152,9 @@ type cosWBState struct {
 	draftUnsaved bool
 	// draftLostAttach 从落盘草稿恢复时发现原草稿含图片/附件（未落盘），提示重新添加。
 	draftLostAttach bool
+	// draftInitKey 记录首次按岗位/会话恢复草稿时的 scope；同一 scope 不重复恢复，
+	// 避免用户刚清掉引用条/提示后被草稿池又还原回来。
+	draftInitKey string
 	// 聊天模型：租户可用模型（GET /model 的 available_models）+ 用户选择的下一轮模型。
 	// 空 choice = 用租户默认；实际本轮模型仍以响应 model 展示（不把选择器当已生效）。
 	modelOptions    []string
@@ -374,6 +377,7 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.drafts = map[string]cosWBDraft{}
 		wb.draftUnsaved = false
 		wb.draftLostAttach = false
+		wb.draftInitKey = ""
 		wb.modelChoice, wb.modelOptions, wb.modelFetchedFor, wb.modelErr, wb.modelLoading = "", nil, "", "", false
 		wb.deep = false
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
@@ -467,18 +471,27 @@ func cosWBInitRole(s *cosPanel, d *cosWorkInboxResp) {
 	if s != nil && s.client != nil {
 		want = strings.TrimSpace(s.client.cosRoleDisplay())
 	}
+	restoreOnce := func() {
+		roleKey, sessionID := cosWBChatRoleKey(s), strings.TrimSpace(wb.sessionID)
+		scope := cosWBDraftScopeKey(roleKey, sessionID)
+		if wb.draftInitKey == scope {
+			return
+		}
+		wb.draftInitKey = scope
+		cosWBDraftRestore(wb, roleKey, sessionID)
+	}
 	for _, r := range d.Roles {
 		if r.Key == want && r.Todo+r.Waiting+r.DoneToday > 0 {
 			wi.role = r.Key
 			if strings.TrimSpace(wb.input) == "" && wb.notice == nil && len(wb.images) == 0 && len(wb.attachments) == 0 {
-				cosWBDraftRestore(wb, cosWBChatRoleKey(s), strings.TrimSpace(wb.sessionID))
+				restoreOnce()
 			}
 			return
 		}
 	}
 	wi.role = ""
 	if strings.TrimSpace(wb.input) == "" && wb.notice == nil && len(wb.images) == 0 && len(wb.attachments) == 0 {
-		cosWBDraftRestore(wb, cosWBChatRoleKey(s), strings.TrimSpace(wb.sessionID))
+		restoreOnce()
 	}
 }
 
@@ -690,6 +703,17 @@ func (a *App) cosWorkbenchSidebarHeader(c *ui.Context, p *theme.Palette) {
 
 // cosWorkbenchSidebarNav 工作台侧栏：只留岗位 Agent 列表 + 自动调度 + 全部岗位。
 // 全局功能模块已全部收进右栏顶部（cos_workbench_right_tabs.go）；左最外 rail 已删除，设置入口在顶栏。
+// cosWBSidebarNavFn 默认渲染左栏岗位导航；测试可替换以验证左栏渲染边界。
+var cosWBSidebarNavFn = (*App).cosWorkbenchSidebarNav
+
+// cosWorkbenchLeftBoundary 包住左栏岗位导航：渲染 panic 时只兜底左栏（不拖垮主区/右栏），
+// 左栏没有可切换的模块，所以不传切换按钮。
+func (a *App) cosWorkbenchLeftBoundary(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	a.cosSectionBoundary(c, s, p, "left", "岗位列表", 0, "", "", func() {
+		cosWBSidebarNavFn(a, c, p)
+	})
+}
+
 func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 	s := cosMainSt
 	if s == nil || s.client == nil {
@@ -1154,6 +1178,8 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						if mgBtn(c.Key(s.key("wb-draft-lost-ack")), p, btnOpt{V: btnGhost, Sm: true, Label: "知道了"}).
 							Shrink(0).Clicked() {
 							wb.draftLostAttach = false
+							// 关掉提示也要写回草稿：否则清掉图片/附件记录后，下次载入依旧提示重新添加。
+							a.cosWBDraftStorePersist(s, wb, cosWBChatRoleKey(s), strings.TrimSpace(wb.sessionID))
 						}
 					})
 				}
@@ -1318,11 +1344,15 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						if wb.busy {
 							if rawInput != "" {
 								// 忙碌时发送键如实变成「排队」（不是停止/强插）：本轮结束后自动发下一条。
+								// 队列只收纯文本：带待发图片/附件时先禁用，等移除或本轮结束再发，避免把图配错文字。
 								queueMode = true
-								sendDisabled = wb.cancelRequested || inputTooLong
+								hasPendingAttach := len(wb.images) > 0 || len(wb.attachments) > 0
+								sendDisabled = wb.cancelRequested || inputTooLong || hasPendingAttach
 								sendLabel = "排队"
 								sendTip = "加入队列；本轮回答结束后自动发送（仅文本，不含图片/附件）"
-								if inputTooLong {
+								if hasPendingAttach {
+									sendTip = "队列只收纯文本：请先移除图片/附件，或等本轮结束后再发送"
+								} else if inputTooLong {
 									sendTip = fmt.Sprintf("排队消息最多 %d 字，请拆短后再排队", cosWBQuestionMaxRunes)
 								}
 							} else {
@@ -1666,11 +1696,12 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			})
 			// Orca UserMessageMeta：复制、引用、时刻、回退；gap-1（4px 用 2 紧排），24px 热区。
 			if strings.TrimSpace(m.Text) != "" || m.SentAt > 0 {
+				meta := ui.Row(c.Key(s.key("wb-umeta-"+msgKey))).AlignItems(ui.Center).Gap(2).Margin(2, 0, 0, 0)
 				metaOpacity := float32(0)
-				if hovered {
+				if hovered || meta.FocusWithin() {
 					metaOpacity = 1
 				}
-				ui.Row(c).AlignItems(ui.Center).Gap(2).Margin(2, 0, 0, 0).Opacity(metaOpacity).Children(func() {
+				meta.Opacity(metaOpacity).Children(func() {
 					if strings.TrimSpace(m.Text) != "" {
 						a.cosWBCopyAction(c, p, s.key("wb-ucopy-"+msgKey),
 							s.prefix+"wbumsg-copy:"+msgKey, m.Text)
@@ -1893,16 +1924,17 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			if hasCopy || m.StartedAt > 0 {
 				// Orca NativeChatAgentControls：正文下 mt-3.5（14px）、图标间 gap-1（4px）、
 				// 色调 --chat-hint；更早的回复 hover 才显现，时刻也随 hover 淡入（不改版面高度）。
+				controls := ui.Row(c.Key(s.key("wb-msgctl-"+msgKey))).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(4).Margin(14, 0, 0, 0)
+				focusIn := controls.FocusWithin()
 				ctrlOpacity := float32(1)
-				if !latestAssistant && !rowHovered {
+				if !latestAssistant && !rowHovered && !focusIn {
 					ctrlOpacity = 0
 				}
 				timeOpacity := float32(0)
-				if rowHovered {
+				if rowHovered || focusIn {
 					timeOpacity = 1
 				}
-				ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(4).Margin(14, 0, 0, 0).
-					Opacity(ctrlOpacity).Children(func() {
+				controls.Opacity(ctrlOpacity).Children(func() {
 					if hasCopy {
 						a.cosWBCopyAction(c, p, s.key("wb-copy-"+msgKey),
 							s.prefix+"wbmsg-copy:"+msgKey, m.Text)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -258,5 +259,162 @@ func TestCosWBSendPartialStreamMarksFailedStatus(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(texts, fmt.Sprintf("%s 后失败", cosWBDurationText(msgs[1].WorkedSeconds))) {
 		t.Fatalf("失败状态行应显示「X 后失败」\n%s", texts)
+	}
+}
+
+// 用户气泡 hover-only 的操作行也要键盘可达：Tab 聚焦「复制消息」后 Enter 能复制；
+// 新回退图标（luWBHistory）在悬停后可见且点击进入回退确认态。
+func TestCosWBUserMessageMetaKeyboardFocusAndRewindIcon(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "nck-", section: cosSecInbox}
+	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	at := time.Now().Add(-30 * time.Second)
+	msg := cosWorkChatMsg{RoleKey: wi.role, Role: "user", Text: "键盘可达吗？", SentAt: at.UnixMilli()}
+	wb.chat[wi.role] = []cosWorkChatMsg{msg}
+	a := &App{}
+	render := func() *ui.Tester {
+		tt := ui.NewTester(func(ctx *ui.Context) {
+			ui.Column(ctx).Width(900).Children(func() {
+				a.cosWorkbenchMsg(ctx, panel, themeLightForTest(), wb, wi, &cosWorkInboxResp{}, msg, wi.role, 0, "")
+			})
+		}, 900, 400)
+		tt.Frame()
+		return tt
+	}
+	tt := render()
+	focused := false
+	for range 12 {
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+		if tt.Focused("复制消息") {
+			focused = true
+			break
+		}
+	}
+	if !focused {
+		t.Fatalf("Tab 应能聚焦用户气泡的「复制消息」按钮: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := tt.Clipboard(); got != msg.Text {
+		t.Fatalf("键盘 Enter 应复制用户消息: got %q want %q", got, msg.Text)
+	}
+
+	// 新回退图标：悬停后找到并按标签点击，进入本地回退确认态（不删消息、不发请求）。
+	tt2 := render()
+	bubble, ok := tt2.Find(msg.Text)
+	if !ok {
+		t.Fatalf("未找到用户消息气泡: %v", tt2.Texts())
+	}
+	tt2.Move(bubble.X+bubble.W/2, bubble.Y+bubble.H/2)
+	tt2.Frame()
+	rw, ok := tt2.Find("回退到这条消息（仅本地对话；不回滚审批/委托/订单）")
+	if !ok {
+		t.Fatalf("悬停后应出现新回退图标按钮: %v", tt2.Texts())
+	}
+	tt2.ClickAt(rw.X+rw.W/2, rw.Y+rw.H/2)
+	tt2.Frame()
+	if !wb.rewindPending || wb.rewindAt != 0 {
+		t.Fatalf("点回退应进入确认态且不直接删消息: pending=%v at=%d", wb.rewindPending, wb.rewindAt)
+	}
+	if len(wb.chat[wi.role]) != 1 {
+		t.Fatalf("回退确认前不应删消息: %d", len(wb.chat[wi.role]))
+	}
+}
+
+// 非最新助手回复的操作行 hover/focus 才显；键盘 Tab 聚焦后 Enter 能复制；
+// 工具头不再画 chevron/整行底色，点击状态行可展开本轮真实工具明细。
+func TestCosWBAssistantNonLatestControlsAndToolHeader(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "ncl-", section: cosSecInbox}
+	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	root := "运营经理"
+	msg0 := cosWorkChatMsg{
+		RoleKey: root, Role: "assistant", Text: "第一次回答", StartedAt: 1000, WorkedSeconds: 2,
+		Tools: []cosAIToolTrace{{Tool: "query_work_inbox", ResultChars: 128}},
+	}
+	msg1 := cosWorkChatMsg{RoleKey: root, Role: "assistant", Text: "第二次回答", StartedAt: 2000, WorkedSeconds: 2}
+	wb.chat[root] = []cosWorkChatMsg{msg0, msg1}
+	a := &App{}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(900).Height(600).Children(func() {
+			a.cosWorkbenchMsg(ctx, panel, themeLightForTest(), wb, wi, &cosWorkInboxResp{}, msg0, root, 0, "")
+		})
+	}, 900, 620)
+	for range 4 {
+		tt.Frame()
+	}
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"查看本轮明细", "已查询 1 项数据"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("工具/状态行缺 %q\n%s", want, texts)
+		}
+	}
+	if strings.Contains(texts, "›") || strings.Contains(texts, "⌄") {
+		t.Errorf("工具运行头不应再画右端箭头字符\n%s", texts)
+	}
+	if strings.Contains(texts, "128 字符") {
+		t.Errorf("未展开时不应显示工具成员明细\n%s", texts)
+	}
+	if err := tt.Click("查看本轮明细"); err != nil {
+		t.Fatalf("点状态行展开工具明细失败: %v", err)
+	}
+	for range 3 {
+		tt.Frame()
+	}
+	if !wb.toolOpen[root+"#0"] {
+		t.Fatal("点状态行应展开本轮工具明细")
+	}
+	expanded := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(expanded, "查岗位待办") || !strings.Contains(expanded, "128 字符") {
+		t.Fatalf("展开后应显示真实工具成员与字符数\n%s", expanded)
+	}
+
+	// 源码守卫：工具运行头去 chevron、去整行底色（hover 只提文字色）。
+	raw, err := os.ReadFile("cos_workbench_chat_cards.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	i := strings.Index(src, "func (a *App) cosWBToolTraceBlock")
+	if i < 0 {
+		t.Fatal("找不到 cosWBToolTraceBlock")
+	}
+	j := strings.Index(src[i:], "if row.Clicked()")
+	if j < 0 {
+		t.Fatal("找不到工具头 row.Clicked 段")
+	}
+	// 工具运行头（row 到点击处理之前）不应再有 chevron 或整行 hover 底色；
+	// 展开后的成员行仍保留自己的详情箭头。
+	headBody := src[i : i+j]
+	for _, bad := range []string{"›", "⌄", "row.Background("} {
+		if strings.Contains(headBody, bad) {
+			t.Errorf("cosWBToolTraceBlock 工具头不应再含旧样式 %q", bad)
+		}
+	}
+
+	// 非最新回复操作行：Tab 聚焦到复制按钮后 Enter 能复制（FocusWithin 让操作行显形并可操作）。
+	tt2 := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(900).Height(600).Children(func() {
+			a.cosWorkbenchMsg(ctx, panel, themeLightForTest(), wb, wi, &cosWorkInboxResp{}, msg0, root, 0, "")
+		})
+	}, 900, 620)
+	tt2.Frame()
+	focused := false
+	for range 12 {
+		tt2.Key(0, ui.KeyTab)
+		tt2.Frame()
+		if tt2.Focused("复制消息") {
+			focused = true
+			break
+		}
+	}
+	if !focused {
+		t.Fatalf("Tab 应能聚焦非最新回复的「复制消息」按钮: %v", tt2.Texts())
+	}
+	tt2.Key(0, ui.KeyEnter)
+	tt2.Frame()
+	if got := tt2.Clipboard(); got != msg0.Text {
+		t.Fatalf("键盘 Enter 应复制非最新回复: got %q want %q", got, msg0.Text)
 	}
 }

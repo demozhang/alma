@@ -273,6 +273,29 @@ func TestCosWBQueueEditMovesToInputAndProtects(t *testing.T) {
 	}
 }
 
+// 队列编辑交换时清掉通知引用：引用只属于原草稿文本，不能错带到排队项上。
+func TestCosWBQueueEditSwapClearsNoticeQuote(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wben-"}
+	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	a := &App{}
+	roleKey := "运营经理"
+	if !a.cosWBQueueEnqueue(panel, roleKey, "排队项") {
+		t.Fatal("应入队")
+	}
+	wb.input = "正在写的草稿"
+	wb.notice = &cosWBChatQuote{Kind: "notice", Sender: "系统", Text: "待办提醒", RoleKey: roleKey}
+	if !a.cosWBQueueEdit(panel, roleKey, 0) {
+		t.Fatal("应交换")
+	}
+	if wb.input != "排队项" || wb.queue[roleKey][0] != "正在写的草稿" {
+		t.Fatalf("交换结果不对: input=%q queue=%v", wb.input, wb.queue[roleKey])
+	}
+	if wb.notice != nil {
+		t.Fatalf("交换后不应把原草稿的通知引用带到排队项上: %+v", wb.notice)
+	}
+}
+
 // 「停止并发送下一条」：走真 cosWBStop（取消接口 + 取消本地流），等当前 turn 真正结束
 // （busy=false）后只发队首一条，不提前出队、不双发、不并发；普通成功后其余队列按原规则继续。
 func TestCosWBStopAndSendNextSendsHeadOnlyAfterStop(t *testing.T) {

@@ -5,6 +5,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -116,6 +119,104 @@ func TestCosWBDraftStoreRoundTripAcrossRestart(t *testing.T) {
 	}
 	if cosWBSt != wb2 {
 		t.Fatal("测试全局状态异常")
+	}
+}
+
+// 独立审查修复：取消引用通知 / 关掉「重新添加图片附件」提示后，下一帧和重启都不能被草稿池还原；
+// 同时覆盖真实首次进入（rolePinned=false、roleTenant 空）走 cosWBInitRole 的恢复路径。
+func TestCosWBDraftNoticeClearAndLostAttachAckSurviveReload(t *testing.T) {
+	cosWBThreadTestReset(t)
+	path := cosWBDraftStoreTestReset(t)
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS", email: "ops@example.com"}
+	panel := &cosPanel{client: c, prefix: "wbdr-"}
+	roleKey := "运营经理"
+
+	// 先按正常路径写一份含通知引用 + 曾带附件的落盘草稿。
+	{
+		oldWI, oldWB := cosWISt, cosWBSt
+		wi := &cosWorkInboxState{tenant: "TEN-WI", data: cosWBTestData(1), role: roleKey,
+			busy: map[string]bool{}, actErr: map[string]string{}}
+		wb := &cosWBState{tenant: "TEN-WI", roleTenant: "TEN-WI", rolePinned: true, chat: map[string][]cosWorkChatMsg{}}
+		cosWISt, cosWBSt = wi, wb
+		wb.notice = &cosWBChatQuote{Kind: "notice", Sender: "系统", Text: "待办提醒", RoleKey: roleKey}
+		wb.attachments = []cosWBPendingAttachment{{Name: "a.pdf", Bytes: 3, Base64: "eA=="}}
+		cosWBDraftPersistFor(panel, wb, roleKey)
+		cosWISt, cosWBSt = oldWI, oldWB
+	}
+	if f := cosWBDraftStoreTestRead(t, path); len(f.Drafts) != 1 {
+		t.Fatalf("应先写入 1 个草稿槽: %+v", f)
+	}
+
+	freshBoot := func() (*cosPanel, *cosWorkInboxState, *cosWBState) {
+		oldWI, oldWB := cosWISt, cosWBSt
+		t.Cleanup(func() { cosWISt, cosWBSt = oldWI, oldWB })
+		wi := &cosWorkInboxState{tenant: "TEN-WI", data: cosWBTestData(1),
+			busy: map[string]bool{}, actErr: map[string]string{}}
+		wb := &cosWBState{tenant: "TEN-WI", chat: map[string][]cosWorkChatMsg{}}
+		cosWISt, cosWBSt = wi, wb
+		cosWBThreadsEnsure(panel, wb)
+		return panel, wi, wb
+	}
+
+	// 首次进入：InitRole 默认落在登录人岗位并恢复草稿（引用条 + 丢失附件提示）。
+	p1, _, wb1 := freshBoot()
+	a := &App{}
+	tt := cosWBRenderTester(t, a, p1)
+	if wb1.notice == nil || wb1.notice.Text != "待办提醒" {
+		t.Fatalf("首次进入应恢复草稿里的通知引用: %+v", wb1.notice)
+	}
+	if !wb1.draftLostAttach {
+		t.Fatal("首次进入应提示原草稿含图片/附件")
+	}
+	if err := tt.Click("知道了"); err != nil {
+		t.Fatalf("点击知道了失败: %v", err)
+	}
+	for range 3 {
+		tt.Frame()
+	}
+	if wb1.draftLostAttach {
+		t.Fatal("点「知道了」后多帧都不应被草稿还原提示")
+	}
+	// 「知道了」本身也要写回草稿：槽里 HadAttachments 已清掉、通知引用仍在；
+	// 否则下次载入/重启又会提示重新添加。
+	if f := cosWBDraftStoreTestRead(t, path); len(f.Drafts) != 1 {
+		t.Fatalf("点「知道了」后应保留 1 个草稿槽且已写回: %+v", f)
+	} else {
+		for _, sd := range f.Drafts {
+			if sd.HadAttachments || sd.Notice == nil {
+				t.Fatalf("点「知道了」后落盘应为 HadAttachments=false 且通知引用仍在: %+v", sd)
+			}
+		}
+	}
+	// 丢弃引用后多帧也不能被还原。
+	if err := tt.Click("取消引用通知"); err != nil {
+		t.Fatalf("点击取消引用通知失败: %v", err)
+	}
+	for range 3 {
+		tt.Frame()
+	}
+	if wb1.notice != nil {
+		t.Fatalf("点「取消引用通知」后多帧都不应被草稿还原: %+v", wb1.notice)
+	}
+	if f := cosWBDraftStoreTestRead(t, path); len(f.Drafts) != 0 {
+		t.Fatalf("清空引用与附件记录后落盘草稿应删除该槽（重启不再回来）: %+v", f.Drafts)
+	}
+
+	// 再模拟重启：确认引用与「重新添加附件」提示都不再出现。
+	p2, wi2, wb2 := freshBoot()
+	tt2 := cosWBRenderTester(t, a, p2)
+	if wb2.notice != nil {
+		t.Fatalf("重启后不应恢复已取消的通知引用: %+v", wb2.notice)
+	}
+	if wb2.draftLostAttach {
+		t.Fatal("重启后不应再次提示「重新添加图片/附件」")
+	}
+	texts := strings.Join(tt2.Texts(), "\n")
+	if strings.Contains(texts, "取消引用通知") || strings.Contains(texts, "请重新添加") {
+		t.Errorf("重启后不应再出现已关闭的草稿提示:\n%s", texts)
+	}
+	if i := wi2.role; i != roleKey {
+		t.Fatalf("首次进入仍应落在登录人岗位: %q", i)
 	}
 }
 
@@ -274,5 +375,168 @@ func TestCosWBHistoryIsolatedByRoleAndSession(t *testing.T) {
 	}
 	if wb.draftUnsaved {
 		t.Fatalf("测试环境不应写真实 home")
+	}
+}
+
+// 草稿按「租户 + 账号」隔离：切租户先按旧身份写回、清空内存、按新身份载入；
+// 新租户看不到旧租户草稿，切回旧租户仍能恢复文字与通知引用。
+func TestCosWBDraftStoreTenantIsolation(t *testing.T) {
+	cosWBThreadTestReset(t)
+	cosWBDraftStoreTestReset(t)
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-A", email: "a@example.com"}
+	panel := &cosPanel{client: c, prefix: "wbtt-"}
+	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	roleKey := "运营经理"
+	cosWBThreadsEnsure(panel, wb)
+
+	wb.input = "租户 A 的草稿"
+	wb.notice = &cosWBChatQuote{Kind: "notice", Sender: "系统", Text: "A 通知", RoleKey: roleKey}
+	cosWBDraftPersistFor(panel, wb, roleKey)
+	if got := cosWBDraftLoadIdentity("TEN-WI", "USR-A"); len(got) == 0 ||
+		got[cosWBDraftScopeKey(roleKey, "")].Input != "租户 A 的草稿" {
+		t.Fatalf("租户 A 的草稿应按 A 身份落盘: %+v", got)
+	}
+	if got := cosWBDraftLoadIdentity("TEN-OTHER", "USR-B"); len(got) != 0 {
+		t.Fatalf("租户 B 不应看到租户 A 的草稿: %+v", got)
+	}
+
+	a := &App{}
+	c.mu.Lock()
+	c.tenant, c.userID, c.email = "TEN-OTHER", "USR-B", "b@example.com"
+	c.mu.Unlock()
+	a.cosWBSyncTenant(panel)
+	if wb.tenant != "TEN-OTHER" || wb.input != "" || wb.notice != nil || len(wb.drafts) != 0 {
+		t.Fatalf("切租户应清空输入/引用且不带入旧租户草稿: tenant=%q input=%q notice=%+v drafts=%d",
+			wb.tenant, wb.input, wb.notice, len(wb.drafts))
+	}
+
+	wb.input = "租户 B 的草稿"
+	cosWBDraftPersistFor(panel, wb, roleKey)
+	if got := cosWBDraftLoadIdentity("TEN-WI", "USR-A"); len(got) == 0 ||
+		got[cosWBDraftScopeKey(roleKey, "")].Input != "租户 A 的草稿" {
+		t.Fatalf("租户 B 写盘不应覆盖租户 A 的草稿: %+v", got)
+	}
+
+	c.mu.Lock()
+	c.tenant, c.userID, c.email = "TEN-WI", "USR-A", "a@example.com"
+	c.mu.Unlock()
+	a.cosWBSyncTenant(panel)
+	cosWBDraftRestore(wb, roleKey, "")
+	if wb.input != "租户 A 的草稿" || wb.notice == nil || wb.notice.Text != "A 通知" {
+		t.Fatalf("切回租户 A 应恢复原草稿: input=%q notice=%+v", wb.input, wb.notice)
+	}
+	if got := cosWBDraftLoadIdentity("TEN-OTHER", "USR-B"); len(got) == 0 ||
+		got[cosWBDraftScopeKey(roleKey, "")].Input != "租户 B 的草稿" {
+		t.Fatalf("租户 B 的草稿应保留在 B 身份下: %+v", got)
+	}
+}
+
+// 草稿预算：最多 48 个槽（淘汰最久未更新），文件总大小不超过 256 KiB（继续淘汰最旧槽），
+// 最新槽始终保留。
+func TestCosWBDraftStoreBudgetEviction(t *testing.T) {
+	cosWBThreadTestReset(t)
+	path := cosWBDraftStoreTestReset(t)
+	oldNow := cosWBDraftsNow
+	t.Cleanup(func() { cosWBDraftsNow = oldNow })
+	base := time.Unix(1700000000, 0)
+	n := 0
+	cosWBDraftsNow = func() time.Time {
+		n++
+		return base.Add(time.Duration(n) * time.Second)
+	}
+	wb := &cosWBState{}
+	for i := 0; i < cosWBDraftsMaxEntries+1; i++ {
+		wb.input = fmt.Sprintf("槽位%d", i)
+		if err := cosWBDraftSaveSlot("TEN-WI", "USR-OPS", "岗位", fmt.Sprintf("s%d", i), wb); err != nil {
+			t.Fatalf("第 %d 个草稿保存失败: %v", i, err)
+		}
+	}
+	f := cosWBDraftStoreTestRead(t, path)
+	if len(f.Drafts) != cosWBDraftsMaxEntries {
+		t.Fatalf("超过 48 槽应裁到 48，got %d", len(f.Drafts))
+	}
+	oldKey := cosWBThreadKey("TEN-WI", "USR-OPS", "岗位", cosWBThreadsThreadKeyForSession("s0"))
+	newKey := cosWBThreadKey("TEN-WI", "USR-OPS", "岗位", cosWBThreadsThreadKeyForSession(fmt.Sprintf("s%d", cosWBDraftsMaxEntries)))
+	if _, ok := f.Drafts[oldKey]; ok {
+		t.Fatal("最久未更新的槽应被淘汰")
+	}
+	if _, ok := f.Drafts[newKey]; !ok {
+		t.Fatal("最新槽应保留")
+	}
+
+	big := strings.Repeat("a", 15<<10)
+	for i := 0; i < 20; i++ {
+		wb.input = fmt.Sprintf("%d:", i) + big
+		if err := cosWBDraftSaveSlot("TEN-WI", "USR-OPS", "大岗位", fmt.Sprintf("big%d", i), wb); err != nil {
+			t.Fatalf("大草稿 %d 保存失败: %v", i, err)
+		}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读取草稿文件失败: %v", err)
+	}
+	if len(raw) > cosWBDraftsMaxFileBytes {
+		t.Fatalf("草稿文件应裁到 ≤256KiB，got %d", len(raw))
+	}
+	f = cosWBDraftStoreTestRead(t, path)
+	lastKey := cosWBThreadKey("TEN-WI", "USR-OPS", "大岗位", cosWBThreadsThreadKeyForSession("big19"))
+	if _, ok := f.Drafts[lastKey]; !ok {
+		t.Fatal("文件大小淘汰后最新槽应保留")
+	}
+}
+
+// 坏 JSON 草稿文件：读取报错但不崩溃、不阻断输入；下一次保存重建有效文件。
+func TestCosWBDraftStoreCorruptFileRecovers(t *testing.T) {
+	cosWBThreadTestReset(t)
+	path := cosWBDraftStoreTestReset(t)
+	if err := os.WriteFile(path, []byte("{not-json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := cosWBDraftLoadIdentity("TEN-WI", "USR-OPS"); got != nil {
+		t.Fatalf("坏文件应返回空草稿而不是崩溃/假数据: %+v", got)
+	}
+	cosWBDraftsMu.Lock()
+	lastErr := cosWBDraftsLastErr
+	cosWBDraftsMu.Unlock()
+	if lastErr == nil {
+		t.Fatal("坏文件应把错误记到 cosWBDraftsLastErr（不静默）")
+	}
+	wb := &cosWBState{input: "坏文件后重建的草稿"}
+	if err := cosWBDraftSaveSlot("TEN-WI", "USR-OPS", "运营经理", "", wb); err != nil {
+		t.Fatalf("坏文件后保存应重建成功: %v", err)
+	}
+	f := cosWBDraftStoreTestRead(t, path)
+	if len(f.Drafts) != 1 {
+		t.Fatalf("重建后应只有新草稿: %+v", f)
+	}
+}
+
+// 超 16 KiB 的草稿按 UTF-8 边界截断保存（不截坏多字节字符）。
+func TestCosWBDraftStoreTruncatesOversizeInputAtUTF8Boundary(t *testing.T) {
+	cosWBThreadTestReset(t)
+	path := cosWBDraftStoreTestReset(t)
+	long := strings.Repeat("字", 6000) // 18000 bytes > 16 KiB
+	wb := &cosWBState{input: long}
+	if err := cosWBDraftSaveSlot("TEN-WI", "USR-OPS", "运营经理", "", wb); err != nil {
+		t.Fatalf("超长草稿保存不应失败: %v", err)
+	}
+	f := cosWBDraftStoreTestRead(t, path)
+	if len(f.Drafts) != 1 {
+		t.Fatalf("应有 1 个草稿槽: %+v", f)
+	}
+	for _, sd := range f.Drafts {
+		if len(sd.Input) > cosWBDraftsMaxInputBytes || len(sd.Input) == 0 {
+			t.Fatalf("草稿应截到 1..%d 字节，got %d", cosWBDraftsMaxInputBytes, len(sd.Input))
+		}
+		if !utf8.ValidString(sd.Input) {
+			t.Fatal("截断不应产生非法 UTF-8")
+		}
+		if !strings.HasSuffix(sd.Input, "…（已截断）") {
+			t.Fatalf("超长草稿应如实带截断提示: %q", sd.Input[len(sd.Input)-24:])
+		}
+		body := strings.TrimSuffix(sd.Input, "…（已截断）")
+		if !strings.HasPrefix(long, body) {
+			t.Fatal("截断后的草稿正文应为原文字前缀")
+		}
 	}
 }

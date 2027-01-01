@@ -132,15 +132,20 @@ func (a *App) cosWBCodeBlock(c *ui.Context, b *markdown.CodeBlockView, fs float3
 		}
 		lane := ui.Column(c.Key("coswb-code-lane")).Absolute().Top(0).Bottom(0).Right(0).PassThrough()
 		lane.Children(func() {
-			row := ui.Row(c.Key("coswb-code-overlay")).Margin(6, 6, 0, 0).Gap(2).AlignItems(ui.Center)
+			row := ui.Row(c.Key("coswb-code-overlay")).Margin(6, 6, 0, 0).Gap(2).AlignItems(ui.Center).PassThrough()
+			// 未悬停/未聚焦时按钮上盖一层透明遮挡（等价 Orca 的 pointer-events-none，但按钮仍留在
+			// focusOrder/无障碍树里；不能用 IgnoreInput——它会把按钮移出 focusOrder，键盘永远够不到，
+			// FocusWithin 也就永远 false）。键盘 Tab 进按钮后 FocusWithin 为真，下一帧显形并可回车触发。
 			shown := hov || copied || row.FocusWithin()
 			op := float32(0)
 			if shown {
 				op = 1
 			}
 			row.Opacity(row.AnimateWith("op", op, 150*time.Millisecond, ui.CubicBezier(.25, .1, .25, 1)))
-			row.IgnoreInput(!shown)
 			row.Children(func() {
+				if !shown {
+					ui.Box(c.Key("coswb-code-shield")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+				}
 				a.cosWBCodeWrapButton(c, p, st)
 				a.cosWBCodeCopyButton(c, p, b, code, st, copied)
 			})

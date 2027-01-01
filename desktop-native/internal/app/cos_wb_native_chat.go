@@ -494,6 +494,8 @@ func (a *App) cosWBComposerQuoteStrip(c *ui.Context, s *cosPanel, p *theme.Palet
 		}
 		if btn.build(c.Key(s.key("wb-notice-clear")), p, luX, clearTip).Clicked() {
 			wb.notice = nil
+			// 清掉引用同步回草稿槽与落盘文件，否则重启/重新载入草稿会把取消掉的引用又带回来。
+			a.cosWBDraftStorePersist(s, wb, cosWBChatRoleKey(s), strings.TrimSpace(wb.sessionID))
 		}
 	})
 }

@@ -238,6 +238,41 @@ func TestCosWBCodeBlockUntaggedHoverRevealAndWrap(t *testing.T) {
 	}
 }
 
+// 无语言代码块的操作按钮未悬停时也要能被 Tab 聚焦：用指针穿透（PassThrough）而不是 IgnoreInput，
+// 因为 mygo 的 IgnoreInput 会把按钮移出 focusOrder 与无障碍树，键盘/读屏用户永远够不到复制与换行。
+func TestCosWBCodeBlockUntaggedKeyboardReachable(t *testing.T) {
+	a := New()
+	t.Cleanup(a.Close)
+	a.applyMarkdownTheme(themeLightForTest())
+	cmd := "echo hello"
+	tt := cosWBCodeTestRender(t, a, &cosWBState{}, "```\n"+cmd+"\n```\n", 560, 320)
+
+	focused := false
+	for range 12 {
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+		if tt.Focused("复制代码") {
+			focused = true
+			break
+		}
+	}
+	if !focused {
+		t.Fatalf("Tab 应能聚焦无语言代码块的「复制代码」按钮: %v", tt.Texts())
+	}
+	for range 4 {
+		tt.Frame()
+	}
+	// 聚焦后覆盖层显现，Enter 能真正触发复制（键盘可达，不只视觉可见）。
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := tt.Clipboard(); got != cmd {
+		t.Fatalf("键盘聚焦后按 Enter 应复制代码: got %q want %q", got, cmd)
+	}
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "已复制") {
+		t.Fatal("键盘复制后应显示「已复制」")
+	}
+}
+
 func TestCosWBCodeBlockDarkPalette(t *testing.T) {
 	a := New()
 	t.Cleanup(a.Close)

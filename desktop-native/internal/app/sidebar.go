@@ -84,9 +84,7 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 			if workbench {
 				if !collapsed {
 					if s := cosMainSt; s != nil {
-						a.cosSectionBoundary(c, s, p, "left", "岗位列表", 0, "", "", func() {
-							a.cosWorkbenchSidebarNav(c, p)
-						})
+						a.cosWorkbenchLeftBoundary(c, s, p)
 					}
 				}
 			} else if cosSidebarShowsSections(inWorkspace, collapsed) {

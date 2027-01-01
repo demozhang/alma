@@ -10,10 +10,13 @@ package app
 import (
 	"bytes"
 	"log"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 func TestCosSectionBoundaryCatchesPanicAndRecovers(t *testing.T) {
@@ -132,5 +135,76 @@ func TestCosSectionBoundaryRightPanelFallback(t *testing.T) {
 	}
 	if strings.Contains(texts, "right module boom") {
 		t.Errorf("右栏主文案不应露出 raw panic\n%s", texts)
+	}
+}
+
+// 左栏岗位列表边界：渲染 panic 只兑底左栏，不露 raw panic，清加载态，可点重试恢复；
+// 左栏不提供「切换模块」按钮；sidebar.go 必须经过 cosWorkbenchLeftBoundary 包裹。
+func TestCosSectionBoundaryLeftSidebarFallbackAndRecovers(t *testing.T) {
+	cosBoundaryResetAll()
+	t.Cleanup(cosBoundaryResetAll)
+	oldFn := cosWBSidebarNavFn
+	t.Cleanup(func() { cosWBSidebarNavFn = oldFn })
+
+	c := &cosClient{tenant: "TEN-L", role: "ops", roleLabel: "运营经理", userID: "USR-L"}
+	panel := &cosPanel{client: c, prefix: "wbl-"}
+	panel.loading = true
+	p := themeLightForTest()
+	a := &App{}
+	calls := 0
+	panicNow := true
+	cosWBSidebarNavFn = func(_ *App, ctx *ui.Context, _ *theme.Palette) {
+		calls++
+		if panicNow {
+			ui.Column(ctx).Children(func() { panic("left nav boom") })
+		}
+		ui.Text(ctx, "岗位导航正常")
+	}
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		ui.Column(ctx).Width(280).Height(400).Children(func() {
+			a.cosWorkbenchLeftBoundary(ctx, panel, p)
+		})
+	}, 300, 420)
+	tt.Frame()
+	if calls != 1 {
+		t.Fatalf("第一帧应只尝试一次左栏 body，got %d", calls)
+	}
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"岗位列表这次没有画出来", "已拦截这一块", "重试"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("左栏兑底缺 %q\n%s", want, texts)
+		}
+	}
+	if strings.Contains(texts, "left nav boom") {
+		t.Errorf("左栏主文案不应露出 raw panic\n%s", texts)
+	}
+	if strings.Contains(texts, "回到工作台") || strings.Contains(texts, "切到待办") {
+		t.Errorf("左栏兑底不应带模块切换按钮\n%s", texts)
+	}
+	if panel.loading {
+		t.Fatal("左栏 panic 后应清掉 panel.loading")
+	}
+	if _, ok := cosBoundaryLookup(cosBoundaryKey(panel, "left")); !ok {
+		t.Fatal("左栏失败应记录在 scope=left 下")
+	}
+
+	panicNow = false
+	if err := tt.Click("重试"); err != nil {
+		t.Fatalf("点重试失败: %v", err)
+	}
+	tt.Frame()
+	if calls < 2 {
+		t.Fatalf("点重试后应重新渲染左栏，calls=%d", calls)
+	}
+	if got := strings.Join(tt.Texts(), "\n"); !strings.Contains(got, "岗位导航正常") {
+		t.Errorf("重试后应显示左栏正常内容\n%s", got)
+	}
+
+	raw, err := os.ReadFile("sidebar.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "a.cosWorkbenchLeftBoundary(c, s, p)") {
+		t.Error("sidebar.go 左栏岗位导航必须经 cosWorkbenchLeftBoundary 包裹")
 	}
 }

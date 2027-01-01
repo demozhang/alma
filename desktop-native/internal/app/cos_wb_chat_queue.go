@@ -1,7 +1,8 @@
 package app
 
 // 工作台聊天的本地队列 + 失败重试（2026-12-31 第 2 批 / 第 5 批，Orca queue / retry 模式）：
-//   - 忙碌时输入排入本岗位会话队列（仅文本，不含图片/附件）；本轮真实成功（非失败/非空）后自动发下一条。
+//   - 忙碌时输入排入本岗位会话队列（仅文本，不含图片/附件；空/超长/同文重复/带图附件都拒绝并提示）；
+//     本轮真实成功（非失败/非空）后自动发下一条。
 //   - 后端已有真 Stop（取消当前 turn、保留半截回答）：不新增并发/运行中插话；普通「停止」不自动发，
 //     「停止并发送下一条」等当前 turn 真正结束（busy=false）后才发送队首，始终串行。
 //   - 队列项可「编辑」：输入框为空时放回输入框并从队列移除；输入框已有纯文本草稿时与草稿交换
@@ -24,24 +25,36 @@ import (
 const cosWBQueueMax = 5
 const cosWBQueueTextMax = cosWBQuestionMaxRunes // 与后端 ChatIn.question max_length 一致
 
-// cosWBQueueEnqueue 把一条文本加入当前岗位队列；满/超长时如实写入 attachErr 并返回 false。
+// cosWBQueueEnqueue 把一条纯文本加入当前岗位队列；空/超长/同文重复/带图附件/满时
+// 如实写入 attachErr 并返回 false（不改队列）。
 func (a *App) cosWBQueueEnqueue(s *cosPanel, roleKey, text string) bool {
 	text = strings.TrimSpace(text)
-	if text == "" {
-		return false
-	}
 	wb := cosWBGet()
 	if wb == nil {
+		return false
+	}
+	if text == "" {
+		wb.attachErr = "排队消息不能为空"
 		return false
 	}
 	if len([]rune(text)) > cosWBQueueTextMax {
 		wb.attachErr = fmt.Sprintf("排队消息最多 %d 字，请拆短再排队", cosWBQueueTextMax)
 		return false
 	}
+	if len(wb.images) > 0 || len(wb.attachments) > 0 {
+		wb.attachErr = "队列只收纯文本：请先移除图片/附件，或等本轮结束后再发送"
+		return false
+	}
 	if wb.queue == nil {
 		wb.queue = map[string][]string{}
 	}
 	q := wb.queue[roleKey]
+	for _, item := range q {
+		if strings.TrimSpace(item) == text {
+			wb.attachErr = "这条消息已在队列中，未重复加入"
+			return false
+		}
+	}
 	if len(q) >= cosWBQueueMax {
 		wb.attachErr = fmt.Sprintf("排队已满（最多 %d 条），等本轮结束或先移除一条", cosWBQueueMax)
 		return false
@@ -136,9 +149,11 @@ func (a *App) cosWBQueueEdit(s *cosPanel, roleKey string, idx int) bool {
 			return true
 		}
 		// 交换：草稿进队列原位，排队项进输入框；@ 成员选择跟随当前草稿文本变化清空。
+		// 通知引用只属于原草稿文本（队列不存引用），交换时清掉，避免把引用带到排队项上。
 		q[idx] = curInput
 		wb.input = item
 		wb.pendingMentions = nil
+		wb.notice = nil
 		wb.attachErr = ""
 		wb.focusComposer = true
 		a.cosWBDraftPersistCurrent(s, wb, roleKey)
