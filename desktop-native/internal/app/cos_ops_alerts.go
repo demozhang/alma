@@ -684,7 +684,7 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		border = cvIndAmber(p).Alpha(0.5)
 		bg = cvIndAmber(p).Alpha(0.08)
 	}
-	ui.Column(c).FillWidth().Padding(10).Radius(radiusSm).Border(1, border).Background(bg).Margin(0, 0, 10, 0).Children(func() {
+	ui.Column(c).FillWidth().Padding(8).Radius(radiusSm).Border(1, border).Background(bg).Margin(0, 0, 8, 0).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, "无人车报警").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			status, statusInk := "正常", cosIndGreen(p)
@@ -705,20 +705,19 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		if taskErr != "" {
 			ui.Text(c, "任务数据读取失败："+taskErr).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
 		}
-		// 2x2 分类 KPI 卡：点击切换当前分类详情（数量为 0 的类不可切，避免空详情）。
-		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(8).Margin(8, 0, 0, 0).Children(func() {
+		// 一排 4 个紧凑分类 KPI 卡（2027-01-01 创始人截图反馈：2×2 在窄右栏占高过多，
+		// 把下方任务/改车/装卸内容挤到屏外；改为同排单行，信息与点击切换能力不变）。
+		delayHint := "计划发车已过"
+		if d.Thresholds.TaskDelayMinutes > 0 {
+			delayHint = fmt.Sprintf("超 %d 分钟未发车", d.Thresholds.TaskDelayMinutes)
+		}
+		unloadHint := "待人工确认"
+		if unloadN > 0 && cosOpsUnloadAnyError(d) {
+			unloadHint = "有超时待卸"
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(6).Margin(6, 0, 0, 0).Children(func() {
 			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabExecuting, "执行中低电", execN, "最需优先处理", active == cosOpsAlertTabExecuting, execN > 0)
-			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabOnlineIdle, "在线空闲低电", idleN, "在线无任务，建议充电", active == cosOpsAlertTabOnlineIdle, idleN > 0)
-		})
-		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(8).Margin(6, 0, 0, 0).Children(func() {
-			delayHint := "计划发车已过"
-			if d.Thresholds.TaskDelayMinutes > 0 {
-				delayHint = fmt.Sprintf("超 %d 分钟未发车", d.Thresholds.TaskDelayMinutes)
-			}
-			unloadHint := "待人工确认"
-			if unloadN > 0 && cosOpsUnloadAnyError(d) {
-				unloadHint = "有超时待卸"
-			}
+			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabOnlineIdle, "在线空闲低电", idleN, "建议充电", active == cosOpsAlertTabOnlineIdle, idleN > 0)
 			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabDelay, "任务延误", delayN, delayHint, active == cosOpsAlertTabDelay, delayN > 0)
 			a.cosOpsAlertKPICard(c, s, p, d, cosOpsAlertTabUnload, "待卸货", unloadN, unloadHint, active == cosOpsAlertTabUnload, unloadN > 0)
 		})
@@ -780,16 +779,16 @@ func (a *App) cosOpsAlertKPICard(c *ui.Context, s *cosPanel, p *theme.Palette, d
 		bg = p.Primary.Alpha(0.08)
 	}
 	card := ui.ButtonBase(c.Key(s.key("ops-alert-kpi-"+tab))).Grow(1).Basis(0).MinWidth(0).Shrink(0).
-		Padding(8, 10).Radius(radiusSm).Border(1, border).Background(bg).AlignItems(ui.Start).Label(label)
+		Padding(5, 7).Radius(radiusSm).Border(1, border).Background(bg).AlignItems(ui.Start).Label(label)
 	if clickable && card.Hovered() && !active {
 		card.Background(rowHover(p))
 	}
 	card.Children(func() {
 		// ButtonBase 默认横向排布子元素；KPI 必须用竖向 Column 分三层（标签→数字→提示），
 		// 否则三段会挤在同一行甚至重叠（右栏真实版式回归）。
-		ui.Column(c).FillWidth().MinWidth(0).Gap(1).Children(func() {
+		ui.Column(c).FillWidth().MinWidth(0).Gap(0).Children(func() {
 			ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
-			ui.Text(c, strconv.Itoa(count)).FontSize(18).FontWeight(650).TextColor(ink).Margin(1, 0, 0, 0)
+			ui.Text(c, strconv.Itoa(count)).FontSize(17).FontWeight(650).TextColor(ink).Margin(1, 0, 0, 0)
 			ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 		})
 	})
