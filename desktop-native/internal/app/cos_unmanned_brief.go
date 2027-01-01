@@ -390,7 +390,10 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 				Delta: fmt.Sprintf("维保 %d 台", v.Maintenance)},
 		)
 	}
-	a.cosMetricStrip(c, p, m)
+	// 静态汇总条：今日任务/进行中/车辆/低电车辆。原 cosMetricStrip 大卡在 480–509px 右栏占约 180px
+	// （且这些只是静态说明、没有点击动作），2027-01-01 创始人截图反馈压住下方任务列表/改车/装卸。
+	// 改为紧凑内联摘要（仍全部真实字段+副注；窄栏自动换行，不再抢走下方可操作区的可视高度）。
+	a.cosUVDSummaryStrip(c, p, m)
 
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
@@ -446,6 +449,30 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 			// 排车 / 派车 / 换车 / 装卸确认（2026-12-28 创始人「在客户端实现排车、派车、换车和装卸确认」）
 			a.cosOpsCard(c, s, p, t)
 
+		})
+	})
+}
+
+// cosUVDSummaryStrip 无人车今日运营的紧凑静态汇总条（无点击动作，纯 info）：
+// 每项同一行「标签 + 数值 + 真实副注」，窄右栏自动换行；对齐既有 textXs/textSm 字阶，
+// 不使用 cosMetricStrip 的大数字卡占位。保持全部真实字段，不编造/不隐藏 0。
+func (a *App) cosUVDSummaryStrip(c *ui.Context, p *theme.Palette, metrics []cosMetric) {
+	if len(metrics) == 0 {
+		return
+	}
+	ui.Column(c).FillWidth().Shrink(0).Padding(0, 10, 6, 10).Children(func() {
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(10).Padding(5, 8).Radius(radiusSm).
+			Border(1, p.Border.Alpha(0.55)).Background(p.Muted.Alpha(0.18)).Children(func() {
+			for _, m := range metrics {
+				m := m
+				ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+					ui.Text(c, m.Label).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+					ui.Text(c, m.Value).FontSize(textSm).FontWeight(650).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+					if d := strings.TrimSpace(m.Delta); d != "" {
+						ui.Text(c, d).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+					}
+				})
+			}
 		})
 	})
 }
