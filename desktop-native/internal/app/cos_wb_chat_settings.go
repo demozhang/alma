@@ -182,14 +182,20 @@ func (a *App) cosWBMarkdownOptions(wb *cosWBState) markdown.Options {
 
 func (a *App) cosWBMarkdownOptionsFor(wb *cosWBState, agent bool) markdown.Options {
 	o := a.md
+	fs := float32(cosWBChatFontSize(wb))
+	// COS 会话代码块单独走 cosWBCodeBlock（对齐 Orca NativeChatCodeBlock），
+	// 不改 a.md，Alma 其它聊天页仍用原来的 w5CodeBlock。
+	o.CodeBlock = a.cosWBCodeBlockFor(fs)
 	if a.md.Theme != nil {
 		th := *a.md.Theme
-		fs := float32(cosWBChatFontSize(wb))
 		uiSize := cosWBChatUISize(wb)
 		th.FontSize = fs
 		th.LineHeight = cosWBChatLineHeight(wb)
 		th.CodeSize = 0.9
 		th.CodeLineHeight = 1.625
+		// 代码块由 cosWBCodeBlock 按 Orca px-3 / pt-0.5 / pb-3 自己排版，Body 的
+		// CodeBlockPadding 置 0，避免再叠一层内边距。
+		th.CodeBlockPadding = 0
 		th.TableFontSize = 0.9285714286
 		th.Headings[0].Size = 1.2857142857
 		th.Headings[1].Size = 1.1428571429
