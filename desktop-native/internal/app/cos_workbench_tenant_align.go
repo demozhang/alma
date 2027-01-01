@@ -120,28 +120,33 @@ func (a *App) cosUVDWorkbenchSidebarNav(c *ui.Context, s *cosPanel, p *theme.Pal
 					a.cosEnterSection(s, item.sec)
 				}
 			}
-			// 协同：看板是 Alma 原生能力，统一壳隐藏旧「小诺助理」组后这里必须有常驻入口，
-			// 否则用户只能在 ⌘K 搜索「看板」才能找到已交的事项。
+			// 协同：已交事项的跟进看板画在承诺 OS 工作台内（cos_kanban.go），
+			// 不再跳 Alma/Herdr 遗留页；统一壳隐藏旧「小诺助理」组后这里保留常驻入口。
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(10, 6, 4, 6).Children(func() {
 				ui.Text(c, "协同").FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1)
 			})
+			boardActive := activeSec == cosSecKanban
 			boardRow := ui.ButtonBase(c.Key(s.key("uvd-nav-board"))).FillWidth().Shrink(0).Height(52).Radius(8).
 				Padding(4, 8).AlignItems(ui.Center).Gap(8).Margin(0, 0, 2, 0).Label("看板")
-			boardRow.Border(1, p.Border.Alpha(0))
-			if boardRow.Hovered() {
-				boardRow.Background(rowHover(p))
+			if boardActive {
+				boardRow.Background(p.SidebarAccent).Border(1, cosNavActiveBorder(p))
+			} else {
+				boardRow.Border(1, p.Border.Alpha(0))
+				if boardRow.Hovered() {
+					boardRow.Background(rowHover(p))
+				}
 			}
 			boardRow.Children(func() {
-				cosNavIconTile(c, p, cosIBoard, false)
+				cosNavIconTile(c, p, cosIBoard, boardActive)
 				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					ink, weight := cosNavTitleStyle(p, false)
+					ink, weight := cosNavTitleStyle(p, boardActive)
 					ui.Text(c, "看板").FontSize(cosTextRow).FontWeight(weight).TextColor(ink).MaxLines(1)
-					ui.Text(c, "已交事项与长期跟踪进展").FontSize(cosTextMeta).TextColor(p.MutedForeground).
+					ui.Text(c, "已交事项与跟进看板").FontSize(cosTextMeta).TextColor(p.MutedForeground).
 						MaxLines(1).Ellipsis("…")
 				})
 			})
 			if boardRow.Clicked() {
-				a.cosOpenBoardPage()
+				a.cosEnterSection(s, cosSecKanban)
 			}
 		})
 	})

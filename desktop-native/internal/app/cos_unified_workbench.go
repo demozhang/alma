@@ -316,7 +316,7 @@ func cosWorkbenchSidebarActive() bool {
 		// 用真实功能列作统一侧栏：设置首页与设置成员页也留在统一壳里（左栏仍是真实功能），
 		// 不再切回旧「分区导航/小诺助理」侧栏。
 		sec := cosMainSt.section
-		if sec == cosSecSettings || cosSettingsContains(sec) {
+		if sec == cosSecSettings || cosSettingsContains(sec) || sec == cosSecKanban {
 			return true
 		}
 		return cosUVDWorkbenchSidebarActive(sec)
@@ -328,7 +328,7 @@ func cosWorkbenchSidebarActive() bool {
 	// 不再一跳去看板/订单就切回旧「分区导航」。设置等工具页仍走原壳。
 	switch cosMainSt.section {
 	case cosSecBrief, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecAnalysis, cosSecWorkspaceFiles,
-		cosSecBoard, cosSecMentions: // 「全部任务」/通知归档等从右栏模块入口可达：也留在统一壳内
+		cosSecBoard, cosSecMentions, cosSecKanban: // 「全部任务」/通知归档/跟进看板等从右栏模块或入口可达：也留在统一壳内
 		return true
 	}
 	return false

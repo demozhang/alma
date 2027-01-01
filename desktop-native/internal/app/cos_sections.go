@@ -378,6 +378,8 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 						a.cosPlatformAdminContent(c, s, p)
 					case cosSecWork:
 						a.cosMyWorkContent(c, s, p)
+					case cosSecKanban:
+						a.cosKanbanContent(c, s, p)
 					case cosSecFollow:
 						a.cosFollowContent(c, s, p)
 					case cosSecAI:
@@ -901,7 +903,7 @@ func (a *App) cosNavBottomRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			a.cosEnterSection(s, cosSecWorkbench)
 			a.cosDigestStart(s)
 		})
-		a.cosAlmaLinkRow(c, s, p, "board", "看板", "打开看板（把事项交给 Agent 长期跟踪）", cosIBoard, func() {
+		a.cosAlmaLinkRow(c, s, p, "board", "看板", "打开跟进看板（查看已交事项与进展）", cosIBoard, func() {
 			a.cosOpenBoardPage()
 		})
 		// 集成审阅：Alma 通用外壳/军团入口只对 owner（ProfileShowsAlmaChrome）；

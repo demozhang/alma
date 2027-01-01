@@ -2,7 +2,7 @@ package app
 
 // 2027-01-01 创始人反馈：已交看板成功，但统一工作台看不到看板入口；
 // 刷新后报警行仍显示「交看板」。锁定两条修复：
-//  1. 无人车统一侧栏「真实功能」下提供常驻「看板」入口（点击打开 Alma 看板页）；
+//  1. 无人车统一侧栏「真实功能」下提供常驻「看板」入口（点击进入工作台内 COS 原生跟进看板，不跳旧 Alma/Herdr 页）；
 //  2. 今日运营报警横幅与报警独立页进入/刷新时只读回读当前租户看板关联，
 //     已交的报警行显示当前看板列状态 +「打开看板」，不写平台、不写看板。
 
@@ -89,7 +89,7 @@ func TestCosUVDWorkbenchSidebarShowsBoardEntry(t *testing.T) {
 	}, 340, 920)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"真实功能", "12 项", "协同", "看板", "已交事项与长期跟踪进展"} {
+	for _, want := range []string{"真实功能", "12 项", "协同", "看板", "已交事项与跟进看板"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("无人车侧栏缺少看板入口文案 %q\n%s", want, texts)
 		}
@@ -98,8 +98,14 @@ func TestCosUVDWorkbenchSidebarShowsBoardEntry(t *testing.T) {
 		t.Fatalf("点击看板入口失败（可能不在可视区或被遮挡）: %v\n%s", err, texts)
 	}
 	tt.Frame()
-	if got := a.cvRoute(); got != bdRoute {
-		t.Fatalf("点击看板后路由 = %q，want %q（note=%q）", got, bdRoute, s.note)
+	if got := s.section; got != cosSecKanban {
+		t.Fatalf("点击看板后分区 = %q，want %q（route=%q note=%q）", got, cosSecKanban, a.cvRoute(), s.note)
+	}
+	if got := a.cvRoute(); got == bdRoute {
+		t.Fatalf("点击看板不应跳到旧 Alma/Herdr 看板路由 %q（分区=%q）", bdRoute, s.section)
+	}
+	if !cosWorkbenchSidebarActive() {
+		t.Fatalf("进入工作台内看板后应继续使用统一工作台侧栏（保留真实功能与协同·看板入口），不能切回旧分区导航")
 	}
 }
 
