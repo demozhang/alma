@@ -45,7 +45,7 @@ func TestCosUVDWorkbenchShellRendersUnifiedTemplate(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	// 主区 = 无人车运营 Agent 会话（值班摘要 + 真实计数 + 建议问法）。
 	for _, want := range []string{
-		"无人车运营 Agent", "任务 463 · 在途 1 · 待发 6 · 车辆 98 · 低电 13",
+		"无人车运营 Agent", "任务 463 · 在途 1 · 待发车 6 · 车辆 98 · 低电 13",
 		"值班摘要 · 今日运营", "今日任务 463 件", "车辆 98 台",
 		"当前报警：低电车辆 17 台（在线执行 5 台） · 任务延误 1 条 · 待卸货 6 条；右栏「今日运营」可看明细。",
 		"今日有哪些在途任务？",
@@ -84,7 +84,7 @@ func TestCosUVDThreadSubtitleAndAlertsSummary(t *testing.T) {
 		},
 		veh: &cosVehicleSummary{Total: 99, LowBattery: 17},
 	}
-	if got, want := cosUVDThreadSubtitle(), "任务 454 · 在途 24 · 待发 100 · 车辆 99 · 低电 17"; got != want {
+	if got, want := cosUVDThreadSubtitle(), "任务 454 · 在途 24 · 待发车 100 · 车辆 99 · 低电 17"; got != want {
 		t.Fatalf("header subtitle = %q, want %q", got, want)
 	}
 	d := &cosOpsAlerts{}

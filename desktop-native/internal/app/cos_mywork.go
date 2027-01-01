@@ -688,7 +688,10 @@ func cosWorkSuggestions(d *cosMyWorkData) []cosWorkSuggestion {
 	if d.Scope == "unmanned" {
 		st := cosUnmannedDailyStats(d.UnmannedTasks, d.UnmannedVeh)
 		if st.Planned > 0 {
-			out = append(out, cosWorkSuggestion{"warn", "", "今日还有计划中任务", fmt.Sprintf("计划中 %d 条未发车——明日先排车/派车，避免继续积压", st.Planned), "去今日运营排车"})
+			out = append(out, cosWorkSuggestion{"warn", "", "今日还有待发车任务", fmt.Sprintf("待发车 %d 条未发车——明日先排车/派车，避免继续积压", st.Planned), "去今日运营排车"})
+		}
+		if st.Abnormal > 0 {
+			out = append(out, cosWorkSuggestion{"warn", "", "源平台异常任务", fmt.Sprintf("异常 %d 条——回源平台核对异常原因与恢复条件", st.Abnormal), "去今日运营看任务"})
 		}
 		if st.Enroute > 0 {
 			out = append(out, cosWorkSuggestion{"info", "", "在途任务跟进", fmt.Sprintf("在途 %d 条——跟进到达与卸货", st.Enroute), "去今日运营看任务"})
@@ -781,10 +784,16 @@ type cosUnmannedDaily struct {
 	Completed      int
 	Cancelled      int
 	Planned        int
+	Dispatched     int
 	Enroute        int
 	Arrived        int
+	Unloaded       int
+	Settled        int
+	Abnormal       int
+	Unknown        int
+	UsesEffective  bool
 	PendingUnload  int
-	CompletionRate float64 // 已完成 / (总任务-取消)，无有效分母=0
+	CompletionRate float64 // 源平台已完成 / (总任务-已取消)，无有效分母=0
 	CancelRate     float64
 	Vehicles       int
 	Online         int
@@ -801,20 +810,19 @@ func cosUnmannedDailyStats(t *cosPlatformTasks, v *cosVehicleSummary) cosUnmanne
 	var s cosUnmannedDaily
 	if t != nil {
 		s.Total = t.Total
-		c := t.Counts
-		if len(t.EffectiveCounts) > 0 {
-			for k, n := range t.EffectiveCounts {
-				c[k] = n
-			}
-		}
-		s.Completed = c["completed"]
-		s.Cancelled = c["cancelled"]
-		s.Planned = c["planned"]
-		s.Enroute = c["enroute"]
-		s.Arrived = c["arrived"]
-		if s.Arrived == 0 {
-			s.Arrived = c["unloading"]
-		}
+		// 展示计数统一走有效状态（effective_counts 优先）；取副本，绝不改写 t.Counts。
+		c, usedEff := cosUVDTaskDisplayCounts(t)
+		s.UsesEffective = usedEff
+		s.Completed = cosUVDTaskStatusCount(c, "completed")
+		s.Cancelled = cosUVDTaskStatusCount(c, "cancelled")
+		s.Planned = cosUVDTaskStatusCount(c, "planned")
+		s.Dispatched = cosUVDTaskStatusCount(c, "dispatched")
+		s.Enroute = cosUVDTaskStatusCount(c, "enroute")
+		s.Arrived = cosUVDTaskStatusCount(c, "arrived")
+		s.Unloaded = cosUVDTaskStatusCount(c, "unloaded")
+		s.Settled = cosUVDTaskStatusCount(c, "settled")
+		s.Abnormal = cosUVDTaskStatusCount(c, "abnormal")
+		s.Unknown = cosUVDTaskUnknownCount(c)
 		for _, it := range t.Items {
 			if (it.Status == "arrived" || it.EffectiveStatus == "arrived") && it.UnloadedAt == "" {
 				s.PendingUnload++
@@ -1684,8 +1692,8 @@ func (a *App) cosMyWorkUnmanned(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 	st := cosUnmannedDailyStats(d.UnmannedTasks, d.UnmannedVeh)
 	a.cosOpsAlertsBanner(c, s, p)
 	metrics := []cosMetric{
-		{Label: "今日任务", Value: itoa(st.Total), Delta: fmt.Sprintf("完成 %d · 取消 %d", st.Completed, st.Cancelled), Hint: "今日运营 ›", OnClick: func() { a.cosEnterSection(s, cosSecBrief) }},
-		{Label: "任务完成率", Value: fmt.Sprintf("%.1f%%", st.CompletionRate), Delta: "已完成 /（总-取消）"},
+		{Label: "今日任务", Value: itoa(st.Total), Delta: fmt.Sprintf("源平台已完成 %d · 已取消 %d", st.Completed, st.Cancelled), Hint: "今日运营 ›", OnClick: func() { a.cosEnterSection(s, cosSecBrief) }},
+		{Label: "源平台任务完成率", Value: fmt.Sprintf("%.1f%%", st.CompletionRate), Delta: "源平台已完成 /（总-已取消）"},
 		{Label: "车辆总数", Value: itoa(st.Vehicles), Delta: fmt.Sprintf("在线 %d · 离线 %d", st.Online, st.Offline)},
 		{Label: "车辆故障率", Value: fmt.Sprintf("%.1f%%", st.FaultRate), Delta: fmt.Sprintf("维修 %d 台", st.Maintenance)},
 	}
@@ -1693,8 +1701,30 @@ func (a *App) cosMyWorkUnmanned(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 
 	a.cosMyWorkSection(c, p, "每日运营", d.TenantName+" · "+d.Day)
 	a.cosMyWorkCard(c, p, func() {
-		ui.Text(c, fmt.Sprintf("任务：今日共 %d 条 · 已完成 %d（%.1f%%）· 取消 %d（%.1f%%）· 计划中 %d · 在途 %d · 到站待卸 %d",
-			st.Total, st.Completed, st.CompletionRate, st.Cancelled, st.CancelRate, st.Planned, st.Enroute, st.PendingUnload)).
+		taskParts := []string{
+			fmt.Sprintf("任务：今日共 %d 条（源平台任务状态）", st.Total),
+			fmt.Sprintf("源平台已完成 %d（%.1f%%）", st.Completed, st.CompletionRate),
+			fmt.Sprintf("已取消 %d（%.1f%%）", st.Cancelled, st.CancelRate),
+			fmt.Sprintf("待发车 %d", st.Planned),
+			fmt.Sprintf("在途 %d", st.Enroute),
+			fmt.Sprintf("到站待卸 %d", st.PendingUnload),
+		}
+		if st.Dispatched > 0 {
+			taskParts = append(taskParts, fmt.Sprintf("已发车 %d", st.Dispatched))
+		}
+		if st.Unloaded > 0 {
+			taskParts = append(taskParts, fmt.Sprintf("已卸货 %d", st.Unloaded))
+		}
+		if st.Settled > 0 {
+			taskParts = append(taskParts, fmt.Sprintf("已结算 %d", st.Settled))
+		}
+		if st.Abnormal > 0 {
+			taskParts = append(taskParts, fmt.Sprintf("异常 %d", st.Abnormal))
+		}
+		if st.Unknown > 0 {
+			taskParts = append(taskParts, fmt.Sprintf("未知状态 %d", st.Unknown))
+		}
+		ui.Text(c, strings.Join(taskParts, " · ")).
 			FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 		ui.Text(c, fmt.Sprintf("车辆：共 %d 台 · 在线 %d（%.1f%%）· 离线 %d · 充电 %d · 空闲 %d · 维修 %d（故障率 %.1f%%）· 低电量 %d",
 			st.Vehicles, st.Online, st.OnlineRate, st.Offline, st.Charging, st.Idle, st.Maintenance, st.FaultRate, st.LowBattery)).
@@ -1736,7 +1766,7 @@ func (a *App) cosMyWorkUnmanned(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 					bb.Children(func() { ui.Text(c, "交看板").FontSize(textXs).TextColor(p.Primary) })
 					if bb.Clicked() {
 						title := "无人车异常 · " + sg.Title
-						detail := fmt.Sprintf("%s · %s\n%s\n今日任务 %d（完成 %d / 取消 %d / 计划中 %d / 在途 %d / 到站待卸 %d）；车辆 %d 台（在线 %d / 离线 %d / 维修 %d / 低电量 %d）",
+						detail := fmt.Sprintf("%s · %s\n%s\n今日任务 %d（源平台已完成 %d / 已取消 %d / 待发车 %d / 在途 %d / 到站待卸 %d）；车辆 %d 台（在线 %d / 离线 %d / 维修 %d / 低电量 %d）",
 							d.TenantName, d.Day, sg.Detail, st.Total, st.Completed, st.Cancelled, st.Planned, st.Enroute, st.PendingUnload,
 							st.Vehicles, st.Online, st.Offline, st.Maintenance, st.LowBattery)
 						a.cosSendToBoardRef(s, title, detail, "alma://cos/mywork", ref, "无人车异常")

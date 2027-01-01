@@ -57,15 +57,46 @@ func cosEmptyState(c *ui.Context, p *theme.Palette, title, detail, actionLabel s
 }
 
 // cosErrLine 错误行：主文案统一走中文人话（cosHumanErrorText），原始错误留在状态/日志/技术详情。
+// 有 HTTP 状态 / RFC7807 code / request_id·trace_id 时另起一行可复制的诊断标识（不混进主文案，
+// 主文案不露英文技术枚举；标识保留原文并带复制回执）。
 func cosErrLine(c *ui.Context, p *theme.Palette, text string) {
 	raw := strings.TrimSpace(text)
 	if raw == "" {
 		return
 	}
-	msg := cosHumanErrorText(raw)
+	cosErrLineWithMessage(c, p, cosHumanErrorText(raw), raw)
+}
+
+// cosErrLineWithMessage 错误行（主文案可显式指定，如 403 无权限专用中文人话；诊断/技术详情仍取原始错误）。
+// 复制回执按原始错误的 hash 分开记录：不同错误行之间不串「已复制」，只有本行点过才显示。
+func cosErrLineWithMessage(c *ui.Context, p *theme.Palette, msg, raw string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return
+	}
+	msg = strings.TrimSpace(msg)
+	if msg == "" {
+		msg = cosHumanErrorText(raw)
+	}
 	ui.Text(c, msg).FontSize(textBody).TextColor(p.Destructive).Padding(10, 12).
 		Radius(radiusSm).Background(p.Destructive.Alpha(0.06)).BorderWidth(1, 0, 0, 0).
 		BorderColor(p.Destructive.Alpha(0.45)).Wrap()
+	// 诊断信息一行：显式 trace_id/request_id 才在正文露「追踪号」；HTTP 状态码/错误码不直接展示
+	// （沿用既有守卫：主文案不露 HTTP/英文枚举），用「复制诊断信息」按钮复制（含 HTTP 状态/错误码/追踪号），
+	// 原文仍折叠在「查看技术详情」。
+	if ref := cosErrRefLine(raw); ref != "" {
+		tid := cosHumanTraceID(raw)
+		note := "已复制诊断信息:" + cosHumanKeyHash(raw)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Padding(2, 2, 2, 2).Children(func() {
+			if tid != "" {
+				ui.Text(c, "追踪号 "+tid).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1).Ellipsis("…")
+			}
+			cosUXCopyButton(c, "err-ref-copy-"+cosHumanKeyHash(raw), p, "复制诊断信息", ref, note, nil)
+			if cosUXCopyNote == note {
+				ui.Text(c, "已复制").FontSize(textXs).TextColor(cosIndGreen(p)).Shrink(0)
+			}
+		})
+	}
 	if msg != raw {
 		cosHumanTechFoldWithLabel(c, p, "err-"+cosHumanKeyHash(raw), "查看技术详情", raw)
 	}
