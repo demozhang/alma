@@ -107,6 +107,9 @@ type cosTaskFormState struct {
 	submittedBatch string
 	selected       map[int]string // unit_no → 指定/推荐车辆编码（""=不指定，待调车）
 	vehiclePicker  int            // 0=关闭；否则正在改选车辆的 unit_no
+	// 预览默认只展示摘要和每台任务；口径说明与不可派车辆按需展开，避免大段文字挤占主操作。
+	showPlanDetails     bool // 预览卡片的“测算说明”是否展开
+	showBlockedVehicles bool // 车辆选择器的“不可派车辆”分组是否展开
 
 	// 二次确认与提交
 	confirming    bool
@@ -161,6 +164,8 @@ func cosTaskFormClose(st *cosTaskFormState) {
 	st.pickFor = ""
 	st.pickQuery = ""
 	st.vehiclePicker = 0
+	st.showPlanDetails = false
+	st.showBlockedVehicles = false
 	st.scrollToEnd = false
 }
 
@@ -200,6 +205,8 @@ func (a *App) cosTaskFormOpen(s *cosPanel) {
 	st.autoOpened = false
 	st.parseErr = "" // 重新打开不残留上一次的识别失败提示
 	st.vehiclePicker = 0
+	st.showPlanDetails = false
+	st.showBlockedVehicles = false
 	a.cosTaskFormLoadCatalog(s, false)
 }
 
@@ -569,6 +576,8 @@ func cosTaskFormInvalidatePlan(st *cosTaskFormState) {
 	st.selected = nil
 	st.batchID = ""
 	st.vehiclePicker = 0
+	st.showPlanDetails = false
+	st.showBlockedVehicles = false
 	st.planAt = time.Time{}
 }
 
@@ -678,6 +687,7 @@ func cosTaskFormSelectVehicle(st *cosTaskFormState, unitNo int, code string) {
 	}
 	st.selected[unitNo] = strings.TrimSpace(code)
 	st.vehiclePicker = 0
+	st.showBlockedVehicles = false
 }
 
 func cosTaskFormOrderTypeOrDefault(v string) string {
@@ -764,6 +774,8 @@ func (a *App) cosTaskFormPlanRun(s *cosPanel) {
 	st.selected = nil
 	st.batchID = ""
 	st.planAt = now
+	st.showPlanDetails = false
+	st.showBlockedVehicles = false
 	tenant := cur
 	client := s.client
 	go func() {

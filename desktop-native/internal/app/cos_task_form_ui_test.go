@@ -146,13 +146,15 @@ func TestCosTaskFormParseInterceptPrefillAndManualFallback(t *testing.T) {
 		"316BE 顺丰速运（东湾分店）", "316Z070 顺丰速运（杨税务1店）",
 		"316BG 顺丰速运（固安分店）", "316Z065 顺丰速运（永清同场营业分店）",
 		"4 台", "3 台", "2 台", "1 台",
-		"X6（车队 15 台） · 已选", "计费：开（按计价表收费）",
-		"临时需求", "计划需求", "测算并生成预览", "添加终点", "识别群消息",
-		"到达时间由后端按路程测算，不可手填",
+		"X6 · 15 台 · 已选", "计费：开",
+		"临时需求", "计划需求", "测算并生成预览", "添加终点", "识别",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("预填浮层缺 %q\n%s", want, texts)
 		}
+	}
+	if strings.Contains(texts, "到达时间由后端按路程测算") {
+		t.Errorf("测算口径默认应收起，不铺在表单上")
 	}
 	// 到达时间不可手填：不存在「到达时间」输入框标签/占位符
 	for _, tx := range tt.Texts() {
@@ -161,11 +163,11 @@ func TestCosTaskFormParseInterceptPrefillAndManualFallback(t *testing.T) {
 		}
 	}
 
-	// 表单内「识别群消息」兜底：改文本后点识别，解析结果重新预填（不丢原文）
+	// 表单内「识别」兜底：改文本后点识别，解析结果重新预填（不丢原文）
 	st.text = "DA来三个无人车"
 	tt.Frame()
-	if err := tt.Click("识别群消息"); err != nil {
-		t.Fatalf("点击识别群消息失败：%v", err)
+	if err := tt.Click("识别"); err != nil {
+		t.Fatalf("点击识别失败：%v", err)
 	}
 	cosTaskFormWait(t, "手动识别完成", func() bool {
 		return f.countCalls("POST", "/transport/task-form/parse") == 2 && !st.parsing
@@ -286,7 +288,7 @@ func TestCosTaskFormVehicleOverrideConfirmAndProgress(t *testing.T) {
 	tt := cosTaskFormTestTester(t, a, panel, 1200, 1800)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"共 2 台 · 车型 X6 · 推荐 2 台 · 未分配 0 台", "改选车辆 #01", "改选车辆 #02"} {
+	for _, want := range []string{"共 2 台 · 车型 X6 · 出发", "改选车辆 #01", "改选车辆 #02"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("预览缺 %q\n%s", want, texts)
 		}
@@ -303,10 +305,26 @@ func TestCosTaskFormVehicleOverrideConfirmAndProgress(t *testing.T) {
 	blocked := cosTaskFormVehicle{VehicleCode: "X6T9002", PlateNo: "冀A90002", Model: "X6", Status: "charging",
 		DBStatus: "offline", TodayTrips: 0, DerivedStatus: "charging", BlockedReason: "charging"}
 	blockedLabel := cosTaskFormVehicleOptionLabel(blocked)
-	for _, want := range []string{"不指定，待调车", blockedLabel, "不可派：充电中"} {
+	for _, want := range []string{"不指定，待调车", "选择 冀A10001 · X6 · 今日已排 1 趟", "查看不可派车辆（3）"} {
 		if !strings.Contains(pickTexts, want) {
 			t.Errorf("车辆列表缺 %q\n%s", want, pickTexts)
 		}
+	}
+	if strings.Contains(pickTexts, blockedLabel) || strings.Contains(pickTexts, "不可派：") {
+		t.Errorf("不可派车辆默认应收起\n%s", pickTexts)
+	}
+	if err := tt.Click("查看不可派车辆（3）"); err != nil {
+		t.Fatalf("展开不可派车辆失败：%v", err)
+	}
+	tt.Frame()
+	pickTexts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"不指定，待调车", blockedLabel, "不可派：充电中", "收起不可派车辆"} {
+		if !strings.Contains(pickTexts, want) {
+			t.Errorf("展开后车辆列表缺 %q\n%s", want, pickTexts)
+		}
+	}
+	if strings.Contains(pickTexts, "charging") {
+		t.Errorf("不可派原因不应显示后端英文原值\n%s", pickTexts)
 	}
 	// 指定不可派/充电车：允许指定，但显示警示，最终以调车结果为准
 	if err := tt.Click(blockedLabel); err != nil {
@@ -320,7 +338,7 @@ func TestCosTaskFormVehicleOverrideConfirmAndProgress(t *testing.T) {
 		t.Fatalf("改选车辆不应让预览失效")
 	}
 	afterPick := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"手动指定", "该车当前不可派：充电中；仍允许指定，最终以调车结果为准"} {
+	for _, want := range []string{"手动指定", "当前不可派：充电中；仍可指定，最终以调车结果为准"} {
 		if !strings.Contains(afterPick, want) {
 			t.Errorf("指定不可派车后缺警示 %q\n%s", want, afterPick)
 		}
@@ -350,14 +368,17 @@ func TestCosTaskFormVehicleOverrideConfirmAndProgress(t *testing.T) {
 	}
 	confirmTexts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"确认建单（二次确认）", "共 2 台 · 1 个站点", "可能未派：2 台",
+		"确认建单", "共 2 台 · 1 个站点", "可能未派：2 台",
 		"确认建单并调车", "返回修改", "估算（非实测）",
-		"316FN 顺丰速运（后屯店）", "预计到达", "手动指定", "不指定，待调车（由后端算法派）",
-		"⚠ 指定车辆当前不可派：充电中", "提交那一刻按当前时刻重新计算到达时间",
+		"316FN 顺丰速运（后屯店）", "预计到达", "手动指定", "车辆：不指定，待调车",
+		"⚠ 指定车辆当前不可派：充电中", "提交时按当前时刻重算到达时间。",
 	} {
 		if !strings.Contains(confirmTexts, want) {
 			t.Errorf("确认区缺 %q\n%s", want, confirmTexts)
 		}
+	}
+	if strings.Contains(confirmTexts, "no_vehicle") || strings.Contains(confirmTexts, "charging") {
+		t.Errorf("确认区不应出现内部枚举原值\n%s", confirmTexts)
 	}
 	if f.countCalls("POST", "/transport/quotes") != 0 {
 		t.Fatal("确认区阶段不应提交任何写请求")
@@ -516,7 +537,7 @@ func TestCosTaskFormOriginOnlyParseOpensFormToCompleteDestinations(t *testing.T)
 		"已识别起点：316DA 顺丰速运（花园道店）；未识别到终点站点，请点下方「添加终点」补充站点（不猜方向）。",
 		"未识别：DA 来三个无人车 · 站点 316DA · 3 台 · 仅识别到起点 316DA 与 3 台，未指定终点",
 		"说明：只识别到起点 316DA 与台数，未指定终点；已列入 unresolved，不猜方向。",
-		"还没有终点站点：点「添加终点」或先粘贴群消息识别。",
+		"还没有终点，点「添加终点」。",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("仅起点解析浮层缺 %q\n%s", want, texts)

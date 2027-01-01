@@ -797,7 +797,7 @@ func TestCosTaskFormPlanAndSubmitSequentialFlow(t *testing.T) {
 	for _, want := range []string{
 		"建单结果", "已处理 3 台", "已自动派车", "已建单 · 未自动派车",
 		"指定车辆 X6T9001 当前不可派（不偷偷换车）", "回读：", "承诺 CMT-", "回读：承诺 CMT-",
-		"提交时重算预计到达", "本批次已提交，不会重复建单", "清空结果",
+		"提交时重算预计到达", "本批次已提交；要建新一批", "清空结果",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("提交后浮层缺 %q\n%s", want, texts)
@@ -853,16 +853,44 @@ func TestCosTaskFormConfirmPreviewAndInvalidation(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"任务生成单", "预览", "共 15 台", "推荐 12 台 · 未分配 3 台",
+		"任务生成单", "预览", "共 15 台", "3 台待调车",
 		"历史均距（3 趟）", "坐标估算（非实测）", "估算（非实测）",
 		"316Z065 顺丰速运（永清同场营业分店）", "316BG 顺丰速运（固安分店）",
-		"算法未推荐车辆（no_vehicle）", "改选车辆 #01", "确认建单",
-		"后端提醒：", "后端说明：", "推荐车辆来源：实时平台车辆",
-		"到达时间=出发时刻+行程分钟（30km/h，最低 15 分钟），由后端测算，不可手填",
+		"暂无推荐车辆，提交后自动调车。", "改选车辆 #01", "确认建单", "测算说明 · 1 条提醒",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("预览浮层缺 %q\n%s", want, texts)
 		}
+	}
+	// 默认只留结果与摘要：测算说明、后端提醒/说明和批次号都收起，不占屏。
+	for _, hidden := range []string{"推荐车辆来源：", "车辆来源：实时平台车辆", "测试后端提醒", "里程上限未假装核对", "到达时间 = 出发时间", "批次 "} {
+		if strings.Contains(texts, hidden) {
+			t.Errorf("测算说明默认应隐藏 %q\n%s", hidden, texts)
+		}
+	}
+	// 点「测算说明」才看到后端原始提醒、说明、来源、公式和批次号；再点收起。
+	if err := tt.Click("测算说明 · 1 条提醒"); err != nil {
+		t.Fatalf("点击测算说明失败：%v", err)
+	}
+	tt.Frame()
+	detailTexts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"收起说明", "车辆来源：实时平台车辆",
+		"到达时间 = 出发时间 + 行程（按 30 km/h，最低 15 分钟），由后端测算，不可手填。",
+		"说明：里程上限未假装核对（实时 distance_km 多为空）",
+		"提醒：测试后端提醒：坐标估算非实测，请核对", "批次 ", "重试沿用同一单号",
+	} {
+		if !strings.Contains(detailTexts, want) {
+			t.Errorf("展开后的测算说明缺 %q\n%s", want, detailTexts)
+		}
+	}
+	if err := tt.Click("收起说明"); err != nil {
+		t.Fatalf("点击收起说明失败：%v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "车辆来源：实时平台车辆") || strings.Contains(texts, "重试沿用同一单号") {
+		t.Errorf("收起后测算说明应再次隐藏\n%s", texts)
 	}
 	// 估算来源的 316FN 行带估算标记；历史均距的 316BH 行不标估算
 	if strings.Contains(texts, "历史均距（3 趟） · 估算") {
@@ -888,8 +916,8 @@ func TestCosTaskFormConfirmPreviewAndInvalidation(t *testing.T) {
 	}
 	ctexts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"确认建单（二次确认）", "共 15 台 · 7 个站点", "可能未派：3 台",
-		"确认建单并调车", "返回修改", "估算（非实测）", "预计到达", "提交那一刻按当前时刻重新计算到达时间",
+		"确认建单", "共 15 台 · 7 个站点", "可能未派：3 台",
+		"确认建单并调车", "返回修改", "估算（非实测）", "预计到达", "提交时按当前时刻重算到达时间。",
 	} {
 		if !strings.Contains(ctexts, want) {
 			t.Errorf("确认区缺 %q\n%s", want, ctexts)
@@ -904,7 +932,7 @@ func TestCosTaskFormConfirmPreviewAndInvalidation(t *testing.T) {
 		t.Fatalf("返回修改后应回到表单且保留预览：confirming=%v plan=%v", st.confirming, st.plan != nil)
 	}
 	// 改输入（计费）→ 旧 plan 立即失效，确认建单入口消失，必须重新测算
-	if err := tt.Click("计费：开（按计价表收费）"); err != nil {
+	if err := tt.Click("计费：开"); err != nil {
 		t.Fatalf("点击计费开关失败：%v", err)
 	}
 	tt.Frame()
@@ -915,7 +943,7 @@ func TestCosTaskFormConfirmPreviewAndInvalidation(t *testing.T) {
 	if strings.Contains(after, "确认建单") {
 		t.Errorf("预览失效后不应再出现确认建单按钮\n%s", after)
 	}
-	for _, want := range []string{"计费：关（不计费）", "测算并生成预览"} {
+	for _, want := range []string{"计费：关", "测算并生成预览"} {
 		if !strings.Contains(after, want) {
 			t.Errorf("改计费后缺 %q\n%s", want, after)
 		}

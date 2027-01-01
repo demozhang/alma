@@ -755,25 +755,26 @@ func cosTaskFormBlockedReasonText(reason string) string {
 	case "dormant":
 		return "休眠"
 	case "over_trip_limit":
-		return "今日已排满 3 趟（超今日趟数，仍可手动指定）"
+		return "今日已排满 3 趟"
 	case "model_mismatch":
 		return "车型不符"
 	case "city_mismatch":
 		return "城市不符"
 	case "retired":
-		return "已退役/停用"
+		return "已停用"
 	case "db_status_unavailable":
-		return "台账状态不可用（无法确认是否可派）"
+		return "状态不可用"
 	case "db_not_registered":
-		return "未登记在车辆档案"
+		return "未登记"
 	case "live_status_unknown":
-		return "实时状态未知"
+		return "状态未知"
 	case "in_transit", "executing", "on_task", "busy", "in_progress":
-		return "在途/执行中"
+		return "在途"
 	case "":
 		return ""
 	default:
-		return strings.TrimSpace(reason)
+		// 后端新增的英文原因不直接甩给用户；保留给接口排查，界面只说人话。
+		return "暂不可派"
 	}
 }
 
@@ -837,14 +838,14 @@ func cosTaskFormModelOptionLabel(m cosTaskFormModel) string {
 	if l := strings.TrimSpace(m.Label); l != "" && l != code {
 		lbl = code + " · " + l
 	}
-	return fmt.Sprintf("%s（车队 %d 台）", lbl, m.FleetCount)
+	return fmt.Sprintf("%s · %d 台", lbl, m.FleetCount)
 }
 
 func cosTaskFormBillableLabel(billable bool) string {
 	if billable {
-		return "计费：开（按计价表收费）"
+		return "计费：开"
 	}
-	return "计费：关（不计费）"
+	return "计费：关"
 }
 
 // cosTaskFormDefaultModel 默认选 fleet_count 最大的可报价车型（可报价=Quotable 为 nil/true；
@@ -958,7 +959,7 @@ func cosTaskFormVehicleByCode(plan *cosTaskFormPlanResp, code string) *cosTaskFo
 	return nil
 }
 
-// cosTaskFormVehicleOptionLabel 指定车辆候选项文案（含车牌/车型/在线状态/今日已排趟数/不可用原因）。
+// cosTaskFormVehicleOptionLabel 指定车辆候选项文案：只留选车要看的车牌、车型、今日排班与不可派原因。
 func cosTaskFormVehicleOptionLabel(v cosTaskFormVehicle) string {
 	name := strings.TrimSpace(v.PlateNo)
 	if name == "" {
@@ -967,19 +968,20 @@ func cosTaskFormVehicleOptionLabel(v cosTaskFormVehicle) string {
 	if name == "" {
 		name = "未命名车辆"
 	}
-	parts := make([]string, 0, 4)
-	if code := strings.TrimSpace(v.VehicleCode); code != "" && code != name {
-		parts = append(parts, code)
-	}
+	parts := []string{name}
 	if m := strings.TrimSpace(v.Model); m != "" {
 		parts = append(parts, m)
 	}
-	parts = append(parts, cosTaskFormVehicleStatusLabel(v))
-	parts = append(parts, fmt.Sprintf("今日已排 %d 趟", v.TodayTrips))
-	if strings.TrimSpace(v.BlockedReason) != "" {
-		parts = append(parts, "不可派："+cosTaskFormBlockedReasonText(v.BlockedReason))
+	if blocked := strings.TrimSpace(v.BlockedReason); blocked != "" {
+		parts = append(parts, "不可派："+cosTaskFormBlockedReasonText(blocked))
+		// 「今日已排满 3 趟」本身已说明趟数，不再重复「今日已排 N 趟」。
+		if blocked != "over_trip_limit" {
+			parts = append(parts, fmt.Sprintf("今日已排 %d 趟", v.TodayTrips))
+		}
+	} else {
+		parts = append(parts, fmt.Sprintf("今日已排 %d 趟", v.TodayTrips))
 	}
-	return "选择 " + name + " · " + strings.Join(parts, " · ")
+	return "选择 " + strings.Join(parts, " · ")
 }
 
 // cosTaskFormOrderNo 幂等单号：TMP-{yymmdd}-{batchId}-{unit:02d}，总长 ≤80。

@@ -67,9 +67,7 @@ func (a *App) cosTaskFormPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 	panel.Children(func() {
 		ui.Row(c).FillWidth().Padding(10, 14, 8, 14).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, "任务生成单").FontSize(textSm).FontWeight(600).TextColor(cosWBOrangeInk(p)).Shrink(0)
-			ui.Text(c, "无人车 · 群消息建单（确认后逐台建单并调车）").FontSize(textXs).
-				TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			ui.Text(c, "Esc 关闭").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			ui.Box(c).Grow(1)
 			if mgBtn(c.Key(s.key("tf-close")), p, btnOpt{V: btnGhost, Sm: true, Label: "关闭"}).Shrink(0).Clicked() {
 				cosTaskFormClose(st)
 			}
@@ -268,13 +266,13 @@ func (a *App) cosTaskFormFormView(c *ui.Context, s *cosPanel, p *theme.Palette, 
 
 func (a *App) cosTaskFormParseView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTaskFormState) {
 	ui.Column(c).FillWidth().Children(func() {
-		ui.Text(c, "① 粘贴群消息 → 识别（自动弹出未命中时的兜底）").FontSize(cosTextRow).
+		ui.Text(c, "① 粘贴群消息").FontSize(cosTextRow).
 			FontWeight(600).TextColor(p.Foreground)
 		ta := ui.TextAreaBase(c.Key(s.key("tf-msg")), &st.text)
 		ta.Lines(3, 8).MinHeight(72).FillWidth().Margin(4, 0, 0, 0).Disabled(st.parsing || st.submitting).
 			Placeholder("例如：FN4 辆 Z036 来3辆 BH来3辆。BE来1辆，Z070 来1辆 BG来2辆，Z065来1辆")
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(6, 0, 0, 0).Children(func() {
-			lbl := "识别群消息"
+			lbl := "识别"
 			if st.parsing {
 				lbl = "识别中…"
 			}
@@ -283,12 +281,11 @@ func (a *App) cosTaskFormParseView(c *ui.Context, s *cosPanel, p *theme.Palette,
 			if pb.Clicked() && !st.parsing && !st.submitting {
 				a.cosTaskFormParseManual(s)
 			}
-			ui.Text(c, "只预填，不自动建单；识别失败不丢原文").FontSize(textXs).TextColor(p.MutedForeground).
+			ui.Text(c, "只预填，不建单").FontSize(textXs).TextColor(p.MutedForeground).
 				Grow(1).MinWidth(0).MaxLines(1)
 		})
 		if st.parsing {
-			ui.Text(c, "正在识别群消息…（识别成功会预填站点/数量；失败会恢复输入并照常发给 AI）").
-				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
+			ui.Text(c, "正在识别…").FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
 		}
 		if st.parseErr != "" {
 			ui.Text(c, st.parseErr).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
@@ -314,7 +311,7 @@ func (a *App) cosTaskFormParseView(c *ui.Context, s *cosPanel, p *theme.Palette,
 			cosTaskFormListLines(c, p, "未识别：", []string(pr.Unresolved), true)
 			cosTaskFormListLines(c, p, "说明：", []string{pr.Note}, false)
 			if len(pr.VehicleLines) > 0 {
-				ui.Text(c, fmt.Sprintf("车号清单（%d 行，按去重车号识别；extra 只作备注，不作为车型/报价参数）", len(pr.VehicleLines))).
+				ui.Text(c, fmt.Sprintf("车号清单（%d 行）", len(pr.VehicleLines))).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 				for _, vl := range pr.VehicleLines {
 					line := "车号：" + orDash(vl.Plate)
@@ -358,7 +355,7 @@ func (a *App) cosTaskFormOriginView(c *ui.Context, s *cosPanel, p *theme.Palette
 
 func (a *App) cosTaskFormRowsView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTaskFormState) {
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(10, 0, 0, 0).Children(func() {
-		ui.Text(c, "③ 终点与数量（单站 1..20 台，合计 ≤60 台）").FontSize(cosTextRow).FontWeight(600).
+		ui.Text(c, "③ 终点与数量").FontSize(cosTextRow).FontWeight(600).
 			TextColor(p.Foreground).Grow(1).MinWidth(0)
 		ab := mgBtn(c.Key(s.key("tf-add-row")), p, btnOpt{V: btnGhost, Sm: true, Label: "添加终点", Disabled: st.submitting})
 		ab.Shrink(0)
@@ -416,7 +413,7 @@ func (a *App) cosTaskFormRowsView(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		})
 	}
 	if len(st.rows) == 0 {
-		ui.Text(c, "还没有终点站点：点「添加终点」或先粘贴群消息识别。").FontSize(textXs).
+		ui.Text(c, "还没有终点，点「添加终点」。").FontSize(textXs).
 			TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 	}
 }
@@ -428,7 +425,7 @@ func (a *App) cosTaskFormPickerView(c *ui.Context, s *cosPanel, p *theme.Palette
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ti := ui.TextInput(c.Key(s.key(fmt.Sprintf("tf-pick-q-%s-%d", kind, rowIdx))), &st.pickQuery)
 			ti.Grow(1).MinWidth(0).Disabled(st.submitting).
-				Placeholder("搜索站点：编码 / 名称 / 别名（如 316Z065、BG、后屯）")
+				Placeholder("搜索编码、名称或别名")
 		})
 		if st.catalogErr != "" {
 			cosTaskFormErrText(c, p, st.catalogErr)
@@ -438,12 +435,12 @@ func (a *App) cosTaskFormPickerView(c *ui.Context, s *cosPanel, p *theme.Palette
 			return
 		}
 		if st.catalog == nil {
-			ui.Text(c, "站点目录加载中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+			ui.Text(c, "目录加载中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 			return
 		}
 		list := cosTaskFormFilterStations(st.catalog, st.pickQuery, kind == "origin")
 		if len(list) == 0 {
-			ui.Text(c, "没有匹配的站点：换个编码 / 别名 / 名称关键词（如 316Z065、BG、Z065）。").
+			ui.Text(c, "没有匹配的站点，换个关键词试试。").
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 			return
 		}
@@ -491,7 +488,7 @@ func (a *App) cosTaskFormOptionsView(c *ui.Context, s *cosPanel, p *theme.Palett
 				models = st.catalog.Models
 			}
 			if len(models) == 0 {
-				ui.Text(c, "车型目录未加载（先加载站点/车型目录再测算）").FontSize(textXs).TextColor(p.MutedForeground)
+				ui.Text(c, "车型目录加载中…").FontSize(textXs).TextColor(p.MutedForeground)
 			}
 			for _, m := range models {
 				m := m
@@ -505,7 +502,7 @@ func (a *App) cosTaskFormOptionsView(c *ui.Context, s *cosPanel, p *theme.Palett
 				}
 				quotable := m.Quotable == nil || *m.Quotable
 				if !quotable {
-					lbl += " · 不可报价（未在计价表，不能用于测算/建单）"
+					lbl += " · 不可报价"
 				}
 				b := mgBtn(c.Key(s.key("tf-model-"+m.Code)), p, btnOpt{V: btnGhost, Sm: true, Label: lbl, Disabled: locked || !quotable})
 				b.Shrink(0)
@@ -518,7 +515,6 @@ func (a *App) cosTaskFormOptionsView(c *ui.Context, s *cosPanel, p *theme.Palett
 			}
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-			ui.Text(c, "计费").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			if mgBtn(c.Key(s.key("tf-billable")), p, btnOpt{
 				V: btnGhost, Sm: true, Label: cosTaskFormBillableLabel(st.billable), Disabled: locked,
 			}).Shrink(0).Clicked() && !locked {
@@ -553,8 +549,6 @@ func (a *App) cosTaskFormPlanActionView(c *ui.Context, s *cosPanel, p *theme.Pal
 		if b.Clicked() && !disabled {
 			a.cosTaskFormPlanRun(s)
 		}
-		ui.Text(c, "到达时间由后端按路程测算，不可手填；任何输入改动后旧预览失效，必须重新测算").
-			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 	})
 	if st.planErr != "" {
 		ui.Text(c, st.planErr).FontSize(textXs).TextColor(p.Destructive).Margin(4, 0, 0, 0).Wrap()
@@ -619,10 +613,7 @@ func cosTaskFormSelectedVehicle(st *cosTaskFormState, u cosTaskFormUnit, unitNo 
 // cosTaskFormSelectedVehicleLine 预览/确认里的一行车辆文案。
 func cosTaskFormSelectedVehicleLine(sel string, veh *cosTaskFormVehicle, manual bool, u cosTaskFormUnit) string {
 	if sel == "" {
-		if strings.EqualFold(strings.TrimSpace(u.Verdict), "no_vehicle") || strings.TrimSpace(u.VehicleCode) == "" {
-			return "车辆：不指定，待调车（算法未推荐/自动派）"
-		}
-		return "车辆：不指定，待调车（由后端算法派）"
+		return "车辆：不指定，待调车"
 	}
 	tag := "推荐"
 	if manual {
@@ -633,18 +624,17 @@ func cosTaskFormSelectedVehicleLine(sel string, veh *cosTaskFormVehicle, manual 
 		if name == "" {
 			name = sel
 		}
-		return "车辆：" + name + "（" + sel + "） · " + tag + "（候选列表未含该车）"
+		return "车辆：" + name + " · " + tag + "（不在候选）"
 	}
 	name := strings.TrimSpace(veh.PlateNo)
 	if name == "" {
 		name = sel
 	}
-	parts := []string{name, sel}
+	line := "车辆：" + name
 	if m := strings.TrimSpace(veh.Model); m != "" {
-		parts = append(parts, m)
+		line += "（" + m + "）"
 	}
-	parts = append(parts, cosTaskFormVehicleStatusLabel(*veh), fmt.Sprintf("今日已排 %d 趟", veh.TodayTrips))
-	return "车辆：" + strings.Join(parts, " · ") + " · " + tag
+	return line + " · " + tag
 }
 
 func (a *App) cosTaskFormPlanView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTaskFormState) {
@@ -659,32 +649,44 @@ func (a *App) cosTaskFormPlanView(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		if m := strings.TrimSpace(plan.Model); m != "" {
 			model = m
 		}
+		// 提醒只露条数，点开才看全文；不把后端实现说明铺在每一台上。
+		warnN := 0
+		for _, it := range append(append([]string{}, plan.Warnings...), plan.Unresolved...) {
+			if strings.TrimSpace(it) != "" {
+				warnN++
+			}
+		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, "预览").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Shrink(0)
-			ui.Text(c, fmt.Sprintf("共 %d 台 · 车型 %s · 推荐 %d 台 · 未分配 %d 台 · 出发 %s",
-				len(plan.Units), orDash(model), plan.Summary.Recommended, plan.Summary.Unassigned,
-				cosTaskFormClock(plan.DepartAt, now))).FontSize(cosTextRow).TextColor(p.Foreground).
-				Grow(1).MinWidth(0).Wrap()
-		})
-		ui.Text(c, "推荐车辆来源："+cosTaskFormPlanSourceLabel(plan.Source)).FontSize(textXs).
-			TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
-		ui.Text(c, "距离口径：历史均距=历史趟次平均（非实测）；坐标估算=球面距离×1.4，非实测。到达时间=出发时刻+行程分钟（30km/h，最低 15 分钟），由后端测算，不可手填。").
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-		cosTaskFormListLines(c, p, "后端说明：", []string(plan.Notes), false)
-		cosTaskFormListLines(c, p, "提醒：", []string(plan.Warnings), true)
-		cosTaskFormListLines(c, p, "未识别：", []string(plan.Unresolved), true)
-
-		// 每站汇总
-		ui.Column(c).FillWidth().Margin(6, 0, 0, 0).Children(func() {
-			for _, g := range cosTaskFormStationGroups(plan) {
-				line := fmt.Sprintf("%s ×%d 台 · 距离 %.1f km（%s）· 行程 %d 分 · 预计到达 %s",
-					cosTaskFormStationLabel(g.Code, g.Name), g.Count, g.Distance,
-					cosTaskFormDistanceSourceLabel(g.Source, g.Trips), g.Travel, cosTaskFormClock(g.Arrival, now))
-				ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Wrap()
+			summary := fmt.Sprintf("共 %d 台 · 车型 %s · 出发 %s", len(plan.Units), orDash(model), cosTaskFormClock(plan.DepartAt, now))
+			if plan.Summary.Unassigned > 0 {
+				summary += fmt.Sprintf(" · %d 台待调车", plan.Summary.Unassigned)
+			}
+			ui.Text(c, summary).FontSize(cosTextRow).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+			detailLbl := "测算说明"
+			if warnN > 0 {
+				detailLbl = fmt.Sprintf("测算说明 · %d 条提醒", warnN)
+			}
+			if st.showPlanDetails {
+				detailLbl = "收起说明"
+			}
+			if mgBtn(c.Key(s.key("tf-plan-details")), p, btnOpt{V: btnGhost, Sm: true, Label: detailLbl}).Shrink(0).Clicked() {
+				st.showPlanDetails = !st.showPlanDetails
 			}
 		})
+		if st.showPlanDetails {
+			ui.Column(c).FillWidth().Margin(6, 0, 0, 0).Padding(8).Radius(6).Background(p.Background).Children(func() {
+				cosTaskFormNoteText(c, p, "车辆来源："+cosTaskFormPlanSourceLabel(plan.Source))
+				cosTaskFormNoteText(c, p, "到达时间 = 出发时间 + 行程（按 30 km/h，最低 15 分钟），由后端测算，不可手填。")
+				cosTaskFormNoteText(c, p, "历史均距 = 历史趟次平均；坐标估算 = 直线距离 × 1.4。两种都不是实测。")
+				cosTaskFormListLines(c, p, "说明：", []string(plan.Notes), false)
+				cosTaskFormListLines(c, p, "提醒：", []string(plan.Warnings), true)
+				cosTaskFormListLines(c, p, "未识别：", []string(plan.Unresolved), true)
+				cosTaskFormNoteText(c, p, fmt.Sprintf("批次 %s · 重试沿用同一单号", orDash(st.batchID)))
+			})
+		}
 
-		// 每台任务 + 推荐/指定车辆
+		// 每台任务 + 推荐/指定车辆（每站汇总不再重复一遍）。
 		ui.Text(c, "每台任务与车辆").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Margin(8, 0, 0, 0)
 		for i, u := range plan.Units {
 			u := u
@@ -695,13 +697,10 @@ func (a *App) cosTaskFormPlanView(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					ui.Text(c, fmt.Sprintf("#%02d", no)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 					ui.Text(c, cosTaskFormStationLabel(u.DestCode, u.DestName)).FontSize(cosTextRow).
 						FontWeight(500).TextColor(p.Foreground).Shrink(0)
-					ui.Text(c, fmt.Sprintf("%.1f km · %s · 行程 %d 分 · 预计到达 %s",
+					ui.Text(c, fmt.Sprintf("%.1f km · %s · %d 分 · 预计到达 %s",
 						u.DistanceKM, cosTaskFormDistanceSourceLabel(u.DistanceSource, u.HistoryTrips),
 						u.TravelMinutes, cosTaskFormClock(u.ArrivalAt, now))).FontSize(textXs).
 						TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-					if cosTaskFormIsEstimateSource(u.DistanceSource) {
-						ui.Text(c, "估算（非实测）").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
-					}
 				})
 				sel, veh, manual := cosTaskFormSelectedVehicle(st, u, no)
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
@@ -721,20 +720,20 @@ func (a *App) cosTaskFormPlanView(c *ui.Context, s *cosPanel, p *theme.Palette, 
 						} else {
 							st.vehiclePicker = no
 						}
+						st.showBlockedVehicles = false
 					}
 				})
 				if sel == "" && strings.EqualFold(strings.TrimSpace(u.Verdict), "no_vehicle") {
-					cosTaskFormWarnText(c, p, "算法未推荐车辆（no_vehicle）：不硬派；提交后由自动调车视运力决定是否可派。")
+					cosTaskFormWarnText(c, p, "暂无推荐车辆，提交后自动调车。")
 				}
 				if veh != nil && strings.TrimSpace(veh.BlockedReason) != "" {
-					cosTaskFormWarnText(c, p, "⚠ 该车当前不可派："+cosTaskFormBlockedReasonText(veh.BlockedReason)+"；仍允许指定，最终以调车结果为准。")
+					cosTaskFormWarnText(c, p, "⚠ 当前不可派："+cosTaskFormBlockedReasonText(veh.BlockedReason)+"；仍可指定，最终以调车结果为准。")
 				}
 				if st.vehiclePicker == no {
 					ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Padding(6).Radius(6).
 						Background(p.Muted.Alpha(0.35)).Children(func() {
-						noneLbl := "不指定，待调车"
 						nb := mgBtn(c.Key(s.key(fmt.Sprintf("tf-veh-none-%d", no))), p, btnOpt{
-							V: btnGhost, Sm: true, Label: noneLbl, Disabled: st.submitting,
+							V: btnGhost, Sm: true, Label: "不指定，待调车", Disabled: st.submitting,
 						})
 						nb.Shrink(0)
 						if sel == "" {
@@ -744,14 +743,14 @@ func (a *App) cosTaskFormPlanView(c *ui.Context, s *cosPanel, p *theme.Palette, 
 							cosTaskFormSelectVehicle(st, no, "")
 						}
 						if len(plan.Vehicles) == 0 {
-							ui.Text(c, "候选车辆列表为空（没有可指定车辆，将不指定待调车）").FontSize(textXs).
+							ui.Text(c, "暂无候选车辆，将不指定待调车").FontSize(textXs).
 								TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 						}
-						for _, v := range plan.Vehicles {
-							v := v
+						// 手动指定仍然可用：默认只显示可派车，不可派车点开后再看、仍可点选。
+						renderChoice := func(v cosTaskFormVehicle) {
 							code := strings.TrimSpace(v.VehicleCode)
 							if code == "" {
-								continue
+								return
 							}
 							ob := mgBtn(c.Key(s.key(fmt.Sprintf("tf-veh-%d-%s", no, code))), p, btnOpt{
 								V: btnGhost, Sm: true, Label: cosTaskFormVehicleOptionLabel(v), Disabled: st.submitting,
@@ -762,6 +761,35 @@ func (a *App) cosTaskFormPlanView(c *ui.Context, s *cosPanel, p *theme.Palette, 
 							}
 							if ob.Clicked() && !st.submitting {
 								cosTaskFormSelectVehicle(st, no, code)
+							}
+						}
+						blockedN := 0
+						for _, v := range plan.Vehicles {
+							if strings.TrimSpace(v.VehicleCode) == "" {
+								continue
+							}
+							if strings.TrimSpace(v.BlockedReason) != "" {
+								blockedN++
+								continue
+							}
+							renderChoice(v)
+						}
+						if blockedN > 0 {
+							bl := fmt.Sprintf("查看不可派车辆（%d）", blockedN)
+							if st.showBlockedVehicles {
+								bl = "收起不可派车辆"
+							}
+							if mgBtn(c.Key(s.key(fmt.Sprintf("tf-veh-blocked-toggle-%d", no))), p, btnOpt{
+								V: btnGhost, Sm: true, Label: bl, Disabled: st.submitting,
+							}).Shrink(0).Clicked() && !st.submitting {
+								st.showBlockedVehicles = !st.showBlockedVehicles
+							}
+							if st.showBlockedVehicles {
+								for _, v := range plan.Vehicles {
+									if strings.TrimSpace(v.BlockedReason) != "" {
+										renderChoice(v)
+									}
+								}
 							}
 						}
 					})
@@ -776,7 +804,7 @@ func (a *App) cosTaskFormPlanView(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				return
 			}
 			if st.submittedBatch != "" && st.submittedBatch == st.batchID {
-				ui.Text(c, "本批次已提交，不会重复建单；如需再建一批请修改输入后重新测算（生成新批次号）。").
+				ui.Text(c, "本批次已提交；要建新一批，请改输入后重新测算。").
 					FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				return
 			}
@@ -785,11 +813,8 @@ func (a *App) cosTaskFormPlanView(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			if cb.Clicked() {
 				cosTaskFormConfirmOpen(st)
 			}
-			ui.Text(c, "点「确认建单」后还有一步二次确认（列出每台站点/车辆/预计到达/可能未派数量）才会真正提交").
-				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+			ui.Text(c, "下一步核对后再提交。").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 		})
-		cosTaskFormNoteText(c, p, fmt.Sprintf("本批次号 %s；单号格式 TMP-%s-%s-{序号}（重试沿用同一单号，≤80 字符）",
-			orDash(st.batchID), now.Format("060102"), orDash(st.batchID)))
 	})
 }
 
@@ -798,10 +823,7 @@ func (a *App) cosTaskFormPlanView(c *ui.Context, s *cosPanel, p *theme.Palette, 
 func (a *App) cosTaskFormConfirmView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTaskFormState) {
 	plan := st.plan
 	ui.Column(c).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "确认建单（二次确认）").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
-			ui.Text(c, "Esc / 关闭不会提交").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-		})
+		ui.Text(c, "确认建单").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 		if plan == nil || st.batchID == "" {
 			cosTaskFormErrText(c, p, "预览已失效（输入已改动），请返回并重新测算后再确认建单。")
 			if mgBtn(c.Key(s.key("tf-confirm-back-invalid")), p, btnOpt{V: btnGhost, Sm: true, Label: "返回修改"}).Shrink(0).Clicked() {
@@ -814,40 +836,31 @@ func (a *App) cosTaskFormConfirmView(c *ui.Context, s *cosPanel, p *theme.Palett
 		ui.Text(c, fmt.Sprintf("共 %d 台 · %d 个站点 · 车型 %s · 单类型 %s · %s",
 			len(plan.Units), sites, orDash(st.vehicleModel), cosTaskFormOrderTypeOrDefault(st.orderType),
 			cosTaskFormBillableLabel(st.billable))).FontSize(cosTextRow).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
-		cosTaskFormNoteText(c, p, "提交顺序（逐台串行，不并发）：① 报价 → ② 建单（承诺+派车任务，幂等单号 TMP-{yymmdd}-{批次}-{序号}）→ ③ 自动调车 → ④ 回读承诺/任务/回执。")
 		if n := cosTaskFormPossibleUnassigned(st); n > 0 {
-			cosTaskFormWarnText(c, p, fmt.Sprintf("可能未派：%d 台（无推荐车辆或指定车辆当前不可派；最终以调车结果为准，不保证派车）", n))
+			cosTaskFormWarnText(c, p, fmt.Sprintf("可能未派：%d 台（以调车结果为准）", n))
 		} else {
-			cosTaskFormNoteText(c, p, "可能未派：0 台（仅按当前推荐/指定车辆判断；最终以调车结果为准）")
+			cosTaskFormNoteText(c, p, "可能未派：0 台")
 		}
 		for i, u := range plan.Units {
 			u := u
 			no := cosTaskFormUnitNo(u, i)
 			sel, veh, manual := cosTaskFormSelectedVehicle(st, u, no)
-			est := ""
-			if cosTaskFormIsEstimateSource(u.DistanceSource) {
-				est = " · 估算（非实测）"
-			}
 			ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Padding(6, 8, 6, 8).Radius(8).
 				Background(p.Muted.Alpha(0.35)).Children(func() {
-				ui.Text(c, fmt.Sprintf("#%02d %s · %s · 行程 %d 分 · 预计到达 %s%s",
+				ui.Text(c, fmt.Sprintf("#%02d %s · %s · %d 分 · 预计到达 %s",
 					no, cosTaskFormStationLabel(u.DestCode, u.DestName),
 					cosTaskFormDistanceSourceLabel(u.DistanceSource, u.HistoryTrips),
-					u.TravelMinutes, cosTaskFormClock(u.ArrivalAt, now), est)).FontSize(textXs).
+					u.TravelMinutes, cosTaskFormClock(u.ArrivalAt, now))).FontSize(textXs).
 					TextColor(p.Foreground).Wrap()
-				line := cosTaskFormSelectedVehicleLine(sel, veh, manual, u)
-				if sel == "" && strings.EqualFold(strings.TrimSpace(u.Verdict), "no_vehicle") {
-					line += " · no_vehicle"
-				}
-				ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Wrap()
+				ui.Text(c, cosTaskFormSelectedVehicleLine(sel, veh, manual, u)).FontSize(textXs).TextColor(p.Foreground).Wrap()
 				if veh != nil && strings.TrimSpace(veh.BlockedReason) != "" {
-					cosTaskFormWarnText(c, p, "⚠ 指定车辆当前不可派："+cosTaskFormBlockedReasonText(veh.BlockedReason)+"；仍按指定提交，不偷偷换车，最终以调车结果为准。")
+					cosTaskFormWarnText(c, p, "⚠ 指定车辆当前不可派："+cosTaskFormBlockedReasonText(veh.BlockedReason)+"；仍按指定提交，以调车结果为准。")
 				}
 			})
 		}
-		cosTaskFormListLines(c, p, "后端提醒：", []string(plan.Warnings), true)
-		cosTaskFormListLines(c, p, "后端说明：", []string(plan.Notes), false)
-		cosTaskFormWarnText(c, p, "提示：以上预计到达来自预览测算；点「确认建单并调车」后，每台在提交那一刻按当前时刻重新计算到达时间（到达=提交时刻+该站行程分钟），到达时间不可手填。")
+		// 提醒是安全信息，确认时不折叠；预览里的口径说明不重复铺第二遍。
+		cosTaskFormListLines(c, p, "提醒：", []string(plan.Warnings), true)
+		cosTaskFormNoteText(c, p, "提交时按当前时刻重算到达时间。")
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(10, 0, 0, 0).Children(func() {
 			back := mgBtn(c.Key(s.key("tf-confirm-back")), p, btnOpt{V: btnGhost, Sm: true, Label: "返回修改", Disabled: st.submitting})
 			back.Shrink(0)
@@ -859,7 +872,7 @@ func (a *App) cosTaskFormConfirmView(c *ui.Context, s *cosPanel, p *theme.Palett
 			if submitBtn.Clicked() && !st.submitting {
 				a.cosTaskFormSubmit(s, false)
 			}
-			ui.Text(c, "点击后立即逐台提交；单条失败不中止后续，可重试失败项（已成功不重跑）").
+			ui.Text(c, "逐台提交；失败项可单独重试。").
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 		})
 		if st.submitErr != "" {

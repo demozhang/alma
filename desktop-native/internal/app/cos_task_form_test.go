@@ -307,9 +307,9 @@ func TestCosTaskFormPlanGroupsAndPossibleUnassigned(t *testing.T) {
 	if n := cosTaskFormPossibleUnassigned(st); n != 2 {
 		t.Fatalf("可能未派 = %d，want 2（#1 指定超限车 + #2 不指定）", n)
 	}
-	// 车辆可选文案含车牌/车型/状态/今日趟数/不可用原因
+	// 车辆可选文案含车牌/车型/短原因；超限车不再重复一遍今日趟数。
 	lbl := cosTaskFormVehicleOptionLabel(plan.Vehicles[2])
-	for _, want := range []string{"冀A10090", "X6", "今日已排 3 趟", "不可派"} {
+	for _, want := range []string{"冀A10090", "X6", "今日已排满 3 趟", "不可派"} {
 		if !strings.Contains(lbl, want) {
 			t.Errorf("车辆选项文案缺 %q：%s", want, lbl)
 		}
