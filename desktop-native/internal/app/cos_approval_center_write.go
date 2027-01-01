@@ -224,7 +224,7 @@ func (a *App) cosApprovalPolicySave(s *cosPanel) {
 			}
 			st.data = saved
 			st.edit = cosApprovalEditFromSettings(&saved.Settings)
-			st.edit.Note = "已保存审批设置；立即生效并写入审计。"
+			st.edit.Note = "已保存审批设置；立即生效并记录操作。"
 		})
 	}()
 }
@@ -238,11 +238,11 @@ func (a *App) cosApprovalEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	ui.Column(c.Key("cos-approval-edit")).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "修改审批分工（仅所有者可保存，保存后立即生效并写审计）").FontSize(textXs).
+			ui.Text(c, "修改审批分工（仅所有者可保存，保存后立即生效并记录操作）").FontSize(textXs).
 				FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 		})
 		// 默认审批角色
-		ui.Text(c, "默认审批角色").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
+		ui.Text(c, "默认审批岗位").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
 		ui.Row(c).FillWidth().Wrap().Gap(6).Margin(3, 0, 0, 0).Children(func() {
 			for _, role := range cfg.Roles {
 				role := role
@@ -270,7 +270,7 @@ func (a *App) cosApprovalEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			}
 		})
 		// 默认指定成员
-		ui.Text(c, "默认指定成员（可多选）").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
+		ui.Text(c, "默认审批人（可多选）").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0)
 		ui.Row(c).FillWidth().Wrap().Gap(6).Margin(3, 0, 0, 0).Children(func() {
 			for _, m := range cfg.Members {
 				m := m
@@ -301,17 +301,17 @@ func (a *App) cosApprovalEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			}
 		})
 		// 分工表编辑
-		ui.Text(c, fmt.Sprintf("审批分工行（%d 条；有分工行的动作只由指定人审批，覆盖默认）", len(ed.Assignments))).
+		ui.Text(c, fmt.Sprintf("指定谁批准（%d 条；单独指定的事项只由指定的人批准，优先于默认）", len(ed.Assignments))).
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(8, 0, 0, 0)
 		for i, asg := range ed.Assignments {
 			i, asg := i, asg
-			actLabel := "其他动作"
+			actLabel := "其他事项"
 			for _, act := range cfg.Actions {
 				if strings.TrimSpace(act.Key) == strings.TrimSpace(asg.ActionKey) {
 					if l := strings.TrimSpace(act.Label); l != "" {
 						actLabel = l
 					} else {
-						actLabel = "未命名动作"
+						actLabel = "未命名事项"
 					}
 					break
 				}
@@ -327,12 +327,12 @@ func (a *App) cosApprovalEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		}
 		// 新增分工行
 		ui.Row(c).FillWidth().Wrap().Gap(6).Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-			actLabel := "选择动作"
+			actLabel := "选择事项"
 			for _, a := range cfg.Actions {
 				if a.Key == ed.NewAction {
 					actLabel = strings.TrimSpace(a.Label)
 					if actLabel == "" {
-						actLabel = "未命名动作"
+						actLabel = "未命名事项"
 					}
 					break
 				}
@@ -341,7 +341,7 @@ func (a *App) cosApprovalEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				for _, a := range cfg.Actions {
 					label := strings.TrimSpace(a.Label)
 					if label == "" {
-						label = "未命名动作"
+						label = "未命名事项"
 					}
 					it := m.Item(label).Checked(ed.NewAction == a.Key)
 					if it.Chosen() {
@@ -350,7 +350,7 @@ func (a *App) cosApprovalEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					}
 				}
 			})
-			ui.TextInput(c.Key(s.key("appr-edit-new-role")), &ed.NewRoleName).Width(118).Placeholder("角色名称（显示用）")
+			ui.TextInput(c.Key(s.key("appr-edit-new-role")), &ed.NewRoleName).Width(118).Placeholder("岗位名称（仅显示）")
 			userLabel := "选择指定人"
 			if strings.TrimSpace(ed.NewUserID) != "" {
 				userLabel = cosApprovalMemberLabel(cfg.Members, ed.NewUserID)
@@ -371,10 +371,10 @@ func (a *App) cosApprovalEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					}
 				}
 			})
-			ui.Button(c, "＋ 添加分工行").Key(s.key("appr-edit-add")).Shrink(0).OnClick(func() {
+			ui.Button(c, "＋ 添加一条分工").Key(s.key("appr-edit-add")).Shrink(0).OnClick(func() {
 				role := strings.TrimSpace(ed.NewRoleName)
 				if strings.TrimSpace(ed.NewAction) == "" || role == "" || strings.TrimSpace(ed.NewUserID) == "" {
-					ed.Err, ed.Confirm, ed.Note = "新增分工行需要选择动作、填写角色名称并选择指定人", false, ""
+					ed.Err, ed.Confirm, ed.Note = "新增分工需要选择事项、填写岗位名称并选择审批人", false, ""
 					return
 				}
 				ed.Assignments = append(ed.Assignments, cosApprovalAssignment{
@@ -388,11 +388,11 @@ func (a *App) cosApprovalEditForm(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			if ed.Saving {
 				ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)
 			} else if ed.Confirm {
-				ui.Text(c, "确认保存？保存后立即生效（写审计）。").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).Wrap()
+				ui.Text(c, "确认保存？保存后立即生效并记录操作。").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).Wrap()
 				ui.Button(c, "取消").Key(s.key("appr-edit-cancel")).Shrink(0).OnClick(func() { ed.Confirm = false })
 				ui.Button(c, "确认保存").Key(s.key("appr-edit-confirm")).Shrink(0).OnClick(func() { a.cosApprovalPolicySave(s) })
 			} else {
-				ui.Text(c, "只改默认审批人/分工表；动作是否必须审批与批准后执行方式为固定安全边界。").FontSize(textXs).
+				ui.Text(c, "只修改默认审批人和审批分工；哪些事项必须审批、批准后怎么处理，由系统固定规则决定。").FontSize(textXs).
 					TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 				ui.Button(c, "重置").Key(s.key("appr-edit-reset")).Shrink(0).OnClick(func() {
 					st.edit = cosApprovalEditFromSettings(&cfg.Settings)

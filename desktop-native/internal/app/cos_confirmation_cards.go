@@ -185,9 +185,9 @@ func (a *App) cosCardDecide(s *cosPanel, id string, approve bool, note string) {
 func cosCardChannelLabel(ch string) string {
 	switch strings.TrimSpace(ch) {
 	case "page", "":
-		return "页面（D-02 未接，仅落页面；不假装已推企微/飞书）"
+		return "页面（不会自动发到企业微信或飞书）"
 	default:
-		return ch
+		return cosPlainText(ch)
 	}
 }
 
@@ -227,20 +227,26 @@ func (a *App) cosRoleHomeCardSection(c *ui.Context, s *cosPanel, p *theme.Palett
 			if strings.TrimSpace(obj) == "" {
 				obj = card.ObjectID
 			}
-			ui.Text(c, fmt.Sprintf("对象 %s（%s）· 动作 %s · 规则 %s", orDash(obj), orDash(card.ObjectType),
-				orDash(card.ActionType), orDash(card.RuleID))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			ui.Text(c, "草稿：参数 "+cosDelegationJSONText(card.Params)+" · 生效 "+orDash(card.EffectiveAt)+
-				" · 审批人 "+orDash(card.ApproverRole)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			ui.Text(c, "渠道："+cosCardChannelLabel(card.Channel)).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
-			if strings.TrimSpace(card.Summary) != "" {
-				ui.Text(c, "说明："+card.Summary).FontSize(textXs).TextColor(p.Foreground).Margin(1, 0, 0, 0).Wrap()
+			objLabel := cosHumanObjectLabel(card.ObjectType, obj)
+			if strings.TrimSpace(objLabel) == "" {
+				objLabel = "待处理事项"
 			}
-			esc := "确认人 " + orDash(card.ApproverRole)
+			if act := strings.TrimSpace(card.ActionType); act != "" {
+				objLabel += " · 要办的事：" + cosPlainText(act)
+			}
+			ui.Text(c, objLabel).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "补充信息："+cosPlainParamsText(card.Params)+" · 生效日期 "+orDash(card.EffectiveAt)+
+				" · 确认人 "+orDash(cosPlainText(card.ApproverRole))).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "送达方式："+cosCardChannelLabel(card.Channel)).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+			if strings.TrimSpace(card.Summary) != "" {
+				ui.Text(c, "说明："+cosPlainText(card.Summary)).FontSize(textXs).TextColor(p.Foreground).Margin(1, 0, 0, 0).Wrap()
+			}
+			esc := "确认人 " + orDash(cosPlainText(card.ApproverRole))
 			if card.RemindAt != "" {
 				esc += " · 提醒 " + cosalertsTime(card.RemindAt)
 			}
 			if card.EscalatedAt != "" || card.EscalationLevel > 0 {
-				esc += fmt.Sprintf(" · 已升维（L%d → %s）", card.EscalationLevel, orDash(card.EscalateTo))
+				esc += fmt.Sprintf(" · 已升级提醒（第 %d 级 → %s）", card.EscalationLevel, orDash(card.EscalateTo))
 			} else if card.RemindedAt != "" {
 				esc += " · 已提醒"
 			}
@@ -263,7 +269,7 @@ func (a *App) cosRoleHomeCardSection(c *ui.Context, s *cosPanel, p *theme.Palett
 						a.cosCardDecide(s, card.ID, false, "在「"+where+"」驳回")
 					}
 				} else {
-					ui.Text(c, "只读账号：等待审批人确认").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					ui.Text(c, "当前账号仅可查看：请有审批权限的人确认").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 				}
 				if strings.TrimSpace(card.ObjectID) != "" {
 					ui.Button(c.Key(s.key("rh-card-order-"+card.ID)), "看订单").Shrink(0).OnClick(func() {
@@ -271,6 +277,12 @@ func (a *App) cosRoleHomeCardSection(c *ui.Context, s *cosPanel, p *theme.Palett
 					})
 				}
 			})
+			raw := cosHumanJSON(map[string]any{
+				"card_id": card.ID, "object_type": card.ObjectType, "object_id": card.ObjectID,
+				"rule_id": card.RuleID, "action_type": card.ActionType, "params": card.Params,
+				"effective_at": card.EffectiveAt, "approver_role": card.ApproverRole,
+			})
+			cosHumanTechFold(c, p, "rh-card-"+card.ID, raw)
 		})
 	}
 }

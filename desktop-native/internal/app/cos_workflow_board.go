@@ -903,7 +903,7 @@ func cosboardDetailProvider() (cosIATaskDetail, bool) {
 
 // cosboardTitle 流程/问题短名（后端 workflow_name；空则规则号中文名；再空「流程实例」）。
 func cosboardTitle(in cosBoardInstance) string {
-	name := strings.TrimSpace(cosHumanWorkbenchText(in.WorkflowName))
+	name := strings.TrimSpace(cosPlainText(cosHumanWorkbenchText(in.WorkflowName)))
 	if name == "" {
 		if rid := strings.TrimSpace(in.RuleID); rid != "" {
 			name = cosHumanFlowLabel(rid)
@@ -917,7 +917,7 @@ func cosboardTitle(in cosBoardInstance) string {
 
 // cosboardDetailTitle 详情标题：流程名优先；没流程名时用对象号（源单号/内部对象号）。
 func cosboardDetailTitle(in cosBoardInstance) string {
-	if name := strings.TrimSpace(cosHumanWorkbenchText(in.WorkflowName)); name != "" {
+	if name := strings.TrimSpace(cosPlainText(cosHumanWorkbenchText(in.WorkflowName))); name != "" {
 		return name
 	}
 	if subj := strings.TrimSpace(cosBoardSubject(in)); subj != "" {
@@ -934,7 +934,7 @@ func cosboardOwnerText(in cosBoardInstance) string {
 		}
 	}
 	if o := strings.TrimSpace(cosHumanWorkbenchText(in.Owner)); o != "" {
-		return o
+		return cosPlainText(o)
 	}
 	return "—"
 }
@@ -942,7 +942,7 @@ func cosboardOwnerText(in cosBoardInstance) string {
 // cosboardStatusText 状态中文（后端 status_label 优先，其次按 status 真值映射，未知不露英文）。
 func cosboardStatusText(in cosBoardInstance) string {
 	if lbl := strings.TrimSpace(cosHumanWorkbenchText(in.StatusLabel)); lbl != "" {
-		return lbl
+		return cosPlainText(lbl)
 	}
 	switch strings.TrimSpace(in.Status) {
 	case "in_progress":
@@ -1144,7 +1144,7 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				a.cosboardFetch(s)
 			}
 			if cosWLReadbackVisible(s) {
-				if mgBtn(c.Key(s.key("board-readback-open")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "回读核销"}).Shrink(0).Clicked() {
+				if mgBtn(c.Key(s.key("board-readback-open")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "核对并完成"}).Shrink(0).Clicked() {
 					a.cosWLReadbackOpen(s)
 				}
 			}
@@ -1232,9 +1232,9 @@ func (a *App) cosboardContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 
 // cosboardStepText 当前步骤显示文案（R5 的源步骤「补客户名」容易被误读成本页可补，改成准确说法）。
 func cosboardStepText(in cosBoardInstance) string {
-	step := strings.TrimSpace(cosHumanWorkbenchText(in.CurrentStepName))
+	step := strings.TrimSpace(cosPlainText(cosHumanWorkbenchText(in.CurrentStepName)))
 	if isBoardR5(in) && in.CurrentStep == "ops_fix_customer" {
-		step = "运营核对客户归属（补名在源端）"
+		step = "运营核对客户归属（需在 WayLink 补全）"
 	}
 	return step
 }
@@ -1357,7 +1357,7 @@ func (a *App) cosboardCard(c *ui.Context, s *cosPanel, p *theme.Palette, in cosB
 	case "amber":
 		ageInk = cvIndAmber(p)
 	}
-	name := strings.TrimSpace(cosHumanWorkbenchText(in.WorkflowName))
+	name := strings.TrimSpace(cosPlainText(cosHumanWorkbenchText(in.WorkflowName)))
 	if name == "" {
 		if rid := strings.TrimSpace(in.RuleID); rid != "" {
 			name = cosHumanFlowLabel(rid)
@@ -1395,14 +1395,11 @@ func (a *App) cosboardCard(c *ui.Context, s *cosPanel, p *theme.Palette, in cosB
 			}
 			line := kind + " " + subject
 			if isBoardR5(in) {
-				line += " · 客户名缺失"
+				line += " · 未填客户名"
 			}
-			line += " · " + cosHumanWorkbenchText(owner) + " · " + statusText
+			line += " · " + cosPlainText(cosHumanWorkbenchText(owner)) + " · " + cosPlainText(statusText)
 			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
-			if stepNow := strings.TrimSpace(cosHumanWorkbenchText(in.CurrentStepName)); !open && stepNow != "" {
-				if isBoardR5(in) && in.CurrentStep == "ops_fix_customer" {
-					stepNow = "运营核对客户归属（补名在源端）"
-				}
+			if stepNow := cosboardStepText(in); !open && stepNow != "" {
 				ui.Text(c, "当前："+stepNow).FontSize(textXs).
 					TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1).Ellipsis("…")
 			}
@@ -1431,18 +1428,18 @@ func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in co
 		if od := in.Order; od != nil {
 			line := "订单 " + orDash(rawSubject)
 			if in.ObjectID != "" && strings.TrimSpace(in.ObjectID) != rawSubject {
-				line += "（内部行号 " + strings.TrimSpace(in.ObjectID) + "）"
+				line += "（内部编号 " + strings.TrimSpace(in.ObjectID) + "）"
 			}
 			if cust := strings.TrimSpace(od.Customer); cust != "" {
 				line += " · 客户 " + cust
 			} else if isR5 {
-				line += " · 客户名缺失"
+				line += " · 未填客户名"
 			}
 			if g := strings.TrimSpace(od.Goods); g != "" {
 				line += " · " + g
 			}
 			if d := strings.TrimSpace(od.BusinessDate); d != "" {
-				line += " · 业务日 " + d
+				line += " · 业务日期 " + d
 			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
 				ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
@@ -1460,20 +1457,17 @@ func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in co
 		if isR5 {
 			ui.Column(c).FillWidth().Padding(8).Radius(radiusXs).Background(p.Muted.Alpha(0.35)).
 				Margin(4, 0, 0, 0).Children(func() {
-				ui.Text(c, "先记平台：在下方填写核对后的客户名（平台先留痕，不直接改源端）").
+				ui.Text(c, "先在承诺 OS 登记：在下方填写核对后的客户名（仅留记录，不会改动订单）").
 					FontSize(textXs).TextColor(p.Foreground).Wrap()
-				ui.Text(c, "源端补名：由盛包数据运维（IT）在 WayLink 补齐；WayLink 写口开放后改由审批回写").
+				ui.Text(c, "补全客户名：由数据运维（IT）在 WayLink 补齐；WayLink 支持写入后，再通过审批同步").
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-				ui.Text(c, "补齐后系统回读自动销项；平台登记不会改客户名、不会关单（闭单只认源端回读）").
+				ui.Text(c, "补齐后系统会自动核对并结束；这里登记不会改客户名，也不能直接结束（能否结束只以 WayLink 的核对结果为准）").
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			})
 			a.cosboardCustomerFixBox(c, s, p, in)
 		}
 		// 3) 当前步骤（R5 源步骤文案「补客户名」容易误读成本页可补，改成准确说法）。
-		stepNow := strings.TrimSpace(cosHumanWorkbenchText(in.CurrentStepName))
-		if isR5 && in.CurrentStep == "ops_fix_customer" {
-			stepNow = "运营核对客户归属（补名在源端）"
-		}
+		stepNow := cosboardStepText(in)
 		if stepNow != "" {
 			ui.Text(c, "当前步骤："+stepNow).FontSize(textXs).
 				TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
@@ -1490,9 +1484,9 @@ func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in co
 					if stepOwner == "" {
 						stepOwner = "—"
 					}
-					line := fmt.Sprintf("%s %s（%s）", mark, cosHumanWorkbenchText(st.Name), stepOwner)
+					line := fmt.Sprintf("%s %s（%s）", mark, cosPlainText(cosHumanWorkbenchText(st.Name)), stepOwner)
 					if strings.TrimSpace(st.Hint) != "" {
-						line += " — " + cosHumanWorkbenchText(st.Hint)
+						line += " — " + cosPlainText(cosHumanWorkbenchText(st.Hint))
 					}
 					ui.Text(c, line).FontSize(textXs).
 						TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(3).Wrap()
@@ -1501,23 +1495,20 @@ func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in co
 		}
 		if br := in.BreakInfo; br != nil {
 			reason := orDash(cosHumanWorkbenchText(br.Reason))
-			txt := "断点：" + reason
-			if strings.TrimSpace(br.Rule) != "" {
-				txt = "断点（" + br.Rule + "）：" + reason
-			}
+			txt := "卡点：" + cosPlainText(reason)
 			ui.Text(c, txt).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).MaxLines(3).Wrap()
 		}
 		if cr := strings.TrimSpace(cosHumanWorkbenchText(in.CloseReasonLabel)); cr != "" {
-			ui.Text(c, "关闭条件："+cr).FontSize(textXs).TextColor(p.MutedForeground).
+			ui.Text(c, "结束原因："+cosPlainText(cr)).FontSize(textXs).TextColor(p.MutedForeground).
 				Margin(2, 0, 0, 0).Wrap()
 		} else if in.Status == "closed" || in.Status == "superseded" {
 			// 没写关闭原因如实说，不编。
-			ui.Text(c, "关闭条件：—（后端未提供关闭原因）").FontSize(textXs).
+			ui.Text(c, "结束原因：—（未记录结束原因）").FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(1)
 		}
 		if !isR5 {
 			if ag := strings.TrimSpace(cosHumanWorkbenchText(in.AgentStateLabel)); ag != "" {
-				ui.Text(c, "Agent："+ag).FontSize(textXs).
+				ui.Text(c, "智能助手："+cosPlainText(ag)).FontSize(textXs).
 					TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
 			}
 		}
@@ -1529,30 +1520,30 @@ func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in co
 				if st.Key == in.CurrentStep {
 					mark = "▶"
 				}
-				name := cosHumanWorkbenchText(st.Name)
-				hint := cosHumanWorkbenchText(st.Hint)
+				name := cosPlainText(cosHumanWorkbenchText(st.Name))
+				hint := cosPlainText(cosHumanWorkbenchText(st.Hint))
 				if st.Key == "ops_fix_customer" {
-					name = "运营核对客户归属（平台先登记）"
-					hint = "核对客户归属并在平台登记客户名；由盛包数据运维/IT 在源端 WayLink 补名（写口开放后由审批回写）。"
+					name = "运营核对客户归属（先在承诺 OS 登记）"
+					hint = "核对客户归属并在承诺 OS 登记客户名；由数据运维（IT）在 WayLink 补齐（支持写入后通过审批同步）。"
 				}
-				line := fmt.Sprintf("%s %s（%s）", mark, name, orDash(cosHumanWorkbenchText(st.Owner)))
+				line := fmt.Sprintf("%s %s（%s）", mark, name, orDash(cosPlainText(cosHumanWorkbenchText(st.Owner))))
 				if strings.TrimSpace(hint) != "" {
 					line += " — " + hint
 				}
 				lines = append(lines, line)
 			}
 			if n := len(in.History); n > 0 {
-				lines = append(lines, "最近催办/动态：")
+				lines = append(lines, "最近进展：")
 				from := 0
 				if n > 5 {
 					from = n - 5
 				}
 				for _, h := range in.History[from:] {
-					lines = append(lines, fmt.Sprintf("%s %s", cosalertsTime(h.At), orDash(cosHumanWorkbenchText(h.Note))))
+					lines = append(lines, fmt.Sprintf("%s %s", cosalertsTime(h.At), orDash(cosPlainText(cosHumanWorkbenchText(h.Note)))))
 				}
 			}
 			if len(lines) > 0 {
-				cosOMFold(c, p, "board-r5-flow-"+in.ID, "查看流程步骤与催办记录", "收起流程步骤与催办记录", strings.Join(lines, "\n"))
+				cosOMFold(c, p, "board-r5-flow-"+in.ID, "查看处理步骤与沟通记录", "收起处理步骤与沟通记录", strings.Join(lines, "\n"))
 			}
 		} else if n := len(in.History); n > 0 {
 			// 最近动态 3 条（history 尾=最新）。
@@ -1561,7 +1552,7 @@ func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in co
 				from = n - 3
 			}
 			for _, h := range in.History[from:] {
-				ui.Text(c, fmt.Sprintf("%s %s", cosalertsTime(h.At), orDash(cosHumanWorkbenchText(h.Note)))).
+				ui.Text(c, fmt.Sprintf("%s %s", cosalertsTime(h.At), orDash(cosPlainText(cosHumanWorkbenchText(h.Note))))).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
 			}
 		}
@@ -1592,14 +1583,14 @@ func cosBoardMentionDraftTo(in cosBoardInstance, target string) string {
 	s := "@" + target + " 请跟进：" + name + " · 单号 " + cosBoardSubject(in)
 	if isBoardR5(in) {
 		if cf := in.CustomerFix; cf != nil && strings.TrimSpace(cf.CustomerName) != "" {
-			return s + "（客户名：" + cf.CustomerName + "；平台已登记，请源端补名） —— 承诺 OS 流程看板"
+			return cosPlainText(s + "（客户名：" + cf.CustomerName + "；已在承诺 OS 登记，请在 WayLink 补全） —— 承诺 OS 流程看板")
 		}
-		return s + "（请在源端 WayLink 补齐客户名；平台先登记客户名，写口开放后回写） —— 承诺 OS 流程看板"
+		return cosPlainText(s + "（请在 WayLink 补齐客户名；目前先在承诺 OS 登记，待 WayLink 支持写入后由审批同步） —— 承诺 OS 流程看板")
 	}
 	if step := strings.TrimSpace(in.CurrentStepName); step != "" {
-		s += "（当前步骤：" + step + "）"
+		s += "（当前步骤：" + cosPlainText(step) + "）"
 	}
-	return s + " —— 承诺 OS 流程看板"
+	return cosPlainText(s + " —— 承诺 OS 流程看板")
 }
 
 // cosBoardPostMessage 发一条频道消息（人点发送；POST /slack/channels/{slug}/messages，
@@ -1640,7 +1631,7 @@ func (a *App) cosboardMentionBox(c *ui.Context, s *cosPanel, p *theme.Palette, i
 	}
 	action := "催办"
 	if isBoardR5(in) {
-		action = "催补名"
+		action = "提醒补客户名"
 	}
 	if !mt.open {
 		b := ui.ButtonBase(c.Key(s.key("board-mention-" + in.ID))).Shrink(0).Label("@催办")
@@ -1767,7 +1758,7 @@ func (a *App) cosboardCustomerFixBox(c *ui.Context, s *cosPanel, p *theme.Palett
 	f := st.custFor(in.ID)
 	ui.Column(c).FillWidth().Padding(8).Radius(radiusXs).Background(p.Muted.Alpha(0.2)).
 		Margin(4, 0, 0, 0).Children(func() {
-		ui.Text(c, "客户归属补名（先记平台，不改源端）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
+		ui.Text(c, "补全客户归属（先在承诺 OS 登记）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
 		if cf := in.CustomerFix; cf != nil && strings.TrimSpace(cf.CustomerName) != "" {
 			line := "已记录客户名：" + cf.CustomerName
 			if by := strings.TrimSpace(cf.SubmittedBy); by != "" {
@@ -1777,10 +1768,10 @@ func (a *App) cosboardCustomerFixBox(c *ui.Context, s *cosPanel, p *theme.Palett
 				line += " · " + cosalertsTime(ts)
 			}
 			if lbl := strings.TrimSpace(cf.StatusLabel); lbl != "" {
-				line += " · " + lbl
+				line += " · " + cosPlainText(lbl)
 			}
 			ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
-			ui.Text(c, "未写源端；闭单仍只看源端回读（WayLink 补名写口开放后由审批回写）。").
+			ui.Text(c, "尚未写入 WayLink；能否结束只以 WayLink 的核对结果为准（支持写入后，再由审批同步）。").
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
 		}
 		if s != nil && s.client != nil && s.client.cosCanOperate() {
@@ -1789,7 +1780,7 @@ func (a *App) cosboardCustomerFixBox(c *ui.Context, s *cosPanel, p *theme.Palett
 					Placeholder("核对后的客户名（≤80 字）")
 				ui.TextInput(c.Key(s.key("board-cust-note-"+in.ID)), &f.note).Grow(1).MinWidth(0).
 					Placeholder("备注：依据/谁核对（可留空）")
-				lbl := "保存客户名（先记平台）"
+				lbl := "保存客户名（先登记）"
 				if f.busy {
 					lbl = "保存中…"
 				}
@@ -1802,7 +1793,7 @@ func (a *App) cosboardCustomerFixBox(c *ui.Context, s *cosPanel, p *theme.Palett
 				cosHumanErrorBlock(c, p, "board-cust-err-"+in.ID, f.err)
 			}
 		} else {
-			ui.Text(c, "只读账号：等待负责人/运营登记客户名。").FontSize(textXs).
+			ui.Text(c, "当前账号仅可查看：请负责人或运营登记客户名。").FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		}
 	})
@@ -1830,7 +1821,7 @@ func (a *App) cosboardCustomerSubmit(s *cosPanel, in cosBoardInstance, f *cosboa
 				return
 			}
 			f.name, f.note = "", ""
-			s.note = "已记录客户名：" + name + "（先记平台，未写源端；等源端回读）"
+			s.note = "已登记客户名：" + name + "（仅记录在承诺 OS，尚未写入 WayLink；等待平台核对）"
 			a.cosboardFetch(s)
 		})
 	}()
@@ -1843,19 +1834,19 @@ func (a *App) cosboardAdvanceBox(c *ui.Context, s *cosPanel, p *theme.Palette, i
 	}
 	st := cosboardGetState()
 	adv := st.advFor(in.ID)
-	lbl := strings.TrimSpace(cosHumanWorkbenchText(in.AdvanceLabel))
+	lbl := strings.TrimSpace(cosPlainText(cosHumanWorkbenchText(in.AdvanceLabel)))
 	if lbl == "" {
 		lbl = "标记本步已完成"
 	}
 	if isBoardR5(in) && in.CurrentStep == "ops_fix_customer" {
 		// R5 平台不能补名：按钮只表示「已核对并通知 IT」，不是已把客户名补齐。
-		lbl = "已核对并通知 IT，等源端回读"
+		lbl = "已核对并通知 IT，等待平台核对"
 	}
-	nextName := cosHumanWorkbenchText(cosboardNextStepName(in.Steps, in.CurrentStep))
+	nextName := cosPlainText(cosHumanWorkbenchText(cosboardNextStepName(in.Steps, in.CurrentStep)))
 	if adv.busy {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 			ui.Spinner(c).FontSize(textXs)
-			ui.Text(c, "推进中…").FontSize(textXs).TextColor(p.MutedForeground)
+			ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground)
 		})
 		return
 	}
@@ -1881,13 +1872,13 @@ func (a *App) cosboardAdvanceBox(c *ui.Context, s *cosPanel, p *theme.Palette, i
 	// 第二步确认：说清后果（推进后进入下一步，由 runner 回读自动关单）。
 	line := "确认「" + lbl + "」？"
 	if nextName != "" {
-		line += "推进后进入「" + nextName + "」，由 runner 回读源端满足条件自动关单。"
+		line += "处理后将进入「" + nextName + "」；系统会核对平台数据，符合条件时自动结束。"
 	} else {
-		line += "推进后等待源端回读。"
+		line += "处理后将等待平台核对。"
 	}
 	ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Margin(3, 0, 0, 0).Wrap()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
-		ob := ui.PrimaryButton(c, "确认推进").Key(s.key("board-adv-ok-" + in.ID))
+		ob := ui.PrimaryButton(c, "确认处理").Key(s.key("board-adv-ok-" + in.ID))
 		ob.Shrink(0)
 		if ob.Clicked() {
 			a.cosboardAdvanceSubmit(s, in, adv, lbl)
@@ -1928,13 +1919,13 @@ func (a *App) cosboardAdvanceSubmit(s *cosPanel, in cosBoardInstance, adv *cosbo
 			}
 			next := ""
 			if res != nil && res.Instance != nil {
-				next = cosHumanWorkbenchText(res.Instance.CurrentStepName)
+				next = cosPlainText(cosHumanWorkbenchText(res.Instance.CurrentStepName))
 			}
 			delete(cosboardGetState().adv, id)
 			if next != "" {
-				s.note = "已推进（" + lbl + "）→ " + next
+				s.note = "已记录（" + lbl + "）→ " + next
 			} else {
-				s.note = "已推进（" + lbl + "）→ 等待源端回读"
+				s.note = "已记录（" + lbl + "）→ 等待平台核对"
 			}
 			a.cosboardFetch(s)
 		})

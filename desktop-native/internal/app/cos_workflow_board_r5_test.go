@@ -23,7 +23,7 @@ func TestCosBoardMentionDraftR5UsesSourceOrderAndDataOps(t *testing.T) {
 		t.Fatalf("subject = %q, want source order no", got)
 	}
 	got := cosBoardMentionDraft(in)
-	want := "@盛包数据运维 请跟进：R5 缺客户名补录流程 · 单号 2187949303009118-01（请在源端 WayLink 补齐客户名；平台先登记客户名，写口开放后回写） —— 承诺 OS 流程看板"
+	want := "@盛包数据运维 请跟进：R5 缺客户名补录流程 · 单号 2187949303009118-01（请在 WayLink 补齐客户名；目前先在承诺 OS 登记，待 WayLink 支持写入后由审批同步） —— 承诺 OS 流程看板"
 	if got != want {
 		t.Fatalf("R5 draft = %q\nwant %q", got, want)
 	}
@@ -75,14 +75,14 @@ func TestCosBoardR5DetailShowsWhereAndOrder(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"订单 2187949303009118-01（内部行号 925）", "客户名缺失", "热敏打印纸80X80无芯",
-		"先记平台：在下方填写核对后的客户名（平台先留痕，不直接改源端）",
-		"源端补名：由盛包数据运维（IT）在 WayLink 补齐；WayLink 写口开放后改由审批回写",
-		"补齐后系统回读自动销项；平台登记不会改客户名、不会关单（闭单只认源端回读）",
-		"客户归属补名（先记平台，不改源端）", "保存客户名（先记平台）",
-		"当前步骤：运营核对客户归属（补名在源端）",
-		"已核对并通知 IT，等源端回读", "@盛包数据运维 催补名（发到 #订单·履约）",
-		"复制单号", "查看流程步骤与催办记录",
+		"订单 2187949303009118-01（内部编号 925）", "未填客户名", "热敏打印纸80X80无芯",
+		"先在承诺 OS 登记：在下方填写核对后的客户名（仅留记录，不会改动订单）",
+		"补全客户名：由数据运维（IT）在 WayLink 补齐；WayLink 支持写入后，再通过审批同步",
+		"补齐后系统会自动核对并结束；这里登记不会改客户名，也不能直接结束（能否结束只以 WayLink 的核对结果为准）",
+		"补全客户归属（先在承诺 OS 登记）", "保存客户名（先登记）",
+		"当前步骤：运营核对客户归属（需在 WayLink 补全）",
+		"已核对并通知 IT，等待平台核对", "@盛包数据运维 提醒补客户名（发到 #订单·履约）",
+		"复制单号", "查看处理步骤与沟通记录",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("R5 detail missing %q\n%s", want, texts)
@@ -90,6 +90,7 @@ func TestCosBoardR5DetailShowsWhereAndOrder(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"已核对并提交", "运营核对并补客户名", "Agent：待运营处理", "@盛包仓管", "累计第 2 次",
+		"源端", "回读", "关单", "闭单", "补名", "客户名缺失", "内部行号", "催补名", "Agent：",
 	} {
 		if strings.Contains(texts, bad) {
 			t.Fatalf("R5 detail should not show misleading text %q\n%s", bad, texts)
@@ -97,15 +98,15 @@ func TestCosBoardR5DetailShowsWhereAndOrder(t *testing.T) {
 	}
 
 	// 展开步骤与催办记录：看得到修正后的步骤文案和历史，不再默认铺满。
-	if err := tt.Click("查看流程步骤与催办记录"); err != nil {
+	if err := tt.Click("查看处理步骤与沟通记录"); err != nil {
 		t.Fatalf("open R5 steps fold: %v", err)
 	}
 	tt.Frame()
 	opened := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"收起流程步骤与催办记录", "运营核对客户归属（平台先登记）",
-		"由盛包数据运维/IT 在源端 WayLink 补名（写口开放后由审批回写）", "等待客户名补齐回读",
-		"履约值班 Agent 在 #订单·履约平台内催办（累计第 2 次）",
+		"收起处理步骤与沟通记录", "运营核对客户归属（先在承诺 OS 登记）",
+		"由数据运维（IT）在 WayLink 补齐（支持写入后通过审批同步）", "等待客户名",
+		"履约值班助手在 #订单·履约平台内催办（累计第 2 次）",
 	} {
 		if !strings.Contains(opened, want) {
 			t.Fatalf("opened R5 steps missing %q\n%s", want, opened)
@@ -113,7 +114,7 @@ func TestCosBoardR5DetailShowsWhereAndOrder(t *testing.T) {
 	}
 
 	// 催办：对象改盛包数据运维，不再 @仓管。
-	if err := tt.Click("@盛包数据运维 催补名（发到 #订单·履约）"); err != nil {
+	if err := tt.Click("@盛包数据运维 提醒补客户名（发到 #订单·履约）"); err != nil {
 		t.Fatalf("open R5 mention: %v", err)
 	}
 	tt.Frame()
@@ -123,12 +124,12 @@ func TestCosBoardR5DetailShowsWhereAndOrder(t *testing.T) {
 	}
 
 	// 推进按钮语义：只记录「已核对并通知 IT」，不是平台补录成功。
-	if err := tt.Click("已核对并通知 IT，等源端回读"); err != nil {
+	if err := tt.Click("已核对并通知 IT，等待平台核对"); err != nil {
 		t.Fatalf("click R5 advance label: %v", err)
 	}
 	tt.Frame()
 	confirm := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(confirm, "确认「已核对并通知 IT，等源端回读」？") || !strings.Contains(confirm, "推进后进入「等待客户名补齐回读」") {
+	if !strings.Contains(confirm, "确认「已核对并通知 IT，等待平台核对」？") || !strings.Contains(confirm, "处理后将进入「等待客户名补齐核对」") {
 		t.Fatalf("R5 advance confirm text wrong\n%s", confirm)
 	}
 }
@@ -194,8 +195,9 @@ func TestCosBoardSaveCustomerClientAndRecordedDisplay(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"已记录客户名：石器时代 / 亚运村店", "提交人 盛包运营履约",
-		"未写源端；闭单仍只看源端回读（WayLink 补名写口开放后由审批回写）。",
-		"保存客户名（先记平台）",
+		"尚未写入 WayLink；能否结束只以 WayLink 的核对结果为准（支持写入后，再由审批同步）。",
+		"保存客户名（先登记）",
+		"已在承诺 OS 登记，待同步到 WayLink（支持写入后）",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("R5 saved display missing %q\n%s", want, texts)
@@ -210,10 +212,10 @@ func TestCosBoardSaveCustomerClientAndRecordedDisplay(t *testing.T) {
 	}, 1020, 1440)
 	tt2.Frame()
 	textsV := strings.Join(tt2.Texts(), "\n")
-	if !strings.Contains(textsV, "只读账号：等待负责人/运营登记客户名。") {
+	if !strings.Contains(textsV, "当前账号仅可查看：请负责人或运营登记客户名。") {
 		t.Fatalf("viewer 应只提示等待\n%s", textsV)
 	}
-	if strings.Contains(textsV, "保存客户名（先记平台）") {
+	if strings.Contains(textsV, "保存客户名（先登记）") {
 		t.Fatalf("viewer 不应出现保存按钮\n%s", textsV)
 	}
 }

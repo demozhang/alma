@@ -254,17 +254,17 @@ func cosWLReadbackValidate(pv *cosWLReadbackPreview, sel map[string]bool, confir
 	}
 	ids := cosWLReadbackSelectedIDs(pv, sel)
 	if len(ids) == 0 {
-		return "请至少选择 1 条要核销的流程。"
+		return "请至少选择 1 条要处理的流程。"
 	}
 	if max := cosWLReadbackMaxBatch(pv); len(ids) > max {
 		return fmt.Sprintf("单次最多确认 %d 条，请减少勾选后重试。", max)
 	}
 	if !confirm {
-		return "请先勾选人工确认：确认由本人承担本次人工验收并写入操作记录。"
+		return "请先勾选「本人确认」：确认后由你本人负责，并写入操作记录。"
 	}
 	note = strings.TrimSpace(note)
 	if note == "" {
-		return "请填写确认说明（例如已核对源端订单状态与不命中情况）。"
+		return "请填写确认说明（例如：已核对平台上的订单状态，不再需要继续跟进）。"
 	}
 	if utf8.RuneCountInString(note) > 500 {
 		return "确认说明不超过 500 字。"
@@ -297,25 +297,25 @@ func cosWLReadbackApplyErrorText(err error) string {
 	switch {
 	case strings.Contains(up, "STALE_READBACK_SNAPSHOT_CHANGED") ||
 		strings.Contains(raw, "预览后源端") || strings.Contains(raw, "请重新预览并核对"):
-		return "源端或流程状态已变化，本批未执行；请重新预览核对后再确认。"
+		return "平台或流程状态已变化，本次没有处理任何事项；请重新核对后再确认。"
 	case strings.Contains(up, "OPS_WRITE_ONLY") || strings.Contains(raw, "只有租户 owner 或 ops"):
-		return "当前账号没有确认权限：仅租户 owner / ops 真人可以确认。"
+		return "当前账号没有确认权限：仅所有者或运营本人可以确认。"
 	case strings.Contains(up, "STALE_READBACK_HUMAN_REQUIRED") || strings.Contains(raw, "人工确认人"):
-		return "无法识别已登录的人工确认人，请重新登录后再确认。"
+		return "无法确认当前登录人，请重新登录后再试。"
 	default:
-		return "回读核销失败：" + cosHumanError(err)
+		return "确认失败：" + cosPlainText(cosHumanError(err))
 	}
 }
 
 // 快照冲突后旧预览已不可再提交：把“确认”换成“重新预览”，避免反复撞 409。
 func cosWLReadbackErrNeedsRepreview(msg string) bool {
-	return strings.Contains(msg, "已变化") && strings.Contains(msg, "重新预览")
+	return strings.Contains(msg, "已变化") && (strings.Contains(msg, "重新核对") || strings.Contains(msg, "重新预览"))
 }
 
 func cosWLReadbackResultLabel(status string) string {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "ok":
-		return "已核销"
+		return "已完成"
 	case "skipped":
 		return "未执行"
 	case "error":
@@ -331,9 +331,9 @@ func cosWLReadbackResultHeadline(out *cosWLReadbackApplyResp) string {
 	}
 	if out.Counts.Error > 0 {
 		if out.Counts.OK == 0 {
-			return fmt.Sprintf("本批未完成（%d 条失败，失败条目已回滚）", out.Counts.Error)
+			return fmt.Sprintf("本批未完成（%d 条失败，失败条目已撤回）", out.Counts.Error)
 		}
-		return fmt.Sprintf("本批部分完成（%d 条失败，失败条目已回滚）", out.Counts.Error)
+		return fmt.Sprintf("本批部分完成（%d 条失败，失败条目已撤回）", out.Counts.Error)
 	}
 	if out.Counts.Skipped > 0 {
 		return fmt.Sprintf("本批处理完成（%d 条未执行）", out.Counts.Skipped)
@@ -372,7 +372,10 @@ func cosWLReadbackFirst(vals ...string) string {
 }
 
 func cosWLReadbackItemTitle(it cosWLReadbackItem) string {
-	rule := strings.TrimSpace(it.RuleID)
+	rule := strings.TrimSpace(cosPlainText(it.RuleTitle))
+	if rule == "" {
+		rule = strings.TrimSpace(it.RuleID)
+	}
 	if rule == "" {
 		rule = "流程"
 	}
@@ -382,7 +385,7 @@ func cosWLReadbackItemTitle(it cosWLReadbackItem) string {
 	}
 	title := rule + " · 订单 " + obj
 	if no := cosWLReadbackOrderField(it.Order, "order_no"); no != "" && no != obj {
-		title += "（源单 " + no + "）"
+		title += "（订单号 " + no + "）"
 	}
 	return title
 }
@@ -390,7 +393,7 @@ func cosWLReadbackItemTitle(it cosWLReadbackItem) string {
 func cosWLReadbackItemMeta(it cosWLReadbackItem) string {
 	var parts []string
 	if id := strings.TrimSpace(it.WorkflowInstanceID); id != "" {
-		parts = append(parts, "流程 "+id)
+		parts = append(parts, "跟进编号 "+id)
 	}
 	if step := cosWLReadbackFirst(it.CurrentStepName, it.CurrentStep); step != "" {
 		parts = append(parts, "当前步骤 "+step)
@@ -406,11 +409,14 @@ func cosWLReadbackItemMeta(it cosWLReadbackItem) string {
 
 func cosWLReadbackItemBasis(it cosWLReadbackItem) string {
 	var parts []string
+	if rule := strings.TrimSpace(it.RuleID); rule != "" {
+		parts = append(parts, "规则 "+rule)
+	}
 	if fs := cosWLReadbackOrderField(it.Order, "fulfillment_status"); fs != "" {
-		parts = append(parts, "源订单状态 "+fs)
+		parts = append(parts, "平台订单状态 "+cosPlainText(cosHumanLabelText(fs)))
 	}
 	if reason := cosWLReadbackFirst(it.CloseReasonLabel, it.ExpectedCloseReasonLabel, it.CloseReason, it.ExpectedCloseReason); reason != "" {
-		parts = append(parts, "关单依据 "+reason)
+		parts = append(parts, "完成依据 "+cosPlainText(reason))
 	}
 	if id := strings.TrimSpace(it.LedgerItemID); id != "" {
 		parts = append(parts, "工作账本 "+id)
@@ -420,6 +426,7 @@ func cosWLReadbackItemBasis(it cosWLReadbackItem) string {
 
 type cosWLReadbackRuleStat struct {
 	RuleID string
+	Label  string
 	Count  int
 }
 
@@ -447,11 +454,24 @@ func cosWLReadbackRuleBreakdown(pv *cosWLReadbackPreview) []cosWLReadbackRuleSta
 		}
 	}
 	out := make([]cosWLReadbackRuleStat, 0, len(counts))
+	labels := map[string]string{}
+	for _, it := range pv.Eligible {
+		rid := strings.TrimSpace(it.RuleID)
+		if rid != "" && labels[rid] == "" {
+			if title := strings.TrimSpace(cosPlainText(it.RuleTitle)); title != "" {
+				labels[rid] = title
+			}
+		}
+	}
 	for r, n := range counts {
 		if strings.TrimSpace(r) == "" || n <= 0 {
 			continue
 		}
-		out = append(out, cosWLReadbackRuleStat{RuleID: r, Count: n})
+		label := labels[r]
+		if label == "" {
+			label = r
+		}
+		out = append(out, cosWLReadbackRuleStat{RuleID: r, Label: label, Count: n})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		ai, aj := cosWLReadbackRuleIndex(out[i].RuleID), cosWLReadbackRuleIndex(out[j].RuleID)
@@ -461,6 +481,57 @@ func cosWLReadbackRuleBreakdown(pv *cosWLReadbackPreview) []cosWLReadbackRuleSta
 		return out[i].RuleID < out[j].RuleID
 	})
 	return out
+}
+
+// cosWLReadbackReasonPlain 把后端“暂不能处理”的原因码换成用户能懂的说法；
+// 未识别的原因仍统一走展示层词表，不把英文枚举或内部模式名直接给用户。
+func cosWLReadbackReasonPlain(code, label string) string {
+	switch strings.TrimSpace(code) {
+	case "plugin_missing":
+		return "没有找到对应的应用配置"
+	case "rule_disabled":
+		return "这条规则已经停用"
+	case "workflow_unbound":
+		return "规则已经不再关联这个流程"
+	case "workflow_changed":
+		return "规则已改绑到其他流程"
+	case "rule_scope_changed":
+		return "规则范围已调整"
+	case "threshold_changed":
+		return "天数条件已变化"
+	case "order_missing":
+		return "订单不在已同步的数据里"
+	case "sync_status_abnormal":
+		return "平台同步状态异常"
+	case "not_specific_close":
+		return "暂时还不能结束跟进"
+	case "ledger_mode_off":
+		return "工作账本还没开启自动核对"
+	case "work_item_closed":
+		return "工作账本已经关单"
+	case "work_item_cancelled":
+		return "工作账本已经取消"
+	case "work_item_contract_missing":
+		return "工作账本缺少交付要求"
+	case "contract_no_manual_review":
+		return "这项不需要本人确认"
+	case "still_hit":
+		return "平台仍需继续跟进"
+	case "workflow_not_found":
+		return "没有找到对应的流程"
+	case "already_closed":
+		return "流程已经关单"
+	case "already_superseded":
+		return "流程已被新的流程替代"
+	case "not_in_progress":
+		return "流程已经不在进行中"
+	case "rule_not_manual_review":
+		return "这项不需要本人确认"
+	}
+	if s := strings.TrimSpace(cosPlainText(label)); s != "" {
+		return s
+	}
+	return "暂时不符合条件"
 }
 
 func cosWLReadbackIneligibleSummary(pv *cosWLReadbackPreview) string {
@@ -473,10 +544,7 @@ func cosWLReadbackIneligibleSummary(pv *cosWLReadbackPreview) string {
 	}
 	by := map[string]int{}
 	for _, it := range pv.Ineligible {
-		label := cosWLReadbackFirst(it.ReasonLabel, it.Reason)
-		if label == "" {
-			label = "暂不满足条件"
-		}
+		label := cosWLReadbackReasonPlain(it.Reason, cosWLReadbackFirst(it.ReasonLabel, it.Reason))
 		by[label]++
 	}
 	if len(by) == 0 {
@@ -549,11 +617,11 @@ func (a *App) cosWLReadbackFetch(s *cosPanel) {
 				return
 			}
 			if err != nil {
-				st.Err = "读取可核销预览失败：" + cosHumanError(err)
+				st.Err = "读取可处理事项失败：" + cosPlainText(cosHumanError(err))
 				return
 			}
 			if pv == nil {
-				st.Err = "可核销预览为空，请重试。"
+				st.Err = "暂时没有读到可处理的事项，请重试。"
 				return
 			}
 			st.Preview = pv
@@ -663,8 +731,8 @@ func (a *App) cosWLReadbackPanel(c *ui.Context, s *cosPanel, p *theme.Palette, s
 	panel := mgMaterialPanel(ui.Column(c.Key(s.key("wl-rb-panel"))).Width(width), p, mgMatModal)
 	panel.Children(func() {
 		ui.Row(c).FillWidth().Padding(10, 14, 8, 14).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "人工回读核销").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
-			ui.Text(c, "源端已不命中 · 仅 owner / ops 真人确认").FontSize(textXs).
+			ui.Text(c, "核对后确认完成").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+			ui.Text(c, "平台已显示不用再跟进 · 仅所有者或运营本人确认").FontSize(textXs).
 				TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 			if st.Applying {
 				ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
@@ -682,7 +750,7 @@ func (a *App) cosWLReadbackPanel(c *ui.Context, s *cosPanel, p *theme.Palette, s
 				a.cosWLReadbackBody(c, s, p, st)
 			})
 		})
-		// 底部操作区固定在滚动区外：窄屏/多条目时“确认回读核销”“完成”
+		// 底部操作区固定在滚动区外：窄屏/多条目时“确认完成”“完成”
 		// 不能跟着结果列表滚出视口。
 		if !st.Applying {
 			if st.Done && st.Result != nil {
@@ -699,7 +767,7 @@ func (a *App) cosWLReadbackPanel(c *ui.Context, s *cosPanel, p *theme.Palette, s
 func (a *App) cosWLReadbackBody(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosWLReadbackState) {
 	if st.Loading {
 		cosLoadingLine(c, p)
-		ui.Text(c, "正在读取源端与流程状态…").FontSize(cosTypeLabel).TextColor(p.MutedForeground)
+		ui.Text(c, "正在核对平台和流程状态…").FontSize(cosTypeLabel).TextColor(p.MutedForeground)
 		return
 	}
 	if st.Result != nil {
@@ -707,39 +775,37 @@ func (a *App) cosWLReadbackBody(c *ui.Context, s *cosPanel, p *theme.Palette, st
 		return
 	}
 	if st.Preview == nil {
-		ui.Text(c, cosWLReadbackFirst(st.Err, "还没有可核销数据，请重试。")).FontSize(cosTypeBody).TextColor(p.Destructive).Wrap()
+		ui.Text(c, cosWLReadbackFirst(st.Err, "暂时没有可核对的事项，请重试。")).FontSize(cosTypeBody).TextColor(p.Destructive).Wrap()
 		if mgBtn(c.Key(s.key("wl-rb-retry")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "重试"}).Shrink(0).Clicked() {
 			a.cosWLReadbackFetch(s)
 		}
 		return
 	}
 	pv := st.Preview
-	ui.Text(c, "这里只处理盛包流程里「源端已不再命中、但仍在人工验收中」的事项。系统不会自动通过人工验收；请核对后由你本人勾选确认，确认将写入操作记录并按流程关单。").FontSize(cosTypeLabel).TextColor(p.MutedForeground).Wrap()
-	if strings.TrimSpace(pv.Notice) != "" {
-		ui.Text(c, pv.Notice).FontSize(cosTypeCaption).TextColor(p.MutedForeground).Wrap()
-	}
+	ui.Text(c, "这些事项在平台上的状态已经不需要继续跟进，但仍显示为进行中。系统不会自动替你确认；请核对下面的信息，确认后会写入操作记录并结束流程。").FontSize(cosTypeLabel).TextColor(p.MutedForeground).Wrap()
+	ui.Text(c, "确认后会记下你的名字和说明，并逐条向平台和流程状态复核；单条失败只撤回该条，其余仍可继续。").FontSize(cosTypeCaption).TextColor(p.MutedForeground).Wrap()
 	// 计数卡：真实预览数字。
 	ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
-		cosWLReadbackStat(c, p, "可核销", cosWLReadbackEligibleCount(pv), true)
-		cosWLReadbackStat(c, p, "人工验收在办", pv.Counts.ManualOpen, false)
-		cosWLReadbackStat(c, p, "源端仍命中", pv.Counts.StillHit, false)
+		cosWLReadbackStat(c, p, "可确认完成", cosWLReadbackEligibleCount(pv), true)
+		cosWLReadbackStat(c, p, "仍待本人确认", pv.Counts.ManualOpen, false)
+		cosWLReadbackStat(c, p, "平台仍需跟进", pv.Counts.StillHit, false)
 		if pv.Counts.Ineligible > 0 {
-			cosWLReadbackStat(c, p, "暂不可办理", pv.Counts.Ineligible, false)
+			cosWLReadbackStat(c, p, "暂不能处理", pv.Counts.Ineligible, false)
 		}
 	})
 	if br := cosWLReadbackRuleBreakdown(pv); len(br) > 0 {
 		parts := make([]string, 0, len(br))
 		for _, r := range br {
-			parts = append(parts, fmt.Sprintf("%s %d 条", r.RuleID, r.Count))
+			parts = append(parts, fmt.Sprintf("%s %d 条", r.Label, r.Count))
 		}
 		ui.Text(c, "按规则："+strings.Join(parts, " · ")).FontSize(cosTypeCaption).TextColor(p.MutedForeground).Wrap()
 	}
 	if sum := cosWLReadbackIneligibleSummary(pv); sum != "" {
-		ui.Text(c, "另有事项暂不满足本次人工回读核销条件（不会处理）："+sum).FontSize(cosTypeCaption).TextColor(p.MutedForeground).Wrap()
+		ui.Text(c, "还有事项暂时不符合条件（不会处理）："+sum).FontSize(cosTypeCaption).TextColor(p.MutedForeground).Wrap()
 	}
 	if len(pv.Eligible) == 0 {
-		cosEmptyLine(c, p, "当前没有可由人工确认回读核销的流程。")
-		if mgBtn(c.Key(s.key("wl-rb-refresh-empty")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "重新预览"}).Shrink(0).Clicked() {
+		cosEmptyLine(c, p, "当前没有需要你确认完成的事项。")
+		if mgBtn(c.Key(s.key("wl-rb-refresh-empty")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "重新核对"}).Shrink(0).Clicked() {
 			a.cosWLReadbackFetch(s)
 		}
 		return
@@ -748,7 +814,7 @@ func (a *App) cosWLReadbackBody(c *ui.Context, s *cosPanel, p *theme.Palette, st
 	chosen := len(cosWLReadbackSelectedIDs(pv, st.Sel))
 	eligible := len(pv.Eligible)
 	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.Text(c, fmt.Sprintf("已选 %d / 可核销 %d 条（单次最多 %d 条）", chosen, eligible, max)).
+		ui.Text(c, fmt.Sprintf("已选 %d / 可确认完成 %d 条（单次最多 %d 条）", chosen, eligible, max)).
 			FontSize(cosTypeLabel).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(160)
 		if mgBtn(c.Key(s.key("wl-rb-select-all")), p, btnOpt{V: btnGhost, Sm: true, Label: "全选本批"}).Shrink(0).Clicked() {
 			st.Sel = cosWLReadbackSelectBatch(pv)
@@ -760,7 +826,7 @@ func (a *App) cosWLReadbackBody(c *ui.Context, s *cosPanel, p *theme.Palette, st
 		}
 	})
 	if eligible > max {
-		ui.Text(c, fmt.Sprintf("还有 %d 条超过单次上限，本次确认后可重新预览继续处理。", eligible-max)).
+		ui.Text(c, fmt.Sprintf("还有 %d 条超过单次上限，本次确认后可重新核对继续处理。", eligible-max)).
 			FontSize(cosTypeCaption).TextColor(p.MutedForeground).Wrap()
 	}
 	ui.Column(c).FillWidth().Children(func() {
@@ -831,20 +897,20 @@ func (a *App) cosWLReadbackSelectRow(c *ui.Context, s *cosPanel, p *theme.Palett
 func (a *App) cosWLReadbackFooter(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosWLReadbackState, onDone func()) {
 	ui.Column(c).FillWidth().Padding(8, 16, 12, 16).Gap(6).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, fmt.Sprintf("单次最多 %d 条；确认后逐条写入审计，失败条目会单独回滚，其余条目仍可成功。", cosWLReadbackMaxBatch(st.Preview))).
+			ui.Text(c, fmt.Sprintf("单次最多 %d 条；确认后逐条写入操作记录，单条失败只撤回该条，其余仍可成功。", cosWLReadbackMaxBatch(st.Preview))).
 				FontSize(cosTypeCaption).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 			ui.Text(c, fmt.Sprintf("%d / 500 字", utf8.RuneCountInString(strings.TrimSpace(st.Note)))).
 				FontSize(cosTypeCaption).TextColor(p.MutedForeground).Shrink(0)
 		})
 		ui.TextInput(c.Key(s.key("wl-rb-note")), &st.Note).
-			Placeholder("确认说明（必填）：例如已核对源端订单状态与不命中情况").FillWidth()
+			Placeholder("确认说明（必填）：例如已核对平台上的订单状态，不再需要继续跟进").FillWidth()
 		confirm := st.Confirm
 		was := confirm
 		cb := ui.CheckboxBase(c.Key(s.key("wl-rb-confirm")), &confirm).Gap(6).AlignItems(ui.Start).
-			Cursor(ui.CursorPointer).FocusRing(false).Label("确认人工验收")
+			Cursor(ui.CursorPointer).FocusRing(false).Label("本人确认")
 		cb.Children(func() {
 			cosWLReadbackCheckBox(c, p, confirm)
-			ui.Text(c, fmt.Sprintf("我已知晓并确认：本次对已选的 %d 条流程由本人承担人工验收，系统将按回读结果核销并写入操作记录。", len(cosWLReadbackSelectedIDs(st.Preview, st.Sel)))).
+			ui.Text(c, fmt.Sprintf("我已知晓并确认：本次勾选的 %d 条流程由我本人负责确认，系统会按平台核对结果完成处理并写入操作记录。", len(cosWLReadbackSelectedIDs(st.Preview, st.Sel)))).
 				FontSize(cosTypeLabel).TextColor(p.Foreground).Wrap()
 		})
 		if confirm != was && !st.Applying {
@@ -857,16 +923,16 @@ func (a *App) cosWLReadbackFooter(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			cosErrLine(c, p, st.Err)
 		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "系统只核对服务端实时状态，不使用过期快照。").FontSize(cosTypeCaption).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+			ui.Text(c, "系统只核对平台实时状态，不使用过期数据。").FontSize(cosTypeCaption).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 			if mgBtn(c.Key(s.key("wl-rb-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
 				cosWLReadbackClose(st)
 				return
 			}
 			if cosWLReadbackErrNeedsRepreview(st.Err) {
-				if mgBtn(c.Key(s.key("wl-rb-repreview-err")), p, btnOpt{V: btnPrimary, Sm: true, Label: "重新预览"}).Shrink(0).Clicked() {
+				if mgBtn(c.Key(s.key("wl-rb-repreview-err")), p, btnOpt{V: btnPrimary, Sm: true, Label: "重新核对"}).Shrink(0).Clicked() {
 					a.cosWLReadbackFetch(s)
 				}
-			} else if mgBtn(c.Key(s.key("wl-rb-apply")), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认回读核销"}).Shrink(0).Clicked() {
+			} else if mgBtn(c.Key(s.key("wl-rb-apply")), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认完成"}).Shrink(0).Clicked() {
 				a.cosWLReadbackApply(s, onDone)
 			}
 		})
@@ -887,7 +953,7 @@ func (a *App) cosWLReadbackResultView(c *ui.Context, s *cosPanel, p *theme.Palet
 		meta = append(meta, "确认人 "+out.Actor)
 	}
 	if strings.TrimSpace(out.BatchEventID) != "" {
-		meta = append(meta, "批次审计 "+out.BatchEventID)
+		meta = append(meta, "操作记录编号 "+out.BatchEventID)
 	}
 	if len(meta) > 0 {
 		ui.Text(c, strings.Join(meta, " · ")).FontSize(cosTypeCaption).TextColor(p.MutedForeground).Wrap()
@@ -901,23 +967,32 @@ func (a *App) cosWLReadbackResultView(c *ui.Context, s *cosPanel, p *theme.Palet
 		} else if status == "error" {
 			ink = p.Destructive
 		}
-		label := fmt.Sprintf("%s · 订单 %s", cosWLReadbackFirst(r.RuleID, "流程"), cosWLReadbackFirst(r.ObjectID, "—"))
+		ruleLabel := strings.TrimSpace(r.RuleID)
+		if st.Preview != nil {
+			for _, it := range st.Preview.Eligible {
+				if strings.TrimSpace(it.RuleID) == ruleLabel && strings.TrimSpace(it.RuleTitle) != "" {
+					ruleLabel = cosPlainText(it.RuleTitle)
+					break
+				}
+			}
+		}
+		label := fmt.Sprintf("%s · 订单 %s", cosWLReadbackFirst(ruleLabel, "流程"), cosWLReadbackFirst(r.ObjectID, "—"))
 		ui.Column(c).FillWidth().Padding(5, 0, 5, 0).Gap(2).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Text(c, cosWLReadbackResultLabel(r.Status)).FontSize(cosTypeCaption).FontWeight(600).TextColor(ink).Shrink(0)
 				ui.Text(c, label).FontSize(cosTypeBody).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 			})
-			detail := cosWLReadbackFirst(r.Message, r.ReasonLabel, r.Reason)
+			detail := cosPlainText(cosWLReadbackFirst(r.Message, r.ReasonLabel, r.Reason))
 			if status == "ok" {
 				var ids []string
 				if r.LedgerItemID != "" {
 					ids = append(ids, "工作账本 "+r.LedgerItemID)
 				}
 				if r.AcceptanceID != "" {
-					ids = append(ids, "验收 "+r.AcceptanceID)
+					ids = append(ids, "确认记录 "+r.AcceptanceID)
 				}
 				if r.EventID != "" {
-					ids = append(ids, "事件 "+r.EventID)
+					ids = append(ids, "操作记录 "+r.EventID)
 				}
 				if len(ids) > 0 {
 					detail = strings.Join(ids, " · ")
@@ -933,8 +1008,8 @@ func (a *App) cosWLReadbackResultView(c *ui.Context, s *cosPanel, p *theme.Palet
 // cosWLReadbackResultFooter 是成功/部分成功结果页的固定底栏。
 func (a *App) cosWLReadbackResultFooter(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosWLReadbackState) {
 	ui.Row(c).FillWidth().Padding(8, 16, 10, 16).AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.Text(c, "已刷新当前页面；可重新预览剩余可处理事项，或点完成关闭。").FontSize(cosTypeCaption).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
-		if mgBtn(c.Key(s.key("wl-rb-again")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "重新预览"}).Shrink(0).Clicked() {
+		ui.Text(c, "已刷新当前页面；可重新核对剩余事项，或点完成关闭。").FontSize(cosTypeCaption).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+		if mgBtn(c.Key(s.key("wl-rb-again")), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "重新核对"}).Shrink(0).Clicked() {
 			a.cosWLReadbackFetch(s)
 		}
 		if mgBtn(c.Key(s.key("wl-rb-finish")), p, btnOpt{V: btnPrimary, Sm: true, Label: "完成"}).Shrink(0).Clicked() {

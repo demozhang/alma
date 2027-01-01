@@ -76,13 +76,13 @@ func TestCosWorkLedgerBatch2LegacyHumanizedRender(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	cosBatch2Want(t, "wl legacy", texts, []string{
-		"其他说明：工作台待办", "其他说明：订单履约渠道", "订单已签收回读",
-		"下一环节 已关单（订单已签收回读）", "创建时间：" + friendly, "来源：工作账本补录", "编号：详见技术详情",
+		"其他说明：工作台待办", "其他说明：订单履约渠道", "订单已签收",
+		"下一环节 已结束（订单已签收）", "创建时间：" + friendly, "来源：工作账本补录", "编号：详见技术详情",
 		"查看技术详情",
 	})
 	cosBatch2NoLeak(t, "wl legacy", texts, []string{
 		"workbench_todo", "orders_channel", "SIGNED", "2026-12-27T07:29:05",
-		"system:work-ledger-backfill", "WCON-877669CBADE54305", "其他条款：—",
+		"system:work-ledger-backfill", "WCON-877669CBADE54305", "其他条款：—", "回读", "关单",
 	})
 	if err := tt.Click("查看技术详情"); err != nil {
 		t.Fatalf("click tech fold: %v", err)

@@ -131,7 +131,7 @@ func TestCosWLReadbackSelectionAndValidation(t *testing.T) {
 	if msg := cosWLReadbackValidate(pv, map[string]bool{"SWF-A": true, "SWF-B": true, "SWF-C": true}, true, "已核对"); !strings.Contains(msg, "最多确认 2 条") {
 		t.Fatalf("超上限校验错误：%q", msg)
 	}
-	if msg := cosWLReadbackValidate(pv, sel, false, "已核对"); !strings.Contains(msg, "勾选人工确认") {
+	if msg := cosWLReadbackValidate(pv, sel, false, "已核对"); !strings.Contains(msg, "勾选「本人确认」") {
 		t.Fatalf("未勾选确认校验错误：%q", msg)
 	}
 	if msg := cosWLReadbackValidate(pv, sel, true, "  "); !strings.Contains(msg, "填写确认说明") {
@@ -140,7 +140,7 @@ func TestCosWLReadbackSelectionAndValidation(t *testing.T) {
 	if msg := cosWLReadbackValidate(pv, sel, true, strings.Repeat("字", 501)); !strings.Contains(msg, "500 字") {
 		t.Fatalf("超长说明校验错误：%q", msg)
 	}
-	if msg := cosWLReadbackValidate(pv, sel, true, "已核对源端状态"); msg != "" {
+	if msg := cosWLReadbackValidate(pv, sel, true, "已核对平台状态"); msg != "" {
 		t.Fatalf("合法输入不应报错：%q", msg)
 	}
 	// 规则计数顺序 R3/R7/R8（按数字而不是字典序 R7/R8 与 R3 混排）。
@@ -149,11 +149,14 @@ func TestCosWLReadbackSelectionAndValidation(t *testing.T) {
 	if len(br) != 3 || br[0].RuleID != "R3" || br[1].RuleID != "R8" || br[2].RuleID != "R10" {
 		t.Fatalf("规则顺序错误：%+v", br)
 	}
-	if got := cosWLReadbackIneligibleSummary(pv); !strings.Contains(got, "工作账本未启用 enforce 模式") {
+	if got := cosWLReadbackIneligibleSummary(pv); !strings.Contains(got, "工作账本还没开启自动核对") {
 		t.Fatalf("不可办理原因摘要错误：%q", got)
 	}
-	if got := cosWLReadbackItemTitle(pv.Eligible[1]); !strings.Contains(got, "R7") || !strings.Contains(got, "10659") || !strings.Contains(got, "DP-2") {
+	if got := cosWLReadbackItemTitle(pv.Eligible[1]); !strings.Contains(got, "工厂未按期发货") || !strings.Contains(got, "10659") || !strings.Contains(got, "DP-2") {
 		t.Fatalf("条目标题错误：%q", got)
+	}
+	if got := cosWLReadbackItemBasis(pv.Eligible[1]); !strings.Contains(got, "规则 R7") || !strings.Contains(got, "平台订单状态 已签收") || !strings.Contains(got, "完成依据 工厂问题已解决") {
+		t.Fatalf("条目依据未自然语言化：%q", got)
 	}
 	note := "已核对源端订单状态与不命中情况"
 	body := cosWLReadbackApplyBody(pv, []string{"SWF-A"}, "  "+note+"  ", true)
@@ -161,10 +164,10 @@ func TestCosWLReadbackSelectionAndValidation(t *testing.T) {
 		t.Fatalf("apply body 错误：%+v", body)
 	}
 	// 错误文案映射：快照变化 / 权限 / 人工确认人均给出可执行提示。
-	if got := cosWLReadbackApplyErrorText(cosErrf(409, "预览后源端或流程/账本状态已变化，请重新预览并核对后再确认；本次未写入任何数据。")); !strings.Contains(got, "请重新预览") {
+	if got := cosWLReadbackApplyErrorText(cosErrf(409, "预览后源端或流程/账本状态已变化，请重新预览并核对后再确认；本次未写入任何数据。")); !strings.Contains(got, "平台或流程状态已变化") || !strings.Contains(got, "请重新核对") {
 		t.Fatalf("快照变化文案错误：%q", got)
 	}
-	if got := cosWLReadbackApplyErrorText(cosErrf(403, "只有租户 owner 或 ops 可以确认源端回读核销。")); !strings.Contains(got, "owner / ops") {
+	if got := cosWLReadbackApplyErrorText(cosErrf(403, "只有租户 owner 或 ops 可以确认源端回读核销。")); !strings.Contains(got, "所有者或运营") {
 		t.Fatalf("权限文案错误：%q", got)
 	}
 	if got := cosWLReadbackResultHeadline(&cosWLReadbackApplyResp{Counts: struct {
@@ -174,7 +177,7 @@ func TestCosWLReadbackSelectionAndValidation(t *testing.T) {
 		Error         int            `json:"error"`
 		ByRule        map[string]int `json:"by_rule"`
 		ByRuleSkipped map[string]int `json:"by_rule_skipped"`
-	}{Requested: 2, OK: 1, Error: 1}}); !strings.Contains(got, "失败条目已回滚") {
+	}{Requested: 2, OK: 1, Error: 1}}); !strings.Contains(got, "失败条目已撤回") {
 		t.Fatalf("结果标题错误：%q", got)
 	}
 }
@@ -206,7 +209,7 @@ func TestCosWLReadbackRoleGateAndEntry(t *testing.T) {
 		})
 	}, 1020, 720)
 	tt.Frame()
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "回读核销") {
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "核对并完成") {
 		t.Fatalf("ops 工作账本页应显示回读核销入口：%v", tt.Texts())
 	}
 	viewer := &cosPanel{client: &cosClient{tenant: "TEN-X", role: "viewer"}, prefix: "cosm-"}
@@ -217,7 +220,7 @@ func TestCosWLReadbackRoleGateAndEntry(t *testing.T) {
 		})
 	}, 1020, 720)
 	tt2.Frame()
-	if strings.Contains(strings.Join(tt2.Texts(), "\n"), "回读核销") {
+	if strings.Contains(strings.Join(tt2.Texts(), "\n"), "核对并完成") {
 		t.Fatalf("viewer 不应看到回读核销入口：%v", tt2.Texts())
 	}
 }
@@ -258,16 +261,21 @@ func TestCosWLReadbackOverlayPreviewApplyFlow(t *testing.T) {
 	}, 1000, 840)
 	tt.Frame()
 	texts := func() string { return strings.Join(tt.Texts(), "\n") }
-	for _, want := range []string{"人工回读核销", "仅 owner / ops 真人确认", "可核销", "按规则：R3 1 条 · R8 2 条", "已选 2 / 可核销 3 条（单次最多 2 条）", "SWF-A", "R3 · 订单 10677（源单 DP-1）", "工作账本 WI-1", "暂不可办理", "工作账本未启用 enforce 模式"} {
+	for _, want := range []string{"核对后确认完成", "仅所有者或运营本人确认", "可确认完成", "按规则：仓库未发货 1 条 · 父子单状态不一致 2 条", "已选 2 / 可确认完成 3 条（单次最多 2 条）", "SWF-A", "仓库未发货 · 订单 10677（订单号 DP-1）", "平台订单状态 已取消", "工作账本 WI-1", "暂不能处理", "工作账本还没开启自动核对"} {
 		if !strings.Contains(texts(), want) {
 			t.Fatalf("预览弹窗缺少 %q\n%s", want, texts())
+		}
+	}
+	for _, banned := range []string{"人工回读核销", "回读核销", "源端", "可核销", "暂不可办理", "enforce", "仅处理盛包流程人工验收事项"} {
+		if strings.Contains(texts(), banned) {
+			t.Fatalf("预览弹窗不应出现技术话术 %q\n%s", banned, texts())
 		}
 	}
 	if err := tt.Click("取消全选"); err != nil {
 		t.Fatalf("click 取消全选: %v", err)
 	}
 	tt.Frame()
-	if len(st.Sel) != 0 || !strings.Contains(texts(), "已选 0 / 可核销 3 条") {
+	if len(st.Sel) != 0 || !strings.Contains(texts(), "已选 0 / 可确认完成 3 条") {
 		t.Fatalf("取消全选后状态错误 sel=%v\n%s", st.Sel, texts())
 	}
 	for i, id := range []string{"SWF-A", "SWF-B"} {
@@ -287,30 +295,30 @@ func TestCosWLReadbackOverlayPreviewApplyFlow(t *testing.T) {
 		t.Fatalf("超过单次上限不应再勾选：%v", st.Sel)
 	}
 	// 未填确认勾选直接提交：必须被前端拦住，不发请求。
-	if err := tt.Click("确认回读核销"); err != nil {
-		t.Fatalf("click 确认回读核销（未确认）: %v", err)
+	if err := tt.Click("确认完成"); err != nil {
+		t.Fatalf("click 确认完成（未确认）: %v", err)
 	}
 	tt.Frame()
-	if !strings.Contains(texts(), "请先勾选人工确认") {
-		t.Fatalf("未勾选人工确认应显示校验提示：\n%s", texts())
+	if !strings.Contains(texts(), "请先勾选「本人确认」") {
+		t.Fatalf("未勾选本人确认应显示校验提示：\n%s", texts())
 	}
 	select {
 	case b := <-applyCh:
 		t.Fatalf("未勾选确认时不应提交，收到请求：%+v", b)
 	default:
 	}
-	if err := tt.Click("确认人工验收"); err != nil {
-		t.Fatalf("click 确认人工验收: %v", err)
+	if err := tt.Click("本人确认"); err != nil {
+		t.Fatalf("click 本人确认: %v", err)
 	}
 	tt.Frame()
 	if !st.Confirm {
-		t.Fatalf("点击后应勾选人工确认：\n%s", texts())
+		t.Fatalf("点击后应勾选本人确认：\n%s", texts())
 	}
-	if err := tt.Click("确认回读核销"); err != nil {
-		t.Fatalf("click 确认回读核销: %v", err)
+	if err := tt.Click("确认完成"); err != nil {
+		t.Fatalf("click 确认完成: %v", err)
 	}
 	tt.Frame()
-	cosWLReadbackWait(t, tt, func() bool { return st.Result != nil || st.Err != "" }, "核销结果返回")
+	cosWLReadbackWait(t, tt, func() bool { return st.Result != nil || st.Err != "" }, "处理结果返回")
 	if st.Err != "" {
 		t.Fatalf("回读核销不应失败：%s", st.Err)
 	}
@@ -334,7 +342,7 @@ func TestCosWLReadbackOverlayPreviewApplyFlow(t *testing.T) {
 		t.Fatalf("成功状态错误：%+v", st)
 	}
 	tt.Frame()
-	for _, want := range []string{"本批已完成", "提交 2 条 · 成功 2 · 跳过 0 · 失败 0", "确认人 u-owner", "批次审计 EVT-B1", "已核销", "R7 · 订单 10659", "验收 ACC-2"} {
+	for _, want := range []string{"本批已完成", "提交 2 条 · 成功 2 · 跳过 0 · 失败 0", "确认人 u-owner", "操作记录编号 EVT-B1", "已完成", "工厂未按期发货 · 订单 10659", "确认记录 ACC-2"} {
 		if !strings.Contains(texts(), want) {
 			t.Fatalf("结果视图缺少 %q\n%s", want, texts())
 		}
@@ -374,7 +382,7 @@ func TestCosWLReadbackResultFooterStaysVisibleOnNarrowViewport(t *testing.T) {
 		})
 	}, 900, 800)
 	tt.Frame()
-	for _, label := range []string{"重新预览", "完成"} {
+	for _, label := range []string{"重新核对", "完成"} {
 		r, ok := tt.Find(label)
 		if !ok {
 			t.Fatalf("结果页缺少按钮 %q\n%s", label, strings.Join(tt.Texts(), "\n"))
@@ -432,8 +440,8 @@ func TestCosWLReadbackOverlaySnapshotChangedThenRepreview(t *testing.T) {
 		})
 	}, 1000, 840)
 	tt.Frame()
-	if err := tt.Click("确认回读核销"); err != nil {
-		t.Fatalf("click 确认回读核销: %v", err)
+	if err := tt.Click("确认完成"); err != nil {
+		t.Fatalf("click 确认完成: %v", err)
 	}
 	tt.Frame()
 	cosWLReadbackWait(t, tt, func() bool { return st.Err != "" || st.Result != nil }, "快照冲突返回")
@@ -441,14 +449,14 @@ func TestCosWLReadbackOverlaySnapshotChangedThenRepreview(t *testing.T) {
 	if st.Result != nil || st.Done || doneCalled {
 		t.Fatalf("快照冲突不应显示成功或触发刷新：result=%v done=%v doneCalled=%v", st.Result, st.Done, doneCalled)
 	}
-	if !strings.Contains(st.Err, "源端或流程状态已变化") || !strings.Contains(texts, "请重新预览") {
+	if !strings.Contains(st.Err, "平台或流程状态已变化") || !strings.Contains(texts, "请重新核对") {
 		t.Fatalf("快照冲突提示错误：err=%q\n%s", st.Err, texts)
 	}
 	if len(st.Sel) != 1 || !st.Sel["SWF-A"] || st.Note != "已核对" {
 		t.Fatalf("快照冲突后应保留勾选与说明供重新核对：sel=%v note=%q", st.Sel, st.Note)
 	}
-	if err := tt.Click("重新预览"); err != nil {
-		t.Fatalf("click 重新预览: %v", err)
+	if err := tt.Click("重新核对"); err != nil {
+		t.Fatalf("click 重新核对: %v", err)
 	}
 	tt.Frame()
 	cosWLReadbackWait(t, tt, func() bool { return st.Preview != nil && st.Preview.SnapshotHash == "hash-new" && !st.Loading }, "重新预览完成")
@@ -456,7 +464,7 @@ func TestCosWLReadbackOverlaySnapshotChangedThenRepreview(t *testing.T) {
 	if st.Err != "" || st.Confirm || len(st.Sel) != 2 || !st.Sel["SWF-A"] || !st.Sel["SWF-B"] {
 		t.Fatalf("重新预览后状态应重置：%+v", st)
 	}
-	if texts2 := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts2, "已选 2 / 可核销 3 条") || !strings.Contains(texts2, "hash-new") && !strings.Contains(texts2, "可核销") {
+	if texts2 := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts2, "已选 2 / 可确认完成 3 条") || strings.Contains(texts2, "hash-new") {
 		t.Fatalf("重新预览后界面未刷新：\n%s", texts2)
 	}
 }
@@ -496,9 +504,9 @@ func TestCosWLReadbackBoardEntryOwnerOpsAndViewer(t *testing.T) {
 			})
 		}, 1320, 1620)
 		tt.Frame()
-		got := strings.Contains(strings.Join(tt.Texts(), "\n"), "回读核销")
+		got := strings.Contains(strings.Join(tt.Texts(), "\n"), "核对并完成")
 		if got != tc.want {
-			t.Fatalf("流程页 role=%s 回读核销入口=%v，期望 %v", tc.role, got, tc.want)
+			t.Fatalf("流程页 role=%s 核对并完成入口=%v，期望 %v", tc.role, got, tc.want)
 		}
 	}
 }
@@ -534,18 +542,18 @@ func TestCosWLReadbackResultMixedStatuses(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"本批部分完成（1 条失败，失败条目已回滚）",
+		"本批部分完成（1 条失败，失败条目已撤回）",
 		"提交 3 条 · 成功 1 · 跳过 1 · 失败 1",
-		"确认人 u-ops", "批次审计 EVT-B2",
-		"已核销", "工作账本 WI-1 · 验收 ACC-1 · 事件 EVT-1",
-		"未执行", "未执行：源端仍命中",
-		"失败", "关单闸阻塞：缺少投递凭证",
+		"确认人 u-ops", "操作记录编号 EVT-B2",
+		"已完成", "工作账本 WI-1 · 确认记录 ACC-1 · 操作记录 EVT-1",
+		"未执行", "未执行：平台仍需继续跟进",
+		"失败", "完成条件待解决：缺少交付记录",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("混合结果视图缺少 %q\n%s", want, texts)
 		}
 	}
-	if strings.Contains(texts, "确认回读核销") {
+	if strings.Contains(texts, "确认说明（必填）") || strings.Contains(texts, "我已知晓并确认") {
 		t.Fatalf("结果视图不应保留确认按钮：\n%s", texts)
 	}
 	if err := tt.Click("完成"); err != nil {

@@ -106,16 +106,16 @@ func TestCosWorkLedgerClients(t *testing.T) {
 }
 
 func TestCosWorkLedgerHelpers(t *testing.T) {
-	if got := cosWLStatusLabel("blocked"); got != "阻塞" {
+	if got := cosWLStatusLabel("blocked"); got != "待解决" {
 		t.Errorf("blocked=%q", got)
 	}
 	if got := cosWLVerdictLabel("rejected"); !strings.Contains(got, "驳回") {
 		t.Errorf("rejected=%q", got)
 	}
-	if got := cosWLGateText(cosWLCloseGate{OK: true}); !strings.Contains(got, "可关单") {
+	if got := cosWLGateText(cosWLCloseGate{OK: true}); !strings.Contains(got, "可以结束") {
 		t.Errorf("gate ok=%q", got)
 	}
-	if got := cosWLGateText(cosWLCloseGate{OK: false, Blockers: []any{"缺少有效验收"}}); !strings.Contains(got, "缺少有效验收") {
+	if got := cosWLGateText(cosWLCloseGate{OK: false, Blockers: []any{"缺少有效验收"}}); !strings.Contains(got, "缺少有效确认") {
 		t.Errorf("gate block=%q", got)
 	}
 	it := cosWLItem{ID: "WL-1", Title: "标题", OwnerAccount: map[string]any{"display_name": "张三"}}

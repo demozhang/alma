@@ -525,7 +525,7 @@ func (a *App) cosAlertsNotices(c *ui.Context, p *theme.Palette, al *cosAlertsRes
 		return
 	}
 	if hidden := wf.HiddenNoop + wf.HiddenRoutine; hidden > 0 {
-		cosOrcaNotice(c, p, fmt.Sprintf("已隐藏 %d 条例行记录（无变化空跑 %d、例行建单/替代 %d），运行记录仍可审计",
+		cosOrcaNotice(c, p, fmt.Sprintf("已收起 %d 条无变化或例行记录（无变化空跑 %d、例行新建或替换 %d），需要时可在运行记录里查看",
 			hidden, wf.HiddenNoop, wf.HiddenRoutine))
 	}
 	if lr := wf.LastRun; lr != nil {
@@ -537,7 +537,7 @@ func (a *App) cosAlertsNotices(c *ui.Context, p *theme.Palette, al *cosAlertsRes
 func (a *App) cosAlertsRulesList(c *ui.Context, s *cosPanel, p *theme.Palette, al *cosAlertsResp) {
 	if al == nil || len(al.Alerts) == 0 {
 		ui.Column(c).Padding(14, 24, 14, 24).Children(func() {
-			ui.Text(c, "当前没有规则命中 ✓").FontSize(textBody).TextColor(p.MutedForeground).Wrap()
+			ui.Text(c, "当前没有需要跟进的异常 ✓").FontSize(textBody).TextColor(p.MutedForeground).Wrap()
 		})
 		return
 	}
@@ -551,7 +551,7 @@ func (a *App) cosAlertsRulesList(c *ui.Context, s *cosPanel, p *theme.Palette, a
 	}
 	if len(filtered) == 0 {
 		ui.Column(c).Padding(14, 24, 14, 24).Children(func() {
-			ui.Text(c, "该角色当前没有命中的规则 ✓").FontSize(textBody).TextColor(p.MutedForeground).Wrap()
+			ui.Text(c, "该岗位当前没有需要跟进的异常 ✓").FontSize(textBody).TextColor(p.MutedForeground).Wrap()
 		})
 		return
 	}
@@ -613,7 +613,7 @@ func (a *App) cosAlertsNotesList(c *ui.Context, s *cosPanel, p *theme.Palette, w
 	}
 	if len(notes) == 0 {
 		ui.Column(c).Padding(14, 24, 14, 24).Children(func() {
-			ui.Text(c, "最近没有需要关注的通知 ✓（值班 Agent 只在有业务进展（关单/重开/推进）或失败时通知）").
+			ui.Text(c, "最近没有需要关注的通知 ✓（值班助手只在有业务进展或失败时通知）").
 				FontSize(textBody).TextColor(p.MutedForeground).Wrap()
 		})
 		return
@@ -787,13 +787,13 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 		if sk, ok := cosAlmaSkillForRule(r.Rule); ok {
 			ui.Row(c).FillWidth().Margin(3, 0, 0, 0).AlignItems(ui.Center).Gap(4).Children(func() {
 				ui.Icon(c, cosIDigest).Size(11, 11).Shrink(0).TextColor(p.MutedForeground)
-				ui.Text(c, "小诺 Skill · "+sk.Name+"（"+sk.ID+"）").FontSize(textXs).TextColor(p.MutedForeground).
+				ui.Text(c, "处理建议 · "+sk.Name).FontSize(textXs).TextColor(p.MutedForeground).
 					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				sb := ui.ButtonBase(c.Key(s.key("alerts-skill-" + r.Rule))).Shrink(0).Label("按 SOP 问助手")
-				sb.Children(func() { ui.Text(c, "按 SOP 问助手").FontSize(textXs).TextColor(p.Primary) })
+				sb := ui.ButtonBase(c.Key(s.key("alerts-skill-" + r.Rule))).Shrink(0).Label("按建议问助手")
+				sb.Children(func() { ui.Text(c, "按建议问助手").FontSize(textXs).TextColor(p.Primary) })
 				if sb.Clicked() {
-					a.cosAskOpenFor(s, cosSecAlerts, "请按小诺 skill "+sk.ID+"（"+sk.Name+"）诊断 "+r.Rule+" "+r.Title+
-						"（命中 "+itoa(r.Count)+" 条，负责人 "+orDash(r.Owner)+"）：只给 3 条最该先做的动作与负责人，不要执行任何写操作。")
+					a.cosAskOpenFor(s, cosSecAlerts, "请按「"+sk.Name+"」帮我看看 "+r.Title+
+						"（共 "+itoa(r.Count)+" 条，负责人 "+orDash(r.Owner)+"）：只给 3 条最该先做的动作与负责人，先不要直接改数据。")
 				}
 			})
 		}
@@ -823,7 +823,7 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 					if len(samples) > 4 {
 						lbl := fmt.Sprintf("查看全部（共 %d 条）", len(samples))
 						if open {
-							lbl = "收起样例"
+							lbl = "收起内容"
 						}
 						tb := ui.ButtonBase(c.Key(s.key(key))).Shrink(0).Label(lbl)
 						tb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground) })
@@ -846,7 +846,7 @@ func (a *App) cosAlertsRuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 							}
 						}
 						c.WriteClipboard(strings.Join(lines, "\n"))
-						s.note = "已复制 " + itoa(len(lines)) + " 条样例行"
+						s.note = "已复制 " + itoa(len(lines)) + " 条记录"
 					}
 				})
 			}
@@ -956,11 +956,11 @@ func cosalertsTime(iso string) string {
 	return t.Local().Format("01-02 15:04")
 }
 
-// cosalertsAgentLabel 顶行里的巡检 Agent 状态一句话。
+// cosalertsAgentLabel 顶行里的巡检状态一句话。
 func cosalertsAgentLabel(wf *cosWfOverview) string {
 	lr := wf.Agent.LatestRun
 	if lr == nil {
-		return "巡检 Agent 未运行"
+		return "巡检助手未运行"
 	}
 	state := "巡检成功"
 	if lr.Status != "ok" {
@@ -974,7 +974,7 @@ func cosalertsLastRunLabel(lr *cosWfLastRun) string {
 	if lr.Status != "ok" {
 		return "失败 · " + orDash(lr.Error)
 	}
-	return fmt.Sprintf("完成 · 新建 %d、替代 %d、关单 %d、重开 %d、推进 %d、未变 %d（例行记录，不通知）",
+	return fmt.Sprintf("完成 · 新建 %d、替换 %d、结束 %d、重新打开 %d、有新进展 %d、无变化 %d（例行记录，不通知）",
 		lr.Created, lr.Superseded, lr.Closed, lr.Reopened, lr.Advanced, lr.Unchanged)
 }
 

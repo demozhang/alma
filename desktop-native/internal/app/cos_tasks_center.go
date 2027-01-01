@@ -1113,7 +1113,7 @@ func (a *App) cosTasksFilterBar(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				}
 			})
 		})
-		cosLocalFilterNote(c, p, "口径：Agent 已自动建流程/催办/回读；进行中 = 待你确认（人工步骤，Agent 不代批）+ Agent 跟进中（等回读）；已关闭 / 已替代按流程状态；闭单只认源端回读。规则/状态/搜索/我的走后端参数，前端再按角色与账号兜底。")
+		cosLocalFilterNote(c, p, "说明：系统会自动建立流程、提醒跟进并核对平台结果；需要你确认的步骤不会由系统代替。进行中包括待你确认和系统跟进中；已结束或已替代以流程状态为准，能否结束只看平台核对结果。")
 	})
 }
 
