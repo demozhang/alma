@@ -720,7 +720,7 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 			allRow := ui.ButtonBase(c.Key(s.key("wbs-role-all"))).FillWidth().Shrink(0).Height(52).Radius(8).
 				Padding(4, 8).AlignItems(ui.Center).Gap(8).Margin(0, 0, 2, 0).Label("全部岗位")
 			if allActive {
-				allRow.Background(p.SidebarAccent).Border(1, p.Border)
+				allRow.Background(p.SidebarAccent).Border(1, cosNavActiveBorder(p))
 			} else {
 				allRow.Border(1, p.Border.Alpha(0))
 				if allRow.Hovered() {
@@ -728,12 +728,10 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 				}
 			}
 			allRow.Children(func() {
-				ui.Column(c).Width(32).Height(32).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-					Background(p.Muted.Alpha(0.65)).Children(func() {
-					ui.Icon(c, luUsers).Size(16, 16).TextColor(p.Foreground.Alpha(0.75))
-				})
+				cosNavIconTile(c, p, luUsers, allActive)
 				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					ui.Text(c, "全部岗位").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
+					allInk, allWeight := cosNavTitleStyle(p, allActive)
+					ui.Text(c, "全部岗位").FontSize(cosTextRow).FontWeight(allWeight).TextColor(allInk).MaxLines(1)
 					sub := "当前没有需要你处理的事"
 					if wi.data.Counts.Todo > 0 {
 						sub = fmt.Sprintf("共 %d 件需要你", wi.data.Counts.Todo)
@@ -761,7 +759,7 @@ func (a *App) cosWorkbenchAgentRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 	b := ui.ButtonBase(c.Key(s.key("wbs-role-"+r.Key))).FillWidth().Shrink(0).Height(52).Radius(8).
 		Padding(4, 8).AlignItems(ui.Center).Gap(8).Margin(0, 0, 2, 0)
 	if active {
-		b.Background(p.SidebarAccent).Border(1, p.Border)
+		b.Background(p.SidebarAccent).Border(1, cosNavActiveBorder(p))
 	} else {
 		b.Border(1, p.Border.Alpha(0))
 		if b.Hovered() {
@@ -769,12 +767,10 @@ func (a *App) cosWorkbenchAgentRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 		}
 	}
 	b.Children(func() {
-		ui.Column(c).Width(32).Height(32).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-			Background(p.Muted.Alpha(0.65)).Children(func() {
-			ui.Icon(c, cosWBRoleIcon(r.Key)).Size(16, 16).TextColor(p.Foreground.Alpha(0.75))
-		})
+		cosNavIconTile(c, p, cosWBRoleIcon(r.Key), active)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, r.Label).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
+			ink, weight := cosNavTitleStyle(p, active)
+			ui.Text(c, r.Label).FontSize(cosTextRow).FontWeight(weight).TextColor(ink).
 				MaxLines(1).Ellipsis("…")
 			// Orca：只有有动态时才显示 activity 行；没有等待/完成就显示岗位 purpose，不堆 0。
 			sub := cosWBRolePurpose(r.Key)
@@ -839,10 +835,10 @@ func (a *App) cosWorkbenchAutoRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		row.Background(rowHover(p))
 	}
 	row.Children(func() {
-		ui.Column(c).Width(32).Height(32).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-			Background(p.Muted.Alpha(0.65)).Children(func() { ui.Icon(c, luCog).Size(16, 16).TextColor(p.Foreground.Alpha(0.75)) })
+		cosNavIconTile(c, p, luCog, false)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, "自动调度").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
+			autoInk, autoWeight := cosNavTitleStyle(p, false)
+			ui.Text(c, "自动调度").FontSize(cosTextRow).FontWeight(autoWeight).TextColor(autoInk)
 			ui.Text(c, "系统 · 派单 / 催办 / 回读").FontSize(cosTextMeta).TextColor(p.MutedForeground).
 				MaxLines(1).Ellipsis("…")
 		})

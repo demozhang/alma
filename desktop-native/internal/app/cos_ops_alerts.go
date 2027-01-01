@@ -667,6 +667,16 @@ func (a *App) cosOpsAlertsBanner(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	allClear := cosOpsAlertsAllClear(d)
 	urgent := execN > 0 || (unloadN > 0 && cosOpsUnloadAnyError(d))
 	hasAny := lowTotal > 0 || delayN > 0 || unloadN > 0 || taskErr != ""
+	// Raycast：动作旁标快捷键；数字键 1..4 切换报警分类，输入框聚焦时不抢键。
+	if c != nil && !c.TextFocused() {
+		for _, k := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4} {
+			if c.Shortcut(0, k) {
+				if tab := cosOpsAlertShortcutTab(k, execN, idleN, delayN, unloadN); tab != "" {
+					cosOpsAlertBannerTab = tab
+				}
+			}
+		}
+	}
 	active := cosOpsAlertBannerActiveTab(d)
 	border := p.Border
 	bg := p.Muted.Alpha(0.25)
@@ -780,7 +790,14 @@ func (a *App) cosOpsAlertKPICard(c *ui.Context, s *cosPanel, p *theme.Palette, d
 		// ButtonBase 默认横向排布子元素；KPI 必须用竖向 Column 分三层（标签→数字→提示），
 		// 否则三段会挤在同一行甚至重叠（右栏真实版式回归）。
 		ui.Column(c).FillWidth().MinWidth(0).Gap(0).Children(func() {
-			ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(cosSpace1).Children(func() {
+				ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				if clickable {
+					if hint := cosOpsAlertShortcutHint(tab, count); hint != "" {
+						cosKeycap(c, p, hint)
+					}
+				}
+			})
 			ui.Text(c, strconv.Itoa(count)).FontSize(17).FontWeight(650).TextColor(ink).Margin(1, 0, 0, 0)
 			ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 		})

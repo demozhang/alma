@@ -94,7 +94,7 @@ func (a *App) cosUVDWorkbenchSidebarNav(c *ui.Context, s *cosPanel, p *theme.Pal
 				row := ui.ButtonBase(c.Key(s.key("uvd-nav-"+item.sec))).FillWidth().Shrink(0).Height(52).Radius(8).
 					Padding(4, 8).AlignItems(ui.Center).Gap(8).Margin(0, 0, 2, 0).Label(item.label)
 				if active {
-					row.Background(p.SidebarAccent).Border(1, p.Border)
+					row.Background(p.SidebarAccent).Border(1, cosNavActiveBorder(p))
 				} else {
 					row.Border(1, p.Border.Alpha(0))
 					if row.Hovered() {
@@ -102,12 +102,10 @@ func (a *App) cosUVDWorkbenchSidebarNav(c *ui.Context, s *cosPanel, p *theme.Pal
 					}
 				}
 				row.Children(func() {
-					ui.Column(c).Width(32).Height(32).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-						Background(p.Muted.Alpha(0.65)).Children(func() {
-						ui.Icon(c, cosSectionIcon(item.sec)).Size(16, 16).TextColor(p.Foreground.Alpha(0.75))
-					})
+					cosNavIconTile(c, p, cosSectionIcon(item.sec), active)
 					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-						ui.Text(c, item.label).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
+						ink, weight := cosNavTitleStyle(p, active)
+						ui.Text(c, item.label).FontSize(cosTextRow).FontWeight(weight).TextColor(ink).
 							MaxLines(1).Ellipsis("…")
 						ui.Text(c, item.desc).FontSize(cosTextMeta).TextColor(p.MutedForeground).
 							MaxLines(1).Ellipsis("…")

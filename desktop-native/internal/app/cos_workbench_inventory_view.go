@@ -847,7 +847,7 @@ func (a *App) cosWBITablePane(c *ui.Context, s *cosPanel, p *theme.Palette, view
 					if len(rows) == 0 {
 						cosEmptyLine(c, p, "当前筛选下没有数据")
 					} else {
-						ui.Row(c).FillWidth().Shrink(0).Padding(0, 24).Height(30).AlignItems(ui.Center).Gap(6).
+						ui.Row(c).FillWidth().Shrink(0).Padding(0, 24).Height(cosTableHeadH()).AlignItems(ui.Center).Gap(6).
 							BorderWidth(0, 0, 1, 0).BorderColor(cosWBILineSoft(p)).Children(func() {
 							ui.Text(c, "商品 / SKU").Grow(1).MinWidth(120).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
@@ -870,7 +870,7 @@ func (a *App) cosWBITablePane(c *ui.Context, s *cosPanel, p *theme.Palette, view
 					if len(rows) == 0 {
 						cosEmptyLine(c, p, "当前筛选下没有数据")
 					} else {
-						ui.Row(c).FillWidth().Shrink(0).Padding(0, 24).Height(30).AlignItems(ui.Center).Gap(6).
+						ui.Row(c).FillWidth().Shrink(0).Padding(0, 24).Height(cosTableHeadH()).AlignItems(ui.Center).Gap(6).
 							BorderWidth(0, 0, 1, 0).BorderColor(cosWBILineSoft(p)).Children(func() {
 							ui.Text(c, "时间").Width(126).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
@@ -895,7 +895,7 @@ func (a *App) cosWBITablePane(c *ui.Context, s *cosPanel, p *theme.Palette, view
 					if len(recRows) == 0 {
 						cosEmptyLine(c, p, "当前筛选下没有负库存")
 					} else {
-						ui.Row(c).FillWidth().Shrink(0).Padding(0, 24).Height(30).AlignItems(ui.Center).Gap(6).
+						ui.Row(c).FillWidth().Shrink(0).Padding(0, 24).Height(cosTableHeadH()).AlignItems(ui.Center).Gap(6).
 							BorderWidth(0, 0, 1, 0).BorderColor(cosWBILineSoft(p)).Children(func() {
 							ui.Text(c, "商品 / SKU").Grow(1).MinWidth(120).FontSize(cosTextMeta).FontWeight(600).
 								TextColor(cosWBIFaint(p)).MaxLines(1)
@@ -983,7 +983,7 @@ func (a *App) cosWBIBalanceRow(c *ui.Context, s *cosPanel, p *theme.Palette, r c
 		label = orDash(r.ExternalID)
 	}
 	b := ui.ButtonBase(c.Key(s.key("wbi-b-"+r.ExternalID))).FillWidth().Shrink(0).
-		Padding(6, 24).AlignItems(ui.Center).Label(label).BorderWidth(0, 0, 1, 0).
+		MinHeight(cosTableRowH()).Padding(cosTablePadY(), 24).AlignItems(ui.Center).Label(label).BorderWidth(0, 0, 1, 0).
 		BorderColor(p.Border.Alpha(0.4))
 	if cosWBISel.id == r.ExternalID {
 		b.Background(cosWBIRowSel(p))
@@ -1077,7 +1077,7 @@ func (a *App) cosWBIMovementRow(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 		label = orDash(r.ExternalID)
 	}
 	b := ui.ButtonBase(c.Key(s.key("wbi-m-"+r.ExternalID))).FillWidth().Shrink(0).
-		Padding(6, 24).AlignItems(ui.Center).Label(label).BorderWidth(0, 0, 1, 0).
+		MinHeight(cosTableRowH()).Padding(cosTablePadY(), 24).AlignItems(ui.Center).Label(label).BorderWidth(0, 0, 1, 0).
 		BorderColor(p.Border.Alpha(0.4))
 	if cosWBISel.id == r.ExternalID {
 		b.Background(cosWBIRowSel(p))
@@ -1169,7 +1169,7 @@ func (a *App) cosWBIRecRow(c *ui.Context, s *cosPanel, p *theme.Palette, r cosIn
 		label = orDash(key)
 	}
 	b := ui.ButtonBase(c.Key(s.key("wbi-rec-"+orDash(key)))).FillWidth().Shrink(0).
-		Padding(6, 24).AlignItems(ui.Center).Label(label).BorderWidth(0, 0, 1, 0).
+		MinHeight(cosTableRowH()).Padding(cosTablePadY(), 24).AlignItems(ui.Center).Label(label).BorderWidth(0, 0, 1, 0).
 		BorderColor(p.Border.Alpha(0.4))
 	if cosWBISel.id == key {
 		b.Background(cosWBIRowSel(p))

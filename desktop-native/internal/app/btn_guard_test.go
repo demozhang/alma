@@ -149,10 +149,9 @@ var btnGuardAllow = map[string]bool{
 	"cos_vehicles.go:cosvehiclesContent":     true,
 	"cos_wb_alerts.go:cosWbAlertsSection":    true,
 	"cos_work_ledger_ui.go:cosWLListView":    true,
-	// 统一工作台：带头像/计数徽标的岗位列表行、带橙点的 Needs you 行，不是文本按钮。
-	"cos_unified_workbench.go:cosWorkbenchAgentRow":   true,
-	"cos_unified_workbench.go:cosWorkbenchNeedRow":    true,
-	"cos_unified_workbench.go:cosWorkbenchSidebarNav": true,
+	// 统一工作台：带橙点的 Needs you 行不是文本按钮；岗位列表行/侧栏行
+	// 2027-01-01 安静导航改造后已不再手写 p.Muted.Alpha 底色与 p.Border 描边，守卫按提示移除过期白名单。
+	"cos_unified_workbench.go:cosWorkbenchNeedRow": true,
 	// 右栏待办列表行（Orca ActivityInboxRow：类型块 + 单号/规则/客户两行 + 选中填充），不是文本按钮。
 	"cos_unified_workbench.go:cosWorkbenchRightRow": true,
 	"cos_workbench.go:cosWbBulkApproveBar":          true,

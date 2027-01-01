@@ -337,7 +337,7 @@ func (a *App) cosbillingContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 func (a *App) cosBillingFareGroup(c *ui.Context, p *theme.Palette, g cosFareGroup) {
-	ui.Column(c.Key("cos-billing-fare-"+g.Duty)).FillWidth().Padding(9).Margin(0, 0, 6, 0).
+	ui.Column(c.Key("cos-billing-fare-"+g.Duty)).FillWidth().Padding(cosCardPadY()).Margin(0, 0, cosCardGap(), 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, cosFareDutyLabel(g.Duty)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
