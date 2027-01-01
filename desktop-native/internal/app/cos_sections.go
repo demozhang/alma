@@ -1312,6 +1312,10 @@ func (a *App) cosRefreshSectionData(s *cosPanel) {
 		// 新 IA「分析」单入口：按当前 tab 刷新对应数据（各 tab 复用既有 fetch 入口）。
 		ia := cosIAGetState()
 		switch ia.analysisTab {
+		case "delay":
+			ds := cosDelayGet()
+			ds.data, ds.err = nil, ""
+			a.cosDelayAttributionEnsure(s)
 		case "work-ledger":
 			a.cosWLFetch(s)
 		case "learning":

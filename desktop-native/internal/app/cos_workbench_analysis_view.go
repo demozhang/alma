@@ -19,13 +19,15 @@ import (
 
 func cosWBAAnalysisTabs() []cosIATab {
 	return []cosIATab{
-		{"kpi", "运营 KPI"}, {"role-goals", "岗位目标"}, {"work-ledger", "工作账本"},
+		{"kpi", "运营 KPI"}, {"delay", "延迟归因"}, {"role-goals", "岗位目标"}, {"work-ledger", "工作账本"},
 		{"learning", "学习闭环"}, {"decision", "决策账"}, {"proprietary", "专有智能账"},
 	}
 }
 
 func cosWBATabLabel(id string) string {
 	switch id {
+	case "delay":
+		return "延迟归因"
 	case "role-goals":
 		return "岗位目标"
 	case "work-ledger":
@@ -54,6 +56,11 @@ func cosWBAMeta(s *cosPanel, st *cosIAState, cur string) string {
 			k.dataErr == "" && strings.TrimSpace(k.data.BusinessDay) != "" {
 			meta += " · 业务日 " + strings.TrimSpace(k.data.BusinessDay)
 		}
+	case "delay":
+		if ds := cosDelayGet(); ds != nil && ds.tenant == cur && ds.data != nil &&
+			ds.err == "" && strings.TrimSpace(ds.data.BusinessDay) != "" {
+			meta += " · 业务日 " + strings.TrimSpace(ds.data.BusinessDay)
+		}
 	case "role-goals":
 		if rg := cosRoleGoalsGet(); rg != nil && rg.tenant == cur && rg.data != nil &&
 			rg.err == "" && strings.TrimSpace(rg.data.BusinessDay) != "" {
@@ -81,6 +88,14 @@ func cosWBAOneLiner(s *cosPanel, st *cosIAState, cur string) string {
 		id = st.analysisTab
 	}
 	switch id {
+	case "delay":
+		ds := cosDelayGet()
+		if ds != nil && ds.tenant == cur && ds.err == "" && !ds.loading && ds.data != nil {
+			if h := strings.TrimSpace(ds.data.Summary.Headline); h != "" {
+				return "延迟归因：" + h
+			}
+		}
+		return "延迟归因"
 	case "role-goals":
 		rg := cosRoleGoalsGet()
 		if rg != nil && rg.tenant == cur && rg.err == "" && !rg.loading && rg.data != nil {
@@ -153,6 +168,17 @@ func cosWBASuggestions(s *cosPanel, st *cosIAState, cur string) []cosWBCSug {
 	}
 	out := make([]cosWBCSug, 0, 3)
 	switch id {
+	case "delay":
+		ds := cosDelayGet()
+		if ds == nil || ds.tenant != cur || ds.err != "" || ds.loading || ds.data == nil {
+			return nil
+		}
+		if mc := ds.data.Summary.MainCause; mc != nil {
+			out = append(out, cosWBCSug{Text: fmt.Sprintf("主因：%s %d 单（占延迟订单 %s）", mc.Label, mc.Count, cosDelayPct(mc.Share)), Danger: true})
+		}
+		if inv := ds.data.Inventory; inv.Total > 0 {
+			out = append(out, cosWBCSug{Text: fmt.Sprintf("缺货不可判定：阈值覆盖 %s，不参与归因占比", cosDelayPct(inv.ThresholdCoverage))})
+		}
 	case "role-goals":
 		rg := cosRoleGoalsGet()
 		if rg == nil || rg.tenant != cur || rg.err != "" || rg.loading || rg.data == nil {
@@ -217,6 +243,8 @@ func (a *App) cosWorkbenchAnalysisView(c *ui.Context, s *cosPanel, p *theme.Pale
 			ui.Column(c.Key(s.key("wba-content"))).Grow(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
 				// 既有真实内容子组件（含各自刷新/权限/只读口径，不改它们）。
 				switch st.analysisTab {
+				case "delay":
+					a.cosDelayAttributionContent(c, s, p)
 				case "role-goals":
 					a.cosRoleGoalsContent(c, s, p)
 				case "work-ledger":

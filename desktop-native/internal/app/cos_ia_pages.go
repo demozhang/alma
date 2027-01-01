@@ -383,9 +383,9 @@ func (a *App) cosIAAnalysisContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 	st := cosIAGetState()
 	cosIASyncTenant(st, s)
 	cosIAPageHead(c, p, "分析",
-		"运营 KPI、工作账本、学习闭环、决策账、专有智能账统一归入分析；KPI 页可跳「全部任务 · 按规则」查看。")
+		"运营 KPI、延迟归因、岗位目标、工作账本、学习闭环、决策账、专有智能账统一归入分析；KPI 页可跳「全部任务 · 按规则」查看。")
 	cosIATabBar(c, s, p, "ia-analysis", st.analysisTab, []cosIATab{
-		{"kpi", "运营 KPI"}, {"role-goals", "岗位目标"}, {"work-ledger", "工作账本"},
+		{"kpi", "运营 KPI"}, {"delay", "延迟归因"}, {"role-goals", "岗位目标"}, {"work-ledger", "工作账本"},
 		{"learning", "学习闭环"}, {"decision", "决策账"}, {"proprietary", "专有智能账"},
 	}, func(id string) { st.analysisTab = id })
 	if st.analysisTab == "kpi" {
@@ -403,6 +403,8 @@ func (a *App) cosIAAnalysisContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 		})
 	}
 	switch st.analysisTab {
+	case "delay":
+		a.cosDelayAttributionContent(c, s, p)
 	case "role-goals":
 		a.cosRoleGoalsContent(c, s, p)
 	case "work-ledger":
