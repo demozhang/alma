@@ -610,15 +610,9 @@ func (a *App) cosUVDRightModuleContent(c *ui.Context, s *cosPanel, p *theme.Pale
 	}
 }
 
-// cosUVDRightEffectiveWidth 无人车右栏实际宽度（默认 480，范围 360..720，窗口窄时按窗口上限）。
-func (a *App) cosUVDRightEffectiveWidth(c *ui.Context, rs *cosUVDRightState) float32 {
-	w := float32(cosUVDRightDefaultW)
-	if rs != nil && rs.width > 0 {
-		w = rs.width
-	}
-	if w < cosUVDRightMinW {
-		w = cosUVDRightMinW
-	}
+// cosUVDRightMaxForWindow 无人车右栏在当前窗口下允许的最大宽度：窗口宽 - 给左侧会话保留 320 -
+// 实际左侧占用；窗口很窄时至少 220；上限 720。
+func (a *App) cosUVDRightMaxForWindow(c *ui.Context) float32 {
 	maxW := float32(cosUVDRightMaxW)
 	if c != nil {
 		if winW, _ := c.Size(); winW > 0 {
@@ -634,6 +628,19 @@ func (a *App) cosUVDRightEffectiveWidth(c *ui.Context, rs *cosUVDRightState) flo
 			}
 		}
 	}
+	return maxW
+}
+
+// cosUVDRightEffectiveWidth 无人车右栏实际宽度（默认 480，范围 360..720，窗口窄时按窗口上限）。
+func (a *App) cosUVDRightEffectiveWidth(c *ui.Context, rs *cosUVDRightState) float32 {
+	w := float32(cosUVDRightDefaultW)
+	if rs != nil && rs.width > 0 {
+		w = rs.width
+	}
+	if w < cosUVDRightMinW {
+		w = cosUVDRightMinW
+	}
+	maxW := a.cosUVDRightMaxForWindow(c)
 	if w > maxW {
 		w = maxW
 	}
@@ -646,7 +653,7 @@ func (a *App) cosUVDRightResizeHandle(c *ui.Context, s *cosPanel, p *theme.Palet
 		return
 	}
 	minW := float32(cosUVDRightMinW)
-	maxW := a.cosUVDRightEffectiveWidth(c, rs)
+	maxW := a.cosUVDRightMaxForWindow(c)
 	h := ui.Box(c.Key(s.key("uvd-right-resize"))).Absolute().Left(-3).Top(0).Bottom(0).Width(10).
 		Cursor(ui.CursorResizeColumn).Focusable().Role(ui.RoleSplitter).Label("调整右栏宽度").
 		Value(fmt.Sprintf("%d px", int(a.cosUVDRightEffectiveWidth(c, rs))))
