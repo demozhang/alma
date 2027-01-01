@@ -148,13 +148,17 @@ func (a *App) cosPollL2Gate(list []cosApproval) {
 	if len(newIDs) == 0 {
 		return // L0 静默：无新增不通知
 	}
+	if !cosNotifyReserve(cosNotifyKey("approvals", cosPollBaselineTenant, newIDs...)) {
+		return // 5 秒内同一批新待批已经提醒过：不重复打扰
+	}
 	n := len(newIDs)
 	a.update(func() {
 		a.qwNtNotify(qwNtNotification{
-			Title:   fmt.Sprintf("承诺 OS：%d 张新待批", n),
-			Message: "去承诺 OS 工作台审批（批准/驳回由你亲手操作）",
-			CTA:     "打开承诺 OS",
-			Route:   cosRoute,
+			Title:    fmt.Sprintf("承诺 OS：%d 张新待批", n),
+			Message:  "去承诺 OS 工作台审批（批准/驳回由你亲手操作）",
+			CTA:      "打开承诺 OS",
+			Route:    cosRoute,
+			Priority: true,
 			OnClick: func() {
 				a.navigate(cosRoute)
 				if s := cosMainSt; s != nil {
@@ -189,6 +193,9 @@ func (a *App) cosPollAlertGate(tenant string, alerts []cosAlertRule) {
 	if len(newIDs) == 0 {
 		return
 	}
+	if !cosNotifyReserve(cosNotifyKey("alert_rules", tenant, newIDs...)) {
+		return
+	}
 	first := byID[newIDs[0]]
 	title := "承诺 OS 报警升级：" + first.Rule + " " + first.Title
 	if len(newIDs) > 1 {
@@ -200,10 +207,11 @@ func (a *App) cosPollAlertGate(tenant string, alerts []cosAlertRule) {
 	}
 	a.update(func() {
 		a.qwNtNotify(qwNtNotification{
-			Title:   title,
-			Message: msg,
-			CTA:     "打开异常",
-			Route:   cosRoute,
+			Title:    title,
+			Message:  msg,
+			CTA:      "打开异常",
+			Route:    cosRoute,
+			Priority: true,
 			OnClick: func() {
 				a.navigate(cosRoute)
 				if s := cosMainSt; s != nil {

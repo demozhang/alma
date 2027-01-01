@@ -27,6 +27,9 @@ type cosWBDraft struct {
 	PendingMentions []cosWBMentionMember
 	Notice          *cosWBChatQuote
 	AttachErr       string
+	// DroppedAttached 表示从本机草稿恢复时，原草稿带过图片/附件但未随草稿落盘，
+	// 需要提示用户重新添加（只在从落盘草稿载入时置位）。
+	DroppedAttached bool
 }
 
 func cosWBDraftScopeKey(roleKey, sessionID string) string {
@@ -80,6 +83,7 @@ func cosWBDraftClearFields(wb *cosWBState) {
 	wb.pendingMentions = nil
 	wb.notice = nil
 	wb.attachErr = ""
+	wb.draftLostAttach = false
 }
 
 // cosWBDraftStore 把当前待发态存入「岗位 + 会话」草稿槽；没有草稿内容时删掉旧槽。
@@ -134,6 +138,7 @@ func cosWBDraftRestore(wb *cosWBState, roleKey, sessionID string) {
 	if len(d.PendingMentions) > 0 {
 		wb.pendingMentions = append([]cosWBMentionMember(nil), d.PendingMentions...)
 	}
+	wb.draftLostAttach = d.DroppedAttached
 }
 
 // cosWBQuestionRunes 与后端 ChatIn.question 一致，按 Unicode 字符（rune）计数。

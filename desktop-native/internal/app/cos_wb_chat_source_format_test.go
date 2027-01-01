@@ -43,6 +43,42 @@ func TestCosWBChatMarkdownSourceTypography(t *testing.T) {
 	if th.StrongWeight != 700 {
 		t.Fatalf("助手回复 strong = %d，want 700", th.StrongWeight)
 	}
+	// Orca comment-markdown document / native-chat-markdown.css 的块间距与造型：
+	// p my-2（8px）、table/code my-3（12px）、列表 space-y-1（4px）、
+	// blockquote border-s-2 ps-3、表格 px-2 py-1.5、行内代码圆角 4 + padding 1px 4px。
+	closeTo := func(name string, got, want float32) {
+		t.Helper()
+		if math.Abs(float64(got-want)) > 1e-3 {
+			t.Fatalf("%s = %v，want %v", name, got, want)
+		}
+	}
+	closeTo("BlockSpacing", th.BlockSpacing, 8.0/13.0)
+	closeTo("FigureSpacing", th.FigureSpacing, 12.0/13.0)
+	closeTo("ItemSpacing", th.ItemSpacing, 4.0/13.0)
+	closeTo("ListItemPadding", th.ListItemPadding, 2.0/13.0)
+	if th.QuoteBarWidth != 2 {
+		t.Fatalf("QuoteBarWidth = %v，want 2（border-s-2）", th.QuoteBarWidth)
+	}
+	closeTo("QuotePadding", th.QuotePadding, 12.0/13.0)
+	closeTo("TableCellPadding.X", th.TableCellPadding[0], 8.0/13.0)
+	closeTo("TableCellPadding.Y", th.TableCellPadding[1], 6.0/13.0)
+	if !th.TableFill || th.TableFit || th.TableNoFrame {
+		t.Fatalf("表格应 min-w-full 铺满列宽并保留圆角边框：fill=%v fit=%v noFrame=%v",
+			th.TableFill, th.TableFit, th.TableNoFrame)
+	}
+	if th.TableBorder.A == 0 || th.TableHeader.A == 0 || th.QuoteBar.A == 0 {
+		t.Fatalf("表格/引用线颜色未设置：border=%+v header=%+v quoteBar=%+v",
+			th.TableBorder, th.TableHeader, th.QuoteBar)
+	}
+	if th.CodeRadius != 4 {
+		t.Fatalf("行内代码圆角 = %v，want 4", th.CodeRadius)
+	}
+	codeSize := float32(13) * 0.9
+	closeTo("CodePadding.X", th.CodePadding[0], 4.0/codeSize)
+	closeTo("CodePadding.Y", th.CodePadding[1], 1.0/codeSize)
+	if th.CodeBackground.A == 0 {
+		t.Fatal("行内代码底色未设置（Orca inline-code-fill 6%）")
+	}
 	if user := a.cosWBMarkdownOptionsFor(wb, false).Theme; user == nil || user.StrongWeight != 600 {
 		t.Fatalf("用户气泡 strong 应为 600，got %+v", user)
 	}

@@ -145,15 +145,30 @@ func TestCosWBUserMessageActionsAndTime(t *testing.T) {
 	at := time.Now().Add(-30 * time.Second)
 	msg := cosWorkChatMsg{RoleKey: wi.role, Role: "user", Text: "今天最急的几单？", SentAt: at.UnixMilli()}
 	wb.chat[wi.role] = []cosWorkChatMsg{msg}
+	a := &App{}
 	tt := ui.NewTester(func(ctx *ui.Context) {
 		ui.Column(ctx).Width(900).Children(func() {
-			(&App{}).cosWorkbenchMsg(ctx, panel, themeLightForTest(), wb, wi, &cosWorkInboxResp{}, msg, wi.role, 0, "")
+			a.cosWorkbenchMsg(ctx, panel, themeLightForTest(), wb, wi, &cosWorkInboxResp{}, msg, wi.role, 0, "")
 		})
 	}, 900, 400)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(texts, "复制消息") || !strings.Contains(texts, cosWBChatTimeLabel(at, time.Now())) {
 		t.Fatalf("用户消息下应有复制与真实发送时刻\n%s", texts)
+	}
+	// Orca USER_META_REVEAL：操作/时刻行 hover 才显现；悬停后按钮真实可点。
+	bubble, ok := tt.Find("今天最急的几单？")
+	if !ok {
+		t.Fatalf("未找到用户消息气泡\n%s", texts)
+	}
+	tt.Move(bubble.X+bubble.W/2, bubble.Y+bubble.H/2)
+	tt.Frame()
+	if err := tt.Click("复制消息"); err != nil {
+		t.Fatalf("悬停后应能点复制：%v", err)
+	}
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "已复制") {
+		t.Fatalf("用户消息复制成功就地显示已复制\n%s", strings.Join(tt.Texts(), "\n"))
 	}
 }
 

@@ -83,7 +83,11 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 			// 与 sidebar_gtd.go / sidebar_project.go 的 COS 分支保持一致；别再被 hdsSidebarOn 抢走。
 			if workbench {
 				if !collapsed {
-					a.cosWorkbenchSidebarNav(c, p)
+					if s := cosMainSt; s != nil {
+						a.cosSectionBoundary(c, s, p, "left", "岗位列表", 0, "", "", func() {
+							a.cosWorkbenchSidebarNav(c, p)
+						})
+					}
 				}
 			} else if cosSidebarShowsSections(inWorkspace, collapsed) {
 				a.cosSidebarNav(c, p)

@@ -394,8 +394,9 @@ func TestCosUVDReadonlyStateFetchPaginationAndDetail(t *testing.T) {
 	mu.Lock()
 	all := strings.Join(reqs, "\n")
 	mu.Unlock()
+	from3d, to3d := cosUVDReadonlyWindow("3d", cosOpsToday())
 	for _, want := range []string{
-		"from=2026-12-30", "to=2027-01-01", "limit=20", // default 3d window
+		"from=" + from3d, "to=" + to3d, "limit=20", // default 3d window（按今天算，不写死日期）
 		"offset=20", "q=DP-Q", "status=arrived",
 		"/platform/tasks/501?day=2026-12-31",
 	} {

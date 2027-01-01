@@ -392,6 +392,9 @@ func (a *App) cosOpsAlertGate(tenant string, d *cosOpsAlerts) {
 	if len(newKeys) == 0 {
 		return
 	}
+	if !cosNotifyReserve(cosNotifyKey("ops_alerts", tenant, newKeys...)) {
+		return
+	}
 	low, delay, unload := 0, 0, 0
 	for _, k := range newKeys {
 		switch {
@@ -436,10 +439,11 @@ func (a *App) cosOpsAlertGate(tenant string, d *cosOpsAlerts) {
 	n := len(newKeys)
 	a.update(func() {
 		a.qwNtNotify(qwNtNotification{
-			Title:   fmt.Sprintf("承诺 OS：无人车报警新增 %d 条", n),
-			Message: detail,
-			CTA:     "打开今日运营",
-			Route:   cosRoute,
+			Title:    fmt.Sprintf("承诺 OS：无人车报警新增 %d 条", n),
+			Message:  detail,
+			CTA:      "打开今日运营",
+			Route:    cosRoute,
+			Priority: true,
 			OnClick: func() {
 				a.navigate(cosRoute)
 				if s := cosMainSt; s != nil {
