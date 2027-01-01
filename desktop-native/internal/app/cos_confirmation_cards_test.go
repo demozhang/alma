@@ -79,7 +79,7 @@ func TestCosRoleHomeRendersPendingCards(t *testing.T) {
 	st := cosRoleHomeTestState("TEN-X", "USR-OPS", "ops", data)
 	texts := cosRoleHomeRenderTexts(t, panel, st)
 	for _, want := range []string{
-		"待你处理·拍板（1）", "待确认卡（1）", "待确认",
+		"等你处理（1）", "待确认卡（1）", "待确认",
 		"10720 改交期（工厂确认 12-30 发货）",
 		"订单 SO-10720 · 要办的事：改交期",
 		"补充信息：计划发货日期 2026-12-30 · 生效日期 2026-12-30 · 确认人 运营经理",

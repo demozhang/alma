@@ -24,9 +24,9 @@ func TestCosOMFocusRulesCarrySummary(t *testing.T) {
 
 func TestCosWorkRuleHint(t *testing.T) {
 	cases := map[string]string{
-		"R10":        "运营核对拆批与剩余发货：等仓催仓管、等工厂催供应",
-		"R10/R11":    "运营核对拆批与剩余发货：等仓催仓管、等工厂催供应",
-		"R4/备货":      "催签收/查物流；超窗或僵尸缺名按 R4 分拣清单处理",
+		"R10":        "运营核对拆批与剩余发货：找仓管催仓库、找供应经理催工厂",
+		"R10/R11":    "运营核对拆批与剩余发货：找仓管催仓库、找供应经理催工厂",
+		"R4/备货":      "催签收、查物流；超过时间还没签收或缺客户名的订单，按 R4 清单处理",
 		"R15":        "运营核对送货/签收证据，财务确认调账或补收（12月平衡合拢）",
 		"":           "",
 		"not-a-rule": "",
@@ -62,7 +62,7 @@ func TestCosIssueRuleBlockShowsOrderProblemAndHowTo(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"警告", "R10 部分发货未发齐", "命中 70 条", "负责人 运营履约",
-		"下一步：运营核对拆批与剩余发货：等仓催仓管、等工厂催供应",
+		"下一步：运营核对拆批与剩余发货：找仓管催仓库、找供应经理催工厂",
 		"计划 1 件", "已拣 1 件", "已发 0 件", "尚差 1 件", "业务日 2026-12-29",
 		"10817", "石器时代", "已拣货", "详情 ›", "去流程看板 ›", "查看完整说明",
 	} {
@@ -143,7 +143,7 @@ func TestCosBriefIssueQueueRendersConcreteOrders(t *testing.T) {
 	for _, want := range []string{
 		"待处理问题单", "异常页全部 ›",
 		"R2 已签收但应收为 0", "下一步：财务核对签收单并补应收（补应收/改账走审批）", "应收 0", "9785",
-		"R10 部分发货未发齐", "下一步：运营核对拆批与剩余发货：等仓催仓管、等工厂催供应",
+		"R10 部分发货未发齐", "下一步：运营核对拆批与剩余发货：找仓管催仓库、找供应经理催工厂",
 		"计划 1 件", "已拣 1 件", "已发 0 件", "尚差 1 件", "10817", "石器时代", "详情 ›",
 	} {
 		if !strings.Contains(texts, want) {
@@ -183,7 +183,7 @@ func TestCosFocusOrderRowShowsHowTo(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"ISSUE-TEST-10720", "R10", "部分发货未发齐",
-		"下一步：运营核对拆批与剩余发货：等仓催仓管、等工厂催供应",
+		"下一步：运营核对拆批与剩余发货：找仓管催仓库、找供应经理催工厂",
 		"跟单", "交看板",
 	} {
 		if !strings.Contains(texts, want) {

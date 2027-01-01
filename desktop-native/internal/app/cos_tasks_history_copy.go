@@ -27,8 +27,8 @@ func cosTasksHistoryActorName(actor string) string {
 	}
 	lower := strings.ToLower(a)
 	switch {
-	case strings.Contains(lower, "shengbao-fulfillment") || strings.HasPrefix(lower, "agent:"):
-		return "履约值班 Agent"
+	case strings.Contains(lower, "履约值班") || strings.Contains(lower, "shengbao-fulfillment") || strings.HasPrefix(lower, "agent:"):
+		return "履约值班助手"
 	case strings.HasPrefix(lower, "approval:"):
 		return "审批"
 	case strings.HasPrefix(lower, "system:"):
@@ -61,7 +61,7 @@ func cosTasksHistoryActionName(action string) string {
 	case "advance":
 		return "人工推进"
 	case "closed":
-		return "回读关单"
+		return "平台核对后完成"
 	case "reopened":
 		return "重新打开"
 	case "superseded":
@@ -73,10 +73,10 @@ func cosTasksHistoryActionName(action string) string {
 	case "business_action_executed":
 		return "业务动作已执行"
 	case "business_action_applied_unverified":
-		return "业务动作待回读"
+		return "业务动作待核对"
 	}
 	if cosHasHan(raw) {
-		return raw
+		return cosPlainText(raw)
 	}
 	return "任务动态"
 }
@@ -145,19 +145,19 @@ func cosTasksHistoryPlainNote(action, note string) string {
 		return tok
 	})
 	n = strings.NewReplacer(
-		"订单 fulfillment_status=SIGNED，回读自动关单", "订单在源端已签收，系统回读后自动关单",
-		"waylink 源侧发货事实 shipped_qty=", "源端回读已发货 ",
+		"订单 fulfillment_status=SIGNED，回读自动关单", "订单在平台已显示签收，系统核对后已自动完成",
+		"waylink 源侧发货事实 shipped_qty=", "平台记录已发货 ",
 		"（替代人点击）", "（系统自动处理，无需人工点击）",
 		"规则管理更新负责人/账号，同步到进行中实例", "规则管理里更新了负责人/账号，已同步到进行中的任务",
 		"同步到进行中实例", "已同步到进行中的任务",
 		"建实例", "已创建跟进任务",
-		"回读自动关单", "系统回读后自动关单",
+		"回读自动关单", "系统核对后自动完成",
+		"回读闭单", "平台核对后完成",
 		"流程实例", "流程任务",
 		"实例", "任务",
 		"runner", "系统",
-		"WayLink", "数据源",
-		"waylink", "数据源",
 	).Replace(n)
+	n = cosPlainText(n)
 	n = strings.TrimSpace(n)
 	if n != "" {
 		r := []rune(n)
@@ -178,7 +178,7 @@ func cosTasksHistoryEntryText(h cosBoardHistoryItem, in cosBoardInstance) string
 	if t := cosTasksHistoryPlainNote(a, note); t != "" {
 		// 后端人工动作可能直接是中文（「催办」「回读闭单」）：保留动作名，再接备注。
 		if cosHasHan(h.Action) && a != "created" {
-			label := strings.TrimSpace(h.Action)
+			label := strings.TrimSpace(cosPlainText(h.Action))
 			if label != "" && !strings.HasPrefix(t, label) {
 				return label + "：" + t
 			}
@@ -198,8 +198,8 @@ func cosTasksHistoryTone(h cosBoardHistoryItem, in cosBoardInstance, who string)
 	if a == "closed" || a == "superseded" || in.Status != "in_progress" {
 		return "done"
 	}
-	switch who {
-	case "履约值班 Agent", "系统", "定时调度":
+	switch {
+	case who == "系统" || who == "定时调度" || strings.Contains(who, "助手"):
 		return "agent"
 	}
 	return "human"

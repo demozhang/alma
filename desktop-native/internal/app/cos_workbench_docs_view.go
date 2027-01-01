@@ -19,7 +19,7 @@ import (
 
 func cosWBDTabLabel(id string) string {
 	if id == "rules" {
-		return "规则口径"
+		return "规则说明"
 	}
 	return "工作区文件"
 }
@@ -51,18 +51,18 @@ func cosWBDOneLiner(s *cosPanel, st *cosIAState, cur string) string {
 	if id == "rules" {
 		rs := cosrulesGetState()
 		if rs == nil || rs.tenant != cur {
-			return "规则口径（只读）"
+			return "规则说明（只读）"
 		}
 		if rs.err != "" {
-			return "规则口径读取失败，见下方错误。"
+			return "规则说明读取失败，见下方错误。"
 		}
 		if rs.data == nil {
-			return "规则口径（只读）"
+			return "规则说明（只读）"
 		}
 		if len(rs.data.Rules) == 0 {
-			return "当前没有可展示的规则口径。"
+			return "当前没有可展示的业务规则。"
 		}
-		return fmt.Sprintf("共 %d 条规则口径（只读）。", len(rs.data.Rules))
+		return fmt.Sprintf("共 %d 条业务规则（只读）。", len(rs.data.Rules))
 	}
 	fs := cosWorkspaceFilesGetState()
 	if fs == nil || fs.tenant != cur {
@@ -121,7 +121,7 @@ func (a *App) cosWorkbenchDocsView(c *ui.Context, s *cosPanel, p *theme.Palette)
 	cur, _ := s.client.tenantInfo()
 	ui.Column(c.Key("cos-wb-docs")).Grow(1).MinHeight(0).FillWidth().Background(p.Background).Children(func() {
 		cosOrcaHeader(c, s, p, "wbd", "资料", cosWBDTitleMeta(s, st, cur), "", nil,
-			[]cosIATab{{"files", "工作区文件"}, {"rules", "规则口径"}}, st.docsTab,
+			[]cosIATab{{"files", "工作区文件"}, {"rules", "规则说明"}}, st.docsTab,
 			func(id string) { st.docsTab = id }, func() {
 				if !cosWBEmbeddedModule {
 					if mgBtn(c.Key(s.key("wbd-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
@@ -243,7 +243,7 @@ func (a *App) cosWBDRulesMeta(c *ui.Context, p *theme.Palette, st *cosIAState, c
 		ui.Text(c, "加载中…").FontSize(textXs).TextColor(cosWBCWarmMuted(p)).Margin(4, 0, 0, 0)
 		return
 	}
-	ui.Text(c, fmt.Sprintf("规则口径 · 共 %d 条", len(rs.data.Rules))).
+	ui.Text(c, fmt.Sprintf("业务规则 · 共 %d 条", len(rs.data.Rules))).
 		FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Margin(4, 0, 0, 0)
 	cosWBDMetaLine(c, p, "规则版本", rs.data.Version)
 	cosWBDMetaLine(c, p, "业务日", rs.data.BusinessDay)
@@ -267,6 +267,6 @@ func (a *App) cosWBDRulesMeta(c *ui.Context, p *theme.Palette, st *cosIAState, c
 		}
 	}
 	ui.Box(c).FillWidth().Height(1).Shrink(0).Background(cosWBCWarmLine2(p)).Margin(6, 0, 4, 0)
-	ui.Text(c, "只读；改规则走右上角「设置」或「业务规则」页审批。").
+	ui.Text(c, "只读；要修改规则，请到右上角「设置」或「业务规则」页提交审批。").
 		FontSize(textXs).TextColor(cosWBCWarmMuted(p)).Wrap()
 }

@@ -1137,7 +1137,7 @@ func (a *App) cosOrderLifecycleView(c *ui.Context, s *cosPanel, p *theme.Palette
 		ui.Text(c, orDash(lc.Path)).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 	})
 	if lc.SyncAbnormal {
-		ui.Text(c, "同步异常（源端状态待核）").FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0)
+		ui.Text(c, "同步异常（平台状态待核对）").FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0)
 	}
 	bp := lc.Breakpoint
 	var reason, next string

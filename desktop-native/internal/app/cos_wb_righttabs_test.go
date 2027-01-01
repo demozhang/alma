@@ -163,7 +163,7 @@ func TestCosWBRightTabsDefaultTodoAndApprovalNeverFold(t *testing.T) {
 	}
 	for _, want := range []string{
 		"10720 申请改期到 12-31", "再显示 2 项",
-		"需要你选择", "进行中", "等待中", "已计划", "已关闭", "自动化",
+		"需要你决定", "处理中", "等结果", "已安排", "已完成", "自动运行",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("待办 tab 缺 %q\n%s", want, texts)
@@ -509,7 +509,7 @@ func TestCosWBRightTabsCollapseExpandAndTenantReset(t *testing.T) {
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "再显示 2 项") || !strings.Contains(texts, "自动化") {
+	if !strings.Contains(texts, "再显示 2 项") || !strings.Contains(texts, "自动运行") {
 		t.Fatalf("默认应展开右栏\n%s", texts)
 	}
 	if err := tt.Click("收起右栏"); err != nil {
@@ -520,7 +520,7 @@ func TestCosWBRightTabsCollapseExpandAndTenantReset(t *testing.T) {
 	if !wb.rightCollapsed {
 		t.Fatal("点收起后 rightCollapsed 应为 true")
 	}
-	for _, gone := range []string{"再显示 2 项", "自动化", "暂无已计划事项（未来的提醒/升级）"} {
+	for _, gone := range []string{"再显示 2 项", "自动运行", "暂时没有安排后续提醒的事"} {
 		if strings.Contains(texts, gone) {
 			t.Errorf("收起后右栏内容 %q 不应再显示\n%s", gone, texts)
 		}
@@ -538,7 +538,7 @@ func TestCosWBRightTabsCollapseExpandAndTenantReset(t *testing.T) {
 	if wb.rightCollapsed {
 		t.Fatal("点展开右栏后 rightCollapsed 应为 false")
 	}
-	if !strings.Contains(texts, "再显示 2 项") || !strings.Contains(texts, "自动化") {
+	if !strings.Contains(texts, "再显示 2 项") || !strings.Contains(texts, "自动运行") {
 		t.Errorf("展开后右栏应恢复\n%s", texts)
 	}
 	if cosWBRightExactTexts(tt.Texts(), "展开右栏") {
@@ -595,7 +595,7 @@ func TestCosWBRightTabsUnmannedKeepsLegacyTodo(t *testing.T) {
 	}, 380, 920)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "需要你选择") || !strings.Contains(texts, "待办") {
+	if !strings.Contains(texts, "需要你决定") || !strings.Contains(texts, "待办") {
 		t.Errorf("无人车应安全退化回原待办右栏（不受 tab/收起影响）\n%s", texts)
 	}
 	for _, bad := range []string{"看板", "规则", "展开右栏", "收起右栏", "待办 / 看板"} {

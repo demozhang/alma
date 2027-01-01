@@ -106,7 +106,7 @@ func TestCosBoardR5DetailShowsWhereAndOrder(t *testing.T) {
 	for _, want := range []string{
 		"收起处理步骤与沟通记录", "运营核对客户归属（先在承诺 OS 登记）",
 		"由数据运维（IT）在 WayLink 补齐（支持写入后通过审批同步）", "等待客户名",
-		"履约值班助手在 #订单·履约平台内催办（累计第 2 次）",
+		"履约值班助手 在 #订单·履约平台内催办（累计第 2 次）",
 	} {
 		if !strings.Contains(opened, want) {
 			t.Fatalf("opened R5 steps missing %q\n%s", want, opened)

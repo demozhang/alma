@@ -63,7 +63,7 @@ func TestCosTreatFlowShowsGuidanceDetailsAndAdvances(t *testing.T) {
 	for _, want := range []string{
 		"处理窗口", "流程步骤", "怎么处理",
 		"先确认这一步已经完成", "标记本步完成",
-		"1. 核对当前步骤", "2. 确认本步已完成", "3. 看回读结果",
+		"1. 核对当前步骤", "2. 确认本步已完成", "3. 看核对结果",
 		"依据与上下文", "订单 SO-10001", "当前步骤", "运营确认", "负责人", "最近动态", "已创建流程",
 	} {
 		if !strings.Contains(texts, want) {
@@ -81,7 +81,7 @@ func TestCosTreatFlowShowsGuidanceDetailsAndAdvances(t *testing.T) {
 	after := strings.Join(tt.Texts(), "\n")
 	// 第1增量：人工推进只把 manual 步骤推进到下一步「等源端回读」，关单仍由 runner 回读决定；
 	// 不再假报「源端已刷新」。
-	for _, want := range []string{"✓ 已推进本步，等待源端回读", "处理下一件"} {
+	for _, want := range []string{"✓ 已推进本步，等平台核对", "处理下一件"} {
 		if !strings.Contains(after, want) {
 			t.Errorf("推进后缺 %q\n%s", want, after)
 		}
@@ -117,8 +117,8 @@ func TestCosTreatDelegationShowsContextAndNudge(t *testing.T) {
 	for _, want := range []string{
 		"处理窗口", "委托跟进", "怎么处理", "催一下",
 		"目标", "给出 R3 积压的催拆建议（含催拆对象）", "核查 SO-10002 的 R3「积压」，给出催拆建议",
-		"成功判据", "给出可执行的催拆建议", "当前卡点", "等待负责人回执",
-		"催办记录", "已催 1 次 / 上限 3 次", "尚未交回执（催办不代替回执）",
+		"完成标准", "给出可执行的催拆建议", "当前卡点", "等待负责人回执",
+		"催办记录", "已催 1 次 / 上限 3 次", "还没有交回处理结果（催办不代替结果）",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("处理窗口缺 %q\n%s", want, texts)
@@ -156,7 +156,7 @@ func TestCosTreatCardShowsDetailAndRejectNote(t *testing.T) {
 	tt := cosTreatRender(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"处理窗口", "待确认卡", "怎么处理", "先核对下面的摘要和依据",
+		"处理窗口", "等你确认", "怎么处理", "先核对下面的摘要和依据",
 		"批准", "驳回", "驳回原因（可选）",
 		"客户申请改期到 12-31", "规则 R10 命中：改期需要运营确认",
 	} {
@@ -218,7 +218,7 @@ func TestCosTreatReadOnlyHasNoWriteActions(t *testing.T) {
 	})
 	tt := cosTreatRender(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "只读账号") {
+	if !strings.Contains(texts, "当前账号仅可查看") {
 		t.Errorf("只读窗口应说明不能写\n%s", texts)
 	}
 	if _, ok := tt.Find("标记本步完成"); ok {

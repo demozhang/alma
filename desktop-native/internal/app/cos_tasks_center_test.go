@@ -213,8 +213,8 @@ func TestCosTasksFilteredRoleMineStatusRuleQuery(t *testing.T) {
 		want string
 	}{
 		{cosBoardInstance{Status: "in_progress", CanAdvance: true}, "待你处理"},
-		{cosBoardInstance{Status: "in_progress"}, "Agent 跟进中"},
-		{cosBoardInstance{Status: "closed", CloseReasonLabel: "源端回读关单"}, "已回读闭单"},
+		{cosBoardInstance{Status: "in_progress"}, "跟进中"},
+		{cosBoardInstance{Status: "closed", CloseReasonLabel: "源端回读关单"}, "已核对完成"},
 		{cosBoardInstance{Status: "closed", CloseReasonLabel: "人工取消"}, "已关闭"},
 		{cosBoardInstance{Status: "superseded"}, "已替代"},
 	}
@@ -298,16 +298,16 @@ func TestCosTasksDerivedTeamSessionHandbookEvidence(t *testing.T) {
 	if len(sess) != 1 {
 		t.Fatalf("R10 会话 = %+v，期望 History 1 条", sess)
 	}
-	if sess[0].Who != "履约值班 Agent" || !strings.Contains(sess[0].Text, "催办") || !strings.Contains(sess[0].Text, "已拟草稿") {
+	if sess[0].Who != "履约值班助手" || !strings.Contains(sess[0].Text, "催办") || !strings.Contains(sess[0].Text, "已拟草稿") {
 		t.Errorf("会话 History 映射不对：%+v", sess[0])
 	}
 	waiting := cosTasksSessionOf(insts[1])
-	if len(waiting) != 1 || waiting[0].Tone != "wait" || !strings.Contains(waiting[0].Text, "等「等签收回读」回读") {
+	if len(waiting) != 1 || waiting[0].Tone != "wait" || !strings.Contains(waiting[0].Text, "等「等签收核对」核对") {
 		t.Errorf("等待派生不对：%+v", waiting)
 	}
 	closed := cosTasksSessionOf(insts[2])
-	if len(closed) != 2 || closed[1].Tone != "done" || !strings.Contains(closed[1].Text, "自动闭单") {
-		t.Errorf("已回读闭单会话 = %+v", closed)
+	if len(closed) != 2 || closed[1].Tone != "done" || !strings.Contains(closed[1].Text, "自动完成") {
+		t.Errorf("已核对完成会话 = %+v", closed)
 	}
 	sup := cosTasksSessionOf(insts[4])
 	for _, e := range sup {
@@ -334,7 +334,7 @@ func TestCosTasksDerivedTeamSessionHandbookEvidence(t *testing.T) {
 	for _, m := range team {
 		names += "|" + m.Name + ":" + m.State
 	}
-	for _, want := range []string{"履约值班 Agent:运行中", "运营经理（你）:待你确认", "盛包运营:待命（等你确认）", "运营履约:当前步骤负责人", "盛包仓管:待命", "系统:待回读"} {
+	for _, want := range []string{"履约值班助手:处理中", "运营经理（你）:待你确认", "盛包运营:待命（等你确认）", "运营履约:当前步骤负责人", "盛包仓管:待命", "系统:等平台核对"} {
 		if !strings.Contains(names, want) {
 			t.Errorf("团队缺 %q：%s", want, names)
 		}
@@ -350,9 +350,9 @@ func TestCosTasksDerivedTeamSessionHandbookEvidence(t *testing.T) {
 		}
 	}
 
-	// 证据折叠内容：原因/步骤/规则口径/历史都来自真实字段。
+	// 证据折叠内容：原因/步骤/处理建议/进展记录都来自真实字段。
 	ev := cosTasksEvidenceOf(in)
-	for _, want := range []string{"原因（R10）", "计划 4 件", "步骤：", "▶ 确认剩余发货（运营履约）", "规则口径：", "历史：", "履约值班 Agent：催办：已拟草稿"} {
+	for _, want := range []string{"原因：", "计划 4 件", "步骤：", "▶ 确认剩余发货（运营履约）", "处理建议：", "进展记录：", "履约值班助手：催办：已拟草稿"} {
 		if !strings.Contains(ev, want) {
 			t.Errorf("证据缺 %q：\n%s", want, ev)
 		}
@@ -404,8 +404,8 @@ func TestCosTasksCenterRenderAndFilters(t *testing.T) {
 		"已加载 5 / 共 5 条 · 当前可见 4 条",
 		"SO-101", "SO-102", "SO-103", "SO-105",
 		"部分发货未发齐闭环", "账龄 ", "客户 客户甲",
-		"下一步：确认剩余发出时间", "等「等签收回读」回读",
-		"待你处理", "Agent 跟进中", "已回读闭单", "已替代",
+		"下一步：确认剩余发出时间", "等「等签收核对」核对",
+		"待你处理", "跟进中", "已核对完成", "已替代",
 		"说明：系统会自动建立流程、提醒跟进并核对平台结果；需要你确认的步骤不会由系统代替。进行中包括待你确认和系统跟进中；已结束或已替代以流程状态为准，能否结束只看平台核对结果。",
 	} {
 		if !strings.Contains(texts, want) {
@@ -458,7 +458,7 @@ func TestCosTasksCenterRenderAndFilters(t *testing.T) {
 			t.Errorf("SO-101 详情页缺 %q\n--- texts ---\n%s", want, texts)
 		}
 	}
-	if strings.Contains(texts, "Agent 改进") {
+	if strings.Contains(texts, "问题整理") {
 		t.Errorf("详情态外层不应再画「全部任务」分段 tabs：\n%s", texts)
 	}
 	if err := tt.Click("← 全部任务"); err != nil {
@@ -469,7 +469,7 @@ func TestCosTasksCenterRenderAndFilters(t *testing.T) {
 		t.Fatalf("返回后 openID 应清空，got %q", st.openID)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"已加载 5 / 共 5 条 · 当前可见 4 条", "SO-101", "SO-102", "Agent 改进"} {
+	for _, want := range []string{"已加载 5 / 共 5 条 · 当前可见 4 条", "SO-101", "SO-102", "问题整理"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("返回列表后缺 %q\n%s", want, texts)
 		}
@@ -560,10 +560,10 @@ func TestCosTasksCenterRenderAndFilters(t *testing.T) {
 	clickAll(false)
 	// 范围：我的（owner_account == 当前账号）。
 	clickLabel("我的")
-	assertOnly([]string{"SO-101", "SO-103", "当前可见 2 条", "「我的」按 owner_account（当前账号）做了本地兜底过滤"}, []string{"SO-102", "SO-105"})
+	assertOnly([]string{"SO-101", "SO-103", "当前可见 2 条", "「我的」只显示负责人绑定为你当前登录账号的任务；没有绑定负责人的不算在内。"}, []string{"SO-102", "SO-105"})
 	clickAll(true)
 	assertOnly([]string{"SO-101", "SO-102", "SO-103", "SO-105", "当前可见 4 条"}, []string{"SO-104"})
-	// 点行进入详情：SO-102（Agent 跟进中，无人工推进步）。
+	// 点行进入详情：SO-102（跟进中，无人工推进步）。
 	if err := tt.Click("SO-102"); err != nil {
 		t.Fatalf("click row SO-102: %v", err)
 	}
@@ -572,7 +572,7 @@ func TestCosTasksCenterRenderAndFilters(t *testing.T) {
 		t.Fatalf("openID = %q，want W-102", st.openID)
 	}
 	cur := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"单号 SO-102", "Agent 跟进中 · 等「等签收回读」回读", "负责人：司机小王"} {
+	for _, want := range []string{"单号 SO-102", "跟进中 · 等「等签收核对」核对", "负责人：司机小王"} {
 		if !strings.Contains(cur, want) {
 			t.Errorf("详情页缺 %q\n%s", want, cur)
 		}
@@ -595,8 +595,8 @@ func TestCosTasksDetailEvidenceTeamAndStartSession(t *testing.T) {
 		"计划 4 件", "已拣 4 件", "已发 3 件", "尚差 1 件", "业务日 2026-12-28",
 		"下一步 · 运营经理（你）", "确认剩余发出时间",
 		"确认并推进", "@盛包运营 催办（发到 #订单·履约）", "复制单号", "去流程看板",
-		"查看原因、步骤、断点与历史",
-		"智能体团队", "会话", "开始", "团队",
+		"查看原因、步骤、卡点与记录",
+		"处理团队", "进展", "步骤", "成员",
 		"催办", "已拟草稿",
 	} {
 		if !strings.Contains(texts, want) {
@@ -604,40 +604,40 @@ func TestCosTasksDetailEvidenceTeamAndStartSession(t *testing.T) {
 		}
 	}
 	// 证据默认折叠。
-	if strings.Contains(texts, "原因（R10）") || strings.Contains(texts, "历史：") {
+	if strings.Contains(texts, "原因：") || strings.Contains(texts, "进展记录：") {
 		t.Fatalf("证据应默认折叠：\n%s", texts)
 	}
 	// 展开证据 → 显示真实原因/步骤/规则口径/历史；再收起。
-	if err := tt.Click("查看原因、步骤、断点与历史"); err != nil {
+	if err := tt.Click("查看原因、步骤、卡点与记录"); err != nil {
 		t.Fatalf("click evidence: %v", err)
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"原因（R10）", "计划 4 件，已拣 4 件，已发 3 件（2 个发货批次），尚差 1 件",
-		"步骤：", "▶ 确认剩余发货（运营履约）", "规则口径：", "历史：", "已拟草稿",
-		"收起原因、步骤、断点与历史",
+		"原因：", "计划 4 件，已拣 4 件，已发 3 件（2 个发货批次），尚差 1 件",
+		"步骤：", "▶ 确认剩余发货（运营履约）", "处理建议：", "进展记录：", "已拟草稿",
+		"收起原因、步骤、卡点与记录",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("展开证据缺 %q\n%s", want, texts)
 		}
 	}
-	if err := tt.Click("收起原因、步骤、断点与历史"); err != nil {
+	if err := tt.Click("收起原因、步骤、卡点与记录"); err != nil {
 		t.Fatalf("click collapse evidence: %v", err)
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if strings.Contains(texts, "原因（R10）") {
+	if strings.Contains(texts, "原因：") || strings.Contains(texts, "进展记录：") {
 		t.Fatalf("收起后不应还显示证据：\n%s", texts)
 	}
 
-	// 团队 tab 切换：开始 → 按流程步骤 + 开始团队会话（仅记本页）。
-	if err := tt.Click("开始"); err != nil {
-		t.Fatalf("click 开始 tab: %v", err)
+	// 团队 tab 切换：步骤 → 按流程步骤 + 开始团队会话（仅记本页）。
+	if err := tt.Click("步骤"); err != nil {
+		t.Fatalf("click 步骤 tab: %v", err)
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"巡检命中", "确认剩余发货", "等源端回读", "轮到你", "开始团队会话", "仅在本页留一条记录，不会通知或启动 Agent"} {
+	for _, want := range []string{"巡检命中", "确认剩余发货", "等平台核对", "轮到你", "开始团队会话", "仅在本页留一条记录，不会通知别人或启动助手"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("开始 tab 缺 %q\n%s", want, texts)
 		}
@@ -657,33 +657,33 @@ func TestCosTasksDetailEvidenceTeamAndStartSession(t *testing.T) {
 	if !strings.Contains(texts, "点了「开始团队会话」。仅在本页记录") {
 		t.Errorf("会话时间线缺开始团队会话记录：\n%s", texts)
 	}
-	// 再切回开始：按钮变「继续团队会话」，不重复追加记录。
-	if err := tt.Click("开始"); err != nil {
-		t.Fatalf("click 开始 tab again: %v", err)
+	// 再切回步骤：按钮变「继续团队会话」，不重复追加记录。
+	if err := tt.Click("步骤"); err != nil {
+		t.Fatalf("click 步骤 tab again: %v", err)
 	}
 	tt.Frame()
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "继续团队会话") {
 		t.Errorf("已开始后按钮应显示「继续团队会话」")
 	}
 
-	// 团队 tab：成员由 owner/当前步骤/规则/系统派生。
-	if err := tt.Click("团队"); err != nil {
-		t.Fatalf("click 团队 tab: %v", err)
+	// 成员 tab：由 owner/当前步骤/规则/系统派生。
+	if err := tt.Click("成员"); err != nil {
+		t.Fatalf("click 成员 tab: %v", err)
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"履约值班 Agent", "运营经理（你）", "盛包运营", "运营履约", "盛包仓管", "系统",
-		"待你确认", "待命", "待回读", "未涉及当前步骤的标「未涉及 / 待命」",
+		"履约值班助手", "运营经理（你）", "盛包运营", "运营履约", "盛包仓管", "系统",
+		"待你确认", "待命", "等平台核对", "这里只列出这件事真实涉及的负责人、处理人和系统；还没轮到的标为「未涉及」或「待命」。",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("团队 tab 缺 %q\n%s", want, texts)
 		}
 	}
 
-	// 切回会话 tab。
-	if err := tt.Click("会话"); err != nil {
-		t.Fatalf("click 会话 tab: %v", err)
+	// 切回进展 tab。
+	if err := tt.Click("进展"); err != nil {
+		t.Fatalf("click 进展 tab: %v", err)
 	}
 	tt.Frame()
 
@@ -774,8 +774,8 @@ func TestCosTasksReadOnlyHasNoWriteButtons(t *testing.T) {
 	for _, want := range []string{
 		"← 全部任务",
 		"SO-201", "R5 缺客户名补录流程", "客户名 缺失",
-		"下一步 · 待有操作权限的负责人", "当前角色只读，不显示写按钮",
-		"复制单号", "去流程看板", "查看原因、步骤、断点与历史",
+		"下一步 · 待有操作权限的负责人", "当前账号仅可查看",
+		"复制单号", "去流程看板", "查看原因、步骤、卡点与记录",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("只读角色渲染缺 %q\n%s", want, texts)
@@ -790,13 +790,13 @@ func TestCosTasksReadOnlyHasNoWriteButtons(t *testing.T) {
 			t.Errorf("只读角色不应出现写按钮 %q：\n%s", bad, texts)
 		}
 	}
-	// 开始 tab：步骤可见，但无开始团队会话按钮。
-	if err := tt.Click("开始"); err != nil {
-		t.Fatalf("click 开始 tab: %v", err)
+	// 步骤 tab：步骤可见，但无开始团队会话按钮。
+	if err := tt.Click("步骤"); err != nil {
+		t.Fatalf("click 步骤 tab: %v", err)
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"补客户名", "等回读", "当前角色只读：不能发起团队会话（仅可查看步骤与会话）"} {
+	for _, want := range []string{"补客户名", "等平台核对", "当前账号仅可查看：不能发起团队会话。"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("只读开始 tab 缺 %q\n%s", want, texts)
 		}
@@ -946,7 +946,7 @@ func TestCosTasksDetailProviderTitleMetaAndBack(t *testing.T) {
 	if d.title != "SO-102" {
 		t.Errorf("详情标题应取单号，got %q", d.title)
 	}
-	for _, want := range []string{"R4", "Agent 跟进中", "负责人 司机小王"} {
+	for _, want := range []string{"R4", "跟进中", "负责人 司机小王"} {
 		if !strings.Contains(d.meta, want) {
 			t.Errorf("详情 meta 缺 %q：%q", want, d.meta)
 		}

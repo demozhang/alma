@@ -86,7 +86,7 @@ func TestCosUnifiedWorkbenchRenderAndFold(t *testing.T) {
 		"有 1 件事需要你拍板；另外 7 件正在处理，1 件在等结果。今天已关闭 2 件。",
 		"10720 申请改期到 12-31",
 		"清单已经在右侧按进度分好；点一条就能处理。",
-		"再显示 2 项", "需要你选择", "进行中", "等待中", "已计划", "已关闭", "自动化",
+		"再显示 2 项", "需要你决定", "处理中", "等结果", "已安排", "已完成", "自动运行",
 		"发送",
 	} {
 		if !strings.Contains(texts, want) {
@@ -205,7 +205,7 @@ func TestCosUnifiedWorkbenchViewerReadOnly(t *testing.T) {
 	a.cosTreatOpen(panel, it, "workbench")
 	mt := cosTreatRender(t, a, panel)
 	modal := strings.Join(mt.Texts(), "\n")
-	if !strings.Contains(modal, "只读账号") {
+	if !strings.Contains(modal, "当前账号仅可查看") {
 		t.Errorf("viewer 处理窗口应提示只读\n%s", modal)
 	}
 	if _, ok := mt.Find("标记本步完成"); ok {

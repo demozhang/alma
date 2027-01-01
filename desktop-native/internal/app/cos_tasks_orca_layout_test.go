@@ -26,8 +26,8 @@ func TestCosTasksGroupRowsOrcaOrder(t *testing.T) {
 		ids   []string
 	}{
 		{"待你处理", []string{"T2", "T1"}},
-		{"Agent 跟进中", []string{"A2"}},
-		{"已回读闭单", []string{"R"}},
+		{"跟进中", []string{"A2"}},
+		{"已核对完成", []string{"R"}},
 		{"已关闭", []string{"C2", "C1"}},
 		{"已替代", []string{"S"}},
 		{"其他", []string{"X"}},

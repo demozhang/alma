@@ -99,13 +99,13 @@ func cosDelegationStatusLabel(status string) string {
 	case "assigned":
 		return "已受托"
 	case "awaiting_readback":
-		return "等回读"
+		return "等平台核对"
 	case "suspended":
 		return "已挂起"
 	case "closed":
-		return "已回读闭单"
+		return "已核对完成"
 	case "escalated":
-		return "已升维"
+		return "已提醒上级"
 	default:
 		return orDash(status)
 	}
@@ -117,13 +117,13 @@ func cosDelegationStatusLabel(status string) string {
 func cosDelegationReadbackLabel(dg cosDelegation) string {
 	switch strings.TrimSpace(dg.WaitingReason) {
 	case "等仓", "等拣配", "等验收":
-		return "等仓管回读"
+		return "等仓管核对"
 	case "等源端回读":
-		return "等源端回读"
+		return "等平台核对"
 	case "":
-		return "等回读"
+		return "等核对"
 	default:
-		return strings.TrimSpace(dg.WaitingReason) + "回读"
+		return strings.TrimSpace(dg.WaitingReason) + "核对"
 	}
 }
 
@@ -269,18 +269,18 @@ func (a *App) cosRoleHomeDelegationRow(c *ui.Context, s *cosPanel, p *theme.Pale
 			meta += " · 客户 " + dg.Customer
 		}
 		if dg.Status == "escalated" && strings.TrimSpace(dg.EscalateTo) != "" {
-			meta += " · 升维到 " + dg.EscalateTo
+			meta += " · 已提醒上级 " + dg.EscalateTo
 		}
 		if ts := cosDelegationTimeLabel(dg.CreatedAt, now); ts != "" {
 			meta += " · 发起 " + ts
 		}
 		ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		if dg.Status != "closed" && strings.TrimSpace(dg.ReadbackNote) != "" {
-			ui.Text(c, "回读："+dg.ReadbackNote).FontSize(textXs).TextColor(p.MutedForeground).
+			ui.Text(c, "核对结果："+cosPlainText(dg.ReadbackNote)).FontSize(textXs).TextColor(p.MutedForeground).
 				Margin(2, 0, 0, 0).Wrap()
 		}
 		if dg.Status == "closed" && strings.TrimSpace(dg.CloseReason) != "" {
-			ui.Text(c, "关单："+dg.CloseReason).FontSize(textXs).TextColor(cosIndGreen(p)).
+			ui.Text(c, "结束："+cosPlainText(dg.CloseReason)).FontSize(textXs).TextColor(cosIndGreen(p)).
 				Margin(2, 0, 0, 0).Wrap()
 		}
 		maxN := dg.MaxNudge

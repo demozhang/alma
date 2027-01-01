@@ -58,16 +58,16 @@ func TestCosTreatAgentImprovementShowsGuidanceAndOpensQueue(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"处理窗口", "Agent 改进", "Agent 自动改进 · 2 项待处理",
-		"怎么处理", "这是 Agent 自动巡检生成的改进队列", "查看研判",
+		"处理窗口", "问题整理", "系统整理的问题 · 2 项待处理",
+		"怎么处理", "这是系统自动巡检后整理出的改进事项", "查看建议",
 		"库存核账 2 · 源单补录 0", "负责岗位 运营经理",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("Agent 改进待办处理窗口缺 %q\n--- texts ---\n%s", want, texts)
 		}
 	}
-	if err := tt.Click("查看研判"); err != nil {
-		t.Fatalf("click 查看研判: %v", err)
+	if err := tt.Click("查看建议"); err != nil {
+		t.Fatalf("click 查看建议: %v", err)
 	}
 	tt.Frame()
 	cosWaitFor(t, "Agent 改进排队筛选生效", func() bool {

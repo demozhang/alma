@@ -157,18 +157,18 @@ func TestCosRoleHomeSampleChips(t *testing.T) {
 
 func TestCosRoleHomeNextStep(t *testing.T) {
 	r10 := cosAlertRule{Rule: "R10", Samples: []cosAlertSample{{Reason: "计划 4 件，已拣 4 件，已发 3 件，尚差 1 件"}}}
-	if got := cosRoleHomeNextStep(r10); got != "跟仓管确认剩余 1 件发出时间，发齐回读关单" {
+	if got := cosRoleHomeNextStep(r10); got != "跟仓管确认剩余 1 件的发出时间，发齐后由平台核对并结束" {
 		t.Errorf("R10 next = %q", got)
 	}
-	if got := cosRoleHomeNextStep(cosAlertRule{Rule: "R10"}); got != "跟仓管确认剩余件数发出时间，发齐回读关单" {
+	if got := cosRoleHomeNextStep(cosAlertRule{Rule: "R10"}); got != "跟仓管确认剩余件数的发出时间，发齐后由平台核对并结束" {
 		t.Errorf("R10 无参数 next = %q", got)
 	}
-	// R5（2026-12-30 创始人口径更新：先能写）：流程看板先登记客户名，再通知数据运维源端补名。
-	if got := cosRoleHomeNextStep(cosAlertRule{Rule: "R5"}); got != "在流程看板登记核对后的客户名（先记平台），通知盛包数据运维在源端补名，等回读" {
+	// R5：流程看板先登记客户名，再通知数据运维去 WayLink 补客户名，等平台核对。
+	if got := cosRoleHomeNextStep(cosAlertRule{Rule: "R5"}); got != "在流程看板登记核对后的客户名（先记在承诺 OS），通知盛包数据运维去 WayLink 补客户名，再等平台核对" {
 		t.Errorf("R5 next = %q", got)
 	}
 	r9 := cosAlertRule{Rule: "R9", Samples: []cosAlertSample{{Reason: "差异 5 件（应拣 5 / 实拣 0）"}}}
-	if got := cosRoleHomeNextStep(r9); got != "仓管核实少拣 5 件，确认补拣/取消后回读" {
+	if got := cosRoleHomeNextStep(r9); got != "仓管核实少拣 5 件，确认补拣或取消后等平台核对" {
 		t.Errorf("R9 next = %q", got)
 	}
 	if got := cosRoleHomeNextStep(cosAlertRule{Rule: "R4"}); got != "催签收/查物流" {
@@ -360,7 +360,7 @@ func TestCosRoleHomeFlowCardOf(t *testing.T) {
 	// 关单卡：关闭原因 + 时间。
 	closed := cosBoardInstance{ID: "W-4", Status: "closed", CloseReasonLabel: "源端回读关单", ClosedAt: "2026-12-29T08:00:00Z"}
 	fc4 := cosRoleHomeFlowCardOf(closed, now)
-	if !strings.Contains(fc4.ClosedText, "源端回读关单") || !strings.Contains(fc4.ClosedText, "关单于") {
+	if !strings.Contains(fc4.ClosedText, "源端回读关单") || !strings.Contains(fc4.ClosedText, "完成于") {
 		t.Fatalf("closed text = %q", fc4.ClosedText)
 	}
 }
@@ -662,10 +662,10 @@ func TestCosRoleHomeRenderQuietDegradedColumns(t *testing.T) {
 	t.Cleanup(restore)
 	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
 	for _, want := range []string{
-		"待你处理·拍板（0）", "Agent 跟进中（0）", "已回读闭单（0）",
+		"等你处理（0）", "跟进中（0）", "已核对完成（0）",
 		"现在没有需要你处理的事 ✓",
-		"没有 Agent 跟进中的订单任务 ✓",
-		"没有已回读闭单的订单任务 ✓",
+		"没有正在跟进的订单任务 ✓",
+		"没有已核对完成的订单任务 ✓",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("静默降级空态缺 %q\n--- texts ---\n%s", want, texts)
@@ -704,7 +704,7 @@ func TestCosRoleHomeRenderRealErrorsKeepRetryAndApprovals(t *testing.T) {
 			t.Errorf("真实故障态缺 %q\n--- texts ---\n%s", want, texts)
 		}
 	}
-	for _, bad := range []string{"没有 Agent 跟进中的订单任务 ✓", "没有已回读闭单的订单任务 ✓"} {
+	for _, bad := range []string{"没有正在跟进的订单任务 ✓", "没有已核对完成的订单任务 ✓"} {
 		if strings.Contains(texts, bad) {
 			t.Errorf("真实故障列不应显示空态 %q\n--- texts ---\n%s", bad, texts)
 		}
@@ -726,7 +726,7 @@ func TestCosRoleHomeRenderApprovalErrorOthersQuiet(t *testing.T) {
 	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
 	for _, want := range []string{
 		"重试", "服务暂时不可用",
-		"没有 Agent 跟进中的订单任务 ✓", "没有已回读闭单的订单任务 ✓",
+		"没有正在跟进的订单任务 ✓", "没有已核对完成的订单任务 ✓",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("审批错+其余静默态缺 %q\n--- texts ---\n%s", want, texts)
@@ -815,18 +815,18 @@ func TestCosRoleHomeRenderOpsTaskBoard(t *testing.T) {
 	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
 	for _, want := range []string{
 		"我的工作 · 运营经理",
-		"待你处理·拍板（3）", "Agent 跟进中（1）", "已回读闭单（1）",
+		"等你处理（3）", "跟进中（1）", "已核对完成（1）",
 		// 审批卡（拍板）：要批什么 + chips + 真实按钮。
 		"批准", "驳回", "去处理",
 		"单号 SO-9001", "金额 ¥647.93", "要批：补应收/改账",
 		// R5 数据质量卡：先记平台口径 + 通知数据运维。
-		"R5 订单缺客户名", "下一步：在流程看板登记核对后的客户名（先记平台），通知盛包数据运维在源端补名，等回读",
+		"R5 订单缺客户名", "下一步：在流程看板登记核对后的客户名（先记在承诺 OS），通知盛包数据运维去 WayLink 补客户名，再等平台核对",
 		"已核对并通知 IT", "单号 EX-9",
 		// 可推进任务卡：源单号 + 问题名 + chips + 确认并推进 + 复制单号 + 看详情。
 		"单号 SO-101", "R10 部分发货跟进", "计划 4 件", "尚差 1 件", "确认并推进", "复制单号", "看详情",
-		// Agent 跟进中：等源端回读，无推进按钮，可催办。
-		"单号 SO-102", "R15 对账差异跟进", "Agent 跟进中：当前步骤等源端/别人回读，本页无人工推进步",
-		// 已回读闭单：关闭原因 + 时间。
+		// 跟进中：等平台或别人核对，无推进按钮，可催办。
+		"单号 SO-102", "R15 对账差异跟进", "跟进中：当前步骤需要等平台或其他人核对，这一页没有需要你推进的动作。",
+		// 已核对完成：关闭原因 + 时间。
 		"单号 SO-103", "R4 履约跟进", "源端回读关单",
 	} {
 		if !strings.Contains(texts, want) {
@@ -848,10 +848,10 @@ func TestCosRoleHomeRenderEmptyColumns(t *testing.T) {
 	st := cosRoleHomeTestState("TEN-X", "USR-OPS", "ops", data)
 	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
 	for _, want := range []string{
-		"待你处理·拍板（0）", "Agent 跟进中（0）", "已回读闭单（0）",
+		"等你处理（0）", "跟进中（0）", "已核对完成（0）",
 		"现在没有需要你处理的事 ✓ 可以点上方「问 COS」或「看今日总览」，也可以去订单里逛逛。",
-		"没有 Agent 跟进中的订单任务 ✓",
-		"没有已回读闭单的订单任务 ✓",
+		"没有正在跟进的订单任务 ✓",
+		"没有已核对完成的订单任务 ✓",
 		// 2026-12-30 UI 友好化：一句「今天要做什么？」+ 三个快捷入口（参考创始人截图）
 		"今天要做什么？", "有 0 件需要你处理、0 件正在跟进、0 件已结束", "问 COS", "看今日总览", "去订单",
 	} {
@@ -922,7 +922,7 @@ func TestCosRoleHomeClosedColumnBackground(t *testing.T) {
 	st := cosRoleHomeTestState("TEN-X", "USR-OPS", "ops", data)
 	st.prevAlerts = []cosAlertRule{{Rule: "R4", Severity: "warn", Title: "发货后长期未签收", Count: 3, Owner: "运营+司机"}}
 	texts := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(c), st)
-	for _, want := range []string{"1 类规则本轮已不命中", "1 条关单非源端回读（不计入闭环）"} {
+	for _, want := range []string{"1 类规则本轮已不命中", "1 条结束原因不是平台核对（不计入自动完成）"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("闭环栏背景计数缺 %q\n--- texts ---\n%s", want, texts)
 		}
@@ -954,7 +954,7 @@ func TestCosRoleHomeSessionOf(t *testing.T) {
 	closed := cosBoardInstance{ID: "W-2", RuleID: "R4", Status: "closed",
 		CloseReasonLabel: "源端回读关单", ClosedAt: "2026-12-30T11:00:00Z"}
 	got = cosRoleHomeSessionOf(closed, cosAlertRule{})
-	if len(got) != 1 || got[0].Tone != "done" || !strings.Contains(got[0].Text, "自动闭单") {
+	if len(got) != 1 || got[0].Tone != "done" || !strings.Contains(got[0].Text, "自动完成") {
 		t.Fatalf("closed session = %+v", got)
 	}
 }
@@ -991,16 +991,16 @@ func TestCosRoleHomeTeamOf(t *testing.T) {
 	in := cosBoardInstance{RuleID: "R10", Status: "in_progress", CanAdvance: true}
 	got := cosRoleHomeTeamOf(in, cosAlertRule{Rule: "R10"}, "运营经理")
 	if len(got) != 4 {
-		t.Fatalf("team = %+v，want 4 员（Agent/你/仓管/系统）", got)
+		t.Fatalf("team = %+v，want 4 员（助手/你/仓管/系统）", got)
 	}
-	if got[0].State != "运行中" || got[1].State != "待你确认" {
+	if got[0].State != "处理中" || got[1].State != "待你确认" {
 		t.Errorf("agent/you states = %+v", got)
 	}
 	if got[2].Name != "盛包仓管" || got[2].State != "待通知" {
 		t.Errorf("仓管 = %+v，want 待通知", got[2])
 	}
-	if got[3].State != "待回读" {
-		t.Errorf("系统 = %+v，want 待回读", got[3])
+	if got[3].State != "等平台核对" {
+		t.Errorf("系统 = %+v，want 等平台核对", got[3])
 	}
 	// 闭环后全员已完成。
 	closed := cosBoardInstance{RuleID: "R10", Status: "closed", CloseReasonLabel: "源端回读关单"}
@@ -1018,7 +1018,7 @@ func TestCosRoleHomeEvidenceOf(t *testing.T) {
 	}}
 	rule := cosAlertRule{Rule: "R10", Title: "部分发货未发齐", Owner: "运营履约", Summary: "已发小于计划"}
 	got := cosRoleHomeEvidenceOf(in, rule)
-	for _, want := range []string{"原因：已发小于计划", "规则口径：R10 部分发货未发齐 · 负责人 运营履约 · 只认源端回读关单", "催办记录"} {
+	for _, want := range []string{"原因：已发小于计划", "处理方式：R10 部分发货未发齐 · 负责人 运营履约 · 以平台核对结果为准", "催办记录"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("evidence 缺 %q：%s", want, got)
 		}
@@ -1037,7 +1037,7 @@ func TestCosRoleHomeR5Helpers(t *testing.T) {
 		t.Errorf("r5 无样例 = %q", got)
 	}
 	mr := cosRoleHomeR5MentionRule(r)
-	if mr.Owner != "盛包数据运维" || !strings.Contains(mr.Title, "源端 WayLink") {
+	if mr.Owner != "盛包数据运维" || !strings.Contains(mr.Title, "WayLink 补客户名") {
 		t.Errorf("r5 mention rule = %+v", mr)
 	}
 }
@@ -1076,7 +1076,7 @@ func TestCosRoleHomeDetailRender(t *testing.T) {
 		"任务详情", "← 返回三栏", "单号 SO-101",
 		"下一步：你确认并推进（确认剩余发出时间）",
 		"确认并推进", "去流程看板",
-		"原因、规则口径与催办记录",
+		"原因、处理方式和催办记录",
 		"处理记录", "规则动作", "当前步骤",
 		"巡检命中 R10 部分发货未发齐", "催办",
 		"发到 #订单·履约", "1 / 1", "上一件", "下一件",

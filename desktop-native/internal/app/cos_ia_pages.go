@@ -344,7 +344,7 @@ func (a *App) cosIATasksContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 // cosIATaskTabs 全部任务的页签：任务(任务中心新建) + 流程看板(旧看板保留) + 按规则；
 // 跟单页当前仍带写入口（新建/编辑/保存），只对有操作权限的角色出现；只读角色不展示不可用的写页签。
 func cosIATaskTabs(canOperate bool) []cosIATab {
-	tabs := []cosIATab{{"tasks", "任务"}, {"board", "流程看板"}, {"rules", "按规则"}, {"agent", "Agent 改进"}}
+	tabs := []cosIATab{{"tasks", "任务"}, {"board", "流程看板"}, {"rules", "按规则"}, {"agent", "问题整理"}}
 	if canOperate {
 		tabs = append(tabs, cosIATab{"follow", "跟单"})
 	}
@@ -429,9 +429,9 @@ func (a *App) cosIADocsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosIAGetState()
 	cosIASyncTenant(st, s)
 	cosIAPageHead(c, p, "资料与规则",
-		"规则口径与资料供查阅、供 Agent 手册引用；规则启停与配置在右上角「设置」（管理员）。")
+		"这里只查看规则说明与资料；要改启停、阈值或负责人，请到右上角「设置」或「业务规则」页提交审批。")
 	cosIATabBar(c, s, p, "ia-docs", st.docsTab, []cosIATab{
-		{"files", "工作区文件"}, {"rules", "规则口径"},
+		{"files", "工作区文件"}, {"rules", "规则说明"},
 	}, func(id string) { st.docsTab = id })
 	if st.docsTab == "rules" {
 		a.cosIARulesReadOnly(c, s, p)
@@ -459,10 +459,10 @@ func (a *App) cosIARulesReadOnly(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Padding(12).Children(func() {
-			ui.Text(c, "规则口径（只读；启停 / 阈值 / 负责人等配置在右上角「设置」或「业务规则」页走审批）").
+			ui.Text(c, "以下为当前执行的规则（只读）；启停、阈值、负责人等配置请到右上角「设置」或「业务规则」页提交审批。").
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 8, 0).MaxLines(2).Wrap()
 			if len(st.data.Rules) == 0 {
-				cosEmptyLine(c, p, "当前没有可展示的规则口径")
+				cosEmptyLine(c, p, "当前没有可展示的业务规则")
 				return
 			}
 			for _, r := range st.data.Rules {
@@ -538,6 +538,6 @@ func (a *App) cosIARuleCard(c *ui.Context, s *cosPanel, p *theme.Palette, ia *co
 // 本轮不改造提及页内部渲染（财务日报卡/折叠组件由另一路改动负责）。
 func (a *App) cosIAArchiveContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	cosIAPageHead(c, p, "通知归档",
-		"Agent 的原始巡检报告与日报只在这里归档、折叠；待办与动作只由订单任务承载。")
+		"原始巡检报告与日报只在这里归档、折叠；待办和处理动作只由订单任务承载。")
 	a.cosmentionsContent(c, s, p)
 }
