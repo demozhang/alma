@@ -919,7 +919,7 @@ func TestCosRTOverlayDeepLinksAndNoPageJump(t *testing.T) {
 	// 主壳深链同步入口（cosRTSyncDeepLink）：hash 直达 approval
 	cosWebHashHook = func() string { return "#/approval/APV-20270102-001" }
 	cosWebQueryHook = oldQuery
-	a.cosRTSyncDeepLink()
+	a.cosRTSyncDeepLink(nil)
 	if st.Approval.Data == nil || st.Approval.Data.ID != "APV-20270102-001" {
 		t.Fatalf("cosRTSyncDeepLink 未生效：%+v", st.Approval.Data)
 	}
@@ -931,7 +931,7 @@ func TestCosRTOverlayDeepLinksAndNoPageJump(t *testing.T) {
 	st.ReloadTransient()
 	cosWebHashHook = func() string { return "#/work-item/WI-20270102-006" }
 	cosWebQueryHook = oldQuery
-	a.cosRTSyncDeepLink()
+	a.cosRTSyncDeepLink(nil)
 	if st.Detail.Item == nil || st.Detail.Item.ID != "WI-20270102-006" {
 		t.Fatalf("刷新后深链未恢复同一对象：%+v", st.Detail.Item)
 	}

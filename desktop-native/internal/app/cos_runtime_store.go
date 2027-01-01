@@ -129,6 +129,7 @@ type cosRTStore struct {
 	persisted      map[string]cosRTReceiptVM
 	appliedLink    string
 	consumedQuery  string // 已消费的 ?open=&id= 原始 query（关闭/返回后不再重复打开）
+	staleDeepLink  string // 作用域切换前的旧深链（新作用域不重放；URL 清空/换新链接后释放）
 	lastSyncedHash string
 	Note           string
 	// OpenApprovalCenter 由集成壳注入：审批卡「去审批中心」入口（既有审批中心页面；非原地写动作）。
@@ -188,6 +189,29 @@ func (st *cosRTStore) SetSessionScope(scopeKey string, actor cosRTActor) {
 		st.Actor = actor
 		return
 	}
+	prev := st.SessionScope
+	// 作用域真变化（非首次绑定）：记下旧地址栏深链，清旧 hash 再关覆盖层，避免新租户作用域重放旧对象 ID。
+	oldDeep := ""
+	if prev != "" {
+		if h := strings.TrimSpace(cosWebURLHash()); h != "" {
+			if _, ok := cosRTDeepLinkParse(h); ok {
+				oldDeep = h
+			}
+		}
+		if oldDeep == "" {
+			open := strings.TrimSpace(cosWebURLQuery("open"))
+			id := strings.TrimSpace(cosWebURLQuery("id"))
+			if open != "" {
+				raw := "?open=" + open
+				if id != "" {
+					raw += "&id=" + id
+				}
+				if _, ok := cosRTDeepLinkParse(raw); ok {
+					oldDeep = raw
+				}
+			}
+		}
+	}
 	ad := st.adapter
 	fresh := newCosRTStore(ad, actor)
 	fresh.SessionScope = scopeKey
@@ -195,6 +219,11 @@ func (st *cosRTStore) SetSessionScope(scopeKey string, actor cosRTActor) {
 	fresh.Dock.ScopeKey = dk
 	fresh.Dock.ThreadID = dk
 	*st = *fresh
+	if prev != "" {
+		st.staleDeepLink = oldDeep
+		st.lastSyncedHash = ""
+		cosWebReplaceHash("") // 只 replaceState 清 hash/query，不导航
+	}
 }
 
 // cosRTResetForTest 测试用：重建全局状态仓（不触碰真实 home/网络）。
@@ -332,12 +361,13 @@ func (st *cosRTStore) OpenWorkItem(id string) {
 		}
 	}
 	if w.ReceiptID != "" {
-		if rc, ok := st.persisted[w.ReceiptID]; ok {
-			r := rc
-			st.Detail.Receipt = &r
-		} else if r, rerr := st.adapter.Receipt(w.ReceiptID); rerr == nil {
+		// 优先 adapter 最新回执（状态会推进 executing→verified）；失败才回退会话缓存（可能过期）。
+		if r, rerr := st.adapter.Receipt(w.ReceiptID); rerr == nil && r != nil {
 			st.Detail.Receipt = r
 			st.persisted[r.ID] = *r // 会话缓存：内嵌回执可被只读对账/重试命中
+		} else if rc, ok := st.persisted[w.ReceiptID]; ok {
+			r := rc
+			st.Detail.Receipt = &r
 		}
 	}
 	st.Detail.Loading = false
@@ -373,12 +403,13 @@ func (st *cosRTStore) OpenApproval(id string) {
 	st.Approval.Data = ap
 	st.Approval.Loading = false
 	if ap.ReceiptID != "" {
-		if rc, ok := st.persisted[ap.ReceiptID]; ok {
-			r := rc
-			st.Approval.Receipt = &r
-		} else if r, rerr := st.adapter.Receipt(ap.ReceiptID); rerr == nil {
+		// 优先 adapter 最新回执（状态会推进）；失败才回退会话缓存。
+		if r, rerr := st.adapter.Receipt(ap.ReceiptID); rerr == nil && r != nil {
 			st.Approval.Receipt = r
 			st.persisted[r.ID] = *r // 会话缓存：内嵌回执可被只读对账命中
+		} else if rc, ok := st.persisted[ap.ReceiptID]; ok {
+			r := rc
+			st.Approval.Receipt = &r
 		}
 	}
 	st.Dock.Reference = &cosRTRef{Kind: "approval", ID: ap.ID, Name: ap.ActionLabelZH + " · " + ap.Change.Whom}
@@ -553,22 +584,28 @@ func (st *cosRTStore) OpenReceipt(id string) {
 	st.Approval = cosRTApprovalState{}
 	st.AlertOpen = false
 	st.Receipt = cosRTReceiptState{Loading: true, retryID: id}
-	if rc, ok := st.persisted[id]; ok {
-		r := rc
-		st.Receipt = cosRTReceiptState{Data: &r, retryID: id}
+	// 优先 adapter 最新回执（真实后端状态会推进 executing→verified）；失败才回退会话缓存并标注可能过期。
+	rc, err := st.adapter.Receipt(id)
+	if err == nil && rc != nil {
+		st.Receipt.Loading = false
+		st.Receipt.Data = rc
+		st.persisted[rc.ID] = *rc
 		st.syncHash()
 		return
 	}
-	rc, err := st.adapter.Receipt(id)
-	if err != nil {
+	if err == nil {
+		err = fmt.Errorf("回执服务未返回内容")
+	}
+	if cached, ok := st.persisted[id]; ok {
+		cp := cached
 		st.Receipt.Loading = false
-		st.Receipt.Err = err.Error()
+		st.Receipt.Data = &cp
+		st.SetReceiptNote(id, "读取最新回执失败，显示上次缓存（可能已过期）："+err.Error())
 		st.syncHash()
 		return
 	}
 	st.Receipt.Loading = false
-	st.Receipt.Data = rc
-	st.persisted[rc.ID] = *rc
+	st.Receipt.Err = err.Error()
 	st.syncHash()
 }
 
@@ -1049,11 +1086,11 @@ func (st *cosRTStore) dockAnswer(text string) cosRTAgentMessage {
 	switch ref.Kind {
 	case "work_item":
 		var w *cosRTWorkItemVM
-		if st.Detail.Item != nil && st.Detail.Item.ID == ref.ID {
+		if st.Detail.Item != nil && st.Detail.Item.ID == ref.ID && cosRTInboxEligible(*st.Detail.Item) {
 			w = st.Detail.Item
 		} else {
 			for i := range st.Inbox.Data {
-				if st.Inbox.Data[i].ID == ref.ID {
+				if st.Inbox.Data[i].ID == ref.ID && cosRTInboxEligible(st.Inbox.Data[i]) {
 					x := st.Inbox.Data[i]
 					w = &x
 					break
@@ -1103,10 +1140,10 @@ func (st *cosRTStore) dockAnswer(text string) cosRTAgentMessage {
 		var rc *cosRTReceiptVM
 		if st.Receipt.Data != nil && st.Receipt.Data.ID == ref.ID {
 			rc = st.Receipt.Data
+		} else if r, err := st.adapter.Receipt(ref.ID); err == nil && r != nil {
+			rc = r
 		} else if r, ok := st.persisted[ref.ID]; ok {
 			rc = &r
-		} else if r, err := st.adapter.Receipt(ref.ID); err == nil {
-			rc = r
 		}
 		if rc == nil {
 			return cosRTAgentMessage{Role: "assistant", Text: cosRTDockNoEvidenceText(), Refusal: true, Code: "INSUFFICIENT_EVIDENCE"}
@@ -1226,7 +1263,15 @@ func (st *cosRTStore) ApplyURL() bool {
 	}
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
+		st.staleDeepLink = "" // URL 已清空（浏览器 replaceState 生效）：释放旧作用域深链守卫
 		return false
+	}
+	if st.staleDeepLink != "" {
+		if raw == st.staleDeepLink {
+			// 作用域切换后旧深链仍在地址栏（如钩子/浏览器尚未刷新）：不重放旧租户对象 ID
+			return false
+		}
+		st.staleDeepLink = ""
 	}
 	if fromQuery && raw == st.consumedQuery {
 		return false

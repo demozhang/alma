@@ -308,8 +308,9 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	}
 	a.cosPaletteKey(c, s) // ⌘K 搜索/命令面板（cos_palette.go）
 	// 统一 Runtime 深链（#/work-item/:id、#/approval/:id、#/alert/:id、#/receipt/:id、#/work-inbox?筛选）：
-	// 只打开/切换覆盖层并 replaceState，不刷新页面、不清空当前会话（H-20270102-02）。
-	a.cosRTSyncDeepLink()
+	// 先绑定登录会话作用域（首帧不重置已开覆盖层/深链），再应用深链；只 replaceState，不刷新页面（H-20270102-02）。
+	a.cosRTBindSession(s)
+	a.cosRTSyncDeepLink(s)
 	ui.Column(c).Fill().Children(func() {
 		// 顶栏对齐 Alma 标题带（度量参考 mainpane.go topBar/topBarH，不搬它的结构）：
 		// 同高、垂直居中，文字走标题带字阶（textSm/500/Foreground）。

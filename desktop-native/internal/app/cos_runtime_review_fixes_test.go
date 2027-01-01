@@ -52,7 +52,7 @@ func TestCosRTDeepLinkQueryCloseDoesNotReopen(t *testing.T) {
 	}
 	// 下一帧主壳同步：同一 query 不得重开
 	a := &App{}
-	a.cosRTSyncDeepLink()
+	a.cosRTSyncDeepLink(nil)
 	if st.Open || st.Approval.Data != nil {
 		t.Fatalf("残留 query 重开了原对象：%+v", st.Approval.Data)
 	}
@@ -321,7 +321,7 @@ func TestCosRTDefaultHiddenAndDeepLinkSuppressed(t *testing.T) {
 	}
 	replaced := cosRTHooks(t, "#/work-item/WI-20270102-001", nil)
 	a := &App{}
-	a.cosRTSyncDeepLink()
+	a.cosRTSyncDeepLink(nil)
 	if st.Open || st.Detail.Item != nil {
 		t.Fatalf("入口隐藏时深链不应打开覆盖层：open=%v detail=%+v", st.Open, st.Detail.Item)
 	}
@@ -593,10 +593,14 @@ func TestCosRTL0DeepLinkRejectedAndDockNoEvidence(t *testing.T) {
 	cosRTWantTexts(t, tt, "L0 静默项不进收件箱，仅审计可查")
 	cosRTNotWantTexts(t, tt, "L0 静默空跑记录（不进收件箱）")
 
-	// Dock 引用 L0 也不给内容/不编证据
+	// Dock 引用 L0 也不给内容/不编证据（OpenInbox 加载后走 Inbox.Data 查找路径，N8 回归）
 	st2, _ := cosRTTestStore(t)
+	st2.OpenInbox()
+	if len(st2.Inbox.Data) == 0 {
+		t.Fatal("OpenInbox 应加载样例数据")
+	}
 	st2.Dock.Open = true
-	st2.DockSetReference("work_item", "WI-20270102-L0", "")
+	st2.DockSetReference("work_item", "WI-20270102-L0", "L0 静默空跑记录（不进收件箱）")
 	st2.Dock.Input = "这单什么情况？"
 	st2.DockSubmit()
 	if len(st2.Dock.Messages) < 2 {
@@ -606,8 +610,14 @@ func TestCosRTL0DeepLinkRejectedAndDockNoEvidence(t *testing.T) {
 	if !last.Refusal || !strings.Contains(last.Text, "没有可引用的真实证据") {
 		t.Fatalf("Dock 引用 L0 应拒答不编：%+v", last)
 	}
-	if strings.Contains(last.Text, "L0 静默空跑记录") {
-		t.Fatal("Dock 不应泄露 L0 标题")
+	// 不得泄露 L0 的 ID/标题/状态/下一步等元信息
+	for _, leak := range []string{"WI-20270102-L0", "L0 静默空跑记录", "待处理", "等待分诊"} {
+		if strings.Contains(last.Text, leak) {
+			t.Errorf("Dock 引用 L0 泄露元信息 %q：%s", leak, last.Text)
+		}
+	}
+	if len(last.EvidenceRefs) != 0 || last.WorkItem != nil {
+		t.Errorf("Dock 引用 L0 不应带卡片/证据：%+v", last)
 	}
 }
 
@@ -662,4 +672,230 @@ func TestCosRTHumanOnlyScopeTimelineAndReceiptClose(t *testing.T) {
 	tt.Frame()
 	cosRTNotWantTexts(t, tt, "尚无回执")
 	cosRTWantTexts(t, tt, "统一工作收件箱")
+}
+
+// ---- M5：会话作用域绑定不能把刚打开的覆盖层/深链首帧重置 ----
+
+type cosRTReadyAdapter struct{ *cosRTMockAdapter }
+
+func (a *cosRTReadyAdapter) Ready() bool { return true }
+
+func TestCosRTNativeOpenSurvivesFirstFrameAndScopeBind(t *testing.T) {
+	m := NewCosRTMockAdapter()
+	ad := &cosRTReadyAdapter{cosRTMockAdapter: m}
+	st := cosRTResetForTest(ad, cosRTActor{}) // 类似原生桌面刚登录：SessionScope 尚为空
+	oldEntry := cosRTRuntimeEntryOverride
+	cosRTRuntimeEntryOverride = nil
+	t.Cleanup(func() { cosRTRuntimeEntryOverride = oldEntry })
+	replaced := cosRTHooks(t, "", nil) // 原生无 hash/query
+	s := &cosPanel{client: &cosClient{userID: "U-1001", userName: "张三", role: "owner", tenant: "T-A"}}
+	a := &App{}
+	if !cosRTRuntimeEntryVisible() {
+		t.Fatal("Ready adapter 入口应可见")
+	}
+	// 注意：这里不预先调用 cosRTBindSession —— cosRTOpenFromTopbar 必须自己先绑定作用域（M5）
+	a.cosRTOpenFromTopbar(s)
+	if !st.Open || st.Mode != "inbox" || !st.Inbox.Loaded || len(st.Inbox.Data) == 0 {
+		t.Fatalf("打开后状态被重置/未加载：open=%v mode=%q loaded=%v data=%d", st.Open, st.Mode, st.Inbox.Loaded, len(st.Inbox.Data))
+	}
+	if st.SessionScope != "T-A|U-1001|owner|tenant" || st.Actor.UserID != "U-1001" {
+		t.Fatalf("打开前未绑定会话作用域：scope=%q actor=%+v", st.SessionScope, st.Actor)
+	}
+	// 主壳下一帧：绑定（同作用域幂等）+ 深链同步（无 hash）不能退出覆盖层
+	a.cosRTSyncDeepLink(s)
+	if !st.Open || st.Mode != "inbox" || !st.Inbox.Loaded || len(st.Inbox.Data) == 0 {
+		t.Fatalf("主壳下一帧重置了覆盖层：open=%v mode=%q loaded=%v", st.Open, st.Mode, st.Inbox.Loaded)
+	}
+	// 首帧渲染覆盖层：cosRTOverlay 内幂等 bind 不得清状态
+	tt := cosRTTestRender(t, 900, 1200, func(c *ui.Context) { a.cosRTOverlay(c, s, themeLightForTest()) })
+	if !st.Open || !st.Inbox.Loaded || len(st.Inbox.Data) == 0 {
+		t.Fatalf("覆盖层首帧重置了状态：open=%v loaded=%v data=%d", st.Open, st.Inbox.Loaded, len(st.Inbox.Data))
+	}
+	cosRTWantTexts(t, tt, "统一工作收件箱", "待卸货超时：任务 DP-20270102-0001")
+	// 再来一帧：无 hash 也能保持打开（原生桌面不会永久退出）
+	a.cosRTSyncDeepLink(s)
+	tt.Frame()
+	cosRTWantTexts(t, tt, "统一工作收件箱", "待卸货超时：任务 DP-20270102-0001")
+	_ = replaced
+}
+
+func TestCosRTDeepLinkFirstFrameAfterScopeBind(t *testing.T) {
+	m := NewCosRTMockAdapter()
+	ad := &cosRTReadyAdapter{cosRTMockAdapter: m}
+	st := cosRTResetForTest(ad, cosRTActor{})
+	oldEntry := cosRTRuntimeEntryOverride
+	cosRTRuntimeEntryOverride = nil
+	t.Cleanup(func() { cosRTRuntimeEntryOverride = oldEntry })
+	_ = cosRTHooks(t, "#/approval/APV-20270102-001", nil)
+	s := &cosPanel{client: &cosClient{userID: "U-1002", userName: "李四", role: "ops", tenant: "T-B"}}
+	a := &App{}
+	// 模拟主壳首帧：先绑定会话作用域（prev="" 首次绑定不清深链），再应用地址栏深链
+	a.cosRTSyncDeepLink(s)
+	if st.SessionScope != "T-B|U-1002|ops|tenant" {
+		t.Fatalf("首帧未绑定作用域：%q", st.SessionScope)
+	}
+	if !st.Open || st.Approval.Data == nil || st.Approval.Data.ID != "APV-20270102-001" {
+		t.Fatalf("深链首帧被清掉：open=%v ap=%+v", st.Open, st.Approval.Data)
+	}
+	// 首帧渲染覆盖层（cosRTOverlay 幂等 bind 同作用域）→ 审批卡仍在
+	tt := cosRTTestRender(t, 900, 1200, func(c *ui.Context) { a.cosRTOverlay(c, s, themeLightForTest()) })
+	if !st.Open || st.Approval.Data == nil || st.Approval.Data.ID != "APV-20270102-001" {
+		t.Fatalf("深链首帧渲染被重置：open=%v ap=%+v", st.Open, st.Approval.Data)
+	}
+	cosRTWantTexts(t, tt, "审批卡", "确认卸货", "改什么")
+	// 再一帧仍保持
+	a.cosRTSyncDeepLink(s)
+	tt.Frame()
+	if !st.Open || st.Approval.Data == nil {
+		t.Fatal("深链次帧丢失对象")
+	}
+	cosRTWantTexts(t, tt, "审批卡", "确认卸货")
+}
+
+func TestCosRTTenantSwitchClearsOldHashAndDoesNotReplay(t *testing.T) {
+	m := NewCosRTMockAdapter()
+	ad := &cosRTReadyAdapter{cosRTMockAdapter: m}
+	st := cosRTResetForTest(ad, cosRTActor{})
+	oldEntry := cosRTRuntimeEntryOverride
+	cosRTRuntimeEntryOverride = nil
+	t.Cleanup(func() { cosRTRuntimeEntryOverride = oldEntry })
+
+	// 子场景 1：真实浏览器 replaceState 会清 hash → 切租户后旧 hash 清空、旧对象不重放、新链接可打开
+	oldHash, oldQuery, oldReplace := cosWebHashHook, cosWebQueryHook, cosWebReplaceHashHook
+	h := ""
+	replaced := []string{}
+	cosWebHashHook = func() string { return h }
+	cosWebQueryHook = func(string) string { return "" }
+	cosWebReplaceHashHook = func(x string) {
+		replaced = append(replaced, x)
+		if x == "" {
+			h = ""
+		} else {
+			h = x
+		}
+	}
+	t.Cleanup(func() { cosWebHashHook, cosWebQueryHook, cosWebReplaceHashHook = oldHash, oldQuery, oldReplace })
+	sA := &cosPanel{client: &cosClient{userID: "U-1001", userName: "甲", role: "owner", tenant: "T-A"}}
+	a := &App{}
+	a.cosRTOpenFromTopbar(sA)
+	if !st.Open || st.SessionScope != "T-A|U-1001|owner|tenant" {
+		t.Fatalf("A 作用域打开失败：open=%v scope=%q", st.Open, st.SessionScope)
+	}
+	h = "#/work-item/WI-20270102-001"
+	a.cosRTSyncDeepLink(sA)
+	if st.Detail.Item == nil || st.Detail.Item.ID != "WI-20270102-001" {
+		t.Fatalf("A 作用域打开工作项失败：%+v", st.Detail.Item)
+	}
+	// 切到 B 租户账号：作用域真变化 → 清旧 hash + 关覆盖层 + 不重放旧对象
+	sB := &cosPanel{client: &cosClient{userID: "U-2001", userName: "乙", role: "ops", tenant: "T-B"}}
+	replaced = nil
+	a.cosRTSyncDeepLink(sB)
+	if st.SessionScope != "T-B|U-2001|ops|tenant" || st.Actor.UserID != "U-2001" {
+		t.Fatalf("切租户后作用域/actor 未更新：scope=%q actor=%+v", st.SessionScope, st.Actor)
+	}
+	if st.Open || st.Detail.Item != nil || st.Approval.Data != nil || st.Receipt.Data != nil {
+		t.Fatalf("切租户后旧对象被重放：open=%v detail=%+v", st.Open, st.Detail.Item)
+	}
+	if h != "" {
+		t.Fatalf("切租户后旧 hash 未清：%q", h)
+	}
+	if len(replaced) == 0 || replaced[len(replaced)-1] != "" {
+		t.Fatalf("切租户应 replaceState 清 hash：%v", replaced)
+	}
+	// 新作用域的新深链仍可打开
+	h = "#/approval/APV-20270102-001"
+	a.cosRTSyncDeepLink(sB)
+	if !st.Open || st.Approval.Data == nil || st.Approval.Data.ID != "APV-20270102-001" {
+		t.Fatalf("新作用域新链接应可打开：open=%v ap=%+v", st.Open, st.Approval.Data)
+	}
+
+	// 子场景 2：若地址栏钩子未即时刷新（仍返回旧 hash），stale 守卫也不得在新作用域重放旧对象
+	st2 := cosRTResetForTest(ad, cosRTActor{})
+	h2 := "#/work-item/WI-20270102-001"
+	cosWebHashHook = func() string { return h2 }
+	cosWebReplaceHashHook = func(string) {} // 静态钩子：不清值
+	a.cosRTSyncDeepLink(sA)
+	if st2.Detail.Item == nil || st2.Detail.Item.ID != "WI-20270102-001" {
+		t.Fatalf("A 作用域应打开旧对象（首次绑定合法）：%+v", st2.Detail.Item)
+	}
+	a.cosRTSyncDeepLink(sB)
+	if st2.Open || st2.Detail.Item != nil {
+		t.Fatalf("静态旧 hash 在新作用域被重放：open=%v detail=%+v", st2.Open, st2.Detail.Item)
+	}
+	if st2.ApplyURL() || st2.Open || st2.Detail.Item != nil {
+		t.Fatal("旧 hash 残留时 ApplyURL 不应在新作用域重放")
+	}
+	// 新 hash 不同 → 允许并释放 stale 守卫
+	h2 = "#/work-item/WI-20270102-002"
+	a.cosRTSyncDeepLink(sB)
+	if st2.Detail.Item == nil || st2.Detail.Item.ID != "WI-20270102-002" {
+		t.Fatalf("新作用域新 hash 应可打开：%+v", st2.Detail.Item)
+	}
+}
+
+// ---- N9：OpenReceipt 优先 adapter 最新状态（失败回退会话缓存并标注可能过期） ----
+
+type cosRTCountingReceiptAdapter struct {
+	*cosRTMockAdapter
+	receiptReads int
+	failReceipt  error
+}
+
+func (a *cosRTCountingReceiptAdapter) Receipt(id string) (*cosRTReceiptVM, error) {
+	a.receiptReads++
+	if a.failReceipt != nil {
+		return nil, a.failReceipt
+	}
+	return a.cosRTMockAdapter.Receipt(id)
+}
+
+func TestCosRTReceiptPrefersFreshAdapterAndFallsBackToCache(t *testing.T) {
+	m := NewCosRTMockAdapter()
+	ad := &cosRTCountingReceiptAdapter{cosRTMockAdapter: m}
+	st := cosRTResetForTest(ad, m.DefaultActor())
+	// 首次读取 unknown → 写入会话缓存
+	st.OpenReceipt("RC-20270102-002")
+	if ad.receiptReads != 1 || st.Receipt.Data == nil || st.Receipt.Data.State != "unknown" {
+		t.Fatalf("首读 unknown 失败：reads=%d data=%+v", ad.receiptReads, st.Receipt.Data)
+	}
+	if cached, ok := st.persisted["RC-20270102-002"]; !ok || cached.State != "unknown" {
+		t.Fatalf("首读应写入会话缓存：%+v", cached)
+	}
+	// 后端状态推进 unknown → verified（模拟真实后端/对账后状态变化）
+	if _, err := m.ReconcileReceipt("RC-20270102-002", m.DefaultActor()); err != nil {
+		t.Fatal(err)
+	}
+	// 再次打开必须重读 adapter 拿最新状态，而不是命中旧缓存
+	st.OpenReceipt("RC-20270102-002")
+	if ad.receiptReads != 2 {
+		t.Fatalf("OpenReceipt 命中缓存未调 adapter：reads=%d", ad.receiptReads)
+	}
+	if st.Receipt.Data == nil || st.Receipt.Data.State != "verified" {
+		t.Fatalf("应显示最新 verified，而不是旧 unknown 缓存：%+v", st.Receipt.Data)
+	}
+	if cached := st.persisted["RC-20270102-002"]; cached.State != "verified" {
+		t.Fatalf("缓存应随最新读取更新：%+v", cached)
+	}
+	// adapter 读取失败 → 回退会话缓存（不空白/不假最新），提示可能过期
+	ad.failReceipt = errors.New("回执服务暂不可用")
+	st.OpenReceipt("RC-20270102-002")
+	if st.Receipt.Err != "" || st.Receipt.Data == nil {
+		t.Fatalf("adapter 失败应回退缓存：err=%q data=%+v", st.Receipt.Err, st.Receipt.Data)
+	}
+	if st.Receipt.Data.State != "verified" {
+		t.Fatalf("回退缓存状态 = %+v", st.Receipt.Data)
+	}
+	if !strings.Contains(st.receiptNote("RC-20270102-002"), "上次缓存") {
+		t.Fatalf("回退缓存应标注可能过期：%q", st.receiptNote("RC-20270102-002"))
+	}
+	tt := cosRTTestRender(t, 900, 1200, func(c *ui.Context) { cosRTOverlayView(c, themeLightForTest(), st) })
+	cosRTWantTexts(t, tt, "已回读（已验证）", "上次缓存", "可能已过期")
+	// 无缓存 + adapter 失败 → 错误态（保留 retryID，不伪造回执）
+	st.OpenReceipt("RC-NOT-CACHED")
+	if st.Receipt.Err == "" || st.Receipt.Data != nil {
+		t.Fatalf("无缓存失败应进错误态：err=%q data=%+v", st.Receipt.Err, st.Receipt.Data)
+	}
+	if st.ReceiptRetryID() != "RC-NOT-CACHED" {
+		t.Fatalf("错误态 retryID 丢失：%q", st.ReceiptRetryID())
+	}
 }
