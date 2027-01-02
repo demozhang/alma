@@ -540,6 +540,10 @@ func (a *App) cosFinanceDigestCardBody(c *ui.Context, s *cosPanel, p *theme.Pale
 			}
 		}
 	})
+	// 通知投递账 P0：财务日报通知也带投递记录折叠（有 notification_id 才显示）。
+	if mentionIt != nil && strings.TrimSpace(mentionIt.NotificationID) != "" {
+		a.cosMentionDeliveriesBlock(c, s, p, "finance-deliv-"+mentionIt.ID, mentionIt.NotificationID)
+	}
 
 	if cosFinanceDigestUI().openKey == keyPrefix {
 		a.cosFinanceDigestDrawer(c, s, p, keyPrefix, d)
