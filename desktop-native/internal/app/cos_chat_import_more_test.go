@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -153,6 +155,13 @@ func cosChatImportTestPatchResp(base cosChatImportCandidate, body map[string]any
 	}
 	if v, _ := body["task_type"].(string); v != "" {
 		base.TaskType = v
+		left := base.MissingFields[:0]
+		for _, mf := range base.MissingFields {
+			if mf != "task_type" {
+				left = append(left, mf)
+			}
+		}
+		base.MissingFields = left
 	}
 	if v, _ := body["candidate_kind"].(string); v != "" {
 		base.CandidateKind = v
@@ -209,18 +218,21 @@ func TestCosChatImportEditKindTaskTypeFieldsAndFeedback(t *testing.T) {
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "类型：决策") {
 		t.Fatalf("candidate_kind 选择未生效\n%s", strings.Join(tt.Texts(), "\n"))
 	}
-	// 改 task_type → 任务延误（无人车字典）。
+	// 改 task_type → 异常/阻塞/故障（后端内置字典 uvd.incident）。
 	if err := tt.Click("意图类型：确认卸货"); err != nil {
 		t.Fatalf("open task_type selector: %v", err)
 	}
 	tt.Frame()
 	menu2 := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"意图类型：任务延误", "意图类型：低电处理", "意图类型：充电安排"} {
+	for _, want := range []string{
+		"意图类型：卸货确认", "意图类型：异常/阻塞/故障", "意图类型：发车计划",
+		"意图类型：要车/派车", "意图类型：天气/道路应急", "意图类型：客服公告",
+	} {
 		if !strings.Contains(menu2, want) {
 			t.Errorf("任务类型下拉缺 %q\n%s", want, menu2)
 		}
 	}
-	if err := tt.Click("意图类型：任务延误"); err != nil {
+	if err := tt.Click("意图类型：异常/阻塞/故障"); err != nil {
 		t.Fatalf("choose task_type: %v", err)
 	}
 	tt.Frame()
@@ -255,7 +267,7 @@ func TestCosChatImportEditKindTaskTypeFieldsAndFeedback(t *testing.T) {
 	if !strings.Contains(texts, "已记录纠正，用于后续优化") {
 		t.Errorf("纠正后应提示已记录纠正\n%s", texts)
 	}
-	for _, want := range []string{"意图：任务延误", "决策", "决策类：只记录，不生成待办", "李运营", "照片+签字", "LSV1234567890123"} {
+	for _, want := range []string{"意图：异常/阻塞/故障", "决策", "决策类：只记录，不生成待办", "李运营", "照片+签字", "LSV1234567890123"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("PATCH 后卡片未更新 %q\n%s", want, texts)
 		}
@@ -268,12 +280,18 @@ func TestCosChatImportEditKindTaskTypeFieldsAndFeedback(t *testing.T) {
 	if err := json.Unmarshal([]byte(call.Body), &body); err != nil {
 		t.Fatalf("PATCH body 不是 JSON: %q", call.Body)
 	}
-	if body["candidate_kind"] != "decision" || body["task_type"] != "task_delay" {
+	if body["candidate_kind"] != "decision" || body["task_type"] != "uvd.incident" {
 		t.Errorf("PATCH body 应含 candidate_kind/task_type: %+v", body)
 	}
 	fm, _ := body["fields"].(map[string]any)
 	if fm["owner_name"] != "李运营" || fm["acceptance_criteria"] != "照片+签字" || fm["vin"] != "LSV1234567890123" {
 		t.Errorf("PATCH fields 不对: %+v", fm)
+	}
+	// 只回传变更字段（未改的 plate/due_at/owner_user_id 不应进 PATCH fields，避免严校验 422）。
+	for _, unchanged := range []string{"plate", "due_at", "owner_user_id"} {
+		if _, sent := fm[unchanged]; sent {
+			t.Errorf("未修改字段 %q 不应随 PATCH 发送: %+v", unchanged, fm)
+		}
 	}
 	if srv.count(http.MethodPatch, "/candidates/") != 1 {
 		t.Errorf("PATCH 应恰好 1 次，got %d", srv.count(http.MethodPatch, "/candidates/"))
@@ -283,7 +301,7 @@ func TestCosChatImportEditKindTaskTypeFieldsAndFeedback(t *testing.T) {
 		t.Fatalf("应记录纠正反馈：snapshot=%+v hook=%+v", fb, hookEntries)
 	}
 	last := fb[len(fb)-1]
-	if last.Action != "edit" || last.CandidateCode != "123456" {
+	if last.Action != "edit" || last.CandidateCode != cosChatImportShortCode("cand_edit_123456") {
 		t.Errorf("反馈条不对: %+v", last)
 	}
 	reasonSet := map[string]bool{}
@@ -388,7 +406,8 @@ func TestCosChatImportIgnoreReasonMergeAndAcceptNull(t *testing.T) {
 	srv := newCosChatImportTestSrv(t)
 	c1 := cosChatImportTestCandidate("cand_one_111111", "task", "uvd", "unload_confirm", "候选一 确认卸货", "pending")
 	c2 := cosChatImportTestCandidate("cand_two_222222", "task", "uvd", "task_delay", "候选二 任务延误", "pending")
-	c3 := cosChatImportTestCandidate("cand_three_333333", "task", "shengbao", "order_followup", "候选三 订单跟进", "pending")
+	c3 := cosChatImportTestCandidate("cand_three_333333", "task", "shengbao", "shengbao.order", "候选三 订单跟进", "pending")
+	code3 := cosChatImportShortCode(c3.ID)
 	srv.patch = func(id string, body map[string]any) (int, string) {
 		base := c1
 		switch id {
@@ -453,13 +472,15 @@ func TestCosChatImportIgnoreReasonMergeAndAcceptNull(t *testing.T) {
 	cosChatImportClickNth(t, tt, "合并", 0)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"合并到已有事项", "#333333", "合并目标", "确认合并"} {
+	for _, want := range []string{"合并到已有事项", "#" + code3, "合并目标短码", "确认合并"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("合并面板缺 %q\n%s", want, texts)
 		}
 	}
-	if err := tt.Click("#333333"); err != nil {
-		t.Fatalf("click merge pick #333333: %v", err)
+	// 合并面板不得回显完整内部候选 ID（只显示短码）。
+	cosChatImportAssertNoRawIDs(t, texts, c1.ID, c2.ID, c3.ID)
+	if err := tt.Click("#" + code3); err != nil {
+		t.Fatalf("click merge pick short code: %v", err)
 	}
 	tt.Frame()
 	if err := tt.Click("确认合并"); err != nil {
@@ -477,7 +498,7 @@ func TestCosChatImportIgnoreReasonMergeAndAcceptNull(t *testing.T) {
 		t.Errorf("合并 PATCH body = %+v", body)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "已合并到 #333333") || !strings.Contains(texts, "已合并") {
+	if !strings.Contains(texts, "已合并到 #"+code3) || !strings.Contains(texts, "已合并") {
 		t.Errorf("合并回执/状态缺失\n%s", texts)
 	}
 	fb = cosChatImportFeedbackSnapshot()
@@ -597,7 +618,7 @@ func TestCosChatImportAcceptErrorNoRetryAndDuplicateClick(t *testing.T) {
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "已生成待办 #444444") {
+	if !strings.Contains(texts, "已生成待办 #"+cosChatImportShortCode("wi-internal-444444")) {
 		t.Errorf("手动重试成功后应显示回执\n%s", texts)
 	}
 	srv.assertOnlyChatImports(t)
@@ -669,25 +690,39 @@ func TestCosChatImportExportPackageUploadMultiSessionGuides(t *testing.T) {
 
 	srv := newCosChatImportTestSrv(t)
 	srv.list = func(q url.Values) (int, string) { return 200, `{"items":[]}` }
-	var pkgUploadedName string
-	var pkgUploadedData []byte
-	srv.uploadPkg = func(filename string, data []byte) (int, string) {
-		pkgUploadedName, pkgUploadedData = filename, data
-		return 200, `{"package":{"id":"pkg_internal_abcdef123456","filename":"wechat-export.zip","size":24576,"source_tool":"wechat-export-tool","date_start":"2025-01-01","date_end":"2027-01-02","session_count":2},"sessions":[{"id":"sess_internal_111111","session_name":"盛包订单群","message_count":1200,"parsed_count":1100,"unparsed_count":100,"date_start":"2025-01-01","date_end":"2027-01-02","source_tool":"wechat-export-tool"},{"id":"sess_internal_222222","session_name":"无人车运营群","message_count":340,"parsed_count":300,"unparsed_count":40,"date_start":"2026-01-01","date_end":"2027-01-01"}]}`
-	}
-	var importedSessions []any
-	srv.importSess = func(pkgID string, body map[string]any) (int, string) {
-		if pkgID != "pkg_internal_abcdef123456" {
-			t.Errorf("import sessions pkgID = %q", pkgID)
+	var pkgCalls []cosChatImportTestCall
+	srv.exportPackage = func(form map[string]string, filename string, data []byte) (int, string) {
+		if filename != "wechat-export.zip" || string(data) != "PK\x03\x04zipdata" {
+			t.Errorf("exportPackage file=%q data=%q", filename, string(data))
 		}
-		importedSessions, _ = body["session_ids"].([]any)
-		return 200, `{"items":[{"session_id":"sess_internal_111111","batch":{"id":"batch_pkg_777777","status":"imported","source":"export_package","chat_name":"盛包订单群","message_count":1200,"parsed_count":1100,"unparsed_count":100,"created_at":"2027-01-02T11:00:00+08:00"},"messages":[{"id":"pm-1","seq":1,"sender":"张三","sent_at":"2027-01-02T09:00:00+08:00","text":"鲁B30054T 到站"}]}]}`
+		// 记录时补上 form（call 里已记录 Form，handler 捕获的是同一份）——使用本地计数。
+		pkgCalls = append(pkgCalls, cosChatImportTestCall{Method: "POST", Path: "/export-package", Form: form, Filename: filename, FileData: data})
+		if form["dry_run"] == "true" {
+			return 201, `{"source_format":"zip","source_tool":"wechat-export-tool","adapter":"wechat","file_name":"wechat-export.zip","file_sha256":"sha-1","chats":[{"index":0,"chat_key":"chat_a","chat_name":"测试会话甲","file_name":"a.txt","source_format":"txt","message_count":120,"date_min":"2026-01-01","date_max":"2027-01-02","selected":false},{"index":1,"chat_key":"chat_b","chat_name":"测试会话乙","file_name":"b.txt","source_format":"txt","message_count":50,"date_min":"2027-01-01","date_max":"2027-01-02","selected":false}],"selected":null,"duplicate":false,"dry_run":true,"batch":null,"messages":[]}`
+		}
+		switch form["chat_selector"] {
+		case "chat_a":
+			return 201, `{"import_id":"batch_pkg_777777","batch_id":"batch_pkg_777777","source_format":"txt","source_tool":"wechat-export-tool","adapter":"wechat","file_name":"wechat-export.zip","file_sha256":"sha-1","chats":[{"index":0,"chat_key":"chat_a","chat_name":"测试会话甲","file_name":"a.txt","source_format":"txt","message_count":120,"date_min":"2026-01-01","date_max":"2027-01-02","selected":true}],"selected":0,"duplicate":false,"dry_run":false,"batch":{"id":"batch_pkg_777777","status":"parsed","source":"wechat","chat_name":"测试会话甲","source_format":"txt","source_tool":"wechat-export-tool","date_min":"2026-01-01","date_max":"2027-01-02","message_count":120,"parsed_count":110,"unparsed_count":10,"created_at":"2027-01-02T11:00:00+08:00"},"messages":[{"id":"pm-1","seq":1,"sender":"测试甲","sent_at":"2027-01-02T09:00:00+08:00","text":"测试车辆A1 到站"}]}`
+		case "chat_b":
+			return 200, `{"import_id":"batch_pkg_888888","batch_id":"batch_pkg_888888","source_format":"txt","source_tool":"wechat-export-tool","adapter":"wechat","file_name":"wechat-export.zip","file_sha256":"sha-1","chats":[{"index":1,"chat_key":"chat_b","chat_name":"测试会话乙","file_name":"b.txt","source_format":"txt","message_count":50,"date_min":"2027-01-01","date_max":"2027-01-02","selected":true}],"selected":1,"duplicate":true,"dry_run":false,"batch":{"id":"batch_pkg_888888","status":"parsed","source":"wechat","chat_name":"测试会话乙","message_count":50,"parsed_count":50,"unparsed_count":0,"created_at":"2027-01-02T11:05:00+08:00"},"messages":[{"id":"pm-2","seq":1,"sender":"测试乙","sent_at":"2027-01-02T09:30:00+08:00","text":"测试会话乙消息"}]}`
+		}
+		return 422, `{"detail":"会话选择无效"}`
 	}
 	srv.extract = func(batchID string, body map[string]any) (int, string) {
-		if batchID != "batch_pkg_777777" {
+		title := "导出包候选 跟进订单"
+		id := "cand_pkg_888888"
+		if batchID == "batch_pkg_777777" {
+			id = "cand_pkg_777777"
+		} else if batchID != "batch_pkg_888888" && batchID != "batch_one_777777" {
 			t.Errorf("extract batch = %q", batchID)
 		}
-		return 200, `{"batch_id":"batch_pkg_777777","status":"extracted","candidate_count":1,"extraction_mode":"rule","candidates":[{"id":"cand_pkg_888888","batch_id":"batch_pkg_777777","domain":"shengbao","candidate_kind":"task","task_type":"order_followup","title":"导出包候选 跟进订单","summary":"来自导出包会话","fields":{"owner_name":"张三"},"missing_fields":["due_at"],"priority":"normal","confidence":0.78,"risk_level":"needs_review","suggested_action":{"kind":"create_todo","label":"确认后生成待办"},"evidence":[],"status":"pending","extraction_mode":"rule","created_at":"","updated_at":""}]}`
+		if batchID == "batch_one_777777" {
+			title = "单会话候选"
+			id = "cand_one_999999"
+		} else if batchID == "batch_pkg_888888" {
+			title = "第二会话候选"
+		}
+		return 200, `{"batch_id":"` + batchID + `","status":"extracted","candidate_count":1,"extraction_mode":"rules","candidates":[{"id":"` + id + `","batch_id":"` + batchID + `","domain":"shengbao","candidate_kind":"task","task_type":"shengbao.order","title":"` + title + `","summary":"来自导出包会话","fields":{"owner_name":"测试甲"},"missing_fields":["due_at"],"priority":"normal","confidence":0.78,"risk_level":"needs_review","suggested_action":{"kind":"create_todo","label":"确认后生成待办"},"evidence":[],"status":"pending","extraction_mode":"rules","created_at":"","updated_at":""}]}`
 	}
 	panel := cosChatImportTestPanel(srv.srv, "TEN-P", "ops", "运营经理")
 	a := &App{}
@@ -711,31 +746,33 @@ func TestCosChatImportExportPackageUploadMultiSessionGuides(t *testing.T) {
 	if strings.Contains(texts, "支持 3GB") || strings.Contains(texts, "支持3GB") {
 		t.Errorf("不得假称支持 3GB 浏览上传\n%s", texts)
 	}
+	// 第一次：dry_run=true 列会话（不导入）。
 	if err := tt.Click("解析导出包"); err != nil {
 		t.Fatalf("click 解析导出包: %v", err)
 	}
-	cosWaitFor(t, "导出包上传+会话列出", func() bool {
+	cosWaitFor(t, "导出包 dry_run 列出会话", func() bool {
 		s := cosChatImportGet()
-		return s.pkg != nil && len(s.pkgSessions) == 2 && !s.busy
+		return s.pkg != nil && len(s.pkgChats) == 2 && !s.busy
 	})
 	tt.Frame()
-	if pkgUploadedName != "wechat-export.zip" || string(pkgUploadedData) != "PK\x03\x04zipdata" {
-		t.Errorf("uploadPkg name=%q data=%q", pkgUploadedName, string(pkgUploadedData))
+	if len(pkgCalls) != 1 || pkgCalls[0].Form["dry_run"] != "true" || pkgCalls[0].Form["chat_selector"] != "" {
+		t.Errorf("dry_run form 不对: %+v", pkgCalls)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"上传完成", "解析完成", "会话已列出", "选定", "提取候选",
-		"导出包信息", "来源工具", "wechat-export-tool", "日期范围", "2025-01-01 ~ 2027-01-02",
-		"会话（2）", "盛包订单群", "消息 1200 · 已解析 1100 · 未解析 100 · 2025-01-01 ~ 2027-01-02",
-		"无人车运营群", "消息 340 · 已解析 300 · 未解析 40 · 2026-01-01 ~ 2027-01-01",
+		"导出包信息", "来源工具", "wechat-export-tool", "格式", "zip", "日期范围", "2026-01-01 ~ 2027-01-02",
+		"会话（2）", "测试会话甲", "消息 120 · txt · 2026-01-01 ~ 2027-01-02",
+		"测试会话乙", "消息 50 · txt · 2027-01-01 ~ 2027-01-02",
 		"未选", "导入所选会话",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("导出包会话列表缺 %q\n%s", want, texts)
 		}
 	}
-	cosChatImportAssertNoRawIDs(t, texts, "pkg_internal_abcdef123456", "sess_internal_111111")
-	if err := tt.Click("会话 盛包订单群"); err != nil {
+	cosChatImportAssertNoRawIDs(t, texts, "chat_a", "chat_b")
+	// 勾选「测试会话甲」并导入：正式导入需再次上传同文件 + chat_selector。
+	if err := tt.Click("会话 测试会话甲"); err != nil {
 		t.Fatalf("click session row: %v", err)
 	}
 	tt.Frame()
@@ -750,26 +787,44 @@ func TestCosChatImportExportPackageUploadMultiSessionGuides(t *testing.T) {
 		return !s.busy && s.stepExtract == "ok" && len(s.candidates) == 1
 	})
 	tt.Frame()
-	if len(importedSessions) != 1 || importedSessions[0] != "sess_internal_111111" {
-		t.Errorf("会话选择未按勾选提交: %+v", importedSessions)
+	if len(pkgCalls) != 2 || pkgCalls[1].Form["chat_selector"] != "chat_a" || pkgCalls[1].Form["dry_run"] != "" {
+		t.Errorf("正式导入 form 不对: %+v", pkgCalls)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"已选定", "提取完成", "导出包候选 跟进订单", "来自导出包会话", "消息 1200 · 已解析 1100 · 未解析 100"} {
+	for _, want := range []string{"已选定", "提取完成", "导出包候选 跟进订单", "来自导出包会话", "消息 120 · 已解析 110 · 未解析 10", "已导入"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("导出包提取结果缺 %q\n%s", want, texts)
 		}
 	}
-	pkgUploads, sessImports := 0, 0
-	for _, c := range srv.snapshot() {
-		if c.Method == http.MethodPost && strings.HasSuffix(c.Path, "/chat-imports/export-packages") {
-			pkgUploads++
-		}
-		if c.Method == http.MethodPost && strings.HasSuffix(c.Path, "/sessions/import") {
-			sessImports++
+	// 成功后保留导出包，可继续勾选导入其余会话（200 duplicate:true 当提示不报错）。
+	if err := tt.Click("会话 测试会话乙"); err != nil {
+		t.Fatalf("click second session: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("导入所选会话"); err != nil {
+		t.Fatalf("click import second session: %v", err)
+	}
+	cosWaitFor(t, "第二会话导入+提取完成", func() bool {
+		s := cosChatImportGet()
+		return !s.busy && s.stepExtract == "ok" && len(s.candidates) == 2
+	})
+	tt.Frame()
+	if len(pkgCalls) != 3 || pkgCalls[2].Form["chat_selector"] != "chat_b" {
+		t.Errorf("第二会话 form 不对: %+v", pkgCalls)
+	}
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"该会话已导入过，已载入原批次", "第二会话候选", "消息 50 · 已解析 50 · 未解析 0"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("重复导入应提示并继续显示候选 %q\n%s", want, texts)
 		}
 	}
-	if pkgUploads != 1 || sessImports != 1 || srv.count(http.MethodPost, "/extract") != 1 {
-		t.Errorf("导出包请求次数异常: %+v", srv.snapshot())
+	if cosChatImportGet().stepPick == "err" || cosChatImportGet().err != "" {
+		t.Errorf("200 duplicate:true 不应报错: stepPick=%q err=%q", cosChatImportGet().stepPick, cosChatImportGet().err)
+	}
+	for _, c := range srv.snapshot() {
+		if strings.Contains(c.Path, "/export-packages") {
+			t.Errorf("不应再调用复数 /export-packages: %+v", c)
+		}
 	}
 
 	// 超限：拖入 >50MB 文件（稀疏文件，不读内容）中文引导，不假装支持。
@@ -789,71 +844,23 @@ func TestCosChatImportExportPackageUploadMultiSessionGuides(t *testing.T) {
 		t.Errorf("超限导出包提示缺失\n%s", texts)
 	}
 
-	// 重复导入：同一会话再次导入 → 409 中文提示，不自动重试。
-	cosChatImportTestReset(t)
-	srvDup := newCosChatImportTestSrv(t)
-	srvDup.list = func(q url.Values) (int, string) { return 200, `{"items":[]}` }
-	srvDup.uploadPkg = func(filename string, data []byte) (int, string) {
-		return 200, `{"package":{"id":"pkg_dup_123456","filename":"dup.zip","size":10,"source_tool":"wechat-export-tool","date_start":"2026-01-01","date_end":"2027-01-01","session_count":2},"sessions":[{"id":"s_dup_1","session_name":"已导入过的群","message_count":10,"parsed_count":9,"unparsed_count":1,"date_start":"2026-01-01","date_end":"2027-01-01"},{"id":"s_dup_2","session_name":"新群","message_count":5,"parsed_count":5,"unparsed_count":0,"date_start":"2026-06-01","date_end":"2027-01-01"}]}`
-	}
-	srvDup.importSess = func(pkgID string, body map[string]any) (int, string) {
-		return 409, `{"detail":"该会话已导入（批次 #ABC123）"}`
-	}
-	panelDup := cosChatImportTestPanel(srvDup.srv, "TEN-D", "ops", "运营经理")
-	stDup := cosChatImportGet()
-	stDup.tenant = "TEN-D"
-	if err := cosChatImportAcceptPackageFile(stDup, "dup.zip", []byte("dupzip")); err != nil {
-		t.Fatalf("attach dup zip: %v", err)
-	}
-	ttDup := cosChatImportRender(t, a, panelDup, 1400, 2000)
-	cosWaitFor(t, "init dup", func() bool { return cosChatImportGet().loaded && !cosChatImportGet().loadingCandidates })
-	if err := ttDup.Click("解析导出包"); err != nil {
-		t.Fatalf("click 解析导出包 dup: %v", err)
-	}
-	cosWaitFor(t, "dup sessions listed", func() bool {
-		s := cosChatImportGet()
-		return s.pkg != nil && len(s.pkgSessions) == 2 && !s.busy
-	})
-	ttDup.Frame()
-	if err := ttDup.Click("会话 已导入过的群"); err != nil {
-		t.Fatalf("click dup session: %v", err)
-	}
-	ttDup.Frame()
-	if err := ttDup.Click("导入所选会话"); err != nil {
-		t.Fatalf("click import dup: %v", err)
-	}
-	cosWaitFor(t, "dup 错误", func() bool {
-		s := cosChatImportGet()
-		return !s.busy && s.stepPick == "err" && s.err != ""
-	})
-	ttDup.Frame()
-	textsDup := strings.Join(ttDup.Texts(), "\n")
-	if !strings.Contains(textsDup, "该会话已导入（批次 #ABC123）") || !strings.Contains(textsDup, "选定失败") {
-		t.Errorf("重复导入应中文提示\n%s", textsDup)
-	}
-	if srvDup.count(http.MethodPost, "/sessions/import") != 1 {
-		t.Errorf("重复导入失败不得自动重试，got %d", srvDup.count(http.MethodPost, "/sessions/import"))
-	}
-	if srvDup.count(http.MethodPost, "/extract") != 0 {
-		t.Errorf("重复导入失败不应继续提取")
-	}
-	srvDup.assertOnlyChatImports(t)
-
-	// 单会话导出包（jsonl）自动选定并提取。
+	// 单会话导出包（jsonl）：dry_run 列 1 个会话 → 自动 chat_selector 正式导入 → 提取。
 	cosChatImportTestReset(t)
 	srvOne := newCosChatImportTestSrv(t)
 	srvOne.list = func(q url.Values) (int, string) { return 200, `{"items":[]}` }
-	srvOne.uploadPkg = func(filename string, data []byte) (int, string) {
-		return 200, `{"package":{"id":"pkg_one_555555","filename":"chat.jsonl","size":9,"source_tool":"wx-jsonl","session_name":"单会话群","date_start":"2027-01-01","date_end":"2027-01-02","session_count":1},"sessions":[{"id":"sess_one_666666","session_name":"单会话群","message_count":12,"parsed_count":12,"unparsed_count":0,"date_start":"2027-01-01","date_end":"2027-01-02"}]}`
-	}
-	srvOne.importSess = func(pkgID string, body map[string]any) (int, string) {
-		if pkgID != "pkg_one_555555" {
-			t.Errorf("single pkgID = %q", pkgID)
+	var oneForms []map[string]string
+	srvOne.exportPackage = func(form map[string]string, filename string, data []byte) (int, string) {
+		oneForms = append(oneForms, form)
+		if form["dry_run"] == "true" {
+			return 201, `{"source_format":"jsonl","source_tool":"wx-jsonl","adapter":"generic","file_name":"chat.jsonl","file_sha256":"sha-one","chats":[{"index":0,"chat_key":"chat_single","chat_name":"单会话群","file_name":"chat.jsonl","source_format":"jsonl","message_count":12,"date_min":"2027-01-01","date_max":"2027-01-02"}],"selected":null,"duplicate":false,"dry_run":true,"batch":null,"messages":[]}`
 		}
-		return 200, `{"items":[{"session_id":"sess_one_666666","batch":{"id":"batch_one_777777","status":"imported","source":"export_package","chat_name":"单会话群","message_count":12,"parsed_count":12,"unparsed_count":0,"created_at":"2027-01-02T12:00:00+08:00"},"messages":[{"id":"om1","seq":1,"sender":"张三","sent_at":"2027-01-02T10:00:00+08:00","text":"单会话消息"}]}]}`
+		if form["chat_selector"] != "chat_single" {
+			t.Errorf("single formal form=%v", form)
+		}
+		return 201, `{"import_id":"batch_one_777777","batch_id":"batch_one_777777","source_format":"jsonl","source_tool":"wx-jsonl","adapter":"generic","file_name":"chat.jsonl","file_sha256":"sha-one","chats":[],"selected":0,"duplicate":false,"dry_run":false,"batch":{"id":"batch_one_777777","status":"parsed","source":"wechat","chat_name":"单会话群","message_count":12,"parsed_count":12,"unparsed_count":0,"created_at":"2027-01-02T12:00:00+08:00"},"messages":[{"id":"om1","seq":1,"sender":"测试甲","sent_at":"2027-01-02T10:00:00+08:00","text":"单会话消息"}]}`
 	}
 	srvOne.extract = func(batchID string, body map[string]any) (int, string) {
-		return 200, `{"batch_id":"batch_one_777777","status":"extracted","candidate_count":1,"extraction_mode":"rule","candidates":[{"id":"cand_one_999999","batch_id":"batch_one_777777","domain":"uvd","candidate_kind":"task","task_type":"task_delay","title":"单会话候选","summary":"","fields":{},"missing_fields":[],"priority":"normal","confidence":0.8,"risk_level":"read_only","suggested_action":{"kind":"create_todo","label":"确认"},"evidence":[],"status":"pending","extraction_mode":"rule","created_at":"","updated_at":""}]}`
+		return 200, `{"batch_id":"batch_one_777777","status":"extracted","candidate_count":1,"extraction_mode":"rules","candidates":[{"id":"cand_one_999999","batch_id":"batch_one_777777","domain":"uvd","candidate_kind":"task","task_type":"uvd.task_status","title":"单会话候选","summary":"","fields":{},"missing_fields":[],"priority":"normal","confidence":0.8,"risk_level":"read_only","suggested_action":{"kind":"create_todo","label":"确认"},"evidence":[],"status":"pending","extraction_mode":"rules","created_at":"","updated_at":""}]}`
 	}
 	panelOne := cosChatImportTestPanel(srvOne.srv, "TEN-O", "ops", "运营经理")
 	stOne := cosChatImportGet()
@@ -877,9 +884,10 @@ func TestCosChatImportExportPackageUploadMultiSessionGuides(t *testing.T) {
 			t.Errorf("单会话导出包缺 %q\n%s", want, textsOne)
 		}
 	}
-	if srvOne.count(http.MethodPost, "/sessions/import") != 1 || srvOne.count(http.MethodPost, "/extract") != 1 {
-		t.Errorf("单会话包应自动 selected→import→extract，calls=%+v", srvOne.snapshot())
+	if len(oneForms) != 2 || oneForms[0]["dry_run"] != "true" || oneForms[1]["chat_selector"] != "chat_single" {
+		t.Errorf("单会话应 dry_run + chat_selector 两次上传: %+v", oneForms)
 	}
+	srv.assertOnlyChatImports(t)
 	srvOne.assertOnlyChatImports(t)
 }
 
@@ -920,11 +928,47 @@ func TestCosChatImportGuardsNavCapabilityResponsive(t *testing.T) {
 	}
 	for name, svg := range map[string]*ui.SVG{
 		"chat_import": cosIconChatImport, "decision": cosIconChatDecision, "question": cosIconChatQuestion,
-		"risk": cosIconChatRisk, "meeting_minutes": cosIconChatMeetingMinutes, "meeting_transcript": cosIconChatMeetingTranscript,
+		"risk": cosIconChatRisk, "meeting_minutes": cosIconChatMeetingMinutes, "meeting_transcript": luMic,
 		"wechat": cosIconChatWechat, "wecom": cosIconChatWecom, "feishu": cosIconChatFeishu,
 	} {
 		if svg == nil {
 			t.Errorf("%s icon nil", name)
+		}
+	}
+	// 全量图标几何守卫：新增图标不得与同包任何既有 lucide 定义路径重复（含 luMic 等）。
+	lucideDeclRe := regexp.MustCompile("(?m)([A-Za-z0-9_]+)\\s*=\\s*lucide\\(`([^`]*)`\\)")
+	bodyVars := map[string][]string{}
+	files, _ := filepath.Glob("*.go")
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		for _, m := range lucideDeclRe.FindAllStringSubmatch(string(b), -1) {
+			bodyVars[m[2]] = append(bodyVars[m[2]], m[1])
+		}
+	}
+	newIconVars := []string{
+		"cosIconChatImport", "cosIconChatUpload", "cosIconChatFileText", "cosIconChatWechat",
+		"cosIconChatWecom", "cosIconChatFeishu", "cosIconChatManual", "cosIconChatMeetingMinutes",
+		"cosIconChatDecision", "cosIconChatQuestion", "cosIconChatRisk",
+	}
+	for body, names := range bodyVars {
+		for _, n := range names {
+			isNew := false
+			for _, nv := range newIconVars {
+				if nv == n {
+					isNew = true
+					break
+				}
+			}
+			if isNew && len(names) > 1 {
+				t.Errorf("新增图标 %s 与既有图标几何重复：%v", n, names)
+				_ = body
+			}
 		}
 	}
 	for _, file := range []string{"cos_chat_import.go", "cos_chat_import_ui.go"} {
@@ -1067,7 +1111,7 @@ func TestCosChatImportGuardsNavCapabilityResponsive(t *testing.T) {
 			for _, label := range []string{
 				"格式说明", "解析并提取", "上传文件", "选择导出包", "解析导出包",
 				"确认并生成待办", "补充/编辑", "合并", "忽略",
-				"收起预览", "证据 2", "复制短码",
+				"收起预览", "证据 2", "复制短码", "任务类型：全部",
 			} {
 				r, ok := cosChatImportFindMaxRect(tt, label)
 				if !ok {

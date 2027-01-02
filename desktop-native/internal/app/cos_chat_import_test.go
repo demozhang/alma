@@ -46,14 +46,14 @@ type cosChatImportTestSrv struct {
 
 	calls []cosChatImportTestCall
 
-	create     func(body map[string]any) (int, string)
-	upload     func(form map[string]string, filename string, data []byte) (int, string)
-	uploadPkg  func(filename string, data []byte) (int, string)
-	importSess func(pkgID string, body map[string]any) (int, string)
-	extract    func(batchID string, body map[string]any) (int, string)
-	list       func(q url.Values) (int, string)
-	patch      func(id string, body map[string]any) (int, string)
-	accept     func(id string, body map[string]any) (int, string)
+	create        func(body map[string]any) (int, string)
+	upload        func(form map[string]string, filename string, data []byte) (int, string)
+	exportPackage func(form map[string]string, filename string, data []byte) (int, string)
+	dictionary    func() (int, string)
+	extract       func(batchID string, body map[string]any) (int, string)
+	list          func(q url.Values) (int, string)
+	patch         func(id string, body map[string]any) (int, string)
+	accept        func(id string, body map[string]any) (int, string)
 }
 
 func newCosChatImportTestSrv(t *testing.T) *cosChatImportTestSrv {
@@ -122,14 +122,13 @@ func (m *cosChatImportTestSrv) handle(w http.ResponseWriter, r *http.Request) {
 		if m.upload != nil {
 			status, resp = m.upload(call.Form, call.Filename, call.FileData)
 		}
-	case suffix == "/export-packages" && r.Method == http.MethodPost:
-		if m.uploadPkg != nil {
-			status, resp = m.uploadPkg(call.Filename, call.FileData)
+	case suffix == "/export-package" && r.Method == http.MethodPost:
+		if m.exportPackage != nil {
+			status, resp = m.exportPackage(call.Form, call.Filename, call.FileData)
 		}
-	case strings.HasPrefix(suffix, "/export-packages/") && strings.HasSuffix(suffix, "/sessions/import") && r.Method == http.MethodPost:
-		pkgID := strings.TrimSuffix(strings.TrimPrefix(suffix, "/export-packages/"), "/sessions/import")
-		if m.importSess != nil {
-			status, resp = m.importSess(pkgID, bodyMap)
+	case suffix == "/dictionary" && r.Method == http.MethodGet:
+		if m.dictionary != nil {
+			status, resp = m.dictionary()
 		}
 	case strings.HasSuffix(suffix, "/extract") && r.Method == http.MethodPost:
 		id := strings.TrimSuffix(strings.TrimPrefix(suffix, "/"), "/extract")
@@ -297,19 +296,30 @@ func cosChatImportFindMaxRect(tt *ui.Tester, label string) (ui.Rect, bool) {
 
 func TestCosChatImportClientContract(t *testing.T) {
 	srv := newCosChatImportTestSrv(t)
-	created := `{"batch":{"id":"batch-1","status":"imported","source":"wechat","chat_name":"盛包群","message_count":2,"parsed_count":2,"unparsed_count":0,"created_at":"2027-01-02T09:15:00+08:00"},"messages":[{"id":"m1","seq":1,"sender":"张三","sent_at":"2027-01-02T09:15:00+08:00","text":"鲁B30054T 到站","quoted_text":"引用"},{"id":"m2","seq":2,"sender":"李四","sent_at":"2027-01-02T09:16:00+08:00","text":"收到"}]}`
+	created := `{"batch":{"id":"batch-1","status":"parsed","source":"wechat","chat_name":"测试群","message_count":2,"parsed_count":2,"unparsed_count":0,"created_at":"2027-01-02T09:15:00+08:00"},"messages":[{"id":"m1","seq":1,"sender":"测试甲","sent_at":"2027-01-02T09:15:00+08:00","text":"测试车辆A1 到站","quoted_text":"引用"},{"id":"m2","seq":2,"sender":"测试乙","sent_at":"2027-01-02T09:16:00+08:00","text":"收到"}]}`
 	srv.create = func(body map[string]any) (int, string) {
-		if body["source"] != "meeting_minutes" || body["chat_name"] != "周一例会" || body["meeting_date"] != "2027-01-04" {
+		if body["source"] != "meeting_minutes" || body["chat_name"] != "测试例会" {
 			t.Errorf("create body = %+v", body)
 		}
-		if parts, ok := body["participants"].([]any); !ok || len(parts) != 2 {
-			t.Errorf("create participants = %+v", body["participants"])
+		if _, bad := body["meeting_title"]; bad {
+			t.Errorf("create 不应再发顶层 meeting_title：%+v", body)
+		}
+		mm, ok := body["meeting_meta"].(map[string]any)
+		if !ok || mm["title"] != "测试例会" || mm["date"] != "2027-01-04" {
+			t.Errorf("create meeting_meta = %+v", body["meeting_meta"])
+		}
+		if parts, ok := mm["participants"].([]any); !ok || len(parts) != 2 {
+			t.Errorf("create meeting_meta.participants = %+v", mm["participants"])
 		}
 		return 201, created
 	}
 	srv.upload = func(form map[string]string, filename string, data []byte) (int, string) {
-		if form["source"] != "wechat" || form["chat_name"] != "群聊文件" || form["meeting_title"] != "纪要" || filename != "聊天记录.txt" || string(data) != "张三 09:15\n鲁B30054T 到站" {
+		if form["source"] != "wechat" || form["chat_name"] != "群聊文件" || filename != "聊天记录.txt" || string(data) != "测试甲 09:15\n测试车辆A1 到站" {
 			t.Errorf("upload form=%+v file=%q data=%q", form, filename, string(data))
+		}
+		mm := map[string]any{}
+		if err := json.Unmarshal([]byte(form["meeting_meta"]), &mm); err != nil || mm["title"] != "测试纪要" {
+			t.Errorf("upload meeting_meta = %q err=%v", form["meeting_meta"], err)
 		}
 		return 201, created
 	}
@@ -317,49 +327,65 @@ func TestCosChatImportClientContract(t *testing.T) {
 		if batchID != "batch-1" || body["domain"] != "auto" {
 			t.Errorf("extract batch=%q body=%+v", batchID, body)
 		}
-		return 200, `{"batch_id":"batch-1","status":"extracted","candidate_count":1,"extraction_mode":"hybrid","candidates":[{"id":"cand-1","batch_id":"batch-1","domain":"uvd","candidate_kind":"task","task_type":"unload_confirm","title":"确认卸货","summary":"","fields":{"owner_name":"王运营"},"missing_fields":["vin"],"priority":"high","confidence":0.9,"risk_level":"read_only","suggested_action":{"kind":"read_only_check","label":"核对照片"},"evidence":[{"message_id":"m1","seq":1,"sender":"张三","sent_at":"2027-01-02T09:15:00+08:00","quote":"鲁B30054T 到站"}],"status":"pending","extraction_mode":"hybrid","created_at":"2027-01-02T09:15:00+08:00","updated_at":"2027-01-02T09:15:00+08:00"}]}`
+		return 200, `{"batch_id":"batch-1","status":"extracted","candidate_count":1,"extraction_mode":"rules","candidates":[{"id":"cand-1","batch_id":"batch-1","domain":"uvd","candidate_kind":"task","task_type":"uvd.unload_confirm","title":"卸货确认","summary":"","fields":{"owner_name":"测试负责人"},"missing_fields":["vin"],"priority":"high","confidence":0.9,"task_type_confidence":0.95,"overall_confidence":0.91,"risk_level":"read_only","suggested_action":{"kind":"read_only_check","label":"核对照片"},"evidence":[{"message_id":"m1","seq":1,"sender":"测试甲","sent_at":"2027-01-02T09:15:00+08:00","quote":"测试车辆A1 到站"}],"entity_matches":[{"kind":"vehicle","value":"TEST-A1","matched":true,"match_status":"matched"}],"owner_name":"测试负责人","owner_user_id":"USR-INTERNAL-1","owner_status":"matched","due_at":"2027-01-03T09:00:00+08:00","needs_clarification":false,"linked_work_item_id":"WI-LINK-1","status":"pending","extraction_mode":"rules","created_at":"2027-01-02T09:15:00+08:00","updated_at":"2027-01-02T09:15:00+08:00"}]}`
 	}
 	srv.list = func(q url.Values) (int, string) {
 		if q.Get("batch_id") != "batch-1" || q.Get("status") != "pending" || q.Get("domain") != "uvd" {
 			t.Errorf("query = %v", q)
 		}
-		return 200, `{"items":[{"id":"cand-1","batch_id":"batch-1","domain":"uvd","candidate_kind":"decision","task_type":"x","title":"t","fields":{},"missing_fields":[],"priority":"normal","confidence":0.5,"risk_level":"needs_review","suggested_action":{"kind":"create_todo","label":"l"},"evidence":[],"status":"pending","extraction_mode":"rule","created_at":"","updated_at":"","segment":"议题 A","matched_entity_status":"matched"}]}`
+		return 200, `{"items":[{"id":"cand-1","batch_id":"batch-1","domain":"uvd","candidate_kind":"decision","task_type":"uvd.order","title":"t","fields":{},"missing_fields":[],"priority":"normal","confidence":0.5,"task_type_confidence":0.4,"overall_confidence":0.5,"risk_level":"needs_review","suggested_action":{"kind":"create_todo","label":"l"},"evidence":[],"entity_matches":[{"kind":"area","value":"测试网点","matched":false,"match_status":"pending"}],"needs_clarification":true,"owner_status":"unassigned","linked_work_item_id":null,"status":"pending","extraction_mode":"rules","created_at":"","updated_at":"","segment":"议题 A","matched_entity_status":"matched"}]}`
 	}
 	srv.patch = func(id string, body map[string]any) (int, string) {
-		if id != "cand-1" || body["status"] != "needs_info" || body["task_type"] != "task_delay" || body["candidate_kind"] != "task" || body["merged_into"] != "cand-2" || body["note"] != "补充" {
+		if id != "cand-1" || body["status"] != "needs_info" || body["task_type"] != "uvd.incident" || body["candidate_kind"] != "task" || body["merged_into"] != "cand-2" || body["note"] != "补充" {
 			t.Errorf("patch id=%q body=%+v", id, body)
 		}
-		return 200, `{"id":"cand-1","batch_id":"batch-1","domain":"uvd","candidate_kind":"task","task_type":"task_delay","title":"t2","fields":{},"missing_fields":[],"priority":"normal","confidence":0.6,"risk_level":"needs_review","suggested_action":{"kind":"create_todo","label":"l"},"evidence":[],"status":"needs_info","extraction_mode":"rule","created_at":"","updated_at":""}`
+		fields, _ := body["fields"].(map[string]any)
+		if n, ok := fields["amount_cents"].(float64); !ok || n != 12345 {
+			t.Errorf("patch amount_cents 应为数字 12345: %#v", fields["amount_cents"])
+		}
+		return 200, `{"id":"cand-1","batch_id":"batch-1","domain":"uvd","candidate_kind":"task","task_type":"uvd.incident","title":"t2","fields":{},"missing_fields":[],"priority":"normal","confidence":0.6,"risk_level":"needs_review","suggested_action":{"kind":"create_todo","label":"l"},"evidence":[],"status":"needs_info","extraction_mode":"rules","created_at":"","updated_at":""}`
 	}
 	srv.accept = func(id string, body map[string]any) (int, string) {
 		if id != "cand-2" {
 			t.Errorf("accept id=%q", id)
 		}
-		return 200, `{"candidate":{"id":"cand-2","batch_id":"batch-1","domain":"shengbao","candidate_kind":"task","task_type":"order_followup","title":"跟单","fields":{},"missing_fields":[],"priority":"normal","confidence":0.7,"risk_level":"read_only","suggested_action":{"kind":"create_todo","label":"确认"},"evidence":[],"status":"accepted","extraction_mode":"rule","created_at":"","updated_at":""},"work_item_id":"wi-internal-9f8a7b6c","work_item":{"id":"wi-internal-9f8a7b6c","number":"任务-1001","title":"跟单任务","owner_name":"王运营","status":"open","route":"/cos/work-item/WI-1"},"message":"已生成"}`
+		return 200, `{"candidate":{"id":"cand-2","batch_id":"batch-1","domain":"shengbao","candidate_kind":"task","task_type":"shengbao.order","title":"跟单","fields":{},"missing_fields":[],"priority":"normal","confidence":0.7,"risk_level":"read_only","suggested_action":{"kind":"create_todo","label":"确认"},"evidence":[],"status":"accepted","extraction_mode":"rules","linked_work_item_id":"wi-internal-9f8a7b6c","created_at":"","updated_at":""},"work_item_id":"wi-internal-9f8a7b6c","work_item_url":"/v1/tenants/TEN-X/runtime/work-items/wi-internal-9f8a7b6c","task_created":true,"sink":"runtime","message":"已生成"}`
+	}
+	srv.dictionary = func() (int, string) {
+		return 200, `{"active_version":"tenant-v2","source":"tenant","entries":[{"task_type":"uvd.order","domain":"uvd","label":"用车需求(租户)"},{"task_type":"other","domain":"unknown","label":"其他"}]}`
+	}
+	var exportCalls []map[string]string
+	srv.exportPackage = func(form map[string]string, filename string, data []byte) (int, string) {
+		exportCalls = append(exportCalls, form)
+		if strings.TrimSpace(form["dry_run"]) == "true" {
+			return 201, `{"source_format":"zip","source_tool":"wechat-export-tool","adapter":"wechat","file_name":"export.zip","file_sha256":"abc","chats":[{"index":0,"chat_key":"chat-a","chat_name":"测试会话甲","file_name":"a.txt","source_format":"txt","message_count":10,"date_min":"2027-01-01","date_max":"2027-01-02","selected":false},{"index":1,"chat_key":"chat-b","chat_name":"测试会话乙","file_name":"b.txt","source_format":"txt","message_count":5,"date_min":"2027-01-02","date_max":"2027-01-02","selected":false}],"selected":null,"duplicate":false,"dry_run":true,"batch":null,"messages":[]}`
+		}
+		if form["chat_selector"] != "chat-a" {
+			t.Errorf("export formal form=%v", form)
+		}
+		return 201, `{"import_id":"batch-e1","batch_id":"batch-e1","source_format":"txt","source_tool":"wechat-export-tool","adapter":"wechat","file_name":"export.zip","file_sha256":"abc","chats":[{"index":0,"chat_key":"chat-a","chat_name":"测试会话甲","file_name":"a.txt","source_format":"txt","message_count":10,"date_min":"2027-01-01","date_max":"2027-01-02","selected":true}],"selected":0,"duplicate":false,"dry_run":false,"batch":{"id":"batch-e1","status":"parsed","source":"wechat","chat_name":"测试会话甲","message_count":10,"parsed_count":9,"unparsed_count":1,"created_at":"2027-01-02T09:15:00+08:00"},"messages":[{"id":"em1","seq":1,"sender":"测试甲","sent_at":"2027-01-02T09:15:00+08:00","text":"测试"}]}`
 	}
 	c := &cosClient{base: srv.srv.URL, hc: srv.srv.Client(), cookie: "COS_SESSION=abc", tenant: "TEN-X"}
 
-	// POST / 创建（会议纪要来源 + meta）
+	// POST / 创建（会议纪要来源 + 嵌套 meeting_meta）
 	imp, err := c.cosChatImportCreate("TEN-X", cosChatImportInput{
-		Source: "meeting_minutes", ChatName: "周一例会", RawText: "会议纪要正文",
-		MeetingTitle: "周一例会", MeetingDate: "2027-01-04", Participants: []string{"张三", "李四"},
+		Source: "meeting_minutes", ChatName: "测试例会", RawText: "会议正文",
+		MeetingMeta: &cosChatImportMeetingMeta{Title: "测试例会", Date: "2027-01-04", Participants: []string{"测试甲", "测试乙"}},
 	})
 	if err != nil {
 		t.Fatalf("create err = %v", err)
 	}
-	if imp.Batch.ID != "batch-1" || imp.Batch.ParsedCount != 2 || len(imp.Messages) != 2 || imp.Messages[1].QuotedText != "" || imp.Messages[0].QuotedText != "引用" {
+	if imp.Batch.ID != "batch-1" || imp.Batch.ParsedCount != 2 || len(imp.Messages) != 2 || imp.Messages[0].QuotedText != "引用" {
 		t.Fatalf("create resp = %+v", imp)
 	}
 	if call, _ := srv.last("POST", "/chat-imports"); !strings.HasSuffix(call.Path, "/chat-imports") || call.ContentType != "application/json" {
 		t.Errorf("create call = %+v", call)
 	}
-	// 请求带 cookie
-	req, _ := http.NewRequest("GET", srv.srv.URL+"/v1/tenants/TEN-X/chat-imports/candidates", nil)
-	_ = req
-	// upload multipart
+	// upload multipart（meeting_meta JSON 字段）
 	if _, err := c.cosChatImportUpload("TEN-X", cosChatImportInput{
-		Source: "wechat", ChatName: "群聊文件", MeetingTitle: "纪要", RawText: "ignored",
-	}, "聊天记录.txt", []byte("张三 09:15\n鲁B30054T 到站")); err != nil {
+		Source: "wechat", ChatName: "群聊文件", RawText: "ignored",
+		MeetingMeta: &cosChatImportMeetingMeta{Title: "测试纪要"},
+	}, "聊天记录.txt", []byte("测试甲 09:15\n测试车辆A1 到站")); err != nil {
 		t.Fatalf("upload err = %v", err)
 	}
 	// extract
@@ -367,40 +393,69 @@ func TestCosChatImportClientContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("extract err = %v", err)
 	}
-	if ex.CandidateCount != 1 || len(ex.Candidates) != 1 || ex.Candidates[0].CandidateKind != "task" || ex.Candidates[0].SuggestedAction.Label != "核对照片" {
-		t.Fatalf("extract resp = %+v", ex)
+	cand1 := ex.Candidates[0]
+	if ex.CandidateCount != 1 || cand1.CandidateKind != "task" || cand1.SuggestedAction.Label != "核对照片" || len(cand1.EntityMatches) != 1 || !cand1.EntityMatches[0].Matched || cand1.OwnerName != "测试负责人" || cand1.OwnerStatus != "matched" || cand1.LinkedWorkItemID == nil || *cand1.LinkedWorkItemID != "WI-LINK-1" || cand1.OverallConfidence != 0.91 {
+		t.Fatalf("extract resp = %+v", cand1)
 	}
-	// candidates 查询参数
+	// candidates 查询参数 + 新字段
 	list, err := c.cosChatImportCandidates("TEN-X", "batch-1", "pending", "uvd")
 	if err != nil {
 		t.Fatalf("candidates err = %v", err)
 	}
-	if len(list) != 1 || list[0].Segment != "议题 A" || list[0].MatchedEntityStatus != "matched" || list[0].CandidateKind != "decision" {
+	if len(list) != 1 || list[0].Segment != "议题 A" || len(list[0].EntityMatches) != 1 || list[0].EntityMatches[0].Kind != "area" || list[0].NeedsClarification == nil || !*list[0].NeedsClarification || list[0].OwnerStatus != "unassigned" || list[0].TaskTypeConfidence != 0.4 {
 		t.Fatalf("candidates = %+v", list)
 	}
-	// patch
+	// patch（amount_cents 数字 + task_type/candidate_kind）
 	upd, err := c.cosChatImportPatchCandidate("TEN-X", "cand-1", map[string]any{
-		"status": "needs_info", "task_type": "task_delay", "candidate_kind": "task",
-		"merged_into": "cand-2", "note": "补充",
+		"status": "needs_info", "task_type": "uvd.incident", "candidate_kind": "task",
+		"merged_into": "cand-2", "note": "补充", "fields": map[string]any{"amount_cents": int64(12345)},
 	})
-	if err != nil || upd.Status != "needs_info" || upd.TaskType != "task_delay" {
+	if err != nil || upd.Status != "needs_info" || upd.TaskType != "uvd.incident" {
 		t.Fatalf("patch upd=%+v err=%v", upd, err)
 	}
-	// accept（带 work_item 可选字段）
+	// accept（后端真实字段：work_item_id/work_item_url/task_created/sink；无 work_item 对象）
 	acc, err := c.cosChatImportAccept("TEN-X", "cand-2", nil)
 	if err != nil {
 		t.Fatalf("accept err = %v", err)
 	}
-	if acc.WorkItemID == nil || *acc.WorkItemID != "wi-internal-9f8a7b6c" || acc.WorkItem == nil || acc.WorkItem.Number != "任务-1001" || acc.WorkItem.OwnerName != "王运营" {
+	if acc.WorkItemID == nil || *acc.WorkItemID != "wi-internal-9f8a7b6c" || acc.WorkItemURL != "/v1/tenants/TEN-X/runtime/work-items/wi-internal-9f8a7b6c" || !acc.TaskCreated || acc.Sink != "runtime" || acc.WorkItem != nil || acc.Message != "已生成" {
 		t.Fatalf("accept resp = %+v", acc)
+	}
+	if acc.Candidate.LinkedWorkItemID == nil || *acc.Candidate.LinkedWorkItemID != "wi-internal-9f8a7b6c" {
+		t.Fatalf("accept candidate linked_work_item_id = %+v", acc.Candidate.LinkedWorkItemID)
 	}
 	// accept null work_item_id
 	srv.accept = func(id string, body map[string]any) (int, string) {
-		return 200, `{"candidate":{"id":"cand-3","status":"accepted","title":"x"},"work_item_id":null,"message":"待生成"}`
+		return 200, `{"candidate":{"id":"cand-3","status":"accepted","title":"x"},"work_item_id":null,"work_item_url":null,"task_created":false,"sink":"none","message":"待生成"}`
 	}
 	acc2, err := c.cosChatImportAccept("TEN-X", "cand-3", nil)
-	if err != nil || acc2.WorkItemID != nil || acc2.Message != "待生成" {
+	if err != nil || acc2.WorkItemID != nil || acc2.TaskCreated || acc2.Message != "待生成" {
 		t.Fatalf("accept null resp=%+v err=%v", acc2, err)
+	}
+	// accept 兼容可选 work_item 对象（以后后端提供）
+	srv.accept = func(id string, body map[string]any) (int, string) {
+		return 200, `{"candidate":{"id":"cand-4","status":"accepted"},"work_item_id":"wi-9","work_item_url":"/v1/x","task_created":true,"sink":"runtime","message":"ok","work_item":{"id":"wi-9","number":"任务-1001","title":"任务","owner_name":"负责人","status":"open","route":"/cos/work-item/WI-1"}}`
+	}
+	acc3, err := c.cosChatImportAccept("TEN-X", "cand-4", nil)
+	if err != nil || acc3.WorkItem == nil || acc3.WorkItem.Number != "任务-1001" || acc3.WorkItem.Route != "/cos/work-item/WI-1" {
+		t.Fatalf("accept work_item compat = %+v err=%v", acc3, err)
+	}
+	// dictionary GET
+	dict, err := c.cosChatImportDictionary("TEN-X")
+	if err != nil || dict.ActiveVersion != "tenant-v2" || len(dict.Entries) != 2 || dict.Entries[0].Label != "用车需求(租户)" {
+		t.Fatalf("dictionary = %+v err=%v", dict, err)
+	}
+	// export-package：dry_run 列会话 → chat_selector 正式导入同一文件
+	pkgDry, err := c.cosChatImportExportPackage("TEN-X", "export.zip", []byte("PKzip"), "", true)
+	if err != nil || !pkgDry.DryRun || len(pkgDry.Chats) != 2 || pkgDry.Chats[0].ChatKey != "chat-a" || pkgDry.SourceTool != "wechat-export-tool" {
+		t.Fatalf("export dry_run = %+v err=%v", pkgDry, err)
+	}
+	pkgImp, err := c.cosChatImportExportPackage("TEN-X", "export.zip", []byte("PKzip"), "chat-a", false)
+	if err != nil || pkgImp.Batch == nil || pkgImp.BatchID != "batch-e1" || pkgImp.Selected == nil || *pkgImp.Selected != 0 || len(pkgImp.Messages) != 1 {
+		t.Fatalf("export import = %+v err=%v", pkgImp, err)
+	}
+	if len(exportCalls) != 2 || exportCalls[0]["dry_run"] != "true" || exportCalls[0]["chat_selector"] != "" || exportCalls[1]["chat_selector"] != "chat-a" || exportCalls[1]["dry_run"] != "" {
+		t.Fatalf("export forms = %+v", exportCalls)
 	}
 	// 错误中文：403 detail 中文 / 422 Pydantic 英文数组 / 500 detail 中文
 	srv.create = func(body map[string]any) (int, string) { return 403, `{"detail":"只读角色不能导入"}` }
@@ -421,7 +476,6 @@ func TestCosChatImportClientContract(t *testing.T) {
 	if _, err := c.cosChatImportCreate("TEN-X", cosChatImportInput{Source: "wechat", ChatName: "x", RawText: "y"}); err == nil || !strings.Contains(err.Error(), "解析服务繁忙") {
 		t.Errorf("500 err = %v", err)
 	}
-	// cookie 透传（用一次 GET /candidates 直接查 header 记录在 call 里？handler 未存 cookie；这里检查上传/创建路径都在 chat-imports 且无 /platform）
 	srv.assertOnlyChatImports(t)
 
 	// 未登录 / 无 base 报错
@@ -455,7 +509,7 @@ func TestCosChatImportPastePreviewReviewAndAccept(t *testing.T) {
 			t.Errorf("extract batch=%q body=%+v", batchID, body)
 		}
 		return 200, `{"batch_id":"batch-internal-777abc","status":"extracted","candidate_count":1,"extraction_mode":"hybrid","candidates":[{
-			"id":"cand_internal_aaaa111111","batch_id":"batch-internal-777abc","domain":"uvd","candidate_kind":"task","task_type":"unload_confirm",
+			"id":"cand_internal_aaaa111111","batch_id":"batch-internal-777abc","domain":"uvd","candidate_kind":"task","task_type":"uvd.unload_confirm",
 			"title":"确认卸货 鲁B30054T","summary":"张三反馈车辆到站，需要确认卸货。",
 			"fields":{"plate":"鲁B30054T","owner_name":"王运营","due_at":"2027-01-02T12:00:00+08:00","acceptance_criteria":"卸货照片齐全"},
 			"missing_fields":["vin"],"priority":"high","confidence":0.92,"risk_level":"read_only",
@@ -469,7 +523,7 @@ func TestCosChatImportPastePreviewReviewAndAccept(t *testing.T) {
 		if id != "cand_internal_aaaa111111" {
 			t.Errorf("accept id = %q", id)
 		}
-		return 200, `{"candidate":{"id":"cand_internal_aaaa111111","batch_id":"batch-internal-777abc","domain":"uvd","candidate_kind":"task","task_type":"unload_confirm","title":"确认卸货 鲁B30054T","summary":"张三反馈车辆到站，需要确认卸货。","fields":{"plate":"鲁B30054T","owner_name":"王运营"},"missing_fields":["vin"],"priority":"high","confidence":0.92,"risk_level":"read_only","suggested_action":{"kind":"read_only_check","label":"核对卸货照片"},"evidence":[],"status":"accepted","extraction_mode":"hybrid","created_at":"","updated_at":""},"work_item_id":"wi_internal_777abc123","work_item":{"id":"wi_internal_777abc123","number":"任务-1001","title":"确认卸货 鲁B30054T","owner_name":"王运营","status":"open","status_label":"待处理","route":"/cos/work-item/WI-1"},"message":"已生成真实待办"}`
+		return 200, `{"candidate":{"id":"cand_internal_aaaa111111","batch_id":"batch-internal-777abc","domain":"uvd","candidate_kind":"task","task_type":"uvd.unload_confirm","title":"确认卸货 鲁B30054T","summary":"张三反馈车辆到站，需要确认卸货。","fields":{"plate":"鲁B30054T","owner_name":"王运营"},"missing_fields":["vin"],"priority":"high","confidence":0.92,"risk_level":"read_only","suggested_action":{"kind":"read_only_check","label":"核对卸货照片"},"evidence":[],"status":"accepted","extraction_mode":"hybrid","linked_work_item_id":"wi_internal_777abc123","created_at":"","updated_at":""},"work_item_id":"wi_internal_777abc123","work_item_url":"/v1/tenants/TEN-X/runtime/work-items/wi_internal_777abc123","task_created":true,"sink":"runtime","message":"已生成真实待办"}`
 	}
 
 	panel := cosChatImportTestPanel(srv.srv, "TEN-X", "ops", "运营经理")
@@ -531,13 +585,13 @@ func TestCosChatImportPastePreviewReviewAndAccept(t *testing.T) {
 		"导入完成", "解析完成", "提取完成",
 		"解析预览", "消息 3 · 已解析 2 · 未解析 1",
 		"候选收件箱", "共 1 条",
-		"任务", "无人车", "待确认", "意图：确认卸货",
+		"任务", "无人车", "待确认", "意图：卸货确认",
 		"确认卸货 鲁B30054T", "张三反馈车辆到站，需要确认卸货。",
 		"置信 92%", "风险 · 只读检查", "优先级 高",
 		"车牌号", "鲁B30054T", "负责人", "王运营", "截止时间", "2027-01-02 12:00", "验收标准", "卸货照片齐全",
 		"缺失字段：车架号",
 		"建议：核对卸货照片（仅提示，不执行）",
-		"证据 2", "短码 #111111",
+		"证据 2", "短码 #" + cosChatImportShortCode("cand_internal_aaaa111111"),
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("提取后缺 %q\n--- texts ---\n%s", want, texts)
@@ -551,7 +605,7 @@ func TestCosChatImportPastePreviewReviewAndAccept(t *testing.T) {
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"消息列表", "原文", "批次", "未知发送人", "[图片]", "待修正", "占位", "待修正 2 条：可修正消息，或粘贴更多样本后重试提取"} {
+	for _, want := range []string{"消息列表", "原文", "批次", "发言人未知", "[图片]", "待修正", "占位", "待修正 2 条：可修正消息，或粘贴更多样本后重试提取"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("解析预览缺 %q\n%s", want, texts)
 		}
@@ -675,13 +729,19 @@ func TestCosChatImportPastePreviewReviewAndAccept(t *testing.T) {
 	})
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
+	wiCode := cosChatImportShortCode("wi_internal_777abc123")
 	for _, want := range []string{
-		"已生成待办 #ABC123", "已生成任务",
-		"编号", "任务-1001", "标题", "负责人", "王运营", "状态", "待处理", "打开任务",
+		"已生成待办 #" + wiCode, "已生成任务",
+		"编号", "#" + wiCode,
 		"已生成真实待办",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("accept 后真实任务卡缺 %q\n%s", want, texts)
+		}
+	}
+	for _, bad := range []string{"打开任务", "任务-1001", "/v1/tenants/TEN-X/runtime/work-items/"} {
+		if strings.Contains(texts, bad) {
+			t.Errorf("无 work_item 对象/API 路径不应展示或导航 %q\n%s", bad, texts)
 		}
 	}
 	cosChatImportAssertNoRawIDs(t, texts, "wi_internal_777abc123", "cand_internal_aaaa111111")
@@ -821,15 +881,14 @@ func TestCosChatImportFileMeetingValidationAndErrors(t *testing.T) {
 	st = cosChatImportGet()
 	st.chatName = "群聊文件"
 	st.rawText = ""
-	// 超限粘贴。
-	st.rawText = strings.Repeat("聊", cosChatImportMaxChars+1)
-	st.rawText = strings.Repeat("聊", cosChatImportMaxChars+1)
+	// 超限粘贴（后端 200KiB 上限）。
+	st.rawText = strings.Repeat("a", cosChatImportMaxRawBytes+1)
 	tt.Frame()
 	if err := tt.Click("解析并提取"); err != nil {
 		t.Fatalf("click submit3: %v", err)
 	}
 	tt.Frame()
-	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "内容过长（上限 20 万字）") {
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "内容超过 200KB，请分段导入") {
 		t.Errorf("超限应报错\n%s", texts)
 	}
 	st.rawText = ""
@@ -884,17 +943,24 @@ func TestCosChatImportFileMeetingValidationAndErrors(t *testing.T) {
 	st.meetingDate = "2027-01-04"
 	tt.Frame()
 	srv.create = func(body map[string]any) (int, string) {
-		if body["source"] != "meeting_minutes" || body["chat_name"] != "周一运营例会" || body["meeting_title"] != "周一运营例会" || body["meeting_date"] != "2027-01-04" {
+		if body["source"] != "meeting_minutes" || body["chat_name"] != "周一运营例会" {
 			t.Errorf("meeting create body = %+v", body)
 		}
-		parts, _ := body["participants"].([]any)
-		if len(parts) != 2 || parts[0] != "张三" || parts[1] != "李四" {
-			t.Errorf("meeting participants = %+v", body["participants"])
+		if _, bad := body["meeting_title"]; bad {
+			t.Errorf("不应再发顶层 meeting_title: %+v", body)
 		}
-		return 201, `{"batch":{"id":"batch-meeting-1","status":"imported","source":"meeting_minutes","chat_name":"周一运营例会","message_count":2,"parsed_count":2,"unparsed_count":0,"created_at":"2027-01-02T09:40:00+08:00","meeting_title":"周一运营例会","meeting_date":"2027-01-04","participants":["张三","李四"],"summary":"确认下周一排班"},"messages":[{"id":"mm1","seq":1,"sender":"张三","sent_at":"2027-01-02T09:40:00+08:00","text":"议题：排班"}]}`
+		mm, _ := body["meeting_meta"].(map[string]any)
+		if mm["title"] != "周一运营例会" || mm["date"] != "2027-01-04" {
+			t.Errorf("meeting_meta = %+v", body["meeting_meta"])
+		}
+		parts, _ := mm["participants"].([]any)
+		if len(parts) != 2 || parts[0] != "张三" || parts[1] != "李四" {
+			t.Errorf("meeting participants = %+v", mm["participants"])
+		}
+		return 201, `{"batch":{"id":"batch-meeting-1","status":"parsed","source":"meeting_minutes","chat_name":"周一运营例会","source_format":"text","source_tool":"paste","date_min":"2027-01-01","date_max":"2027-01-02","message_count":2,"parsed_count":2,"unparsed_count":0,"created_at":"2027-01-02T09:40:00+08:00","meeting_meta":{"title":"周一运营例会","date":"2027-01-04","participants":["张三","李四"],"agenda":"确认下周一排班"}},"messages":[{"id":"mm1","seq":1,"sender":"张三","sent_at":"2027-01-02T09:40:00+08:00","text":"议题：排班"}]}`
 	}
 	srv.extract = func(batchID string, body map[string]any) (int, string) {
-		return 200, `{"batch_id":"batch-meeting-1","status":"extracted","candidate_count":1,"extraction_mode":"llm","candidates":[{"id":"cand_meeting_abc123","batch_id":"batch-meeting-1","domain":"uvd","candidate_kind":"task","task_type":"dispatch_plan","title":"排班确认","summary":"","fields":{"owner_name":"张三"},"missing_fields":[],"priority":"normal","confidence":0.8,"risk_level":"needs_review","suggested_action":{"kind":"create_todo","label":"确认后生成待办"},"evidence":[],"status":"pending","extraction_mode":"llm","created_at":"","updated_at":"","segment":"议题：排班","matched_entity_status":"pending"}]}`
+		return 200, `{"batch_id":"batch-meeting-1","status":"extracted","candidate_count":1,"extraction_mode":"llm","candidates":[{"id":"cand_meeting_abc123","batch_id":"batch-meeting-1","domain":"uvd","candidate_kind":"task","task_type":"uvd.dispatch_plan","title":"排班确认","summary":"","fields":{"owner_name":"测试甲"},"missing_fields":[],"priority":"normal","confidence":0.8,"risk_level":"needs_review","suggested_action":{"kind":"create_todo","label":"确认后生成待办"},"entity_matches":[{"kind":"area","value":"测试网点","matched":false,"match_status":"pending"}],"evidence":[],"status":"pending","extraction_mode":"llm","created_at":"","updated_at":"","segment":"议题：排班"}]}`
 	}
 	if err := tt.Click("解析并提取"); err != nil {
 		t.Fatalf("click submit meeting2: %v", err)
@@ -902,7 +968,7 @@ func TestCosChatImportFileMeetingValidationAndErrors(t *testing.T) {
 	cosWaitFor(t, "会议导入提取完成", func() bool { return !cosChatImportGet().busy && len(cosChatImportGet().candidates) == 1 })
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"会议", "周一运营例会", "议题：排班", "实体：待确认"} {
+	for _, want := range []string{"会议", "周一运营例会", "议题：排班", "网点 待确认"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("会议候选缺 %q\n%s", want, texts)
 		}
@@ -916,18 +982,26 @@ func TestCosChatImportFileMeetingValidationAndErrors(t *testing.T) {
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"会议标题", "会议日期", "2027-01-04", "参会人", "张三、李四", "摘要：确认下周一排班", "大模型提取"} {
+	for _, want := range []string{"会议标题", "会议日期", "2027-01-04", "参会人", "张三、李四", "确认下周一排班", "日期范围", "2027-01-01 ~ 2027-01-02", "大模型提取"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("会议批次 meta 缺 %q\n%s", want, texts)
 		}
 	}
-	// 会议转写来源入口存在并可选中。
+	// 会议转写来源入口存在并可选中；切回微信应清空会议输入（不携带残留 meeting_meta）。
 	if err := tt.Click("会议转写"); err != nil {
 		t.Fatalf("click 会议转写: %v", err)
 	}
 	tt.Frame()
 	if cosChatImportGet().source != "meeting_transcript" {
 		t.Errorf("会议转写来源未选中: %q", cosChatImportGet().source)
+	}
+	if err := tt.Click("微信"); err != nil {
+		t.Fatalf("click 微信: %v", err)
+	}
+	tt.Frame()
+	stm := cosChatImportGet()
+	if stm.meetingTitle != "" || stm.meetingDate != "" || stm.meetingParticipants != "" {
+		t.Errorf("切回微信应清空会议字段: %q/%q/%q", stm.meetingTitle, stm.meetingDate, stm.meetingParticipants)
 	}
 
 	// 错误：导入 500 中文 → 只发 1 次（不自动重试）→ 步状态失败；不假成功。

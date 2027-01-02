@@ -6,8 +6,9 @@ package app
 //
 // 红线：
 //   - 聊天记录 = 不可信输入：只作为候选证据展示，不执行任何指令、不自动写平台；
-//   - 所有写动作（导入/提取/接受/修改/合并/忽略）由 owner/ops 显式点击触发，
-//     第一次点击展开确认/表单，第二次才发请求；不自动重试、重复点击禁用；
+//   - 所有写动作由 owner/ops 显式点击触发：导入/提取/解析导出包为表单提交（一次点击发起，
+//     校验失败/写失败不自动重试）；候选接受/修改/合并/忽略先展开面板/确认，再次点击才发请求；
+//     同一动作重复点击禁用（actBusy/busy）；
 //   - viewer 只读：隐藏导入与全部写按钮，只保留查看；
 //   - 界面不展示内部 id（candidate/batch/work_item），只显示可复制的短码。
 
@@ -16,12 +17,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -34,31 +37,138 @@ import (
 
 const (
 	cosSecChatImport             = "chat-import"
-	cosChatImportMaxChars        = 200000
-	cosChatImportMaxFileBytes    = 10 << 20 // 10MB（单文件）
-	cosChatImportMaxPackageBytes = 50 << 20 // 50MB（导出包 zip/html 等）
+	cosChatImportMaxRawBytes     = 200 * 1024 // 200KiB（与后端 MAX_RAW_TEXT_BYTES 对齐）
+	cosChatImportMaxFileBytes    = 10 << 20   // 10MB（单文件）
+	cosChatImportMaxPackageBytes = 50 << 20   // 50MB（导出包 zip/html 等）
 	cosChatImportQueryTimeout    = 30 * time.Second
 	cosChatImportWriteTimeout    = 60 * time.Second
 	cosChatImportUploadTimeout   = 120 * time.Second
 	cosChatImportExtractTL       = 120 * time.Second
 )
 
+// ---- 隐私：手机号掩码（硬要求）----
+// 聊天/会议记录可能包含「昵称+手机号」；预览、候选卡、证据、任务卡、错误提示、反馈账本
+// 与本地存储均不得出现明文手机号（统一掩码为 138****1234）。
+var cosChatImportPhoneRe = regexp.MustCompile(`(?:\+?86[\s-]?)?1[3-9]\d(?:[\s-]?\d{4}){2}`)
+
+func cosChatImportMaskPhone(s string) string {
+	if s == "" {
+		return s
+	}
+	locs := cosChatImportPhoneRe.FindAllStringIndex(s, -1)
+	if len(locs) == 0 {
+		return s
+	}
+	var b strings.Builder
+	last := 0
+	changed := false
+	for _, loc := range locs {
+		start, end := loc[0], loc[1]
+		if start < last {
+			continue
+		}
+		// 更长数字串（如 12 位订单号）不当作手机号。
+		if start > 0 && s[start-1] >= '0' && s[start-1] <= '9' {
+			continue
+		}
+		if end < len(s) && s[end] >= '0' && s[end] <= '9' {
+			continue
+		}
+		digits := make([]byte, 0, 13)
+		for i := start; i < end; i++ {
+			c := s[i]
+			if c >= '0' && c <= '9' {
+				digits = append(digits, c)
+			}
+		}
+		d := string(digits)
+		if strings.HasPrefix(d, "86") && len(d) == 13 {
+			d = d[2:]
+		}
+		if len(d) != 11 {
+			continue
+		}
+		b.WriteString(s[last:start])
+		b.WriteString(d[:3] + "****" + d[7:])
+		last = end
+		changed = true
+	}
+	if !changed {
+		return s
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+// cosChatImportMaskBody 递归掩码 PATCH 请求体里的字符串（不把手机号明文写进任务/事件）。
+func cosChatImportMaskBody(v any) any {
+	switch x := v.(type) {
+	case string:
+		return cosChatImportMaskPhone(x)
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, vv := range x {
+			out[k] = cosChatImportMaskBody(vv)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, vv := range x {
+			out[i] = cosChatImportMaskBody(vv)
+		}
+		return out
+	}
+	return v
+}
+
+func cosChatImportMaskBodyMap(body map[string]any) map[string]any {
+	if body == nil {
+		return nil
+	}
+	if m, ok := cosChatImportMaskBody(body).(map[string]any); ok {
+		return m
+	}
+	return body
+}
+
 // ---- 后端契约结构（/v1/tenants/{tid}/chat-imports）----
 
-type cosChatImportBatch struct {
-	ID            string `json:"id"`
-	Status        string `json:"status"`
-	Source        string `json:"source"`
-	ChatName      string `json:"chat_name"`
-	MessageCount  int    `json:"message_count"`
-	ParsedCount   int    `json:"parsed_count"`
-	UnparsedCount int    `json:"unparsed_count"`
-	CreatedAt     string `json:"created_at"`
-	// 会议类可选 meta（后端提供就展示，不提供不编）。
-	MeetingTitle string   `json:"meeting_title,omitempty"`
-	MeetingDate  string   `json:"meeting_date,omitempty"`
+type cosChatImportMeetingMeta struct {
+	Title        string   `json:"title,omitempty"`
+	Date         string   `json:"date,omitempty"`
 	Participants []string `json:"participants,omitempty"`
-	Summary      string   `json:"summary,omitempty"`
+	Agenda       string   `json:"agenda,omitempty"`
+	Location     string   `json:"location,omitempty"`
+	Organizer    string   `json:"organizer,omitempty"`
+}
+
+func (m *cosChatImportMeetingMeta) empty() bool {
+	if m == nil {
+		return true
+	}
+	return strings.TrimSpace(m.Title) == "" && strings.TrimSpace(m.Date) == "" &&
+		len(m.Participants) == 0 && strings.TrimSpace(m.Agenda) == "" &&
+		strings.TrimSpace(m.Location) == "" && strings.TrimSpace(m.Organizer) == ""
+}
+
+type cosChatImportBatch struct {
+	ID             string                    `json:"id"`
+	Status         string                    `json:"status"`
+	Source         string                    `json:"source"`
+	ChatName       string                    `json:"chat_name"`
+	MeetingMeta    *cosChatImportMeetingMeta `json:"meeting_meta,omitempty"`
+	SourceFormat   string                    `json:"source_format,omitempty"`
+	SourceTool     string                    `json:"source_tool,omitempty"`
+	FileName       string                    `json:"file_name,omitempty"`
+	SourceChatKey  string                    `json:"source_chat_key,omitempty"`
+	DateMin        string                    `json:"date_min,omitempty"`
+	DateMax        string                    `json:"date_max,omitempty"`
+	MessageCount   int                       `json:"message_count"`
+	ParsedCount    int                       `json:"parsed_count"`
+	UnparsedCount  int                       `json:"unparsed_count"`
+	ExtractionMode string                    `json:"extraction_mode,omitempty"`
+	CreatedAt      string                    `json:"created_at"`
+	UpdatedAt      string                    `json:"updated_at,omitempty"`
 }
 
 type cosChatImportMessage struct {
@@ -73,8 +183,13 @@ type cosChatImportMessage struct {
 }
 
 type cosChatImportImportResp struct {
-	Batch    cosChatImportBatch     `json:"batch"`
-	Messages []cosChatImportMessage `json:"messages"`
+	Batch        cosChatImportBatch        `json:"batch"`
+	Messages     []cosChatImportMessage    `json:"messages"`
+	SourceFormat string                    `json:"source_format,omitempty"`
+	SourceTool   string                    `json:"source_tool,omitempty"`
+	Chats        []cosChatImportExportChat `json:"chats,omitempty"`
+	Selected     *int                      `json:"selected,omitempty"`
+	Duplicate    bool                      `json:"duplicate,omitempty"`
 }
 
 type cosChatImportSuggestedAction struct {
@@ -98,31 +213,57 @@ type cosChatImportMatchedEntity struct {
 	Name   string `json:"name"`
 }
 
+type cosChatImportEntityMatch struct {
+	Kind        string `json:"kind"`
+	Value       string `json:"value"`
+	Matched     bool   `json:"matched"`
+	MatchStatus string `json:"match_status"`
+	RecordID    string `json:"record_id"`
+	Ref         string `json:"ref"`
+}
+
 type cosChatImportCandidate struct {
-	ID              string                       `json:"id"`
-	BatchID         string                       `json:"batch_id"`
-	Domain          string                       `json:"domain"`
-	CandidateKind   string                       `json:"candidate_kind,omitempty"`
-	TaskType        string                       `json:"task_type"`
-	Title           string                       `json:"title"`
-	Summary         string                       `json:"summary"`
-	Fields          map[string]any               `json:"fields"`
-	MissingFields   []string                     `json:"missing_fields"`
-	Priority        string                       `json:"priority"`
-	Confidence      float64                      `json:"confidence"`
-	RiskLevel       string                       `json:"risk_level"`
-	SuggestedAction cosChatImportSuggestedAction `json:"suggested_action"`
-	Evidence        []cosChatImportEvidence      `json:"evidence"`
-	Status          string                       `json:"status"`
-	ExtractionMode  string                       `json:"extraction_mode"`
-	MergedInto      string                       `json:"merged_into,omitempty"`
-	CreatedAt       string                       `json:"created_at"`
-	UpdatedAt       string                       `json:"updated_at"`
+	ID                 string                       `json:"id"`
+	BatchID            string                       `json:"batch_id"`
+	Domain             string                       `json:"domain"`
+	CandidateKind      string                       `json:"candidate_kind,omitempty"`
+	DecisionStatus     string                       `json:"decision_status,omitempty"`
+	TaskType           string                       `json:"task_type"`
+	Title              string                       `json:"title"`
+	Summary            string                       `json:"summary"`
+	Fields             map[string]any               `json:"fields"`
+	MissingFields      []string                     `json:"missing_fields"`
+	Priority           string                       `json:"priority"`
+	Confidence         float64                      `json:"confidence"`
+	TaskTypeConfidence float64                      `json:"task_type_confidence,omitempty"`
+	OverallConfidence  float64                      `json:"overall_confidence,omitempty"`
+	RiskLevel          string                       `json:"risk_level"`
+	SuggestedAction    cosChatImportSuggestedAction `json:"suggested_action"`
+	Evidence           []cosChatImportEvidence      `json:"evidence"`
+	EntityMatches      []cosChatImportEntityMatch   `json:"entity_matches,omitempty"`
+	OwnerRole          string                       `json:"owner_role,omitempty"`
+	OwnerUserID        string                       `json:"owner_user_id,omitempty"`
+	OwnerName          string                       `json:"owner_name,omitempty"`
+	OwnerStatus        string                       `json:"owner_status,omitempty"`
+	DueAt              string                       `json:"due_at,omitempty"`
+	CandidateRole      string                       `json:"candidate_role,omitempty"`
+	UpdateOf           *string                      `json:"update_of,omitempty"`
+	LinkedExisting     []map[string]any             `json:"linked_existing,omitempty"`
+	Status             string                       `json:"status"`
+	ExtractionMode     string                       `json:"extraction_mode"`
+	NeedsClarification *bool                        `json:"needs_clarification,omitempty"`
+	MergedInto         string                       `json:"merged_into,omitempty"`
+	LinkedWorkItemID   *string                      `json:"linked_work_item_id,omitempty"`
+	Note               string                       `json:"note,omitempty"`
+	CreatedAt          string                       `json:"created_at"`
+	UpdatedAt          string                       `json:"updated_at"`
 	// 会议/实体匹配可选字段（后端提供就展示，不提供不编）。
 	Segment             string                      `json:"segment,omitempty"`
 	Topic               string                      `json:"topic,omitempty"`
 	MatchedEntityStatus string                      `json:"matched_entity_status,omitempty"`
 	MatchedEntity       *cosChatImportMatchedEntity `json:"matched_entity,omitempty"`
+	// 聚合候选（如重复「已卸完」合并）可选条数；前端防御性聚合时也会累加。
+	Occurrences int `json:"occurrences,omitempty"`
 }
 
 type cosChatImportExtractResp struct {
@@ -152,84 +293,95 @@ type cosChatImportWorkItem struct {
 }
 
 type cosChatImportAcceptResp struct {
-	Candidate  cosChatImportCandidate `json:"candidate"`
-	WorkItemID *string                `json:"work_item_id"`
-	WorkItem   *cosChatImportWorkItem `json:"work_item,omitempty"`
-	Message    string                 `json:"message"`
+	Candidate   cosChatImportCandidate `json:"candidate"`
+	WorkItemID  *string                `json:"work_item_id"`
+	WorkItemURL string                 `json:"work_item_url,omitempty"`
+	TaskCreated bool                   `json:"task_created,omitempty"`
+	Sink        string                 `json:"sink,omitempty"`
+	WorkItem    *cosChatImportWorkItem `json:"work_item,omitempty"`
+	Message     string                 `json:"message"`
 }
 
-// cosChatImportInput 导入输入（聊天粘贴 / 上传文件 + 会议可选 meta）。
+// cosChatImportDictionary 后端 GET /dictionary 响应（租户可自定义任务类型，前端动态显示，不再硬编码不兼容 code）。
+type cosChatImportTaskDef struct {
+	TaskType            string   `json:"task_type"`
+	Domain              string   `json:"domain"`
+	Label               string   `json:"label"`
+	RequiredFields      []string `json:"required_fields,omitempty"`
+	OwnerRole           string   `json:"owner_role,omitempty"`
+	SuggestedActionKind string   `json:"suggested_action_kind,omitempty"`
+	TargetAction        string   `json:"target_action,omitempty"`
+}
+
+type cosChatImportDictionaryResp struct {
+	ActiveVersion string                 `json:"active_version"`
+	Source        string                 `json:"source"`
+	Entries       []cosChatImportTaskDef `json:"entries"`
+}
+
+// cosChatImportInput 导入输入（聊天粘贴 / 上传文件 + 嵌套会议 meta）。
 type cosChatImportInput struct {
-	Source       string
-	ChatName     string
-	RawText      string
-	MeetingTitle string
-	MeetingDate  string
-	Participants []string
+	Source      string
+	ChatName    string
+	RawText     string
+	MeetingMeta *cosChatImportMeetingMeta
 }
 
 // ---- 导出包/导出文件（聊天导出工具导出的 zip/html/csv/jsonl 等）----
-// 后端适配层契约（与真实 API 对齐前先按此 mock；详见 PR 残留）：
-//   POST /export-packages multipart file → {package, sessions:[{id,session_name,message_count,parsed_count,unparsed_count,date_start,date_end}], batch?, messages?}
-//   POST /export-packages/{package_id}/sessions/import {session_ids:[...]} → {items:[{session_id,batch,messages}], batch?, messages?}
+// 对齐 COS 后端实际契约：
+//   POST /export-package multipart file + dry_run=true → {chats:[{index,chat_key,chat_name,file_name,source_format,message_count,date_min,date_max,selected}], ...}
+//   POST /export-package multipart file + chat_selector=<chat_key> → {import_id,batch_id,chats,selected,duplicate,batch,messages,...}
+//   重复导入是 200 duplicate:true（不是 409）。
 
 const (
-	cosChatImportExportUploadTimeout = 300 * time.Second
-	cosChatImportExportImportTimeout = 300 * time.Second
+	cosChatImportExportTimeout = 300 * time.Second
 )
 
-type cosChatImportExportSession struct {
-	ID            string `json:"id"`
-	SessionName   string `json:"session_name"`
-	ChatName      string `json:"chat_name,omitempty"`
-	SourceTool    string `json:"source_tool,omitempty"`
-	MessageCount  int    `json:"message_count"`
-	ParsedCount   int    `json:"parsed_count,omitempty"`
-	UnparsedCount int    `json:"unparsed_count,omitempty"`
-	DateStart     string `json:"date_start,omitempty"`
-	DateEnd       string `json:"date_end,omitempty"`
+type cosChatImportExportChat struct {
+	Index        int    `json:"index"`
+	ChatKey      string `json:"chat_key"`
+	ChatName     string `json:"chat_name"`
+	FileName     string `json:"file_name"`
+	SourceFormat string `json:"source_format"`
+	MessageCount int    `json:"message_count"`
+	DateMin      string `json:"date_min,omitempty"`
+	DateMax      string `json:"date_max,omitempty"`
+	Selected     bool   `json:"selected,omitempty"`
+}
+
+func (c cosChatImportExportChat) selector() string {
+	if k := strings.TrimSpace(c.ChatKey); k != "" {
+		return k
+	}
+	if n := strings.TrimSpace(c.ChatName); n != "" {
+		return n
+	}
+	if f := strings.TrimSpace(c.FileName); f != "" {
+		return f
+	}
+	return fmt.Sprintf("%d", c.Index)
 }
 
 type cosChatImportExportPackage struct {
-	ID           string `json:"id"`
-	Filename     string `json:"filename"`
-	Size         int    `json:"size"`
-	SourceTool   string `json:"source_tool"`
-	SessionName  string `json:"session_name"`
-	DateStart    string `json:"date_start"`
-	DateEnd      string `json:"date_end"`
-	SessionCount int    `json:"session_count"`
-}
-
-type cosChatImportExportUploadResp struct {
-	Package  cosChatImportExportPackage   `json:"package"`
-	Sessions []cosChatImportExportSession `json:"sessions"`
-	Batch    *cosChatImportBatch          `json:"batch"`
-	Messages []cosChatImportMessage       `json:"messages"`
-}
-
-type cosChatImportExportImportItem struct {
-	SessionID string                 `json:"session_id"`
-	Batch     cosChatImportBatch     `json:"batch"`
-	Messages  []cosChatImportMessage `json:"messages"`
-}
-
-type cosChatImportExportImportResp struct {
-	Items    []cosChatImportExportImportItem `json:"items"`
-	Batch    *cosChatImportBatch             `json:"batch"`
-	Messages []cosChatImportMessage          `json:"messages"`
+	ImportID     string                    `json:"import_id,omitempty"`
+	BatchID      string                    `json:"batch_id,omitempty"`
+	SourceFormat string                    `json:"source_format"`
+	SourceTool   string                    `json:"source_tool"`
+	Adapter      string                    `json:"adapter"`
+	FileName     string                    `json:"file_name"`
+	FileSHA256   string                    `json:"file_sha256,omitempty"`
+	Chats        []cosChatImportExportChat `json:"chats"`
+	Selected     *int                      `json:"selected,omitempty"`
+	Duplicate    bool                      `json:"duplicate,omitempty"`
+	DryRun       bool                      `json:"dry_run,omitempty"`
+	Batch        *cosChatImportBatch       `json:"batch,omitempty"`
+	Messages     []cosChatImportMessage    `json:"messages,omitempty"`
 }
 
 func (in cosChatImportInput) metaBody() map[string]any {
 	m := map[string]any{"source": in.Source, "chat_name": in.ChatName, "raw_text": in.RawText}
-	if strings.TrimSpace(in.MeetingTitle) != "" {
-		m["meeting_title"] = strings.TrimSpace(in.MeetingTitle)
-	}
-	if strings.TrimSpace(in.MeetingDate) != "" {
-		m["meeting_date"] = strings.TrimSpace(in.MeetingDate)
-	}
-	if len(in.Participants) > 0 {
-		m["participants"] = in.Participants
+	if in.MeetingMeta != nil && !in.MeetingMeta.empty() {
+		m["meeting_meta"] = in.MeetingMeta
 	}
 	return m
 }
@@ -402,18 +554,9 @@ func (c *cosClient) cosChatImportUpload(tenant string, in cosChatImportInput, fi
 	if err := mw.WriteField("chat_name", in.ChatName); err != nil {
 		return nil, err
 	}
-	if v := strings.TrimSpace(in.MeetingTitle); v != "" {
-		if err := mw.WriteField("meeting_title", v); err != nil {
-			return nil, err
-		}
-	}
-	if v := strings.TrimSpace(in.MeetingDate); v != "" {
-		if err := mw.WriteField("meeting_date", v); err != nil {
-			return nil, err
-		}
-	}
-	if len(in.Participants) > 0 {
-		if err := mw.WriteField("participants", strings.Join(in.Participants, ",")); err != nil {
+	if in.MeetingMeta != nil && !in.MeetingMeta.empty() {
+		b, _ := json.Marshal(in.MeetingMeta)
+		if err := mw.WriteField("meeting_meta", string(b)); err != nil {
 			return nil, err
 		}
 	}
@@ -434,7 +577,10 @@ func (c *cosClient) cosChatImportUpload(tenant string, in cosChatImportInput, fi
 	return &out, nil
 }
 
-func (c *cosClient) cosChatImportUploadPackage(tenant, filename string, data []byte) (*cosChatImportExportUploadResp, error) {
+// cosChatImportExportPackage 导出包统一入口（单数 /export-package）：
+// dry_run=true 只列会话；否则带 chat_selector（chat_key）再次上传同文件正式导入一个会话。
+// 重复导入返回 200 duplicate:true（不是 409）。
+func (c *cosClient) cosChatImportExportPackage(tenant, filename string, data []byte, chatSelector string, dryRun bool) (*cosChatImportExportPackage, error) {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	part, err := mw.CreateFormFile("file", filename)
@@ -444,21 +590,29 @@ func (c *cosClient) cosChatImportUploadPackage(tenant, filename string, data []b
 	if _, err := part.Write(data); err != nil {
 		return nil, err
 	}
+	if dryRun {
+		if err := mw.WriteField("dry_run", "true"); err != nil {
+			return nil, err
+		}
+	}
+	if sel := strings.TrimSpace(chatSelector); sel != "" {
+		if err := mw.WriteField("chat_selector", sel); err != nil {
+			return nil, err
+		}
+	}
 	if err := mw.Close(); err != nil {
 		return nil, err
 	}
-	var out cosChatImportExportUploadResp
-	if err := c.cosChatImportRequest(tenant, http.MethodPost, "/export-packages", buf.Bytes(), mw.FormDataContentType(), &out, cosChatImportExportUploadTimeout); err != nil {
+	var out cosChatImportExportPackage
+	if err := c.cosChatImportRequest(tenant, http.MethodPost, "/export-package", buf.Bytes(), mw.FormDataContentType(), &out, cosChatImportExportTimeout); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-func (c *cosClient) cosChatImportImportExportSessions(tenant, packageID string, sessionIDs []string) (*cosChatImportExportImportResp, error) {
-	body := map[string]any{"session_ids": sessionIDs}
-	suffix := "/export-packages/" + url.PathEscape(strings.TrimSpace(packageID)) + "/sessions/import"
-	var out cosChatImportExportImportResp
-	if err := c.cosChatImportJSON(tenant, http.MethodPost, suffix, body, &out, cosChatImportExportImportTimeout); err != nil {
+func (c *cosClient) cosChatImportDictionary(tenant string) (*cosChatImportDictionaryResp, error) {
+	var out cosChatImportDictionaryResp
+	if err := c.cosChatImportRequest(tenant, http.MethodGet, "/dictionary", nil, "", &out, cosChatImportQueryTimeout); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -560,12 +714,14 @@ type cosChatImportState struct {
 	meetingDate         string
 	meetingParticipants string
 
-	// 导出包/导出文件（zip/html/csv/jsonl 等）导入状态。
-	flowKind    string // "" 粘贴/单文件 | package
-	pkgFile     *cosChatImportFile
-	pkg         *cosChatImportExportPackage
-	pkgSessions []cosChatImportExportSession
-	pkgSelected map[string]bool
+	// 导出包/导出文件（zip/html/csv/jsonl 等）导入状态（对齐后端 /export-package dry_run + chat_selector）。
+	flowKind        string // "" 粘贴/单文件 | package
+	pkgFile         *cosChatImportFile
+	pkg             *cosChatImportExportPackage
+	pkgChats        []cosChatImportExportChat
+	pkgSelected     map[string]bool
+	pkgImported     map[string]bool
+	duplicateNotice string
 
 	helpOpen bool
 	busy     bool // 导入+提取 / 重试提取 进行中
@@ -596,6 +752,9 @@ type cosChatImportState struct {
 	previewMsgSeq  int
 	extractionMode string
 
+	dict      *cosChatImportDictionaryResp
+	dictTried bool
+
 	loaded              bool
 	triedLoad           bool // 自动 ensure 只触发一次（失败后等用户点刷新/重试，不每帧重发）
 	loadingCandidates   bool
@@ -604,9 +763,10 @@ type cosChatImportState struct {
 	candidatesForbidden bool
 	notFound            bool
 
-	filterStatus string // "" all | pending | needs_info | accepted | ignored
-	filterDomain string // "" all | uvd | shengbao
-	filterKind   string // "" all | task | decision | question | risk
+	filterStatus   string // "" all | pending | needs_info | accepted | ignored
+	filterDomain   string // "" all | uvd | shengbao
+	filterKind     string // "" all | task | decision | question | risk
+	filterTaskType string // "" all | 任务类型 code（字典）
 
 	expanded map[string]bool
 
@@ -618,7 +778,8 @@ type cosChatImportState struct {
 	editKind     string
 	editTaskType string
 	editReasons  map[string]bool
-	mergeInto    string
+	mergeInto    string // 选中的同批次候选内部 ID（不直接展示）
+	mergeManual  string // 只显示/输入短码，PATCH 时映射回内部 ID
 	ignoreNote   string
 	ignoreReason string
 
@@ -679,6 +840,9 @@ func cosChatImportGet() *cosChatImportState {
 	if st.pkgSelected == nil {
 		st.pkgSelected = map[string]bool{}
 	}
+	if st.pkgImported == nil {
+		st.pkgImported = map[string]bool{}
+	}
 	return st
 }
 
@@ -692,7 +856,7 @@ func cosChatImportResetState(st *cosChatImportState) {
 		receipts: map[string]string{}, receiptTones: map[string]string{}, receiptNotes: map[string]string{},
 		msgEdits: map[string]cosChatImportMsgEdit{}, msgIgnored: map[string]bool{},
 		workItems: map[string]cosChatImportWorkItem{}, genState: map[string]string{},
-		editReasons: map[string]bool{}, pkgSelected: map[string]bool{},
+		editReasons: map[string]bool{}, pkgSelected: map[string]bool{}, pkgImported: map[string]bool{},
 	}
 }
 
@@ -803,8 +967,8 @@ func cosChatImportValidateInput(st *cosChatImportState) error {
 	if txt == "" {
 		return fmt.Errorf("请粘贴聊天/会议内容或上传文件")
 	}
-	if utf8.RuneCountInString(txt) > cosChatImportMaxChars {
-		return fmt.Errorf("内容过长（上限 20 万字）")
+	if len([]byte(txt)) > cosChatImportMaxRawBytes {
+		return fmt.Errorf("内容超过 200KB，请分段导入")
 	}
 	return nil
 }
@@ -824,7 +988,7 @@ func cosChatImportAcceptFile(st *cosChatImportState, name string, data []byte) e
 	f := &cosChatImportFile{Name: base, Size: len(data), Data: append([]byte(nil), data...)}
 	switch strings.ToLower(filepath.Ext(base)) {
 	case ".txt", ".csv", ".json", ".md", ".jsonl", ".html", ".htm":
-		if len(data) <= cosChatImportMaxChars*4 && utf8.Valid(data) {
+		if len(data) <= cosChatImportMaxRawBytes && utf8.Valid(data) {
 			f.Text = string(data)
 		}
 	}
@@ -871,11 +1035,14 @@ func cosChatImportAcceptPackageFile(st *cosChatImportState, name string, data []
 	return nil
 }
 
-func cosChatImportSessionName(ss cosChatImportExportSession) string {
-	if v := strings.TrimSpace(ss.SessionName); v != "" {
+func cosChatImportSessionName(ch cosChatImportExportChat) string {
+	if v := strings.TrimSpace(ch.ChatName); v != "" {
 		return v
 	}
-	if v := strings.TrimSpace(ss.ChatName); v != "" {
+	if v := strings.TrimSpace(ch.ChatKey); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(ch.FileName); v != "" {
 		return v
 	}
 	return "未命名会话"
@@ -906,31 +1073,16 @@ func cosChatImportFileSize(n int) string {
 }
 
 // cosChatImportShortCode 页面展示/复制的短码（绝不展示内部 id 全量）。
+// cosChatImportShortCode 稳定哈希短码（FNV-1a 32-bit 8 位大写 hex）：不暴露内部 ID 尾段，
+// 避免可枚举与后缀碰撞导致的控件 key 冲突。
 func cosChatImportShortCode(id string) string {
 	s := strings.TrimSpace(id)
 	if s == "" {
 		return ""
 	}
-	// 取最后一段（按 - _ : / 分隔）的字母数字，最长 6 位。
-	seps := func(r rune) bool { return r == '-' || r == '_' || r == ':' || r == '/' || r == ' ' }
-	parts := strings.FieldsFunc(s, seps)
-	if len(parts) > 0 {
-		s = parts[len(parts)-1]
-	}
-	var b strings.Builder
-	for _, r := range s {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
-		}
-	}
-	out := strings.ToUpper(b.String())
-	if out == "" {
-		return ""
-	}
-	if len(out) > 6 {
-		out = out[len(out)-6:]
-	}
-	return out
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(s))
+	return strings.ToUpper(fmt.Sprintf("%08X", h.Sum32()))
 }
 
 func cosChatImportTruncate(s string, max int) string {
@@ -964,11 +1116,74 @@ func cosChatImportSourceLabel(src string) string {
 
 // ---- candidate_kind / 任务类型字典 / 实体匹配 ----
 
+// cosChatImportReplyNoiseText 客服/运营回复（已发/已安排/等通知/在路上等）不是新任务；
+// 仅对整句短回复生效，避免把“已安排发车计划”误判。
+func cosChatImportReplyNoiseText(title, summary string) bool {
+	s := strings.TrimSpace(title)
+	if s == "" {
+		s = strings.TrimSpace(summary)
+	}
+	norm := strings.ToLower(strings.Join(strings.Fields(s), ""))
+	if norm == "" {
+		return false
+	}
+	if strings.HasPrefix(norm, "客服回复") || strings.HasPrefix(norm, "运营回复") {
+		return true
+	}
+	for _, mark := range []string{"已发", "已安排", "等通知", "在路上", "收到", "好的", "👌", "[ok]", "[抱拳]", "1", "走"} {
+		if norm == mark {
+			return true
+		}
+	}
+	for _, mark := range []string{"已发", "已安排", "等通知", "在路上"} {
+		if strings.HasPrefix(norm, mark+"，") || strings.HasPrefix(norm, mark+",") || strings.HasPrefix(norm, mark+"。") {
+			return true
+		}
+	}
+	return false
+}
+
+// cosChatImportTaskTypeNoTask 非任务类意图（客服公告/噪声/客服运营回复）；返回 "" 表示可作任务候选。
+func cosChatImportTaskTypeNoTask(c cosChatImportCandidate) string {
+	tt := strings.ToLower(strings.TrimSpace(c.TaskType))
+	kk := strings.ToLower(strings.TrimSpace(c.CandidateKind))
+	if strings.Contains(tt, "weather_emergency") || strings.Contains(tt, "天气应急") {
+		return ""
+	}
+	if kk == "notice" || kk == "announcement" || kk == "service_notice" ||
+		strings.Contains(tt, "service_notice") || strings.Contains(tt, "announcement") ||
+		strings.Contains(tt, "notice") || strings.Contains(tt, "客服公告") {
+		return "notice"
+	}
+	if kk == "noise" || strings.Contains(tt, "noise") ||
+		strings.Contains(tt, "service_reply") || strings.Contains(tt, "ops_reply") || strings.Contains(tt, "reply") {
+		return "noise"
+	}
+	if cosChatImportReplyNoiseText(c.Title, c.Summary) {
+		return "noise"
+	}
+	return ""
+}
+
+// cosChatImportCandidateKind 后端 candidate_kind（仅 task/decision/question/risk；PATCH 只能用这 4 个）。
 func cosChatImportCandidateKind(c cosChatImportCandidate) string {
 	k := strings.ToLower(strings.TrimSpace(c.CandidateKind))
 	switch k {
-	case "task", "decision", "question", "risk":
+	case "decision", "question", "risk":
 		return k
+	}
+	return "task"
+}
+
+// cosChatImportDisplayKind 展示/筛选/动作门控用：公告/噪声/客服运营回复即使 candidate_kind=task
+// 也按 notice/noise 展示，不给「确认并生成待办」主按钮（后端 candidate_kind 仍保持 4 值）。
+func cosChatImportDisplayKind(c cosChatImportCandidate) string {
+	k := cosChatImportCandidateKind(c)
+	if k != "task" {
+		return k
+	}
+	if nt := cosChatImportTaskTypeNoTask(c); nt != "" {
+		return nt
 	}
 	return "task"
 }
@@ -981,18 +1196,24 @@ func cosChatImportKindLabel(kind string) string {
 		return "问题"
 	case "risk":
 		return "风险"
+	case "notice":
+		return "公告"
+	case "noise":
+		return "噪声"
 	}
 	return "任务"
 }
 
 func cosChatImportKindTone(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "decision":
+	case "decision", "notice":
 		return "blue"
 	case "question":
 		return "amber"
 	case "risk":
 		return "red"
+	case "noise":
+		return "default"
 	}
 	return "green"
 }
@@ -1013,51 +1234,118 @@ type cosChatImportTaskTypeOption struct {
 	Label string
 }
 
-// cosChatImportTaskTypeDict 无人车/盛包任务类型字典（下拉选意图；修改后 PATCH 纠正）。
-func cosChatImportTaskTypeDict(domain string) []cosChatImportTaskTypeOption {
-	uvd := []cosChatImportTaskTypeOption{
-		{"unload_confirm", "确认卸货"},
-		{"task_delay", "任务延误"},
-		{"low_battery", "低电处理"},
-		{"charging", "充电安排"},
-		{"vehicle_maintenance", "车辆维修"},
-		{"dispatch_plan", "排布调度"},
-		{"finance_reconcile", "财务对账"},
+// cosChatImportBuiltinDict 后端内置任务字典（仅作 GET /dictionary 失败/未加载时的兜底展示；
+// 正常以租户 active 字典为准，不硬编码不兼容 code）。labels 与后端 constants.TASK_LABELS 同步。
+func cosChatImportBuiltinDict() []cosChatImportTaskDef {
+	return []cosChatImportTaskDef{
+		{TaskType: "uvd.order", Domain: "uvd", Label: "用车需求"},
+		{TaskType: "uvd.expedite", Domain: "uvd", Label: "催单"},
+		{TaskType: "uvd.reassign", Domain: "uvd", Label: "改车"},
+		{TaskType: "uvd.cancel", Domain: "uvd", Label: "取消用车"},
+		{TaskType: "uvd.unload_confirm", Domain: "uvd", Label: "卸货确认"},
+		{TaskType: "uvd.exception", Domain: "uvd", Label: "无人车异常"},
+		{TaskType: "uvd.request_vehicle", Domain: "uvd", Label: "要车/派车"},
+		{TaskType: "uvd.dispatch_plan", Domain: "uvd", Label: "发车计划"},
+		{TaskType: "uvd.shift_plan", Domain: "uvd", Label: "班次/线路计划"},
+		{TaskType: "uvd.add_vehicle", Domain: "uvd", Label: "大客户加车"},
+		{TaskType: "uvd.task_control", Domain: "uvd", Label: "任务/车门/码控制"},
+		{TaskType: "uvd.incident", Domain: "uvd", Label: "异常/阻塞/故障"},
+		{TaskType: "uvd.coordination", Domain: "uvd", Label: "协调/归属"},
+		{TaskType: "uvd.onsite_issue", Domain: "uvd", Label: "现场/门禁/道路障碍"},
+		{TaskType: "uvd.weather_emergency", Domain: "uvd", Label: "天气/道路应急"},
+		{TaskType: "uvd.weather_incident", Domain: "uvd", Label: "雪天路况异常"},
+		{TaskType: "uvd.battery_charging", Domain: "uvd", Label: "电量/充电/预热"},
+		{TaskType: "uvd.rescue", Domain: "uvd", Label: "救援/报修"},
+		{TaskType: "uvd.task_status", Domain: "uvd", Label: "任务同步/状态"},
+		{TaskType: "uvd.service_notice", Domain: "uvd", Label: "客服公告"},
+		{TaskType: "shengbao.order", Domain: "shengbao", Label: "补货/下单"},
+		{TaskType: "shengbao.expedite", Domain: "shengbao", Label: "催货"},
+		{TaskType: "shengbao.exception", Domain: "shengbao", Label: "质量/缺货异常"},
+		{TaskType: "shengbao.reconcile", Domain: "shengbao", Label: "对账回款"},
+		{TaskType: "other", Domain: "unknown", Label: "其他"},
+		{TaskType: "unknown", Domain: "unknown", Label: "未分类"},
 	}
-	shengbao := []cosChatImportTaskTypeOption{
-		{"order_followup", "订单跟进"},
-		{"sign_exception", "签收异常"},
-		{"missing_customer", "缺客户名补名"},
-		{"reschedule", "改期重排"},
-		{"picking_diff", "拣货差异"},
-		{"partial_ship", "部分发货"},
-		{"inventory_check", "库存核对"},
-		{"finance_reconcile", "对账差异"},
+}
+
+func cosChatImportDictEntriesFor(st *cosChatImportState) []cosChatImportTaskDef {
+	if st != nil && st.dict != nil && len(st.dict.Entries) > 0 {
+		return st.dict.Entries
 	}
-	switch strings.ToLower(strings.TrimSpace(domain)) {
-	case "uvd":
-		return uvd
-	case "shengbao":
-		return shengbao
+	return cosChatImportBuiltinDict()
+}
+
+func cosChatImportDictEntry(st *cosChatImportState, code string) (cosChatImportTaskDef, bool) {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return cosChatImportTaskDef{}, false
 	}
-	out := append([]cosChatImportTaskTypeOption{}, uvd...)
-	for _, it := range shengbao {
-		dup := false
-		for _, ex := range out {
-			if ex.Code == it.Code {
-				dup = true
-				break
-			}
+	for _, e := range cosChatImportDictEntriesFor(st) {
+		if strings.TrimSpace(e.TaskType) == code {
+			return e, true
 		}
-		if !dup {
-			out = append(out, it)
+	}
+	return cosChatImportTaskDef{}, false
+}
+
+func cosChatImportDictEntriesForDomain(st *cosChatImportState, domain string) []cosChatImportTaskDef {
+	domain = strings.ToLower(strings.TrimSpace(domain))
+	all := cosChatImportDictEntriesFor(st)
+	out := make([]cosChatImportTaskDef, 0, len(all))
+	for _, e := range all {
+		d := strings.ToLower(strings.TrimSpace(e.Domain))
+		if domain == "" || domain == "all" || d == domain || d == "unknown" {
+			out = append(out, e)
 		}
 	}
 	return out
 }
 
+// cosChatImportTaskTypeDict 兼容旧调用：返回指定领域内置字典（无状态）。
+func cosChatImportTaskTypeDict(domain string) []cosChatImportTaskTypeOption {
+	out := []cosChatImportTaskTypeOption{}
+	for _, e := range cosChatImportDictEntriesForDomain(nil, domain) {
+		out = append(out, cosChatImportTaskTypeOption{Code: e.TaskType, Label: e.Label})
+	}
+	return out
+}
+
+// cosChatImportTaskTypeDictForState 当前状态（已拉取租户字典）+ 领域 → 下拉选项。
+func cosChatImportTaskTypeDictForState(st *cosChatImportState, domain string) []cosChatImportTaskTypeOption {
+	out := []cosChatImportTaskTypeOption{}
+	seen := map[string]bool{}
+	for _, e := range cosChatImportDictEntriesForDomain(st, domain) {
+		code := strings.TrimSpace(e.TaskType)
+		if code == "" || seen[code] {
+			continue
+		}
+		seen[code] = true
+		label := strings.TrimSpace(e.Label)
+		if label == "" {
+			label = cosChatImportTaskTypeLabel(code)
+		}
+		out = append(out, cosChatImportTaskTypeOption{Code: code, Label: label})
+	}
+	return out
+}
+
+// cosChatImportTaskTypeLabelFor 字典优先的中文标签；未知 code 原样 + 中文兜底。
+func cosChatImportTaskTypeLabelFor(st *cosChatImportState, code string) string {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return "候选任务"
+	}
+	if e, ok := cosChatImportDictEntry(st, code); ok && strings.TrimSpace(e.Label) != "" {
+		return strings.TrimSpace(e.Label)
+	}
+	lbl := cosChatImportTaskTypeLabel(code)
+	if lbl == "候选任务" && !cosChatImportHasHan(code) {
+		return code + "（未识别）"
+	}
+	return lbl
+}
+
 // cosChatImportEntityMatch 实体匹配状态（已匹配/未匹配/待确认）；无信息返回空（不编）。
-func cosChatImportEntityMatch(c cosChatImportCandidate) (label, tone string) {
+func cosChatImportLegacyEntityMatch(c cosChatImportCandidate) (label, tone string) {
 	raw := strings.TrimSpace(c.MatchedEntityStatus)
 	if raw == "" && c.MatchedEntity != nil {
 		raw = strings.TrimSpace(c.MatchedEntity.Status)
@@ -1087,6 +1375,129 @@ func cosChatImportEntityMatch(c cosChatImportCandidate) (label, tone string) {
 		return raw, "default"
 	}
 	return "待确认", "amber"
+}
+
+type cosChatImportPillVM struct {
+	Label string
+	Tone  string
+}
+
+func cosChatImportEntityKindLabel(kind string) string {
+	k := strings.ToLower(strings.TrimSpace(kind))
+	switch k {
+	case "vehicle", "vehicle_code", "car":
+		return "车辆"
+	case "area", "area_code", "site":
+		return "网点"
+	case "customer", "customer_ref":
+		return "客户"
+	case "order", "order_ref":
+		return "订单"
+	case "project", "project_ref":
+		return "项目"
+	case "supplier", "supplier_ref":
+		return "供应商"
+	case "owner", "owner_user":
+		return "负责人"
+	case "route":
+		return "线路"
+	case "":
+		return ""
+	}
+	if cosChatImportHasHan(k) {
+		return k
+	}
+	return "实体"
+}
+
+// cosChatImportEntityPills 读后端 entity_matches[]（含 matched/match_status）；无则兼容旧 matched_entity_status。
+func cosChatImportEntityPills(c cosChatImportCandidate) []cosChatImportPillVM {
+	out := []cosChatImportPillVM{}
+	for _, m := range c.EntityMatches {
+		st := strings.ToLower(strings.TrimSpace(m.MatchStatus))
+		label, tone := "未匹配", "red"
+		switch {
+		case m.Matched || st == "matched" || st == "已匹配" || st == "ok" || st == "found":
+			label, tone = "已匹配", "green"
+		case st == "pending" || st == "待确认" || st == "ambiguous" || st == "review":
+			label, tone = "待确认", "amber"
+		}
+		kind := cosChatImportEntityKindLabel(m.Kind)
+		if kind == "" {
+			kind = "实体"
+		}
+		out = append(out, cosChatImportPillVM{Label: kind + " " + label, Tone: tone})
+		if len(out) >= 5 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		if lbl, tone := cosChatImportLegacyEntityMatch(c); lbl != "" {
+			out = append(out, cosChatImportPillVM{Label: "实体：" + lbl, Tone: tone})
+		}
+	}
+	return out
+}
+
+func cosChatImportOwnerStatusPill(c cosChatImportCandidate) (string, string) {
+	switch strings.ToLower(strings.TrimSpace(c.OwnerStatus)) {
+	case "matched":
+		return "负责人 已匹配", "green"
+	case "unassigned":
+		return "负责人 待认领", "amber"
+	}
+	return "", ""
+}
+
+// cosChatImportCandidateDisplayFields 合并顶层字段（owner_name/owner_user_id/due_at）供 KV 展示。
+func cosChatImportCandidateDisplayFields(c cosChatImportCandidate) map[string]any {
+	m := make(map[string]any, len(c.Fields)+3)
+	for k, v := range c.Fields {
+		m[k] = v
+	}
+	if _, ok := m["owner_name"]; !ok && strings.TrimSpace(c.OwnerName) != "" {
+		m["owner_name"] = c.OwnerName
+	}
+	if _, ok := m["due_at"]; !ok && strings.TrimSpace(c.DueAt) != "" {
+		m["due_at"] = c.DueAt
+	}
+	if _, ok := m["owner_user_id"]; !ok && strings.TrimSpace(c.OwnerUserID) != "" {
+		m["owner_user_id"] = c.OwnerUserID
+	}
+	return m
+}
+
+func cosChatImportLinkedWorkItemID(c cosChatImportCandidate) string {
+	if c.LinkedWorkItemID == nil {
+		return ""
+	}
+	return strings.TrimSpace(*c.LinkedWorkItemID)
+}
+
+func cosChatImportNeedsClarification(c cosChatImportCandidate) bool {
+	if c.NeedsClarification != nil && *c.NeedsClarification {
+		return true
+	}
+	if len(c.MissingFields) > 0 {
+		return true
+	}
+	if cosChatImportCandidateKind(c) == "task" {
+		tt := strings.ToLower(strings.TrimSpace(c.TaskType))
+		if tt == "other" || tt == "unknown" || tt == "" {
+			return true
+		}
+		if c.TaskTypeConfidence > 0 && c.TaskTypeConfidence < 0.5 {
+			return true
+		}
+	}
+	return false
+}
+
+func cosChatImportConfidenceValue(c cosChatImportCandidate) float64 {
+	if c.OverallConfidence > 0 {
+		return c.OverallConfidence
+	}
+	return c.Confidence
 }
 
 func cosChatImportDomainLabel(d string) string {
@@ -1201,6 +1612,7 @@ func cosChatImportHasHan(s string) bool {
 	return false
 }
 
+// cosChatImportTaskTypeLabel 无状态兜底中文标签（正常展示用 WithDict/For 优先取租户字典 label）。
 func cosChatImportTaskTypeLabel(t string) string {
 	t = strings.TrimSpace(t)
 	if t == "" {
@@ -1210,31 +1622,218 @@ func cosChatImportTaskTypeLabel(t string) string {
 		return t
 	}
 	low := strings.ToLower(t)
-	switch {
-	case strings.Contains(low, "unload"):
+	switch low {
+	case "uvd.order":
+		return "用车需求"
+	case "uvd.expedite", "shengbao.expedite":
+		if low == "uvd.expedite" {
+			return "催单"
+		}
+		return "催货"
+	case "uvd.reassign":
+		return "改车"
+	case "uvd.cancel":
+		return "取消用车"
+	case "uvd.unload_confirm":
+		return "卸货确认"
+	case "unload_confirm":
 		return "确认卸货"
-	case strings.Contains(low, "charge"):
-		return "充电安排"
-	case strings.Contains(low, "battery"):
+	case "uvd.exception":
+		return "无人车异常"
+	case "shengbao.order":
+		return "补货/下单"
+	case "shengbao.exception":
+		return "质量/缺货异常"
+	case "shengbao.reconcile":
+		return "对账回款"
+	case "other":
+		return "其他"
+	case "unknown":
+		return "未分类"
+	}
+	switch {
+	case strings.Contains(low, "weather_emergency"):
+		return "天气/道路应急"
+	case strings.Contains(low, "weather_incident"):
+		return "雪天路况异常"
+	case strings.Contains(low, "battery_charging") || strings.Contains(low, "battery_rescue"):
+		return "电量/充电/预热"
+	case low == "uvd.rescue" || strings.Contains(low, "rescue"):
+		return "救援/报修"
+	case strings.Contains(low, "shift_plan") || strings.Contains(low, "route_plan"):
+		return "班次/线路计划"
+	case strings.Contains(low, "add_vehicle") || strings.Contains(low, "add_cancel") || strings.Contains(low, "cancel_vehicle"):
+		return "大客户加车"
+	case strings.Contains(low, "task_control"):
+		return "任务/车门/码控制"
+	case strings.Contains(low, "onsite_issue"):
+		return "现场/门禁/道路障碍"
+	case strings.Contains(low, "task_status"):
+		return "任务同步/状态"
+	case strings.Contains(low, "task_reassign") || strings.Contains(low, "reassign"):
+		return "改车"
+	case strings.Contains(low, "request_vehicle"):
+		return "要车/派车"
+	case strings.Contains(low, "dispatch_plan"):
+		return "发车计划"
+	case strings.Contains(low, "confirm_unload") || strings.Contains(low, "unload"):
+		return "卸货确认"
+	case strings.Contains(low, "incident"):
+		return "异常/阻塞/故障"
+	case strings.Contains(low, "coordination"):
+		return "协调/归属"
+	case strings.Contains(low, "change_destination") || strings.Contains(low, "destination"):
+		return "改目的点"
+	case strings.Contains(low, "service_notice") || strings.Contains(low, "announcement") || strings.Contains(low, "notice"):
+		return "客服公告"
+	case strings.Contains(low, "noise"):
+		return "噪声（不建任务）"
+	case low == "low_battery":
 		return "低电处理"
+	case strings.Contains(low, "battery"):
+		return "电量/充电/预热"
+	case strings.Contains(low, "charge"):
+		return "充电/电量"
 	case strings.Contains(low, "delay"):
 		return "任务延误"
 	case strings.Contains(low, "maint") || strings.Contains(low, "repair") || strings.Contains(low, "fault"):
 		return "车辆维修"
 	case strings.Contains(low, "reconcil") || strings.Contains(low, "finance") || strings.Contains(low, "receipt"):
-		return "财务对账"
+		return "对账回款"
 	case strings.Contains(low, "inventory"):
 		return "库存核对"
 	case strings.Contains(low, "order"):
 		return "订单跟进"
 	case strings.Contains(low, "dispatch") || strings.Contains(low, "plan") || strings.Contains(low, "schedul"):
-		return "排布调度"
+		return "发车计划"
 	case strings.Contains(low, "customer") || strings.Contains(low, "follow"):
 		return "客户跟进"
 	case strings.Contains(low, "approv"):
 		return "审批跟进"
 	}
 	return "候选任务"
+}
+
+// cosChatImportIsEmergency 应急类候选（天气应急等）：显著高优提示，但仍只生成候选/待办，不写平台。
+func cosChatImportIsEmergency(c cosChatImportCandidate) bool {
+	t := strings.ToLower(strings.TrimSpace(c.TaskType))
+	return strings.Contains(t, "weather_emergency") || strings.Contains(t, "emergency") || strings.Contains(t, "应急")
+}
+
+// cosChatImportTaskTypeFilterOptions 任务类型筛选下拉选项：租户字典（领域匹配）+ 候选里出现的未知类型（原样+兜底）。
+func cosChatImportTaskTypeFilterOptions(st *cosChatImportState) []cosChatImportTaskTypeOption {
+	seen := map[string]bool{}
+	out := []cosChatImportTaskTypeOption{}
+	domain := ""
+	if st != nil {
+		domain = st.filterDomain
+	}
+	for _, e := range cosChatImportDictEntriesForDomain(st, domain) {
+		code := strings.TrimSpace(e.TaskType)
+		if code == "" || seen[code] {
+			continue
+		}
+		seen[code] = true
+		label := strings.TrimSpace(e.Label)
+		if label == "" {
+			label = cosChatImportTaskTypeLabel(code)
+		}
+		out = append(out, cosChatImportTaskTypeOption{Code: code, Label: label})
+	}
+	if st != nil {
+		for _, c := range st.candidates {
+			code := strings.TrimSpace(c.TaskType)
+			if code == "" || seen[code] {
+				continue
+			}
+			seen[code] = true
+			out = append(out, cosChatImportTaskTypeOption{Code: code, Label: cosChatImportTaskTypeLabelFor(st, code)})
+		}
+	}
+	return out
+}
+
+// cosChatImportIsUnloadConfirm 卸货确认类候选（重复「已卸完」需聚合为一条，不逐条显示）。
+func cosChatImportIsUnloadConfirm(c cosChatImportCandidate) bool {
+	tt := strings.ToLower(strings.TrimSpace(c.TaskType))
+	return strings.Contains(tt, "confirm_unload") || strings.Contains(tt, "unload_confirm") ||
+		strings.Contains(tt, "卸货确认") || strings.Contains(tt, "已卸完")
+}
+
+func cosChatImportAggregateKey(c cosChatImportCandidate) string {
+	if !cosChatImportIsUnloadConfirm(c) {
+		return ""
+	}
+	veh := strings.TrimSpace(cosChatImportFieldValueString(c.Fields["vehicle_code"]))
+	if veh == "" {
+		veh = strings.TrimSpace(cosChatImportFieldValueString(c.Fields["plate"]))
+	}
+	area := strings.TrimSpace(cosChatImportFieldValueString(c.Fields["area_code"]))
+	title := strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(c.Title))), "")
+	return strings.ToLower(strings.TrimSpace(c.Domain)) + "|" + strings.ToLower(veh) + "|" + strings.ToLower(area) + "|" + title
+}
+
+func cosChatImportMergeEvidence(a, b []cosChatImportEvidence) []cosChatImportEvidence {
+	out := append([]cosChatImportEvidence(nil), a...)
+	seen := map[string]bool{}
+	key := func(ev cosChatImportEvidence) string {
+		if id := strings.TrimSpace(ev.MessageID); id != "" {
+			return "id:" + id
+		}
+		return fmt.Sprintf("seq:%d|%s|%s", ev.Seq, ev.Sender, ev.Quote)
+	}
+	for _, ev := range out {
+		seen[key(ev)] = true
+	}
+	for _, ev := range b {
+		k := key(ev)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, ev)
+	}
+	return out
+}
+
+// cosChatImportAggregateCandidates 防御性聚合重复的卸货确认候选（同车辆/区域/标题合并，
+// 证据去重叠加，累加 occurrences）；非卸货确认候选原样保留。
+func cosChatImportAggregateCandidates(list []cosChatImportCandidate) []cosChatImportCandidate {
+	if len(list) <= 1 {
+		return list
+	}
+	out := make([]cosChatImportCandidate, 0, len(list))
+	idx := map[string]int{}
+	for _, c := range list {
+		key := cosChatImportAggregateKey(c)
+		if key == "" {
+			out = append(out, c)
+			continue
+		}
+		if i, ok := idx[key]; ok {
+			merged := out[i]
+			merged.Evidence = cosChatImportMergeEvidence(merged.Evidence, c.Evidence)
+			if merged.Fields == nil && len(c.Fields) > 0 {
+				merged.Fields = c.Fields
+			}
+			n1, n2 := merged.Occurrences, c.Occurrences
+			if n1 < 1 {
+				n1 = 1
+			}
+			if n2 < 1 {
+				n2 = 1
+			}
+			merged.Occurrences = n1 + n2
+			out[i] = merged
+			continue
+		}
+		if c.Occurrences < 1 {
+			c.Occurrences = 1
+		}
+		idx[key] = len(out)
+		out = append(out, c)
+	}
+	return out
 }
 
 func cosChatImportModeLabel(mode string) string {
@@ -1294,22 +1893,83 @@ func cosChatImportFieldLabel(key string) string {
 	}
 	low := strings.ToLower(raw)
 	switch low {
+	// 后端 FIELD_KEYS 白名单全覆盖（避免真实字段露英文 snake_case）。
+	case "task_type":
+		return "任务类型"
+	case "task_no", "task_number", "code", "task_code":
+		return "任务号"
+	case "vehicle_code":
+		return "车辆代码"
+	case "plate", "plate_no", "plate_number", "vehicle_plate":
+		return "车牌号"
 	case "vin", "vehicle_vin", "frame_no":
 		return "车架号"
-	case "plate", "plate_no", "plate_number", "vehicle_code", "vehicle_plate":
-		return "车牌号"
-	case "task_no", "task_number":
-		return "任务号"
 	case "order_no", "order_number", "order_id":
 		return "单号"
 	case "customer", "customer_name":
 		return "客户"
+	case "customer_ref":
+		return "客户关联"
+	case "order_ref":
+		return "订单关联"
+	case "project_ref":
+		return "项目关联"
+	case "supplier", "supplier_name":
+		return "供应商"
+	case "supplier_ref":
+		return "供应商关联"
+	case "scheduled_at", "depart_time":
+		return "发车时间"
+	case "scheduled_basis":
+		return "时间依据"
+	case "due_at", "due_date":
+		return "截止时间"
+	case "deadline":
+		return "最晚时间"
 	case "date", "day", "task_date", "biz_date":
 		return "日期"
-	case "time", "remind_at", "deadline", "due", "sent_at":
+	case "time", "time_window", "remind_at", "due", "sent_at":
 		return "时间"
-	case "amount", "amount_cents", "price", "fee":
+	case "amount_cents":
+		return "金额（分）"
+	case "amount", "price", "fee":
 		return "金额"
+	case "quantity", "qty", "count":
+		return "数量"
+	case "priority":
+		return "优先级"
+	case "dependencies":
+		return "依赖"
+	case "segment_key":
+		return "分段"
+	case "topic", "agenda", "segment":
+		return "议题"
+	case "area_code", "area":
+		return "网点/区域代码"
+	case "scope":
+		return "范围"
+	case "shift":
+		return "班次"
+	case "routes":
+		return "发车线路"
+	case "route_from":
+		return "起点线路"
+	case "route_to":
+		return "终点线路"
+	case "action":
+		return "动作"
+	case "incident_kind":
+		return "异常类型"
+	case "blocker":
+		return "阻塞原因"
+	case "current_state":
+		return "当前状态"
+	case "parties":
+		return "相关方"
+	case "location":
+		return "位置"
+	case "destination":
+		return "目的点"
 	case "city":
 		return "城市"
 	case "route", "line":
@@ -1324,24 +1984,20 @@ func cosChatImportFieldLabel(key string) string {
 		return "原因"
 	case "note", "remark", "comment":
 		return "备注"
-	case "quantity", "qty", "count":
-		return "数量"
 	case "sku", "product", "item":
 		return "商品"
 	case "receiver", "consignee":
 		return "收货人"
-	case "battery", "soc":
+	case "battery":
 		return "电量"
+	case "battery_state", "soc":
+		return "电量状态"
 	case "owner_name", "owner":
 		return "负责人"
 	case "owner_user_id":
 		return "负责人账号"
-	case "due_at", "due_date":
-		return "截止时间"
 	case "acceptance_criteria", "acceptance":
 		return "验收标准"
-	case "topic", "agenda", "segment":
-		return "议题"
 	case "matched_entity_status", "entity_match_status", "matched_status", "entity_status":
 		return "实体匹配"
 	case "matched_entity":
@@ -1442,15 +2098,29 @@ func cosChatImportFilterKind(list []cosChatImportCandidate, kind string) []cosCh
 	}
 	out := make([]cosChatImportCandidate, 0, len(list))
 	for _, c := range list {
-		if cosChatImportCandidateKind(c) == kind {
+		if cosChatImportDisplayKind(c) == kind {
 			out = append(out, c)
 		}
 	}
 	return out
 }
 
-func cosChatImportFilterCandidates(list []cosChatImportCandidate, status, domain, kind string) []cosChatImportCandidate {
-	return cosChatImportFilterStatus(cosChatImportFilterDomain(cosChatImportFilterKind(list, kind), domain), status)
+func cosChatImportFilterTaskType(list []cosChatImportCandidate, taskType string) []cosChatImportCandidate {
+	taskType = strings.ToLower(strings.TrimSpace(taskType))
+	if taskType == "" || taskType == "all" {
+		return list
+	}
+	out := make([]cosChatImportCandidate, 0, len(list))
+	for _, c := range list {
+		if strings.ToLower(strings.TrimSpace(c.TaskType)) == taskType {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func cosChatImportFilterCandidates(list []cosChatImportCandidate, status, domain, kind, taskType string) []cosChatImportCandidate {
+	return cosChatImportFilterStatus(cosChatImportFilterTaskType(cosChatImportFilterDomain(cosChatImportFilterKind(list, kind), domain), taskType), status)
 }
 
 // ---- 消息格式辅助 / 低置信判定 / 本地修正 ----
@@ -1468,6 +2138,11 @@ func cosChatImportMsgDisplay(st *cosChatImportState, m cosChatImportMessage) cos
 			m.Sender, m.SentAt, m.Text = ed.Sender, ed.SentAt, ed.Text
 		}
 	}
+	// 展示硬脱敏：手机号统一掩码；无发送人/时间保持空（不编假值）。
+	m.Sender = cosChatImportMaskPhone(m.Sender)
+	m.SentAt = cosChatImportMaskPhone(m.SentAt)
+	m.Text = cosChatImportMaskPhone(m.Text)
+	m.QuotedText = cosChatImportMaskPhone(m.QuotedText)
 	return m
 }
 
@@ -1562,7 +2237,7 @@ func cosChatImportClearPanel(st *cosChatImportState) {
 	}
 	st.panelID, st.panelKind, st.panelErr = "", "", ""
 	st.editFields = nil
-	st.editNote, st.mergeInto, st.ignoreNote, st.ignoreReason = "", "", "", ""
+	st.editNote, st.mergeInto, st.mergeManual, st.ignoreNote, st.ignoreReason = "", "", "", "", ""
 	st.editKind, st.editTaskType = "", ""
 	st.editReasons = map[string]bool{}
 }
@@ -1641,9 +2316,12 @@ func cosChatImportRecordFeedback(tenant, candID, action string, reasons []string
 		seen[r] = true
 		clean = append(clean, r)
 	}
+	for i := range clean {
+		clean[i] = cosChatImportMaskPhone(clean[i])
+	}
 	entry := cosChatImportFeedback{
-		Tenant: strings.TrimSpace(tenant), CandidateCode: cosChatImportShortCode(candID),
-		Action: action, Reasons: clean, At: time.Now().Unix(),
+		Tenant: cosChatImportMaskPhone(strings.TrimSpace(tenant)), CandidateCode: cosChatImportShortCode(candID),
+		Action: cosChatImportMaskPhone(action), Reasons: clean, At: time.Now().Unix(),
 	}
 	cosChatImportFeedbackMu.Lock()
 	cosChatImportFeedbackLog = append(cosChatImportFeedbackLog, entry)
@@ -1695,15 +2373,47 @@ func (a *App) cosChatImportEnsure(s *cosPanel) {
 	if strings.TrimSpace(tenant) == "" {
 		return
 	}
-	if st.loaded || st.loadingCandidates || st.triedLoad {
-		return
-	}
 	if strings.TrimSpace(s.client.base) == "" {
 		st.loaded = true
 		return
 	}
+	a.cosChatImportEnsureDict(s)
+	if st.loaded || st.loadingCandidates || st.triedLoad {
+		return
+	}
 	st.triedLoad = true
 	a.cosChatImportFetch(s)
+}
+
+// cosChatImportEnsureDict 拉取租户任务字典 GET /dictionary（失败/404 静默回退内置字典，不阻断页面）。
+func (a *App) cosChatImportEnsureDict(s *cosPanel) {
+	if s == nil || s.client == nil {
+		return
+	}
+	st := cosChatImportGet()
+	cosChatImportSyncTenant(st, s)
+	if st.dictTried || st.dict != nil || strings.TrimSpace(s.client.base) == "" {
+		return
+	}
+	tenant, _ := s.client.tenantInfo()
+	if strings.TrimSpace(tenant) == "" {
+		return
+	}
+	st.dictTried = true
+	go func() {
+		d, err := s.client.cosChatImportDictionary(tenant)
+		if err != nil {
+			return
+		}
+		a.cosMutateState(s, func() {
+			if cur, _ := s.client.tenantInfo(); cur != tenant {
+				return
+			}
+			if d != nil && len(d.Entries) > 0 {
+				cosChatImportGet().dict = d
+			}
+		})
+	}()
 }
 
 func (a *App) cosChatImportFetch(s *cosPanel) {
@@ -1865,6 +2575,7 @@ func (a *App) cosChatImportSubmitImport(s *cosPanel) {
 	meetingTitle := strings.TrimSpace(st.meetingTitle)
 	meetingDate := strings.TrimSpace(st.meetingDate)
 	participants := cosChatImportParticipants(st.meetingParticipants)
+	var meta *cosChatImportMeetingMeta
 	if cosChatImportIsMeetingSource(src) {
 		if name == "" {
 			name = meetingTitle
@@ -1875,13 +2586,11 @@ func (a *App) cosChatImportSubmitImport(s *cosPanel) {
 		if meetingTitle == "" {
 			meetingTitle = name
 		}
+		meta = &cosChatImportMeetingMeta{Title: meetingTitle, Date: meetingDate, Participants: participants}
 	}
-	in := cosChatImportInput{
-		Source: src, ChatName: name, RawText: st.rawText,
-		MeetingTitle: meetingTitle, MeetingDate: meetingDate, Participants: participants,
-	}
+	in := cosChatImportInput{Source: src, ChatName: name, RawText: st.rawText, MeetingMeta: meta}
 	file := st.file
-	st.err, st.extractErr = "", ""
+	st.err, st.extractErr, st.duplicateNotice = "", "", ""
 	st.stepImport, st.stepParse, st.stepExtract = "run", "", ""
 	st.busy = true
 	st.flowKind = ""
@@ -1891,8 +2600,8 @@ func (a *App) cosChatImportSubmitImport(s *cosPanel) {
 	st.extractionMode = ""
 	st.extractQueue = nil
 	st.stepList, st.stepPick = "", ""
-	st.pkg, st.pkgSessions = nil, nil
-	st.pkgSelected = map[string]bool{}
+	st.pkg, st.pkgChats = nil, nil
+	st.pkgSelected, st.pkgImported = map[string]bool{}, map[string]bool{}
 	st.msgEdits = map[string]cosChatImportMsgEdit{}
 	st.msgIgnored = map[string]bool{}
 	st.msgEditKey, st.msgEditErr = "", ""
@@ -1939,6 +2648,9 @@ func (a *App) cosChatImportSubmitImport(s *cosPanel) {
 				st.stepParse = "ok"
 			} else {
 				st.stepParse = "warn"
+			}
+			if res.Duplicate {
+				st.duplicateNotice = "该记录已导入过，已载入原批次"
 			}
 			st.stepExtract = "run"
 			st.extractErr = ""
@@ -2183,7 +2895,7 @@ func (a *App) cosChatImportSubmitPackage(s *cosPanel) {
 		return
 	}
 	file := st.pkgFile
-	st.err, st.extractErr = "", ""
+	st.err, st.extractErr, st.duplicateNotice = "", "", ""
 	st.flowKind = "package"
 	st.stepImport, st.stepParse, st.stepList, st.stepPick, st.stepExtract = "run", "", "", "", ""
 	st.busy = true
@@ -2192,14 +2904,14 @@ func (a *App) cosChatImportSubmitPackage(s *cosPanel) {
 	st.previewMsgID, st.previewMsgSeq = "", 0
 	st.extractionMode = ""
 	st.extractQueue = nil
-	st.pkg, st.pkgSessions = nil, nil
-	st.pkgSelected = map[string]bool{}
+	st.pkg, st.pkgChats = nil, nil
+	st.pkgSelected, st.pkgImported = map[string]bool{}, map[string]bool{}
 	st.msgEdits = map[string]cosChatImportMsgEdit{}
 	st.msgIgnored = map[string]bool{}
 	st.msgEditKey, st.msgEditErr = "", ""
 	cosChatImportClearPanel(st)
 	go func() {
-		resp, err := s.client.cosChatImportUploadPackage(tenant, file.Name, file.Data)
+		resp, err := s.client.cosChatImportExportPackage(tenant, file.Name, file.Data, "", true)
 		if err != nil && a.cosAuthGone(s, err) {
 			a.cosMutateState(s, func() {
 				if cur, _ := s.client.tenantInfo(); cur == tenant {
@@ -2211,8 +2923,8 @@ func (a *App) cosChatImportSubmitPackage(s *cosPanel) {
 			return
 		}
 		autoBatch := ""
-		autoSession := ""
-		autoPkg := ""
+		autoChatKey := ""
+		var autoChat cosChatImportExportChat
 		a.cosMutateState(s, func() {
 			if cur, _ := s.client.tenantInfo(); cur != tenant {
 				return
@@ -2228,64 +2940,62 @@ func (a *App) cosChatImportSubmitPackage(s *cosPanel) {
 				st.err = "上传导出包失败：接口未返回内容"
 				return
 			}
-			pkg := resp.Package
-			if strings.TrimSpace(pkg.ID) == "" {
-				pkg.ID = "pkg-" + cosChatImportShortCode(file.Name)
+			pkg := *resp
+			if strings.TrimSpace(pkg.FileName) == "" {
+				pkg.FileName = file.Name
 			}
-			if strings.TrimSpace(pkg.Filename) == "" {
-				pkg.Filename = file.Name
-			}
-			if pkg.Size == 0 {
-				pkg.Size = file.Size
-			}
-			sessions := append([]cosChatImportExportSession(nil), resp.Sessions...)
-			if len(sessions) == 0 && resp.Batch != nil {
-				sessions = append(sessions, cosChatImportExportSession{
-					ID: resp.Batch.ID, SessionName: resp.Batch.ChatName,
-					MessageCount: resp.Batch.MessageCount, ParsedCount: resp.Batch.ParsedCount,
-					UnparsedCount: resp.Batch.UnparsedCount, SourceTool: pkg.SourceTool,
-				})
-			}
-			if pkg.SessionCount == 0 {
-				pkg.SessionCount = len(sessions)
-			}
-			if strings.TrimSpace(pkg.SessionName) == "" && len(sessions) == 1 {
-				pkg.SessionName = cosChatImportSessionName(sessions[0])
+			if strings.TrimSpace(pkg.SourceTool) == "" && strings.TrimSpace(pkg.Adapter) != "" {
+				pkg.SourceTool = pkg.Adapter
 			}
 			st.pkg = &pkg
-			st.pkgSessions = sessions
+			st.pkgChats = append([]cosChatImportExportChat(nil), pkg.Chats...)
 			st.pkgSelected = map[string]bool{}
+			st.pkgImported = map[string]bool{}
 			st.stepImport = "ok"
 			st.stepParse = "ok"
 			st.stepList = "ok"
-			if len(sessions) == 0 && resp.Batch != nil {
-				batch := *resp.Batch
-				st.batch = &batch
-				st.messages = resp.Messages
-				st.stepPick = "ok"
-				st.stepExtract = "run"
-				autoBatch = batch.ID
-				return
-			}
-			if len(sessions) == 1 {
-				sid := strings.TrimSpace(sessions[0].ID)
-				if sid != "" {
-					st.pkgSelected[sid] = true
-					st.stepPick = "run"
-					autoSession = sid
-					autoPkg = pkg.ID
+			if len(pkg.Chats) == 0 {
+				// 兜底：后端若直接返回 batch/messages（非 dry_run 响应），按单会话直接提取。
+				if pkg.Batch != nil && strings.TrimSpace(pkg.Batch.ID) != "" {
+					batch := *pkg.Batch
+					st.batch = &batch
+					st.messages = pkg.Messages
+					chat := cosChatImportExportChat{
+						Index: 0, ChatKey: batch.ID, ChatName: batch.ChatName, FileName: pkg.FileName,
+						SourceFormat: pkg.SourceFormat, MessageCount: batch.MessageCount,
+						DateMin: batch.DateMin, DateMax: batch.DateMax,
+					}
+					st.pkgChats = []cosChatImportExportChat{chat}
+					st.pkgSelected[chat.selector()] = true
+					st.stepPick = "ok"
+					st.stepExtract = "run"
+					autoBatch = batch.ID
 					return
 				}
+				st.busy = false
+				st.stepList = "err"
+				st.stepPick = "err"
+				st.err = "导出包里没有可解析的会话"
+				return
 			}
-			// 多会话：等用户勾选后点「导入所选会话」。
+			if len(pkg.Chats) == 1 {
+				// 单会话：自动选定并走正式导入（再次上传同文件 + chat_selector）。
+				ch := pkg.Chats[0]
+				st.pkgSelected[ch.selector()] = true
+				st.stepPick = "run"
+				autoChat = ch
+				autoChatKey = ch.selector()
+				return
+			}
+			// 多会话：列出会话等用户勾选后点「导入所选会话」。
 			st.busy = false
 		})
 		if autoBatch != "" {
 			a.cosChatImportDoExtract(s, tenant, autoBatch)
 			return
 		}
-		if autoSession != "" && autoPkg != "" {
-			a.cosChatImportDoImportSessions(s, tenant, autoPkg, []string{autoSession})
+		if autoChatKey != "" {
+			a.cosChatImportDoPackageImports(s, tenant, file, []cosChatImportExportChat{autoChat})
 			return
 		}
 	}()
@@ -2300,18 +3010,18 @@ func (a *App) cosChatImportImportSelectedSessions(s *cosPanel) {
 	if st.busy {
 		return
 	}
-	if st.pkg == nil || strings.TrimSpace(st.pkg.ID) == "" {
+	if st.pkg == nil || st.pkgFile == nil || len(st.pkgChats) == 0 {
 		st.err = "请先上传并解析导出包"
 		return
 	}
-	ids := make([]string, 0, len(st.pkgSelected))
-	for _, ss := range st.pkgSessions {
-		sid := strings.TrimSpace(ss.ID)
-		if sid != "" && st.pkgSelected[sid] {
-			ids = append(ids, sid)
+	chats := make([]cosChatImportExportChat, 0, len(st.pkgSelected))
+	for _, ch := range st.pkgChats {
+		key := ch.selector()
+		if st.pkgSelected[key] {
+			chats = append(chats, ch)
 		}
 	}
-	if len(ids) == 0 {
+	if len(chats) == 0 {
 		st.err = "请选择要导入的会话"
 		return
 	}
@@ -2322,76 +3032,158 @@ func (a *App) cosChatImportImportSelectedSessions(s *cosPanel) {
 	}
 	st.busy = true
 	st.stepPick = "run"
-	st.err, st.extractErr = "", ""
-	a.cosChatImportDoImportSessions(s, tenant, st.pkg.ID, ids)
+	st.err, st.extractErr, st.duplicateNotice = "", "", ""
+	a.cosChatImportDoPackageImports(s, tenant, st.pkgFile, chats)
 }
 
-func (a *App) cosChatImportDoImportSessions(s *cosPanel, tenant, pkgID string, ids []string) {
-	if s == nil || s.client == nil || len(ids) == 0 {
+// cosChatImportDoPackageImports 逐个 chat_selector 再次上传同文件正式导入（串行；重复导入 200 duplicate:true 当提示不报错），
+// 随后按批次队列提取候选；成功后保留导出包与其余会话，可继续勾选导入。
+func (a *App) cosChatImportDoPackageImports(s *cosPanel, tenant string, file *cosChatImportFile, chats []cosChatImportExportChat) {
+	if s == nil || s.client == nil || file == nil || len(chats) == 0 {
 		return
 	}
 	go func() {
-		resp, err := s.client.cosChatImportImportExportSessions(tenant, pkgID, ids)
-		if err != nil && a.cosAuthGone(s, err) {
-			a.cosMutateState(s, func() {
-				if cur, _ := s.client.tenantInfo(); cur == tenant {
-					st := cosChatImportGet()
-					st.busy, st.stepPick = false, "err"
-					st.err = "登录已过期，请重新登录"
-				}
-			})
-			return
+		type pkgImportItem struct {
+			chat      cosChatImportExportChat
+			batch     cosChatImportBatch
+			messages  []cosChatImportMessage
+			duplicate bool
 		}
-		batchIDs := []string{}
+		items := []pkgImportItem{}
+		duplicateCount := 0
+		for _, ch := range chats {
+			resp, err := s.client.cosChatImportExportPackage(tenant, file.Name, file.Data, ch.selector(), false)
+			if err != nil && a.cosAuthGone(s, err) {
+				a.cosMutateState(s, func() {
+					if cur, _ := s.client.tenantInfo(); cur == tenant {
+						st := cosChatImportGet()
+						st.busy, st.stepPick = false, "err"
+						st.err = "登录已过期，请重新登录"
+					}
+				})
+				return
+			}
+			if err != nil {
+				name := cosChatImportMaskPhone(cosChatImportSessionName(ch))
+				msg := err.Error()
+				a.cosMutateState(s, func() {
+					if cur, _ := s.client.tenantInfo(); cur != tenant {
+						return
+					}
+					st := cosChatImportGet()
+					st.busy = false
+					st.stepPick = "err"
+					st.err = "导入「" + name + "」失败：" + msg
+				})
+				return
+			}
+			if resp == nil {
+				a.cosMutateState(s, func() {
+					if cur, _ := s.client.tenantInfo(); cur != tenant {
+						return
+					}
+					st := cosChatImportGet()
+					st.busy = false
+					st.stepPick = "err"
+					st.err = "导入所选会话失败：接口未返回内容"
+				})
+				return
+			}
+			var batch cosChatImportBatch
+			if resp.Batch != nil {
+				batch = *resp.Batch
+			} else {
+				batch.ID = strings.TrimSpace(resp.BatchID)
+			}
+			if strings.TrimSpace(batch.ID) == "" {
+				a.cosMutateState(s, func() {
+					if cur, _ := s.client.tenantInfo(); cur != tenant {
+						return
+					}
+					st := cosChatImportGet()
+					st.busy = false
+					st.stepPick = "err"
+					st.err = "导入所选会话失败：接口未返回批次"
+				})
+				return
+			}
+			if strings.TrimSpace(batch.ChatName) == "" {
+				batch.ChatName = cosChatImportSessionName(ch)
+			}
+			if strings.TrimSpace(batch.SourceFormat) == "" {
+				batch.SourceFormat = cosChatImportFirstNonEmpty(ch.SourceFormat, resp.SourceFormat)
+			}
+			if strings.TrimSpace(batch.SourceTool) == "" {
+				batch.SourceTool = resp.SourceTool
+			}
+			if strings.TrimSpace(batch.DateMin) == "" {
+				batch.DateMin = ch.DateMin
+			}
+			if strings.TrimSpace(batch.DateMax) == "" {
+				batch.DateMax = ch.DateMax
+			}
+			if resp.Duplicate {
+				duplicateCount++
+			}
+			items = append(items, pkgImportItem{chat: ch, batch: batch, messages: resp.Messages, duplicate: resp.Duplicate})
+		}
+		batchIDs := make([]string, 0, len(items))
+		for _, it := range items {
+			if bid := strings.TrimSpace(it.batch.ID); bid != "" {
+				batchIDs = append(batchIDs, bid)
+			}
+		}
+		first := items[0]
 		a.cosMutateState(s, func() {
 			if cur, _ := s.client.tenantInfo(); cur != tenant {
 				return
 			}
 			st := cosChatImportGet()
-			if err != nil {
-				st.busy = false
-				st.stepPick = "err"
-				st.err = err.Error()
-				return
-			}
-			if resp == nil {
-				st.busy = false
-				st.stepPick = "err"
-				st.err = "导入所选会话失败：接口未返回内容"
-				return
-			}
-			items := append([]cosChatImportExportImportItem(nil), resp.Items...)
-			if len(items) == 0 && resp.Batch != nil {
-				items = append(items, cosChatImportExportImportItem{Batch: *resp.Batch, Messages: resp.Messages})
-			}
-			if len(items) == 0 {
-				st.busy = false
-				st.stepPick = "err"
-				st.err = "导入所选会话失败：接口未返回批次"
-				return
-			}
 			st.stepPick = "ok"
 			st.stepList = "ok"
 			st.stepExtract = "run"
 			st.err, st.extractErr = "", ""
-			first := items[0]
-			batch := first.Batch
-			if st.batch == nil || strings.TrimSpace(st.batch.ID) == "" {
-				st.batch = &batch
-				st.messages = first.Messages
+			batch := first.batch
+			st.batch = &batch
+			st.messages = first.messages
+			if st.pkgImported == nil {
+				st.pkgImported = map[string]bool{}
 			}
 			for _, it := range items {
-				if bid := strings.TrimSpace(it.Batch.ID); bid != "" {
-					batchIDs = append(batchIDs, bid)
-				}
+				key := it.chat.selector()
+				st.pkgImported[key] = true
+				delete(st.pkgSelected, key)
 			}
 			st.extractQueue = append([]string(nil), batchIDs...)
+			switch {
+			case duplicateCount == 1:
+				st.duplicateNotice = "该会话已导入过，已载入原批次"
+			case duplicateCount > 1:
+				st.duplicateNotice = fmt.Sprintf("%d 个会话已导入过，已载入原批次", duplicateCount)
+			default:
+				st.duplicateNotice = ""
+			}
 		})
 		if len(batchIDs) == 0 {
+			a.cosMutateState(s, func() {
+				if cur, _ := s.client.tenantInfo(); cur == tenant {
+					st := cosChatImportGet()
+					st.busy = false
+				}
+			})
 			return
 		}
 		a.cosChatImportDoExtractQueue(s, tenant, batchIDs)
 	}()
+}
+
+func cosChatImportFirstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 // ---- 人审动作（accept / edit / merge / ignore / needs_info）----
@@ -2404,7 +3196,7 @@ func (a *App) cosChatImportOpenPanel(s *cosPanel, cand cosChatImportCandidate, k
 	if st.busy || st.actBusy[cand.ID] || strings.TrimSpace(cand.ID) == "" {
 		return
 	}
-	if kind == "accept" && cosChatImportCandidateKind(cand) != "task" {
+	if kind == "accept" && cosChatImportDisplayKind(cand) != "task" {
 		return
 	}
 	if st.panelID == cand.ID && st.panelKind == kind {
@@ -2417,19 +3209,22 @@ func (a *App) cosChatImportOpenPanel(s *cosPanel, cand cosChatImportCandidate, k
 	switch kind {
 	case "edit":
 		seen := map[string]bool{}
+		displayFields := cosChatImportCandidateDisplayFields(cand)
 		add := func(k string) {
 			k = strings.TrimSpace(k)
-			if k == "" || seen[k] {
+			// task_type 不在 PATCH fields 白名单内（用上方意图下拉改），不当作普通字段输入；
+			// owner_user_id 是内部账号 ID，不展示/不直接编辑（负责人用 owner_name 字段改）。
+			if k == "" || k == "task_type" || k == "owner_user_id" || seen[k] {
 				return
 			}
 			seen[k] = true
 			val := ""
-			if v, ok := cand.Fields[k]; ok {
-				val = cosChatImportFieldValueString(v)
+			if v, ok := displayFields[k]; ok {
+				val = cosChatImportMaskPhone(cosChatImportFieldValueString(v))
 			}
 			st.editFields = append(st.editFields, cosChatImportEditField{Key: k, Label: cosChatImportFieldLabel(k), Value: val})
 		}
-		for _, k := range cosChatImportSortedKeys(cand.Fields) {
+		for _, k := range cosChatImportSortedKeys(displayFields) {
 			add(k)
 		}
 		for _, k := range cand.MissingFields {
@@ -2445,6 +3240,7 @@ func (a *App) cosChatImportOpenPanel(s *cosPanel, cand cosChatImportCandidate, k
 		st.editReasons = map[string]bool{}
 	case "merge":
 		st.mergeInto = ""
+		st.mergeManual = ""
 	case "ignore":
 		st.ignoreNote = ""
 		st.ignoreReason = ""
@@ -2486,9 +3282,9 @@ func (a *App) cosChatImportSaveMsgEdit(s *cosPanel, st *cosChatImportState) {
 		st.msgEdits = map[string]cosChatImportMsgEdit{}
 	}
 	st.msgEdits[key] = cosChatImportMsgEdit{
-		Sender: strings.TrimSpace(st.msgEditSender),
-		SentAt: strings.TrimSpace(st.msgEditTime),
-		Text:   text,
+		Sender: cosChatImportMaskPhone(strings.TrimSpace(st.msgEditSender)),
+		SentAt: cosChatImportMaskPhone(strings.TrimSpace(st.msgEditTime)),
+		Text:   cosChatImportMaskPhone(text),
 	}
 	st.msgIgnored[key] = false
 	st.msgEditKey, st.msgEditErr = "", ""
@@ -2563,8 +3359,14 @@ func (a *App) cosChatImportSendAccept(s *cosPanel, cand cosChatImportCandidate) 
 			}
 			cosChatImportReplaceCandidate(st, id, resp.Candidate, "accepted", "")
 			receipt := "已接受，待生成任务（M1）"
-			if resp.WorkItemID != nil && strings.TrimSpace(*resp.WorkItemID) != "" {
-				wid := strings.TrimSpace(*resp.WorkItemID)
+			wid := ""
+			if resp.WorkItemID != nil {
+				wid = strings.TrimSpace(*resp.WorkItemID)
+			}
+			if wid == "" {
+				wid = cosChatImportLinkedWorkItemID(resp.Candidate)
+			}
+			if wid != "" {
 				receipt = "已生成待办 #" + cosChatImportShortCode(wid)
 				wi := cosChatImportWorkItem{}
 				if resp.WorkItem != nil {
@@ -2594,7 +3396,7 @@ func (a *App) cosChatImportSendAccept(s *cosPanel, cand cosChatImportCandidate) 
 			st.receipts[id] = receipt
 			st.receiptTones[id] = "ok"
 			if strings.TrimSpace(resp.Message) != "" {
-				st.receiptNotes[id] = resp.Message
+				st.receiptNotes[id] = cosChatImportMaskPhone(resp.Message)
 			} else {
 				delete(st.receiptNotes, id)
 			}
@@ -2622,6 +3424,7 @@ func (a *App) cosChatImportPatchDo(s *cosPanel, id, kind string, body map[string
 		st.panelErr = "未登录或没有可用租户"
 		return
 	}
+	body = cosChatImportMaskBodyMap(body)
 	st.actBusy[id] = true
 	st.panelErr = ""
 	go func() {

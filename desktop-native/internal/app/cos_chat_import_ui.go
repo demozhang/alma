@@ -10,6 +10,7 @@ package app
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -28,7 +29,7 @@ func cosChatImportSourceIcon(src string) *ui.SVG {
 	case "meeting_minutes":
 		return cosIconChatMeetingMinutes
 	case "meeting_transcript":
-		return cosIconChatMeetingTranscript
+		return luMic
 	default:
 		return cosIconChatManual
 	}
@@ -37,10 +38,38 @@ func cosChatImportSourceIcon(src string) *ui.SVG {
 func cosChatImportTaskTypeIcon(t string) *ui.SVG {
 	low := strings.ToLower(strings.TrimSpace(t))
 	switch {
-	case strings.Contains(low, "unload"):
-		return cosIconTruck
-	case strings.Contains(low, "charge") || strings.Contains(low, "battery"):
+	case strings.Contains(low, "weather_emergency") || strings.Contains(low, "应急"):
+		return cosIconSiren
+	case strings.Contains(low, "weather_incident"):
+		return cosIconChatRisk
+	case strings.Contains(low, "battery") || strings.Contains(low, "charge") || strings.Contains(low, "rescue"):
 		return c3iZap
+	case strings.Contains(low, "reassign"):
+		return luGitBranch
+	case strings.Contains(low, "cancel"):
+		return luX
+	case strings.Contains(low, "shift_plan") || strings.Contains(low, "dispatch_plan") || strings.Contains(low, "route_plan"):
+		return cosIconMap
+	case strings.Contains(low, "add_vehicle"):
+		return luSquareCheckBig
+	case strings.Contains(low, "task_control"):
+		return luCog
+	case strings.Contains(low, "onsite_issue"):
+		return luWrench
+	case strings.Contains(low, "incident") || strings.Contains(low, "exception"):
+		return cosINavAlerts
+	case strings.Contains(low, "coordination"):
+		return luUsers
+	case strings.Contains(low, "service_notice") || strings.Contains(low, "notice"):
+		return luInfo
+	case strings.Contains(low, "unload"):
+		return luCheck
+	case strings.Contains(low, "request_vehicle") || low == "uvd.order":
+		return cosIconTruck
+	case strings.Contains(low, "expedite"):
+		return luSend
+	case strings.Contains(low, "destination"):
+		return cosIconRoute
 	case strings.Contains(low, "delay"):
 		return cosINavAlerts
 	case strings.Contains(low, "maint") || strings.Contains(low, "repair") || strings.Contains(low, "fault"):
@@ -68,9 +97,21 @@ func cosChatImportKindIcon(kind string) *ui.SVG {
 		return cosIconChatQuestion
 	case "risk":
 		return cosIconChatRisk
+	case "notice":
+		return luInfo
+	case "noise":
+		return luX
 	default:
 		return cosIconClipboardList
 	}
+}
+
+func cosChatImportNoiseBanner(c cosChatImportCandidate) string {
+	t := strings.ToLower(strings.TrimSpace(c.TaskType))
+	if strings.Contains(t, "reply") || cosChatImportReplyNoiseText(c.Title, c.Summary) {
+		return "客服/运营回复：不建新任务"
+	}
+	return "噪声：不建任务"
 }
 
 func cosChatImportConfidenceTone(pct int) string {
@@ -153,7 +194,8 @@ func (a *App) cosChatImportContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 	canWrite := cosChatImportCanWrite(s)
 
 	// 标题带：状态页签（全部/待确认/需补充/已接受/已忽略）+ 刷新/说明。
-	baseList := cosChatImportFilterKind(cosChatImportFilterDomain(st.candidates, st.filterDomain), st.filterKind)
+	baseList := cosChatImportAggregateCandidates(append([]cosChatImportCandidate(nil), st.candidates...))
+	baseList = cosChatImportFilterTaskType(cosChatImportFilterKind(cosChatImportFilterDomain(baseList, st.filterDomain), st.filterKind), st.filterTaskType)
 	counts := map[string]int{}
 	for _, cd := range baseList {
 		key := strings.ToLower(strings.TrimSpace(cd.Status))
@@ -422,6 +464,10 @@ func (a *App) cosChatImportImportCard(c *ui.Context, s *cosPanel, p *theme.Palet
 				}).Shrink(0)
 				if b.Clicked() {
 					st.source = src
+					if !cosChatImportIsMeetingSource(src) {
+						// 切回微信/企微/飞书/手动时清空会议输入，不携带残留 meeting_meta。
+						st.meetingTitle, st.meetingDate, st.meetingParticipants = "", "", ""
+					}
 				}
 			}
 		})
@@ -507,6 +553,15 @@ func (a *App) cosChatImportImportCard(c *ui.Context, s *cosPanel, p *theme.Palet
 		}
 
 		a.cosChatImportSteps(c, p, st)
+		if st.duplicateNotice != "" {
+			sem := cosSemantic(p)
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Padding(6, 8).Radius(radiusSm).
+				Background(sem.InfoBg).Children(func() {
+				ui.Icon(c, luInfo).Size(14, 14).Shrink(0).TextColor(sem.Info)
+				ui.Text(c, cosChatImportMaskPhone(st.duplicateNotice)).FontSize(textSm).
+					TextColor(sem.Info).Grow(1).MinWidth(0).Wrap()
+			})
+		}
 
 		if st.err != "" {
 			cosChatImportErrLine(c, p, st.err)
@@ -535,6 +590,7 @@ func (a *App) cosChatImportImportCard(c *ui.Context, s *cosPanel, p *theme.Palet
 
 // cosChatImportPackageBlock 导出包/导出文件导入：drop zone + 文件 chip + 导出包信息（来源工具/会话/日期范围）
 // + 多会话勾选列表 + 解析导出包 / 导入所选会话。>50MB 引导桌面/CLI 助手，不假装浏览器可传 GB 级包。
+// 对齐后端：先 dry_run=true 列 chats[]，再逐个 chat_selector 上传同文件正式导入（200 duplicate=true 当提示）。
 func (a *App) cosChatImportPackageBlock(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosChatImportState, narrow bool) {
 	ui.Box(c).FillWidth().Height(1).Background(p.Border.Alpha(0.5)).Margin(4, 0, 0, 0)
 	ui.Text(c, "导入导出包").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Shrink(0)
@@ -560,7 +616,7 @@ func (a *App) cosChatImportPackageBlock(c *ui.Context, s *cosPanel, p *theme.Pal
 		if st.pkgFile != nil {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
 				ui.Icon(c, cosIconChatFileText).Size(14, 14).Shrink(0).TextColor(p.MutedForeground)
-				ui.Text(c, cosChatImportTruncate(st.pkgFile.Name, 28)).FontSize(textSm).
+				ui.Text(c, cosChatImportTruncate(cosChatImportMaskPhone(st.pkgFile.Name), 28)).FontSize(textSm).
 					TextColor(p.Foreground).MaxLines(1)
 				ui.Text(c, cosChatImportFileSize(st.pkgFile.Size)).FontSize(textXs).
 					TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
@@ -568,7 +624,9 @@ func (a *App) cosChatImportPackageBlock(c *ui.Context, s *cosPanel, p *theme.Pal
 					V: btnGhost, Sm: true, Icon: luX, Label: "移除导出包", Disabled: st.busy,
 				}).Shrink(0).Clicked() {
 					st.pkgFile = nil
-					st.err = ""
+					st.pkg, st.pkgChats = nil, nil
+					st.pkgSelected, st.pkgImported = map[string]bool{}, map[string]bool{}
+					st.err, st.duplicateNotice = "", ""
 				}
 				if mgBtn(c.Key(s.key("ci-pkg-submit")), p, btnOpt{
 					V: btnOutline, Icon: luSend, Label: "解析导出包", Spin: st.busy, Disabled: st.busy,
@@ -584,54 +642,66 @@ func (a *App) cosChatImportPackageBlock(c *ui.Context, s *cosPanel, p *theme.Pal
 		ui.Column(c).FillWidth().Padding(8, 10).Radius(radiusSm).Background(p.Background).
 			Border(1, p.Border.Alpha(0.6)).Gap(3).Children(func() {
 			ui.Text(c, "导出包信息").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
-			fname := strings.TrimSpace(st.pkg.Filename)
+			fname := strings.TrimSpace(st.pkg.FileName)
 			if st.pkgFile != nil && fname == "" {
 				fname = st.pkgFile.Name
 			}
 			if fname != "" {
-				size := st.pkg.Size
-				if size == 0 && st.pkgFile != nil {
-					size = st.pkgFile.Size
-				}
-				line := fname
-				if size > 0 {
-					line += " · " + cosChatImportFileSize(size)
+				line := cosChatImportMaskPhone(fname)
+				if st.pkgFile != nil && st.pkgFile.Size > 0 {
+					line += " · " + cosChatImportFileSize(st.pkgFile.Size)
 				}
 				cosChatImportKVRow(c, p, "文件", line)
 			}
 			tool := strings.TrimSpace(st.pkg.SourceTool)
 			if tool == "" {
+				tool = strings.TrimSpace(st.pkg.Adapter)
+			}
+			if tool == "" {
 				tool = "未识别"
 			}
 			cosChatImportKVRow(c, p, "来源工具", tool)
-			if sn := strings.TrimSpace(st.pkg.SessionName); sn != "" {
-				cosChatImportKVRow(c, p, "会话", sn)
-			} else if len(st.pkgSessions) > 1 {
-				cosChatImportKVRow(c, p, "会话", fmt.Sprintf("多会话（%d 个）", len(st.pkgSessions)))
+			if sf := strings.TrimSpace(st.pkg.SourceFormat); sf != "" {
+				cosChatImportKVRow(c, p, "格式", sf)
 			}
-			dr := cosChatImportDateRangeText(st.pkg.DateStart, st.pkg.DateEnd)
-			if dr == "" {
-				dr = "未提供"
+			if len(st.pkgChats) > 0 {
+				if len(st.pkgChats) == 1 {
+					cosChatImportKVRow(c, p, "会话", cosChatImportSessionName(st.pkgChats[0]))
+				} else {
+					cosChatImportKVRow(c, p, "会话", fmt.Sprintf("多会话（%d 个）", len(st.pkgChats)))
+				}
+				// 日期范围取所有会话 min~max。
+				minD, maxD := "", ""
+				for _, ch := range st.pkgChats {
+					if d := strings.TrimSpace(ch.DateMin); d != "" && (minD == "" || d < minD) {
+						minD = d
+					}
+					if d := strings.TrimSpace(ch.DateMax); d != "" && (maxD == "" || d > maxD) {
+						maxD = d
+					}
+				}
+				dr := cosChatImportDateRangeText(minD, maxD)
+				if dr == "" {
+					dr = "未提供"
+				}
+				cosChatImportKVRow(c, p, "日期范围", dr)
 			}
-			cosChatImportKVRow(c, p, "日期范围", dr)
 		})
 	}
-	if st.pkg != nil && len(st.pkgSessions) > 0 {
-		ui.Text(c, fmt.Sprintf("会话（%d）", len(st.pkgSessions))).FontSize(textXs).FontWeight(600).
+	if st.pkg != nil && len(st.pkgChats) > 0 {
+		ui.Text(c, fmt.Sprintf("会话（%d）", len(st.pkgChats))).FontSize(textXs).FontWeight(600).
 			TextColor(p.MutedForeground).Shrink(0)
 		selectedCount := 0
-		sessions := append([]cosChatImportExportSession(nil), st.pkgSessions...)
-		for i, ss := range sessions {
-			i, ss := i, ss
-			sid := strings.TrimSpace(ss.ID)
-			if sid == "" {
-				continue
-			}
-			active := st.pkgSelected[sid]
+		chats := append([]cosChatImportExportChat(nil), st.pkgChats...)
+		for i, ch := range chats {
+			i, ch := i, ch
+			key := ch.selector()
+			active := st.pkgSelected[key]
+			imported := st.pkgImported[key]
 			if active {
 				selectedCount++
 			}
-			name := cosChatImportSessionName(ss)
+			name := cosChatImportMaskPhone(cosChatImportSessionName(ch))
 			row := ui.ButtonBase(c.Key(s.key("ci-pkg-session-"+itoa(i)))).FillWidth().Shrink(0).
 				MinHeight(52).Padding(6, 10).Radius(radiusSm).AlignItems(ui.Center).Gap(8).
 				Label("会话 " + name)
@@ -647,19 +717,22 @@ func (a *App) cosChatImportPackageBlock(c *ui.Context, s *cosPanel, p *theme.Pal
 				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 					ui.Text(c, name).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
 						MaxLines(1).Ellipsis("…")
-					metaParts := []string{fmt.Sprintf("消息 %d", ss.MessageCount)}
-					if ss.ParsedCount > 0 || ss.UnparsedCount > 0 {
-						metaParts = append(metaParts, fmt.Sprintf("已解析 %d", ss.ParsedCount), fmt.Sprintf("未解析 %d", ss.UnparsedCount))
+					metaParts := []string{fmt.Sprintf("消息 %d", ch.MessageCount)}
+					if sf := strings.TrimSpace(ch.SourceFormat); sf != "" {
+						metaParts = append(metaParts, sf)
 					}
-					if dr := cosChatImportDateRangeText(ss.DateStart, ss.DateEnd); dr != "" {
+					if dr := cosChatImportDateRangeText(ch.DateMin, ch.DateMax); dr != "" {
 						metaParts = append(metaParts, dr)
 					}
 					ui.Text(c, strings.Join(metaParts, " · ")).FontSize(textXs).
 						TextColor(p.MutedForeground).Wrap()
 				})
-				if active {
+				switch {
+				case imported:
+					cosOrcaPill(c, p, "已导入", "green")
+				case active:
 					cosOrcaPill(c, p, "已选", "green")
-				} else {
+				default:
 					cosOrcaPill(c, p, "未选", "default")
 				}
 			})
@@ -667,25 +740,24 @@ func (a *App) cosChatImportPackageBlock(c *ui.Context, s *cosPanel, p *theme.Pal
 				if st.pkgSelected == nil {
 					st.pkgSelected = map[string]bool{}
 				}
-				st.pkgSelected[sid] = !st.pkgSelected[sid]
+				st.pkgSelected[key] = !st.pkgSelected[key]
 			}
 		}
-		if !st.busy && st.stepExtract != "ok" {
-			if mgBtn(c.Key(s.key("ci-pkg-import")), p, btnOpt{
-				V: btnOutline, Sm: true, Icon: luCheck, Label: "导入所选会话",
-				Disabled: selectedCount == 0,
-			}).Shrink(0).Clicked() {
-				a.cosChatImportImportSelectedSessions(s)
-			}
+		if !st.busy {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
+				if mgBtn(c.Key(s.key("ci-pkg-import")), p, btnOpt{
+					V: btnOutline, Sm: true, Icon: luCheck, Label: "导入所选会话",
+					Disabled: selectedCount == 0,
+				}).Shrink(0).Clicked() {
+					a.cosChatImportImportSelectedSessions(s)
+				}
+				if selectedCount == 0 {
+					ui.Text(c, "勾选会话后可继续导入其余会话").FontSize(textXs).
+						TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				}
+			})
 		}
 	}
-}
-
-func cosChatImportKVRow(c *ui.Context, p *theme.Palette, label, value string) {
-	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8).Children(func() {
-		ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).Width(72).Shrink(0)
-		ui.Text(c, value).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
-	})
 }
 
 func (a *App) cosChatImportPreviewCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosChatImportState, narrow bool) {
@@ -699,14 +771,15 @@ func (a *App) cosChatImportPreviewCard(c *ui.Context, s *cosPanel, p *theme.Pale
 		Background(p.Card).Gap(8).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
 			ui.Text(c, "解析预览").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Shrink(0)
-			ui.Text(c, fmt.Sprintf("消息 %d · 已解析 %d · 未解析 %d", b.MessageCount, b.ParsedCount, b.UnparsedCount)).
-				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(120).Wrap()
-			if cosChatImportIsMeetingSource(b.Source) || strings.TrimSpace(b.MeetingTitle) != "" {
-				if t := strings.TrimSpace(b.MeetingTitle); t != "" {
-					cosOrcaPill(c, p, "会议", "blue")
-					ui.Text(c, cosChatImportTruncate(t, 24)).FontSize(textXs).TextColor(p.MutedForeground).
-						Shrink(0).MaxLines(1)
-				}
+			summary := fmt.Sprintf("消息 %d · 已解析 %d · 未解析 %d", b.MessageCount, b.ParsedCount, b.UnparsedCount)
+			if dr := cosChatImportDateRangeText(b.DateMin, b.DateMax); dr != "" {
+				summary += " · " + dr
+			}
+			ui.Text(c, summary).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(120).Wrap()
+			if b.MeetingMeta != nil && strings.TrimSpace(b.MeetingMeta.Title) != "" {
+				cosOrcaPill(c, p, "会议", "blue")
+				ui.Text(c, cosChatImportTruncate(cosChatImportMaskPhone(b.MeetingMeta.Title), 24)).FontSize(textXs).
+					TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			}
 			lbl := "展开预览"
 			if st.previewOpen {
@@ -735,7 +808,7 @@ func (a *App) cosChatImportPreviewCard(c *ui.Context, s *cosPanel, p *theme.Pale
 				return
 			}
 			ui.Column(c).FillWidth().Padding(8, 10).Radius(radiusSm).Background(p.Muted.Alpha(0.28)).Children(func() {
-				ui.Text(c, raw).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
+				ui.Text(c, cosChatImportMaskPhone(raw)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
 			})
 		case "batch":
 			code := cosChatImportShortCode(b.ID)
@@ -752,14 +825,34 @@ func (a *App) cosChatImportPreviewCard(c *ui.Context, s *cosPanel, p *theme.Pale
 				}
 				cosChatImportKVRow(c, p, "来源", cosChatImportSourceLabel(b.Source))
 				cosChatImportKVRow(c, p, "会话", cosChatImportTruncate(b.ChatName, 40))
-				if strings.TrimSpace(b.MeetingTitle) != "" {
-					cosChatImportKVRow(c, p, "会议标题", b.MeetingTitle)
+				if b.MeetingMeta != nil {
+					if strings.TrimSpace(b.MeetingMeta.Title) != "" {
+						cosChatImportKVRow(c, p, "会议标题", b.MeetingMeta.Title)
+					}
+					if strings.TrimSpace(b.MeetingMeta.Date) != "" {
+						cosChatImportKVRow(c, p, "会议日期", b.MeetingMeta.Date)
+					}
+					if len(b.MeetingMeta.Participants) > 0 {
+						cosChatImportKVRow(c, p, "参会人", strings.Join(b.MeetingMeta.Participants, "、"))
+					}
+					if strings.TrimSpace(b.MeetingMeta.Agenda) != "" {
+						cosChatImportKVRow(c, p, "议程", b.MeetingMeta.Agenda)
+					}
+					if strings.TrimSpace(b.MeetingMeta.Location) != "" {
+						cosChatImportKVRow(c, p, "地点", b.MeetingMeta.Location)
+					}
+					if strings.TrimSpace(b.MeetingMeta.Organizer) != "" {
+						cosChatImportKVRow(c, p, "组织者", b.MeetingMeta.Organizer)
+					}
 				}
-				if strings.TrimSpace(b.MeetingDate) != "" {
-					cosChatImportKVRow(c, p, "会议日期", b.MeetingDate)
+				if dr := cosChatImportDateRangeText(b.DateMin, b.DateMax); dr != "" {
+					cosChatImportKVRow(c, p, "日期范围", dr)
 				}
-				if len(b.Participants) > 0 {
-					cosChatImportKVRow(c, p, "参会人", strings.Join(b.Participants, "、"))
+				if strings.TrimSpace(b.SourceTool) != "" {
+					cosChatImportKVRow(c, p, "来源工具", b.SourceTool)
+				}
+				if strings.TrimSpace(b.SourceFormat) != "" {
+					cosChatImportKVRow(c, p, "格式", b.SourceFormat)
 				}
 				cosChatImportKVRow(c, p, "消息数", fmt.Sprintf("%d", b.MessageCount))
 				cosChatImportKVRow(c, p, "已解析", fmt.Sprintf("%d", b.ParsedCount))
@@ -768,9 +861,6 @@ func (a *App) cosChatImportPreviewCard(c *ui.Context, s *cosPanel, p *theme.Pale
 				cosChatImportKVRow(c, p, "状态", cosChatImportBatchStatusLabel(b.Status))
 				if st.extractionMode != "" {
 					cosChatImportKVRow(c, p, "提取方式", cosChatImportModeLabel(st.extractionMode))
-				}
-				if strings.TrimSpace(b.Summary) != "" {
-					ui.Text(c, "摘要："+b.Summary).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 				}
 			})
 		default:
@@ -833,16 +923,20 @@ func (a *App) cosChatImportPreviewCard(c *ui.Context, s *cosPanel, p *theme.Pale
 					box.Children(func() {
 						ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
 							sender := strings.TrimSpace(msg.Sender)
-							if sender == "" {
-								sender = "未知发送人"
+							if sender == "" || strings.EqualFold(sender, "speaker_unknown") {
+								sender = "发言人未知"
 							}
 							txtCol := p.Foreground
 							if ignored {
 								txtCol = p.MutedForeground
 							}
 							ui.Text(c, sender).FontSize(textSm).FontWeight(600).TextColor(txtCol).Shrink(0).MaxLines(1)
-							if ts := cosChatImportTimeLabel(msg.SentAt); ts != "" {
-								ui.Text(c, ts).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+							if ts := strings.TrimSpace(msg.SentAt); ts != "" {
+								if lbl := cosChatImportTimeLabel(ts); lbl != "" {
+									ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+								}
+							} else {
+								cosOrcaPill(c, p, "无时间", "default")
 							}
 							ui.Text(c, fmt.Sprintf("第 %d 条", seq)).FontSize(textXs).
 								TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
@@ -942,7 +1036,7 @@ func (a *App) cosChatImportPreviewCard(c *ui.Context, s *cosPanel, p *theme.Pale
 }
 
 func (a *App) cosChatImportInbox(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosChatImportState, narrow bool) {
-	all := append([]cosChatImportCandidate(nil), st.candidates...)
+	all := cosChatImportAggregateCandidates(append([]cosChatImportCandidate(nil), st.candidates...))
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
 		ui.Text(c, "候选收件箱").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 		if st.loaded && len(all) > 0 {
@@ -975,6 +1069,25 @@ func (a *App) cosChatImportInbox(c *ui.Context, s *cosPanel, p *theme.Palette, s
 				cosChatImportClearPanel(st)
 			})
 		}
+		ui.Text(c, "任务类型").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		opts := cosChatImportTaskTypeFilterOptions(st)
+		curLbl := "全部"
+		if strings.TrimSpace(st.filterTaskType) != "" {
+			curLbl = cosChatImportTaskTypeLabelFor(st, st.filterTaskType)
+		}
+		a.cosChatImportSelectButton(c, s.key("ci-filter-tasktype"), "任务类型："+curLbl, p, cosChatImportInputHeight(narrow), st.busy, func(m *ui.Menu) {
+			if m.Item("任务类型：全部").Radio(strings.TrimSpace(st.filterTaskType) == "").Chosen() {
+				st.filterTaskType = ""
+				cosChatImportClearPanel(st)
+			}
+			for _, opt := range opts {
+				opt := opt
+				if m.Item("任务类型：" + opt.Label).Radio(strings.TrimSpace(st.filterTaskType) == opt.Code).Chosen() {
+					st.filterTaskType = opt.Code
+					cosChatImportClearPanel(st)
+				}
+			}
+		})
 	})
 
 	if st.loadingCandidates && len(all) == 0 {
@@ -1025,10 +1138,10 @@ func (a *App) cosChatImportInbox(c *ui.Context, s *cosPanel, p *theme.Palette, s
 		return
 	}
 
-	filtered := cosChatImportFilterCandidates(all, st.filterStatus, st.filterDomain, st.filterKind)
+	filtered := cosChatImportFilterCandidates(all, st.filterStatus, st.filterDomain, st.filterKind, st.filterTaskType)
 	if len(filtered) == 0 {
 		cosEmptyState(c, p, "没有符合条件的候选", "", "清空筛选", func() {
-			st.filterStatus, st.filterDomain, st.filterKind = "", "", ""
+			st.filterStatus, st.filterDomain, st.filterKind, st.filterTaskType = "", "", "", ""
 			cosChatImportClearPanel(st)
 		})
 		return
@@ -1039,6 +1152,14 @@ func (a *App) cosChatImportInbox(c *ui.Context, s *cosPanel, p *theme.Palette, s
 	}
 }
 
+func cosChatImportKVRow(c *ui.Context, p *theme.Palette, label, value string) {
+	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8).Children(func() {
+		ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).Width(84).Shrink(0)
+		ui.Text(c, cosChatImportMaskPhone(value)).FontSize(textSm).TextColor(p.Foreground).
+			Grow(1).MinWidth(0).Wrap()
+	})
+}
+
 func cosChatImportKVGrid(c *ui.Context, p *theme.Palette, fields map[string]any, narrow bool) {
 	keys := cosChatImportSortedKeys(fields)
 	if len(keys) == 0 {
@@ -1047,22 +1168,26 @@ func cosChatImportKVGrid(c *ui.Context, p *theme.Palette, fields map[string]any,
 	}
 	renderKV := func(ks []string) {
 		for _, k := range ks {
-			label := cosChatImportFieldLabel(k)
+			label := cosChatImportMaskPhone(cosChatImportFieldLabel(k))
 			val := cosChatImportFieldValueString(fields[k])
 			if k == "owner_user_id" {
-				// 负责人账号是业务字段，截短显示（完整值不铺在卡片上）。
-				val = cosChatImportTruncate(val, 24)
+				// 内部账号 ID 不原样展示：显示稳定短码（或空）。
+				val = ""
+				if v := strings.TrimSpace(cosChatImportFieldValueString(fields[k])); v != "" {
+					val = "#" + cosChatImportShortCode(v)
+				}
 			}
-			if strings.Contains(k, "due_at") || strings.Contains(k, "deadline") {
+			if strings.Contains(k, "due_at") || strings.Contains(k, "deadline") || k == "scheduled_at" || k == "depart_time" {
 				if t := cosChatImportTimeLabel(val); t != "" {
 					val = t
 				}
 			}
+			val = cosChatImportMaskPhone(val)
 			if strings.TrimSpace(val) == "" {
 				val = "—"
 			}
 			ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(6).Children(func() {
-				ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(76)
+				ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(88)
 				ui.Text(c, val).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 			})
 		}
@@ -1081,23 +1206,38 @@ func cosChatImportKVGrid(c *ui.Context, p *theme.Palette, fields map[string]any,
 func (a *App) cosChatImportCandidateCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosChatImportState, cand cosChatImportCandidate, narrow bool) {
 	canWrite := cosChatImportCanWrite(s)
 	busy := st.busy || st.actBusy[cand.ID]
-	kind := cosChatImportCandidateKind(cand)
+	kind := cosChatImportDisplayKind(cand)
 	statusKey := strings.ToLower(strings.TrimSpace(cand.Status))
 	if statusKey == "" {
 		statusKey = "pending"
 	}
+	gen := st.genState[cand.ID]
+	linked := cosChatImportLinkedWorkItemID(cand)
+	if linked != "" {
+		// 刷新后候选带 linked_work_item_id 即已生成任务（优先于本地旧的 pending）。
+		gen = "generated"
+	}
+	title := cosChatImportMaskPhone(cand.Title)
+	summary := cosChatImportMaskPhone(cand.Summary)
 	ui.Column(c).FillWidth().Padding(12).Radius(radiusMd).Border(1, p.Border.Alpha(0.85)).
 		Background(p.Card).Gap(8).Margin(0, 0, 10, 0).Children(func() {
-		// 顶行：candidate_kind icon + 标签、领域/状态 chip、任务生成状态、短码。
+		// 顶行：candidate_kind icon + 标签、领域/状态 chip、生成状态、聚合计数、短码。
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
 			ui.Icon(c, cosChatImportKindIcon(kind)).Size(14, 14).Shrink(0).TextColor(cosPrimaryInk(p))
 			cosOrcaPill(c, p, cosChatImportKindLabel(kind), cosChatImportKindTone(kind))
 			cosOrcaPill(c, p, cosChatImportDomainLabel(cand.Domain), cosChatImportDomainTone(cand.Domain))
 			cosOrcaPill(c, p, cosChatImportStatusLabel(cand.Status), cosChatImportStatusTone(cand.Status))
-			if gs := st.genState[cand.ID]; gs == "generated" {
+			switch gen {
+			case "generated":
 				cosOrcaPill(c, p, "已生成任务", "green")
-			} else if gs == "pending" {
+			case "pending":
 				cosOrcaPill(c, p, "待生成", "amber")
+			}
+			if cand.Occurrences > 1 {
+				cosOrcaPill(c, p, fmt.Sprintf("聚合 %d 条", cand.Occurrences), "blue")
+			}
+			if cosChatImportIsEmergency(cand) {
+				cosOrcaPill(c, p, "高优应急", "red")
 			}
 			if code := cosChatImportShortCode(cand.ID); code != "" {
 				note := "已复制短码：" + code
@@ -1109,37 +1249,40 @@ func (a *App) cosChatImportCandidateCard(c *ui.Context, s *cosPanel, p *theme.Pa
 			}
 		})
 
-		// 意图（task_type）。
+		// 意图（task_type，字典优先；未知 code 原样+中文兜底）。
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
 			ui.Icon(c, cosChatImportTaskTypeIcon(cand.TaskType)).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-			ui.Text(c, "意图："+cosChatImportTaskTypeLabel(cand.TaskType)).FontSize(textSm).
+			ui.Text(c, "意图："+cosChatImportTaskTypeLabelFor(st, cand.TaskType)).FontSize(textSm).
 				TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 		})
 
-		// 标题。
-		ui.Text(c, cand.Title).FontSize(14).FontWeight(600).TextColor(p.Foreground).Wrap()
-		if sum := strings.TrimSpace(cand.Summary); sum != "" {
-			ui.Text(c, sum).FontSize(textSm).TextColor(p.MutedForeground).Wrap()
+		// 标题 + 摘要（脱敏展示）。
+		ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.Foreground).Wrap()
+		if summary != "" {
+			ui.Text(c, summary).FontSize(textSm).TextColor(p.MutedForeground).Wrap()
 		}
 
-		// 元信息 pills：置信度 / 风险 / 优先级 / 实体匹配 / 议题(segment)。
+		// 元信息 pills：置信度 / 风险 / 优先级 / 实体匹配(entity_matches[]) / 负责人状态 / 议题。
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
-			pct := cosChatImportConfidencePct(cand.Confidence)
+			pct := cosChatImportConfidencePct(cosChatImportConfidenceValue(cand))
 			cosOrcaPill(c, p, fmt.Sprintf("置信 %d%%", pct), cosChatImportConfidenceTone(pct))
 			cosOrcaPill(c, p, "风险 · "+cosChatImportRiskLabel(cand.RiskLevel), cosChatImportRiskTone(cand.RiskLevel))
 			cosOrcaPill(c, p, "优先级 "+cosChatImportPriorityLabel(cand.Priority), cosChatImportPriorityTone(cand.Priority))
-			if elbl, etone := cosChatImportEntityMatch(cand); elbl != "" {
-				cosOrcaPill(c, p, "实体："+elbl, etone)
+			for _, ep := range cosChatImportEntityPills(cand) {
+				cosOrcaPill(c, p, ep.Label, ep.Tone)
+			}
+			if ol, ot := cosChatImportOwnerStatusPill(cand); ol != "" {
+				cosOrcaPill(c, p, ol, ot)
 			}
 			if seg := strings.TrimSpace(cand.Segment); seg != "" {
-				cosOrcaPill(c, p, "议题："+cosChatImportTruncate(seg, 16), "default")
+				cosOrcaPill(c, p, "议题："+cosChatImportTruncate(cosChatImportMaskPhone(seg), 16), "default")
 			} else if tp := strings.TrimSpace(cand.Topic); tp != "" {
-				cosOrcaPill(c, p, "议题："+cosChatImportTruncate(tp, 16), "default")
+				cosOrcaPill(c, p, "议题："+cosChatImportTruncate(cosChatImportMaskPhone(tp), 16), "default")
 			}
 		})
 
-		// 关键字段 KV。
-		cosChatImportKVGrid(c, p, cand.Fields, narrow)
+		// 关键字段 KV（合并顶层 owner_name/owner_user_id/due_at；显示层脱敏）。
+		cosChatImportKVGrid(c, p, cosChatImportCandidateDisplayFields(cand), narrow)
 
 		// 缺失字段警告。
 		if len(cand.MissingFields) > 0 {
@@ -1157,9 +1300,9 @@ func (a *App) cosChatImportCandidateCard(c *ui.Context, s *cosPanel, p *theme.Pa
 					TextColor(sem.Warning).Grow(1).MinWidth(0).Wrap()
 			})
 		}
-		// 需要澄清 / candidate_kind 提示（决策不生成待办；问题待澄清；风险提示）。
 		sem := cosSemantic(p)
-		if statusKey == "needs_info" {
+		// 需要澄清：status=needs_info 或后端 needs_clarification/缺字段/other/unknown/低任务类型置信。
+		if statusKey == "needs_info" || cosChatImportNeedsClarification(cand) {
 			ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(6).Padding(6, 8).Radius(radiusSm).
 				Background(sem.WarningBg).Children(func() {
 				ui.Icon(c, luCircleAlert).Size(14, 14).Shrink(0).TextColor(sem.Warning)
@@ -1167,6 +1310,16 @@ func (a *App) cosChatImportCandidateCard(c *ui.Context, s *cosPanel, p *theme.Pa
 					TextColor(sem.Warning).Grow(1).MinWidth(0).Wrap()
 			})
 		}
+		// 应急高优：只生成候选/待办，不自动写平台（不显示平台写主按钮）。
+		if cosChatImportIsEmergency(cand) {
+			ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(6).Padding(6, 8).Radius(radiusSm).
+				Background(sem.DangerBg).Children(func() {
+				ui.Icon(c, cosIconSiren).Size(14, 14).Shrink(0).TextColor(sem.Danger)
+				ui.Text(c, "应急高优：仅生成候选/待办，需人工确认；不会自动写平台").FontSize(textSm).
+					TextColor(sem.Danger).Grow(1).MinWidth(0).Wrap()
+			})
+		}
+		// candidate_kind / 公告 / 噪声 / 客服运营回复提示。
 		switch kind {
 		case "decision":
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Padding(6, 8).Radius(radiusSm).
@@ -1189,12 +1342,26 @@ func (a *App) cosChatImportCandidateCard(c *ui.Context, s *cosPanel, p *theme.Pa
 				ui.Text(c, "风险提示：建议人工复核，不自动处理").FontSize(textSm).
 					TextColor(sem.Warning).Grow(1).MinWidth(0).Wrap()
 			})
+		case "notice":
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Padding(6, 8).Radius(radiusSm).
+				Background(sem.InfoBg).Children(func() {
+				ui.Icon(c, luInfo).Size(14, 14).Shrink(0).TextColor(sem.Info)
+				ui.Text(c, "客服公告：只归档，不生成待办").FontSize(textSm).
+					TextColor(sem.Info).Grow(1).MinWidth(0).Wrap()
+			})
+		case "noise":
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Padding(6, 8).Radius(radiusSm).
+				Background(p.Muted.Alpha(0.4)).Children(func() {
+				ui.Icon(c, luX).Size(14, 14).Shrink(0).TextColor(p.MutedForeground)
+				ui.Text(c, cosChatImportNoiseBanner(cand)).FontSize(textSm).
+					TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+			})
 		}
 
 		// 建议动作（只读提示，不执行）。
 		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(6).Children(func() {
 			ui.Icon(c, luInfo).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-			ui.Text(c, "建议："+cosChatImportActionLabel(cand)+"（仅提示，不执行）").
+			ui.Text(c, "建议："+cosChatImportMaskPhone(cosChatImportActionLabel(cand))+"（仅提示，不执行）").
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 		})
 		if strings.EqualFold(strings.TrimSpace(cand.Status), "merged") && strings.TrimSpace(cand.MergedInto) != "" {
@@ -1222,18 +1389,24 @@ func (a *App) cosChatImportCandidateCard(c *ui.Context, s *cosPanel, p *theme.Pa
 							ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
 								ui.Text(c, fmt.Sprintf("证据 %d", i+1)).FontSize(textXs).FontWeight(600).
 									TextColor(p.Foreground).Shrink(0).MaxLines(1)
-								if snd := strings.TrimSpace(ev.Sender); snd != "" {
-									ui.Text(c, snd).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+								snd := strings.TrimSpace(cosChatImportMaskPhone(ev.Sender))
+								if snd == "" || strings.EqualFold(snd, "speaker_unknown") {
+									snd = "发言人未知"
 								}
-								if ts := cosChatImportTimeLabel(ev.SentAt); ts != "" {
-									ui.Text(c, ts).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+								ui.Text(c, snd).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+								if ts := strings.TrimSpace(ev.SentAt); ts != "" {
+									if lbl := cosChatImportTimeLabel(ts); lbl != "" {
+										ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+									}
+								} else {
+									cosOrcaPill(c, p, "无时间", "default")
 								}
 								if ev.Seq > 0 {
 									ui.Text(c, fmt.Sprintf("第 %d 条", ev.Seq)).FontSize(textXs).
 										TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 								}
 							})
-							ui.Text(c, ev.Quote).FontSize(textSm).TextColor(p.Foreground).Wrap()
+							ui.Text(c, cosChatImportMaskPhone(ev.Quote)).FontSize(textSm).TextColor(p.Foreground).Wrap()
 							locLabel := "查看原消息"
 							if ev.Seq > 0 {
 								locLabel = fmt.Sprintf("查看原消息 #%d", ev.Seq)
@@ -1252,28 +1425,28 @@ func (a *App) cosChatImportCandidateCard(c *ui.Context, s *cosPanel, p *theme.Pa
 			}
 		}
 
-		// 接受后的真实任务卡（已生成任务）；null 时只在回执里诚实写「待生成（M1）」。
-		if st.genState[cand.ID] == "generated" {
-			a.cosChatImportTaskCard(c, s, p, st, cand)
+		// 接受后的真实任务卡（已生成任务）；无 work_item 对象时只显示编号短码，不编造负责人/状态。
+		if gen == "generated" {
+			a.cosChatImportTaskCard(c, s, p, st, cand, linked)
 		}
 
-		// 写回执（成功绿色；错误走面板内错误行）。
+		// 写回执（脱敏展示）。
 		if rc := st.receipts[cand.ID]; rc != "" {
 			if st.receiptTones[cand.ID] == "err" {
 				cosChatImportErrLine(c, p, rc)
 			} else {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Icon(c, luCheck).Size(13, 13).Shrink(0).TextColor(cosIndGreen(p))
-					ui.Text(c, rc).FontSize(textSm).FontWeight(600).TextColor(cosIndGreen(p)).
+					ui.Text(c, cosChatImportMaskPhone(rc)).FontSize(textSm).FontWeight(600).TextColor(cosIndGreen(p)).
 						Grow(1).MinWidth(0).Wrap()
 				})
 				if note := st.receiptNotes[cand.ID]; strings.TrimSpace(note) != "" {
-					ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+					ui.Text(c, cosChatImportMaskPhone(note)).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 				}
 			}
 		}
 
-		// 操作按钮：仅 owner/ops，且只对 pending / needs_info 展示；只有 task 类显示「确认并生成待办」。
+		// 操作按钮：仅 owner/ops，pending/needs_info，且仅 task 类显示「确认并生成待办」。
 		if canWrite && (statusKey == "pending" || statusKey == "needs_info") {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
 				if kind == "task" {
@@ -1307,10 +1480,19 @@ func (a *App) cosChatImportCandidateCard(c *ui.Context, s *cosPanel, p *theme.Pa
 	})
 }
 
-// cosChatImportTaskCard 真实任务卡（accept 返回 work_item_id + 可选 work_item 时展示；
-// 只展示后端真的给到的字段，不编负责人/状态）。
-func (a *App) cosChatImportTaskCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosChatImportState, cand cosChatImportCandidate) {
+// cosChatImportTaskCard 真实任务卡：有 work_item_id 即展示已生成任务 + 编号短码；
+// 后端若附带 work_item 对象（兼容读取）则展示标题/负责人/状态/UI 路由（API 路径 /v1/... 不导航）。
+func (a *App) cosChatImportTaskCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosChatImportState, cand cosChatImportCandidate, linkedID string) {
 	wi := st.workItems[cand.ID]
+	if strings.TrimSpace(wi.ID) == "" {
+		wi.ID = strings.TrimSpace(linkedID)
+	}
+	if strings.TrimSpace(wi.ID) == "" {
+		wi.ID = cosChatImportLinkedWorkItemID(cand)
+	}
+	if strings.TrimSpace(wi.Number) == "" && strings.TrimSpace(wi.ID) != "" {
+		wi.Number = "#" + cosChatImportShortCode(wi.ID)
+	}
 	sem := cosSemantic(p)
 	ui.Column(c).FillWidth().Padding(8, 10).Radius(radiusSm).
 		Background(sem.SuccessBg).Border(1, sem.Success.Alpha(0.35)).Gap(4).Children(func() {
@@ -1349,7 +1531,8 @@ func (a *App) cosChatImportTaskCard(c *ui.Context, s *cosPanel, p *theme.Palette
 		if route == "" {
 			route = strings.TrimSpace(wi.URL)
 		}
-		if route != "" {
+		// 后端的 work_item_url 可能是 API 路径（/v1/...），不是 UI 路由，不喂给导航。
+		if route != "" && !strings.HasPrefix(route, "/v1/") && !strings.HasPrefix(route, "/api/") {
 			if mgBtn(c.Key(s.key("ci-task-open-"+cosChatImportShortCode(cand.ID))), p, btnOpt{
 				V: btnOutlineSm, Sm: true, Icon: luLink2, Label: "打开任务",
 			}).Shrink(0).Clicked() {
@@ -1369,6 +1552,7 @@ func (a *App) cosChatImportSelectButton(c *ui.Context, key, label string, p *the
 func (a *App) cosChatImportPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosChatImportState, cand cosChatImportCandidate, narrow bool) {
 	busy := st.busy || st.actBusy[cand.ID]
 	inputH := cosChatImportInputHeight(narrow)
+	title := cosChatImportMaskPhone(cand.Title)
 	ui.Column(c).FillWidth().Padding(10).Radius(radiusSm).Background(p.Muted.Alpha(0.4)).
 		Gap(6).Children(func() {
 		if st.panelErr != "" {
@@ -1376,7 +1560,7 @@ func (a *App) cosChatImportPanel(c *ui.Context, s *cosPanel, p *theme.Palette, s
 		}
 		switch st.panelKind {
 		case "accept":
-			ui.Text(c, "确认接受「"+cosChatImportTruncate(cand.Title, 18)+"」并生成待办？").
+			ui.Text(c, "确认接受「"+cosChatImportTruncate(title, 18)+"」并生成待办？").
 				FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
 			ui.Text(c, "仅写 COS 待办，不写平台").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
@@ -1391,7 +1575,7 @@ func (a *App) cosChatImportPanel(c *ui.Context, s *cosPanel, p *theme.Palette, s
 			})
 		case "edit":
 			ui.Text(c, "纠正候选（改类型/意图/字段）").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
-			// candidate_kind 下拉（任务/决策/问题/风险）。
+			// candidate_kind 下拉（后端只接受 task/decision/question/risk）。
 			ui.Column(c).FillWidth().Gap(2).Children(func() {
 				ui.Text(c, "候选类型").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 				curKind := st.editKind
@@ -1407,14 +1591,14 @@ func (a *App) cosChatImportPanel(c *ui.Context, s *cosPanel, p *theme.Palette, s
 					}
 				})
 			})
-			// task_type 下拉（无人车/盛包任务类型字典）。
+			// task_type 下拉（租户字典 GET /dictionary 动态；未知 code 原样+兜底）。
 			ui.Column(c).FillWidth().Gap(2).Children(func() {
 				ui.Text(c, "意图（任务类型）").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 				curType := strings.TrimSpace(st.editTaskType)
 				if curType == "" {
 					curType = strings.TrimSpace(cand.TaskType)
 				}
-				opts := cosChatImportTaskTypeDict(cand.Domain)
+				opts := cosChatImportTaskTypeDictForState(st, cand.Domain)
 				found := false
 				for _, opt := range opts {
 					if opt.Code == curType {
@@ -1423,12 +1607,12 @@ func (a *App) cosChatImportPanel(c *ui.Context, s *cosPanel, p *theme.Palette, s
 					}
 				}
 				if !found && curType != "" {
-					opts = append([]cosChatImportTaskTypeOption{{Code: curType, Label: cosChatImportTaskTypeLabel(curType)}}, opts...)
+					opts = append([]cosChatImportTaskTypeOption{{Code: curType, Label: cosChatImportTaskTypeLabelFor(st, curType)}}, opts...)
 				}
 				if curType == "" && len(opts) > 0 {
 					curType = opts[0].Code
 				}
-				a.cosChatImportSelectButton(c, s.key("ci-edit-tasktype"), "意图类型："+cosChatImportTaskTypeLabel(curType), p, inputH, busy, func(m *ui.Menu) {
+				a.cosChatImportSelectButton(c, s.key("ci-edit-tasktype"), "意图类型："+cosChatImportTaskTypeLabelFor(st, curType), p, inputH, busy, func(m *ui.Menu) {
 					for _, opt := range opts {
 						opt := opt
 						if m.Item("意图类型：" + opt.Label).Radio(curType == opt.Code).Chosen() {
@@ -1436,6 +1620,18 @@ func (a *App) cosChatImportPanel(c *ui.Context, s *cosPanel, p *theme.Palette, s
 						}
 					}
 				})
+				// missing_fields 含 task_type 时不当普通字段输入（用下拉改）。
+				hasTaskTypeMissing := false
+				for _, mf := range cand.MissingFields {
+					if strings.TrimSpace(mf) == "task_type" {
+						hasTaskTypeMissing = true
+						break
+					}
+				}
+				if hasTaskTypeMissing {
+					ui.Text(c, "任务类型待确认：请用上方意图下拉选择").
+						FontSize(textXs).TextColor(cosWarnInk(p)).Wrap()
+				}
 			})
 			fields := st.editFields
 			for i := range fields {
@@ -1472,98 +1668,152 @@ func (a *App) cosChatImportPanel(c *ui.Context, s *cosPanel, p *theme.Palette, s
 					})
 				}
 			})
-			collect := func() (map[string]any, string) {
-				m := map[string]any{}
+			// collect 只回传变更字段；amount_cents 保持整数分、priority 校验枚举、task_type/owner_user_id 不走 fields。
+			displayFields := cosChatImportCandidateDisplayFields(cand)
+			collect := func() (map[string]any, string, string) {
+				patch := map[string]any{}
 				for _, f := range st.editFields {
-					if v := strings.TrimSpace(f.Value); v != "" {
-						m[f.Key] = v
+					k := f.Key
+					if k == "task_type" || k == "owner_user_id" {
+						continue
+					}
+					cur := strings.TrimSpace(f.Value)
+					orig := ""
+					v0, hadOrig := displayFields[k]
+					if hadOrig {
+						orig = strings.TrimSpace(cosChatImportMaskPhone(cosChatImportFieldValueString(v0)))
+					}
+					if cur == orig {
+						continue
+					}
+					if cur == "" {
+						if hadOrig {
+							patch[k] = nil
+						}
+						continue
+					}
+					switch k {
+					case "amount_cents":
+						n, err := strconv.ParseInt(cur, 10, 64)
+						if err != nil || n < 0 {
+							return nil, "", "金额（分）必须是整数"
+						}
+						patch[k] = n
+					case "priority":
+						v := strings.ToLower(cur)
+						if v != "low" && v != "normal" && v != "high" && v != "urgent" {
+							return nil, "", "优先级需为 low/normal/high/urgent"
+						}
+						patch[k] = v
+					default:
+						patch[k] = cosChatImportMaskPhone(cur)
 					}
 				}
-				return m, strings.TrimSpace(st.editNote)
+				return patch, cosChatImportMaskPhone(strings.TrimSpace(st.editNote)), ""
+			}
+			changedTaskType := func() (string, bool) {
+				nt := strings.TrimSpace(st.editTaskType)
+				if nt == "" {
+					return "", false
+				}
+				return nt, nt != strings.TrimSpace(cand.TaskType)
+			}
+			changedKind := func() (string, bool) {
+				nk := strings.TrimSpace(st.editKind)
+				if nk == "" {
+					return cosChatImportCandidateKind(cand), false
+				}
+				return nk, nk != cosChatImportCandidateKind(cand)
+			}
+			selectedReasons := func() []string {
+				out := []string{}
+				for code, on := range st.editReasons {
+					if on {
+						out = append(out, code)
+					}
+				}
+				return out
 			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
 				if mgBtn(c.Key(s.key("ci-edit-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消", Disabled: busy}).Shrink(0).Clicked() {
 					cosChatImportClearPanel(st)
 				}
 				if mgBtn(c.Key(s.key("ci-edit-save")), p, btnOpt{V: btnPrimary, Sm: true, Icon: luCheck, Label: "纠正并保存", Disabled: busy}).Shrink(0).Clicked() {
-					fm, note := collect()
-					selected := []string{}
-					for code, on := range st.editReasons {
-						if on {
-							selected = append(selected, code)
-						}
+					fm, note, cerr := collect()
+					if cerr != "" {
+						st.panelErr = cerr
+						return
 					}
-					newKind := strings.TrimSpace(st.editKind)
-					if newKind == "" {
-						newKind = cosChatImportCandidateKind(cand)
-					}
-					newType := strings.TrimSpace(st.editTaskType)
-					kindChanged := newKind != cosChatImportCandidateKind(cand)
-					taskChanged := newType != "" && newType != strings.TrimSpace(cand.TaskType)
-					fieldsChanged := false
-					filledMissing := false
-					missingSet := map[string]bool{}
-					for _, mf := range cand.MissingFields {
-						missingSet[mf] = true
-					}
-					for k, v := range fm {
-						orig := cosChatImportFieldValueString(cand.Fields[k])
-						if orig != cosChatImportFieldValueString(v) {
-							fieldsChanged = true
-							if missingSet[k] {
-								filledMissing = true
-							}
-						}
-					}
+					newKind, kindChanged := changedKind()
+					newType, taskChanged := changedTaskType()
+					fieldsChanged := len(fm) > 0
+					selected := selectedReasons()
 					if !kindChanged && !taskChanged && !fieldsChanged && note == "" && len(selected) == 0 {
 						st.panelErr = "请先修改内容或选择纠正原因"
-					} else {
-						body := map[string]any{}
-						if len(fm) > 0 {
-							body["fields"] = fm
-						}
-						if kindChanged {
-							body["candidate_kind"] = newKind
-						}
-						if taskChanged {
-							body["task_type"] = newType
-						}
-						if note != "" {
-							body["note"] = note
-						}
-						reasons := append([]string{}, selected...)
-						if taskChanged {
-							reasons = append(reasons, "intent_wrong")
-						}
-						if fieldsChanged {
-							reasons = append(reasons, "fields_wrong")
-						}
-						if filledMissing {
-							reasons = append(reasons, "missing_fields")
-						}
-						if len(reasons) == 0 {
-							reasons = []string{"other"}
-						}
-						a.cosChatImportPatchDo(s, cand.ID, "edit", body, "已记录纠正，用于后续优化", reasons)
+						return
 					}
-				}
-				if mgBtn(c.Key(s.key("ci-edit-needs-info")), p, btnOpt{
-					V: btnOutlineSm, Sm: true, Label: "标记需补充", Disabled: busy,
-				}).Shrink(0).Clicked() {
-					fm, note := collect()
-					body := map[string]any{"status": "needs_info"}
+					body := map[string]any{}
 					if len(fm) > 0 {
 						body["fields"] = fm
+					}
+					if kindChanged {
+						body["candidate_kind"] = newKind
+					}
+					if taskChanged {
+						body["task_type"] = newType
 					}
 					if note != "" {
 						body["note"] = note
 					}
-					reasons := []string{}
-					for code, on := range st.editReasons {
-						if on {
-							reasons = append(reasons, code)
+					reasons := append([]string{}, selected...)
+					if taskChanged {
+						reasons = append(reasons, "intent_wrong")
+					}
+					if fieldsChanged {
+						reasons = append(reasons, "fields_wrong")
+					}
+					for _, mf := range cand.MissingFields {
+						if mf == "task_type" || mf == "" {
+							continue
+						}
+						for k := range fm {
+							if k == mf {
+								reasons = append(reasons, "missing_fields")
+								break
+							}
 						}
 					}
+					if len(reasons) == 0 {
+						reasons = []string{"other"}
+					}
+					receipt := "已记录纠正，用于后续优化"
+					if strings.EqualFold(strings.TrimSpace(cand.Status), "needs_info") {
+						receipt += " · 已刷新字段/状态，请核对"
+					}
+					a.cosChatImportPatchDo(s, cand.ID, "edit", body, receipt, reasons)
+				}
+				if mgBtn(c.Key(s.key("ci-edit-needs-info")), p, btnOpt{
+					V: btnOutlineSm, Sm: true, Label: "标记需补充", Disabled: busy,
+				}).Shrink(0).Clicked() {
+					fm, note, cerr := collect()
+					if cerr != "" {
+						st.panelErr = cerr
+						return
+					}
+					body := map[string]any{"status": "needs_info"}
+					if len(fm) > 0 {
+						body["fields"] = fm
+					}
+					if newKind, changed := changedKind(); changed {
+						body["candidate_kind"] = newKind
+					}
+					if newType, changed := changedTaskType(); changed {
+						body["task_type"] = newType
+					}
+					if note != "" {
+						body["note"] = note
+					}
+					reasons := selectedReasons()
 					if len(reasons) == 0 {
 						reasons = []string{"missing_fields"}
 					}
@@ -1574,9 +1824,13 @@ func (a *App) cosChatImportPanel(c *ui.Context, s *cosPanel, p *theme.Palette, s
 			ui.Text(c, "合并到已有事项").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
 			others := make([]cosChatImportCandidate, 0, len(st.candidates))
 			for _, oc := range st.candidates {
-				if oc.ID != cand.ID && !strings.EqualFold(strings.TrimSpace(oc.Status), "merged") {
-					others = append(others, oc)
+				if oc.ID == cand.ID || strings.EqualFold(strings.TrimSpace(oc.Status), "merged") {
+					continue
 				}
+				if strings.TrimSpace(cand.BatchID) != "" && strings.TrimSpace(oc.BatchID) != "" && oc.BatchID != cand.BatchID {
+					continue // 后端 merged_into 必须同批次候选
+				}
+				others = append(others, oc)
 			}
 			if len(others) > 0 {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
@@ -1590,27 +1844,39 @@ func (a *App) cosChatImportPanel(c *ui.Context, s *cosPanel, p *theme.Palette, s
 						b := mgBtn(c.Key(s.key("ci-merge-pick-"+code)), p, btnOpt{
 							V: v, Sm: true, Label: "#" + code, Disabled: busy,
 						}).Shrink(0)
-						b.Tooltip(cosChatImportTruncate(oc.Title, 30))
+						b.Tooltip(cosChatImportTruncate(cosChatImportMaskPhone(oc.Title), 30))
 						if b.Clicked() {
 							st.mergeInto = oc.ID
+							st.mergeManual = code
 						}
 					}
 				})
 			}
-			ui.TextInput(c.Key(s.key("ci-merge-target")), &st.mergeInto).Label("合并目标").
-				Placeholder("候选短码或事项号").FillWidth().Height(inputH).Radius(radiusSm).
+			ui.TextInput(c.Key(s.key("ci-merge-target")), &st.mergeManual).Label("合并目标短码").
+				Placeholder("同批次候选短码（如 #A1B2C3D4）").FillWidth().Height(inputH).Radius(radiusSm).
 				Background(p.Background).Border(1, p.Input).Padding(0, 10).Disabled(busy)
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
 				if mgBtn(c.Key(s.key("ci-merge-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消", Disabled: busy}).Shrink(0).Clicked() {
 					cosChatImportClearPanel(st)
 				}
 				if mgBtn(c.Key(s.key("ci-merge-confirm")), p, btnOpt{V: btnPrimary, Sm: true, Icon: luCheck, Label: "确认合并", Disabled: busy}).Shrink(0).Clicked() {
-					target := strings.TrimSpace(st.mergeInto)
-					if target == "" {
-						st.panelErr = "请选择或输入合并目标"
-					} else {
-						a.cosChatImportPatchDo(s, cand.ID, "merge", map[string]any{"status": "merged", "merged_into": target}, "", []string{"duplicate"})
+					raw := strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(st.mergeManual), "#"))
+					if raw == "" {
+						st.panelErr = "请选择或输入合并目标短码"
+						return
 					}
+					targetID := ""
+					for _, oc := range others {
+						if cosChatImportShortCode(oc.ID) == raw {
+							targetID = oc.ID
+							break
+						}
+					}
+					if targetID == "" {
+						st.panelErr = "未找到该短码对应的同批次候选，请从列表选择"
+						return
+					}
+					a.cosChatImportPatchDo(s, cand.ID, "merge", map[string]any{"status": "merged", "merged_into": targetID}, "", []string{"duplicate"})
 				}
 			})
 		case "ignore":
@@ -1639,7 +1905,7 @@ func (a *App) cosChatImportPanel(c *ui.Context, s *cosPanel, p *theme.Palette, s
 				if mgBtn(c.Key(s.key("ci-ignore-confirm")), p, btnOpt{V: btnDanger, Sm: true, Icon: luX, Label: "确认忽略", Disabled: busy}).Shrink(0).Clicked() {
 					body := map[string]any{"status": "ignored"}
 					if note := strings.TrimSpace(st.ignoreNote); note != "" {
-						body["note"] = note
+						body["note"] = cosChatImportMaskPhone(note)
 					}
 					var reasons []string
 					if st.ignoreReason != "" {
@@ -1652,8 +1918,6 @@ func (a *App) cosChatImportPanel(c *ui.Context, s *cosPanel, p *theme.Palette, s
 	})
 }
 
-// cosChatImportWorkbenchToolRows 工作台侧栏「工具」组（盛包岗位侧栏 / 无人车真实功能侧栏共用）：
-// 52px 行 + 图标 tile，与统一工作台侧栏其它行同形；能力关闭时隐藏。
 func (a *App) cosChatImportWorkbenchToolRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if !cosChatImportNavVisible(s) {
 		return
