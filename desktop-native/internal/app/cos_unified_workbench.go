@@ -1944,6 +1944,17 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 							s.prefix+"wbmsg-copy:"+msgKey, m.Text)
 						a.cosWBQuoteMessageAction(c, s, p, wb, msgKey, chatRole,
 							cosWBChatRoleLabel(s), m.StartedAt, m.Text)
+						// 回答里带表格时，在本机生成 .xlsx 下载；只导出已显示的表格，不重新查询后端。
+						if len(cosWBChatTablesFromMarkdown(m.Text)) > 0 && cosWBChatTableExportAvailable() {
+							tb := mgBtn(c.Key(s.key("wb-table-"+msgKey)), p, btnOpt{V: btnGhost, Sm: true, Label: "下载表格"})
+							tb.Shrink(0)
+							tb.Tooltip("把这条回答里的表格下载为 Excel（.xlsx）")
+							if tb.Clicked() {
+								if err := a.cosWBChatExportTable(m.Text); err != nil && wb != nil {
+									wb.chatErr = "下载表格失败：" + err.Error()
+								}
+							}
+						}
 					}
 					// 第2批：从此分叉新本地会话（复制到这条消息为止的前缀；原会话不动）。
 					if wb != nil && !wb.busy {
