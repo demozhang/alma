@@ -1254,17 +1254,71 @@ func (a *App) cosOpsGroupBlock(c *ui.Context, s *cosPanel, p *theme.Palette, g c
 	})
 }
 
+// cosOpsCandStatusTone 候选车状态 → 胶囊色：在线绿、充电蓝、离线等中性（红只留给错误）。
+func cosOpsCandStatusTone(status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "online":
+		return "green"
+	case "charging":
+		return "blue"
+	default:
+		return "default"
+	}
+}
+
+// cosOpsCandRow 一张候选车选择卡：车牌/状态/电量/距离/在场/冲突/当前车分胶囊展示，点「选它」再确认。
+func (a *App) cosOpsCandRow(c *ui.Context, p *theme.Palette, cd cosOpsCandidate, key string, onPick func()) {
+	plate := strings.TrimSpace(cd.PlateNo)
+	if plate == "" {
+		plate = strings.TrimSpace(cd.VIN)
+	}
+	status := cosVehiclePlatformStatusText(cd.VehicleStatus)
+	if strings.TrimSpace(status) == "" {
+		status = "状态未知"
+	}
+	ui.Column(c).FillWidth().Shrink(0).Margin(3, 0, 0, 0).Padding(6, 8).Radius(radiusSm).
+		Border(1, p.Border.Alpha(0.7)).Gap(3).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, orDash(plate)).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+			ui.Text(c, orDash(cd.VIN)).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if mgBtn(c.Key(key), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "选它"}).Shrink(0).Clicked() && onPick != nil {
+				onPick()
+			}
+		})
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
+			cosOrcaPill(c, p, status, cosOpsCandStatusTone(cd.VehicleStatus))
+			if cd.BatteryPct != nil {
+				tone := "default"
+				if *cd.BatteryPct < 20 {
+					tone = "amber"
+				}
+				cosOrcaPill(c, p, "电量 "+cosOpsPct(cd.BatteryPct), tone)
+			}
+			if cd.DistanceKM != nil {
+				ui.Text(c, fmt.Sprintf("距 %.1fkm", *cd.DistanceKM)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			}
+			if cd.OnSite {
+				cosOrcaPill(c, p, "在场", "green")
+			}
+			if cd.ConflictWith != nil && fmt.Sprint(cd.ConflictWith) != "" && fmt.Sprint(cd.ConflictWith) != "<nil>" {
+				cosOrcaPill(c, p, "冲突", "amber")
+			}
+			if cd.Current {
+				cosOrcaPill(c, p, "当前车", "blue")
+			}
+		})
+	})
+}
+
 // 派车 / 改车候选车选择块（内联在排班区上方）
 func (a *App) cosOpsPickerBlock(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosOpsGet()
 	ui.Column(c).FillWidth().Shrink(0).Margin(6, 0, 0, 0).Padding(8).Radius(radiusXs).
 		Border(1, p.Border).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			title := fmt.Sprintf("给 %s 派车/改车（当前：%s）", orDash(st.pickTaskNo), orDash(st.pickCur))
-			ui.Text(c, title).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-			cb := ui.ButtonBase(c.Key(s.key("ops-pick-close"))).Shrink(0).Label("取消")
-			cb.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
-			if cb.Clicked() {
+			ui.Text(c, title).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
+			if mgBtn(c.Key(s.key("ops-pick-close")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
 				st.pickTaskID, st.pickTaskNo, st.pickCand, st.cands, st.pickErr = 0, "", nil, nil, ""
 				st.bypassNeeded, st.bypassReason = false, ""
 			}
@@ -1280,8 +1334,7 @@ func (a *App) cosOpsPickerBlock(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					Placeholder("强制改派理由（≥4 字）")
 			})
 			if st.pickCand != nil {
-				gb := ui.PrimaryButton(c, "带理由强制改派").Key(s.key("ops-bypass-go")).Shrink(0)
-				if gb.Clicked() {
+				if mgBtn(c.Key(s.key("ops-bypass-go")), p, btnOpt{V: btnPrimary, Sm: true, Label: "带理由强制改派"}).Shrink(0).Clicked() {
 					if len([]rune(strings.TrimSpace(st.bypassReason))) < 4 {
 						st.pickErr = "强制改派须填理由（≥4 字）"
 					} else if st.pickBusy {
@@ -1304,13 +1357,10 @@ func (a *App) cosOpsPickerBlock(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				if st.pickBusy {
 					ui.Spinner(c).FontSize(textXs)
 				} else {
-					ok := ui.PrimaryButton(c, "确认派车").Key(s.key("ops-pick-ok")).Shrink(0)
-					if ok.Clicked() {
+					if mgBtn(c.Key(s.key("ops-pick-ok")), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认派车"}).Shrink(0).Clicked() {
 						a.cosOpsConfirmPick(s, cc, "")
 					}
-					no := ui.ButtonBase(c.Key(s.key("ops-pick-no"))).Shrink(0).Label("换一台")
-					no.Children(func() { ui.Text(c, "换一台").FontSize(textXs).TextColor(p.MutedForeground) })
-					if no.Clicked() {
+					if mgBtn(c.Key(s.key("ops-pick-no")), p, btnOpt{V: btnGhost, Sm: true, Label: "换一台"}).Shrink(0).Clicked() {
 						st.pickCand = nil
 					}
 				}
@@ -1326,43 +1376,20 @@ func (a *App) cosOpsPickerBlock(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, "候选车读取失败："+st.candErr).FontSize(textXs).TextColor(p.Destructive).Margin(3, 0, 0, 0).Wrap()
 			return
 		}
-		ui.Text(c, fmt.Sprintf("候选车 %d 台（平台 match-candidates 排序：在场优先 → 无冲突 → 非当前车；选一台再确认）", len(st.cands))).
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
+			ui.Text(c, fmt.Sprintf("候选车 %d 台", len(st.cands))).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
+			ui.Text(c, "按平台推荐排序：在场优先 → 无冲突 → 非当前车；选一台再确认").
+				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		})
 		limit := len(st.cands)
 		if limit > 10 {
 			limit = 10
 		}
 		for i := 0; i < limit; i++ {
 			cd := st.cands[i]
-			meta := cosVehiclePlatformStatusText(cd.VehicleStatus)
-			if cd.BatteryPct != nil {
-				meta += " · 电量 " + cosOpsPct(cd.BatteryPct)
-			}
-			if cd.DistanceKM != nil {
-				meta += fmt.Sprintf(" · 距 %.1fkm", *cd.DistanceKM)
-			}
-			if cd.OnSite {
-				meta += " · 在场"
-			}
-			if cd.ConflictWith != nil && fmt.Sprint(cd.ConflictWith) != "" && fmt.Sprint(cd.ConflictWith) != "<nil>" {
-				meta += " · 冲突"
-			}
-			if cd.Current {
-				meta += " · 当前车"
-			}
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
-				plate := cd.PlateNo
-				if plate == "" {
-					plate = cd.VIN
-				}
-				ui.Text(c, plate).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
-				ui.Text(c, orDash(cd.VIN)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-				ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				pick := ui.ButtonBase(c.Key(s.key(fmt.Sprintf("ops-cand-%d-%d", st.pickTaskID, i)))).Shrink(0).Label("选它")
-				pick.Children(func() { ui.Text(c, "选它").FontSize(textXs).TextColor(p.Primary) })
-				if pick.Clicked() {
-					st.pickCand, st.pickErr, st.bypassNeeded = &cd, "", false
-				}
+			key := s.key(fmt.Sprintf("ops-cand-%d-%d", st.pickTaskID, i))
+			a.cosOpsCandRow(c, p, cd, key, func() {
+				st.pickCand, st.pickErr, st.bypassNeeded = &cd, "", false
 			})
 		}
 		if len(st.cands) > limit {
