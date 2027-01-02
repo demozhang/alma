@@ -187,13 +187,13 @@ func (a *App) cosPlatformAdminGuideTab(c *ui.Context, s *cosPanel, p *theme.Pale
 	}
 	ui.Text(c, "使用指南 · 应用上架 / 数据对齐 / 规则对齐").
 		FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
-	ui.Text(c, "平台管理员、租户 owner/ops 与客户 IT 对照使用；文档真值："+cosAdminGuideDocPath+"（"+cosAdminGuideVersion+"）。本页只放结构化摘要与可复制清单，不含任何密钥。").
+	ui.Text(c, "平台管理员、租户所有者/运营与客户 IT 对照使用。本页只放结构化摘要与可复制清单，不含任何密钥；给 IT 的文档路径见页末折叠。").
 		FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 5, 0).Wrap()
 	if cosConsoleMode(s) {
 		dt := cosConsoleDrillGetState()
-		hint := "当前在平台控制台：去租户页（应用市场/数据源/映射与权限/能力版本/LLM 租户页）需先在页面顶部选择目标租户，钻取只读；写操作由目标租户 owner/ops 执行（平台管理员代写权限模型未拍板）。"
+		hint := "当前在平台控制台：去租户页（应用市场/数据源/映射与权限/能力版本/LLM 租户页）需先在页面顶部选择目标租户。控制台钻取只读：以目标租户为上下文查看但不改动数据，写入请由该租户所有者或运营操作。"
 		if strings.TrimSpace(dt.tenantID) != "" {
-			hint = "当前目标租户：" + cosConsoleDrillTenantLabel(dt.tenantID, dt.tenantName) + "。控制台钻取只读；写操作由目标租户 owner/ops 执行（平台管理员代写权限模型未拍板）。"
+			hint = "当前目标租户：" + cosConsoleDrillTenantLabel(dt.tenantID, dt.tenantName) + "。控制台钻取只读：以目标租户为上下文查看但不改动数据，写入请由该租户所有者或运营操作。"
 		}
 		ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 5, 0).Wrap()
 	}
@@ -218,6 +218,7 @@ func (a *App) cosPlatformAdminGuideTab(c *ui.Context, s *cosPanel, p *theme.Pale
 		ui.Text(c, gs.copyNote).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(0, 0, 5, 0).Wrap()
 	}
 	a.cosAdminGuideChapterView(c, s, p, cur)
+	cosHumanTechFold(c, p, "guide-docpath", "给 IT 的文档路径（"+cosAdminGuideVersion+"）："+cosAdminGuideDocPath)
 }
 
 func (a *App) cosAdminGuideChapterView(c *ui.Context, s *cosPanel, p *theme.Palette, ch cosGuideChapter) {
@@ -232,7 +233,7 @@ func (a *App) cosAdminGuideChapterView(c *ui.Context, s *cosPanel, p *theme.Pale
 		a.cosAdminGuideActionsRow(c, s, p, "guide-act-"+ch.ID, ch.Actions)
 	}
 	if ch.ID == "align" && !cosAdminGuideWizardAllowed(s) {
-		ui.Text(c, "当前视图不显示「打开新建数据源向导」：平台控制台对租户页只读；请用目标租户 owner/ops 账号在「设置 → 数据源」点「＋添加数据源」操作，管理员不能代写。").
+		ui.Text(c, "当前视图不显示「打开新建数据源向导」：平台控制台对租户页只读；请用目标租户所有者或运营账号在「设置 → 数据源」点「＋添加数据源」操作，管理员不能代写。").
 			FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 4, 0).Wrap()
 	}
 	for _, cp := range ch.Copies {

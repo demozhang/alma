@@ -30,7 +30,7 @@ func cosAdminGuideChecklistText() string {
 □ 独立只读账号/token（bearer_token 或 basic），可撤销、有到期日与轮换负责人
 □ 唯一主键字段稳定非空唯一；删除语义 / 金额单位 / 时间口径 / 枚举 / 空值已确认
 □ 敏感字段 sensitive_fields、read_scope（tenant / owner_only）已确认
-二、六步向导（数据源 → ＋添加数据源；owner/ops 可写）
+二、六步向导（数据源 → ＋添加数据源；所有者/运营 可写）
 □ ① 基础信息：标识（2–31 位小写/数字/连字符）、名称、data_url、认证（凭据只写不读）；留空=只注册不同步
 □ ② 连接测试（discover-fields）：行数/字段数/建议映射/未映射/主键唯一
 □ ③ 字段映射：对象类型、主键、target 在词典内、数值字段填单位（元/分/%）、无重复 target
@@ -45,7 +45,7 @@ func cosAdminGuideChecklistText() string {
 □ 时间/枚举/空值：抽 20 行与源端逐字段一致；空值不推断、不补 0
 □ 同步：最近批次 success、complete=true；last_complete_scan_at 有值；complete_watermark_frozen=false
 □ 四态：published=true、data_fresh=true（24h 内）、reconciled=true、auth.ok=true
-□ 权限：viewer 写 403 READ_ONLY_ROLE；非 owner 敏感字段 ***；owner_only 非 owner 不可见；平台钻取只读
+□ 权限：只读账号写 403 READ_ONLY_ROLE；非所有者敏感字段 ***；owner_only 非所有者不可见；平台钻取只读
 □ 回滚：演练声明回滚并重新同步/验收；不执行 purge（物理清理需审批）
 □ 凭据：已配置（只显示前缀）；轮换演练；文档/截图/聊天无明文密钥
 四、红线（任一违反即停）
@@ -61,7 +61,7 @@ func cosAdminGuideChecklistText() string {
 □ 安装 scope 勾选 UI 未闭环（租户应用市场安装 = 全部 scopes）
 □ 映射/权限保存无乐观锁（单人编辑、保存前刷新、保存后回读）
 □ 平台应用清单 catalog / 在线发布 / 回滚未实现（内置清单随代码发版）
-□ 平台管理员控制台钻取只读，代写权限模型未拍板
+□ 平台管理员控制台钻取租户页为只读视图（写入由目标租户所有者/运营完成）
 □ 向导 source_path 未持久化（嵌套路径需 PATCH config_patch 补写）
 □ 通用 HTTP 不自动翻页；增量/push_only 仅声明；auto_sync 仅部分数据源返回`
 }
@@ -92,16 +92,16 @@ E 验收清单（填数字，不填“正常”）
 - 金额抽 20 行：通过□ / 差异说明____；时间/枚举/空值抽 20 行：通过□
 - 最近批次：ID____ 状态____ complete=____；last_complete_scan_at=____；冻结=____
 - 四态：published____ data_fresh____ reconciled____ auth.ok____
-- 权限验收：viewer 403____ 敏感掩码____ owner_only 隐藏____ 平台钻取只读____
+- 权限验收：只读账号 403____ 敏感掩码____ owner_only 隐藏____ 平台钻取只读____
 - 凭据轮换演练____；回滚演练（只回声明）____
-- 签字：客户 IT____ 业务规则负责人____ 租户 owner/ops____ COS 实施____`
+- 签字：客户 IT____ 业务规则负责人____ 租户所有者/运营____ COS 实施____`
 }
 
 // cosAdminGuideErrorsRedlinesText 错误速查 + 红线（可复制）。
 func cosAdminGuideErrorsRedlinesText() string {
 	return `【客户 IT 常见错误速查】
 401 NOT_AUTHENTICATED：会话过期 → 重新登录。
-403 READ_ONLY_ROLE / OPS_WRITE_ONLY / OWNER_ONLY / PLATFORM_ADMIN_ONLY：角色不够 → viewer 只读；写用 owner/ops；内置应用/平台策略仅平台管理员；owner 专属动作需 owner。
+403 READ_ONLY_ROLE / OPS_WRITE_ONLY / OWNER_ONLY / PLATFORM_ADMIN_ONLY：角色不够 → 只读账号只读；写用 所有者/运营；内置应用/平台策略仅平台管理员；所有者专属动作需 所有者。
 404 PLUGIN_NOT_FOUND / TENANT_NOT_FOUND：核对租户与插件 ID；插件是否已软删；只对“租户未开通”明确 404 静默空态，不吞 403/5xx。
 409 SYNC_IN_PROGRESS：同租户同插件正在同步（租约互斥）→ 等完成再试，不要连点。
 409 PLUGIN_MAPPING_CONFLICT / APP_INSTALL_APPROVAL_REQUIRED / APP_REQUEST_EXISTS：映射冲突统一一处维护；安装/扩权先提交治理申请并获批；已有待批申请不重复提。
@@ -124,7 +124,7 @@ SSRF / 地址被拒：内网、本机、链路本地、保留、组播、100.64/
 6. 不物理删数据（删除只出候选，purge 需审批）；event_log 只追加。
 7. 不私改规则/口径/权限；规则阈值走规则设置或提案审批；受保护键不能经 config_patch。
 8. Agent/LLM 只读或提案，不持写权、不代批；审批只能人拍板且不能自批。
-9. 不跨租户读写；不把平台管理员控制台钻取只当 second owner。
+9. 不跨租户读写；平台管理员控制台钻取只读，不当作租户所有者使用。
 10. 不把未闭环能力当已可用（scope 勾选 UI、config_patch 乐观锁、应用 catalog/发布、平台代写、向导 source_path 持久化、通用分页/增量、auto_sync 统一键）。`
 }
 
@@ -173,7 +173,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 			Title:   "一页总流程",
 			Summary: "先看这一章：谁做什么、按什么顺序、产出什么。",
 			Intro: []string{
-				"一条新数据源/新应用接入按「对接准备 → 应用上架 → 数据对齐六步 → 规则对齐 → 验收/运维」走。系统管理页只给平台管理员；租户页（应用市场/数据源/映射与权限/能力版本/LLM 网关）在平台控制台钻取时只读，写操作由目标租户 owner/ops 完成（平台管理员代写权限模型尚未拍板）。",
+				"一条新数据源/新应用接入按「对接准备 → 应用上架 → 数据对齐六步 → 规则对齐 → 验收/运维」走。系统管理页只给平台管理员；租户页（应用市场/数据源/映射与权限/能力版本/LLM 网关）在平台控制台钻取时只读，写操作由目标租户所有者/运营完成（平台管理员在租户页为只读视图）。",
 			},
 			Actions: []cosGuideAction{
 				cosGuideTab("去租户管理", "tenants"),
@@ -196,9 +196,9 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 				Head:    []string{"角色", "主要做什么", "边界 / 不能做什么"},
 				Weights: []float32{1.0, 1.9, 1.9},
 				Rows: [][]string{
-					{"平台管理员", "管租户、内置应用安装/撤销/审批、应用治理策略、LLM 网关平台配置（模型/路由/上游密钥/租户成本/收费开关）、账号与角色。", "控制台钻取租户页只读；不能替租户 owner/ops 写数据源/映射（代写权限模型未拍板）；不能代批。"},
-					{"租户 owner / ops", "数据源六步向导、映射与权限、预览与同步、能力版本、自定义应用与治理申请/审批；owner 另负责能力调用 API Key 发放/撤销。", "不能改平台治理策略/安装内置应用；viewer 写一律 403；不共享账号。"},
-					{"租户 viewer（只读）", "查看数据源/同步状态/批次/应用市场/授权数据。", "不显示写按钮；写请求 403 READ_ONLY_ROLE；敏感字段 ***；owner_only 对象对非 owner 不可见。"},
+					{"平台管理员", "管租户、内置应用安装/撤销/审批、应用治理策略、LLM 网关平台配置（模型/路由/上游密钥/租户成本/收费开关）、账号与角色。", "控制台钻取租户页为只读视图；不能替租户所有者/运营写数据源/映射；不能代批。"},
+					{"租户所有者/运营", "数据源六步向导、映射与权限、预览与同步、能力版本、自定义应用与治理申请/审批；所有者另负责能力调用 API Key 发放/撤销。", "不能改平台治理策略/安装内置应用；只读账号写一律 403；不共享账号。"},
+					{"租户只读账号", "查看数据源/同步状态/批次/应用市场/授权数据。", "不显示写按钮；写请求 403 READ_ONLY_ROLE；敏感字段 ***；owner_only 对象对非所有者不可见。"},
 					{"客户 IT", "提供只读接口与独立只读账号/token、数据字典、对象映射、字段口径确认、故障联系人、凭据轮换；配合联调与验收。", "不共享管理员/个人账号；不直连库；不在聊天/邮件/工单/截图/文档/URL/config 里放密钥。"},
 					{"业务规则负责人", "确认字段业务含义、单位、枚举、空值语义、阈值与验收数字；规则与口径确认表双签。", "不直接改系统配置；口径变更必须留记录并重新确认。"},
 					{"COS 实施 / 交付", "协助走向导、解释字段词典、联调排查、验收支持与培训。", "不编造字段/数字；不写客户源端；不替代客户批准生产写。"},
@@ -207,7 +207,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 			Steps: []cosGuideStep{
 				{
 					No:    "1",
-					Title: "对接准备（客户 IT + 租户 owner/ops）",
+					Title: "对接准备（客户 IT + 租户所有者/运营）",
 					Body:  "定系统负责人/业务规则负责人/故障联系人；准备测试/预发/生产环境与只读账号/token；填模板 A 数据源登记 + B 数据字典；确认地址公网 HTTPS、无 3xx 重定向、返回 JSON、≤15 秒/≤4MB、无未取完分页信号。",
 					Where: "模板与要求见第⑤章；数据源页 → ＋添加数据源（租户视图）。",
 					Actions: []cosGuideAction{
@@ -216,7 +216,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 				},
 				{
 					No:    "2",
-					Title: "应用上架（平台管理员 / 租户 owner/ops）",
+					Title: "应用上架（平台管理员 / 租户所有者/运营）",
 					Body:  "新建自定义应用（scopes/action_scopes），按需提交治理申请/审批；安装/撤销应用；应用与同名数据源（app_id == plugin_id）双向关联。内置应用安装/撤销/审批与治理策略仅平台管理员。",
 					Where: "租户：设置 → 应用市场；平台管理员：系统管理 → 平台治理（应用）。",
 					Actions: []cosGuideAction{
@@ -226,7 +226,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 				},
 				{
 					No:    "3",
-					Title: "数据对齐六步（租户 owner/ops）",
+					Title: "数据对齐六步（租户所有者/运营）",
 					Body:  "数据源页 → ＋添加数据源：① 基础信息 → ② 连接测试（discover-fields）→ ③ 字段映射（词典/单位/转换）→ ④ 保存注册 → ⑤ 预览对齐（只读）→ ⑥ 同步与批次。产出：插件 ID + 注册审计 + 预览报告 + 批次 + 四态（已发布/数据新鲜/已核对/认证）。",
 					Where: "租户：设置 → 数据源 → ＋添加数据源；映射维护：设置 → 映射与权限。",
 					Actions: []cosGuideAction{
@@ -236,7 +236,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 				},
 				{
 					No:    "4",
-					Title: "规则对齐与口径（业务规则负责人 + 租户 owner/ops）",
+					Title: "规则对齐与口径（业务规则负责人 + 租户所有者/运营）",
 					Body:  "字段 target 在标准对象词典内；数值字段填单位（金额整数分）；确认 required / read_scope / sensitive_fields；规则阈值走规则设置或提案审批（提案→人批→应用→回读），受保护键不能经 config_patch；AI 只读/提案，不持写权、不代批。",
 					Where: "设置 → 映射与权限 / 数据源；能力版本（验收/推进）；LLM 网关（模型与用量）。",
 					Actions: []cosGuideAction{
@@ -246,7 +246,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 				},
 				{
 					No:    "5",
-					Title: "验收与运维（租户 owner/ops + 客户 IT）",
+					Title: "验收与运维（租户所有者/运营 + 客户 IT）",
 					Body:  "按验收清单核对数字：行数、唯一性、覆盖率、必填、金额抽 20 行、时间/枚举/空值、批次 complete=true、水位未冻结、四态、权限验收、回滚演练、凭据轮换；上线后按需认证探测/手动同步/看批次/水位/轮换凭据。",
 					Where: "数据源页（四态/同步/批次/认证探测/编辑凭据）；验收清单见第⑤章。",
 					Actions: []cosGuideAction{
@@ -256,7 +256,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 				},
 			},
 			Gaps: []string{
-				"平台管理员在控制台钻取目标租户页面当前只读；平台管理员代写目标租户数据源/映射的权限模型未拍板，不要把「平台管理员可代写」当功能前提。",
+				"平台管理员在控制台钻取目标租户页面为只读视图，写入由目标租户所有者/运营完成；不要把「平台管理员可代写」当功能前提。",
 				"内置应用安装不生成数据插件（已知行为）；客户数据源仍走自定义应用/数据源向导。",
 			},
 			Notes: []string{
@@ -272,7 +272,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 			Title:   "应用上架怎么用",
 			Summary: "自定义应用、权限范围 scopes、治理申请、安装/撤销、应用↔数据源入口，以及当前未闭环边界。",
 			Intro: []string{
-				"应用市场分两类：内置应用（5 个，安装/撤销/审批与策略仅平台管理员）与租户自定义应用（owner/ops 管理）。应用与同名数据源（plugin_id = app_id）双向关联：应用卡可去数据源/映射与权限，数据源卡可回应用市场。",
+				"应用市场分两类：内置应用（5 个，安装/撤销/审批与策略仅平台管理员）与租户自定义应用（所有者/运营管理）。应用与同名数据源（plugin_id = app_id）双向关联：应用卡可去数据源/映射与权限，数据源卡可回应用市场。",
 			},
 			Actions: []cosGuideAction{
 				cosGuideSec("去应用市场", cosSecApps, true),
@@ -299,7 +299,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 				{
 					No:    "3",
 					Title: "治理申请与审批",
-					Body:  "租户 owner/ops 在应用市场提交治理申请（选择应用 + 权限范围 + 原因）；空 scopes 默认=全部权限（界面已警示「空=全部权限」）；同一应用已有待批申请 → 409 APP_REQUEST_EXISTS；策略 require_reason 开启时空原因 422 APP_REQUEST_REASON_REQUIRED。策略「安装需审批」「申请需原因」由平台管理员在系统管理 → 平台治理设置；内置应用安装/撤销/审批与策略仅平台管理员（按目标租户操作）。",
+					Body:  "租户所有者/运营在应用市场提交治理申请（选择应用 + 权限范围 + 原因）；空 scopes 默认=全部权限（界面已警示「空=全部权限」）；同一应用已有待批申请 → 409 APP_REQUEST_EXISTS；策略 require_reason 开启时空原因 422 APP_REQUEST_REASON_REQUIRED。策略「安装需审批」「申请需原因」由平台管理员在系统管理 → 平台治理设置；内置应用安装/撤销/审批与策略仅平台管理员（按目标租户操作）。",
 					Where: "租户：设置 → 应用市场 →「提交申请」/ 治理申请卡「批准/驳回」；平台：系统管理 → 平台治理（应用）→ 选租户。",
 					Actions: []cosGuideAction{
 						cosGuideSec("去应用市场", cosSecApps, true),
@@ -309,7 +309,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 				{
 					No:    "4",
 					Title: "安装与撤销",
-					Body:  "自定义应用：owner/ops 在应用卡「安装 / 撤销安装 / 删除」（均二次确认 + 写审计）。内置应用：平台管理员在平台治理（应用）按目标租户安装/撤销并审批申请。撤销/删除后 App token 按「签发 scopes ∩ 当前已授予 ∩ 清单」收窄、撤销安装/删除应用级联吊销并审计。内置应用安装不生成数据插件。",
+					Body:  "自定义应用：所有者/运营在应用卡「安装 / 撤销安装 / 删除」（均二次确认 + 写审计）。内置应用：平台管理员在平台治理（应用）按目标租户安装/撤销并审批申请。撤销/删除后 App token 按「签发 scopes ∩ 当前已授予 ∩ 清单」收窄、撤销安装/删除应用级联吊销并审计。内置应用安装不生成数据插件。",
 					Where: "租户：应用市场应用卡；平台：系统管理 → 平台治理（应用）→ 选择租户 → 应用「安装/撤销」。",
 					Actions: []cosGuideAction{
 						cosGuideSec("去应用市场", cosSecApps, true),
@@ -319,7 +319,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 				{
 					No:    "5",
 					Title: "应用↔数据源双向入口",
-					Body:  "自定义应用已关联同名数据源时显示「已关联数据源」+「去数据源」「映射与权限」；未关联时 owner/ops 可见「创建/关联数据源」（进入新建数据源向导并带入 app_id/名称/data_url）。数据源卡若来源应用则显示「来源应用」徽标 +「去应用市场」；数据对齐入口统一在数据源页看同步状态、在映射与权限页改映射。",
+					Body:  "自定义应用已关联同名数据源时显示「已关联数据源」+「去数据源」「映射与权限」；未关联时 所有者/运营 可见「创建/关联数据源」（进入新建数据源向导并带入 app_id/名称/data_url）。数据源卡若来源应用则显示「来源应用」徽标 +「去应用市场」；数据对齐入口统一在数据源页看同步状态、在映射与权限页改映射。",
 					Where: "应用卡 → 数据对齐入口；数据源卡 →「映射与权限」「去应用市场」。",
 					Actions: []cosGuideAction{
 						cosGuideSec("去数据源", cosSecSources, true),
@@ -337,7 +337,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 				"安装 scope 勾选 UI 未闭环：租户应用市场点「安装」确认框会明示「将授予其全部权限」（发送空 body = 清单全部 scopes）；需要最小权限请等 UI 或走接口传 scopes 子集。",
 				"config_patch / 映射保存无乐观锁（无 If-Match/version/412）：并发 last-write-wins；单人编辑、保存前刷新、保存后回读。",
 				"平台应用清单 catalog / 应用级发布、退役、回滚、审批未实现：内置应用清单为代码常量（SLACK_APPS），随代码发版，不能在线发布/回滚。",
-				"自定义应用四眼审批未强制：同租户 owner 可自提自批；内置应用仍仅平台管理员审批。",
+				"自定义应用四眼审批未强制：同租户 所有者 可自提自批；内置应用仍仅平台管理员审批。",
 				"App Manifest v1（docs/specs/2026-12-31-Orvia应用插件标准-App-Manifest-v1.md + contracts/app-manifest.v1.schema.json）是目标契约草案，运行时未实现；当前仍按扁平应用表单（SlackAppIn + manifest_json）。",
 				"应用动作仅 ops/overview 有真实处理器，其余返回 501 SLACK_APP_ACTION_NOT_IMPLEMENTED；actions 声明不等于已可执行。",
 			},
@@ -354,7 +354,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 			Title:   "数据对齐六步向导",
 			Summary: "基础信息 → 连接测试 → 字段映射 → 保存注册 → 预览对齐 → 同步与批次；每步都对应真实页面与按钮。",
 			Intro: []string{
-				"入口：数据源页 →「＋添加数据源」（owner/ops；viewer 与平台控制台钻取只读不显示写入口）。从应用卡「创建/关联数据源」进入会带入 app_id/名称/data_url。",
+				"入口：数据源页 →「＋添加数据源」（所有者/运营；只读账号 与平台控制台钻取只读不显示写入口）。从应用卡「创建/关联数据源」进入会带入 app_id/名称/data_url。",
 				"六步顺序固定；前后可往返，取消有确认且已填内容不丢。为什么不先预览？preview-align 路径必须带已注册的 plugin_id，所以先保存注册（④）再预览（⑤）；连接测试用 discover-fields（②）不需要插件 id，不跳过注册、不伪造预览。",
 			},
 			Actions: []cosGuideAction{
@@ -459,7 +459,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 						"target 必须属于该对象类型的标准字段词典；required 每项必须属于词典；同一对象内禁止两个源字段映射同一 target。",
 						"数值字段（语义 unit ∈ 分/%/元）必须声明 unit；金额一律整数分（*_cents）；源为元时 unit=元 + target 以 _cents 结尾自动按 Decimal ROUND_HALF_UP 元→分；transform 白名单当前仅 yuan_to_cents（cents_to_yuan 已移除，声明与实现一致）。",
 						"空值不补 0、不推断枚举；未映射字段保留在 raw 并列入 report（unmapped_fields）；missing_required 如实报告；不允许静默丢弃。",
-						"read_scope 仅 tenant / owner_only：owner_only 对非 owner 隐藏整对象；sensitive_fields 必须是该对象标准字段子集，非 owner 掩码 ***；Agent key 按非 owner 最严处理。",
+						"read_scope 仅 tenant / owner_only：owner_only 对非所有者隐藏整对象；sensitive_fields 必须是该对象标准字段子集，非所有者掩码 ***；Agent key 按非所有者最严处理。",
 						"local_fields 白名单（如 [\"note\"] 或 {\"customer\":[\"note\"]}）：同步覆盖时保留平台侧现值；同步按 (tenant, plugin, type, external_id) upsert，同值不写、变化 generation+1。",
 					},
 				},
@@ -469,7 +469,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 						"业务规则结构条件（状态、拆单条件、动作、异常处理）只读，改动走代码评审；可改项仅启停/负责人/负责人账号/天数阈值/关联工作流。",
 						"rule_settings 受保护：config_patch / 应用保存不能改（422 CONFIG_PATCH_FORBIDDEN_FIELD）；修改走规则设置接口或提案审批 POST /alerts/rules/proposals。",
 						"提案→人批→应用→回读：pending 审批（动作 shengbao.rule_settings，TTL 24h，幂等）；提案后当前值被改过 → 409 RULE_SETTINGS_CHANGED；读回不一致回滚并报 500 RULE_SETTINGS_READBACK_FAILED；全程写审计。",
-						"映射/权限写（owner/ops）与规则写都写 event_log（只追加）；写后需回读/重新同步验证，不能只凭保存接口 200 当成功。",
+						"映射/权限写（所有者/运营）与规则写都写 event_log（只追加）；写后需回读/重新同步验证，不能只凭保存接口 200 当成功。",
 					},
 				},
 				{
@@ -544,7 +544,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 						"B 数据字典：字段名（区分大小写）/类型/业务含义/单位/枚举码表/空值语义/是否敏感/脱敏样例。",
 						"C 对象映射：对象类型（13 类之一）；唯一主键 id_field（稳定、非空、唯一、一个对象一个主键）；源字段→target 逐项在词典内；数值单位（分/%/元）；transform（仅 yuan_to_cents）；required；read_scope（tenant/owner_only）；sensitive_fields；嵌套路径 source_path（若用需登记）。",
 						"D 规则与口径确认：规则编号/阈值/负责人/通知对象/生效范围；字段口径（单位/时间/枚举/空值）由业务规则负责人确认并双签；口径变更留记录。",
-						"E 验收清单：行数一致；missing_id_rows=0、duplicate_id_rows=0；coverage_pct=100% 或未映射字段签字豁免；missing_required={}；金额抽 20 行元×100=分（ROUND_HALF_UP）；时间/枚举/空值抽 20 行一致；最近批次 success + complete=true + last_complete_scan_at 有值 + complete_watermark_frozen=false；四态 published/data_fresh(24h)/reconciled/auth.ok；权限验收（viewer 403、敏感 ***、owner_only 隐藏、平台钻取只读）；回滚演练（只回声明并重新同步）；凭据轮换演练；文档/截图/聊天无明文。",
+						"E 验收清单：行数一致；missing_id_rows=0、duplicate_id_rows=0；coverage_pct=100% 或未映射字段签字豁免；missing_required={}；金额抽 20 行元×100=分（ROUND_HALF_UP）；时间/枚举/空值抽 20 行一致；最近批次 success + complete=true + last_complete_scan_at 有值 + complete_watermark_frozen=false；四态 published/data_fresh(24h)/reconciled/auth.ok；权限验收（只读账号 403、敏感 ***、owner_only 隐藏、平台钻取只读）；回滚演练（只回声明并重新同步）；凭据轮换演练；文档/截图/聊天无明文。",
 					},
 				},
 				{
@@ -601,7 +601,7 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 					Weights: []float32{1.05, 2.45},
 					Rows: [][]string{
 						{"401 NOT_AUTHENTICATED", "登录会话过期：重新登录；不要在脚本/日志打印 cookie 或 token。"},
-						{"403 READ_ONLY_ROLE / OPS_WRITE_ONLY / OWNER_ONLY / PLATFORM_ADMIN_ONLY", "角色不够：viewer 只读（写一律 403）；写用 owner/ops；内置应用安装/撤销/审批与治理策略仅平台管理员；owner 专属动作（如能力 API Key 发放/撤销）需 owner。"},
+						{"403 READ_ONLY_ROLE / OPS_WRITE_ONLY / OWNER_ONLY / PLATFORM_ADMIN_ONLY", "角色不够：只读账号只读（写一律 403）；写用 所有者/运营；内置应用安装/撤销/审批与治理策略仅平台管理员；所有者专属动作（如能力 API Key 发放/撤销）需 所有者。"},
 						{"404 PLUGIN_NOT_FOUND / TENANT_NOT_FOUND", "核对租户与插件 ID；插件是否已软删；只对「租户未开通」明确 404 静默空态，不吞 403/5xx。"},
 						{"409 SYNC_IN_PROGRESS", "同租户同插件正在同步（同步租约互斥，约 600 秒）：等完成再试，不要连点。"},
 						{"409 PLUGIN_MAPPING_CONFLICT / APP_INSTALL_APPROVAL_REQUIRED / APP_REQUEST_EXISTS", "应用与数据源映射冲突统一一处维护；安装/扩权先提交治理申请并获批；已有待批申请不重复提。"},
@@ -618,16 +618,16 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 				},
 				{
 					Title:   "权限矩阵（角色 × 动作；前端隐藏不是安全边界，服务端仍硬校验）",
-					Head:    []string{"动作 / 资源", "viewer（只读）", "owner / ops", "平台管理员", "备注"},
+					Head:    []string{"动作 / 资源", "只读账号", "所有者 / 运营", "平台管理员", "备注"},
 					Weights: []float32{1.45, 0.85, 1.0, 1.0, 1.35},
 					Rows: [][]string{
-						{"读应用市场 / 数据源 / 映射 / 能力版本 / 批次 / 四态", "允许（受对象权限过滤）", "允许", "控制台钻取只读（需先选目标租户）", "owner_only 对非 owner 不可见；敏感字段 ***"},
+						{"读应用市场 / 数据源 / 映射 / 能力版本 / 批次 / 四态", "允许（受对象权限过滤）", "允许", "控制台钻取只读（需先选目标租户）", "owner_only 对非所有者不可见；敏感字段 ***"},
 						{"自定义应用 CRUD / 安装 / 撤销 / 治理申请审批", "禁止（403）", "允许（二次确认+审计）", "控制台只读；代写未拍板", "安装即全部 scopes（勾选 UI 未闭环）"},
 						{"内置应用安装/撤销/审批 / 治理策略", "禁止", "禁止", "允许（平台治理 tab，按租户）", "仅平台管理员；策略写审计"},
-						{"数据源注册 / 连接测试 / 映射 / 预览 / 同步 / 凭据写", "禁止", "允许（owner/ops）", "控制台只读；代写未拍板", "源端只读；凭据只写不读；二次确认"},
-						{"能力版本验收 / 推进 / 回滚", "禁止", "允许（owner/ops；验收硬闸）", "控制台只读", "published 不可变；回滚只回声明"},
+						{"数据源注册 / 连接测试 / 映射 / 预览 / 同步 / 凭据写", "禁止", "允许（所有者/运营）", "控制台只读；代写未拍板", "源端只读；凭据只写不读；二次确认"},
+						{"能力版本验收 / 推进 / 回滚", "禁止", "允许（所有者/运营；验收硬闸）", "控制台只读", "published 不可变；回滚只回声明"},
 						{"规则设置（启停/负责人/阈值/流程绑定）", "禁止", "提交提案 / 按策略审批，批准后回读", "按接口身份（同权限模型）", "受保护键不能经 config_patch / 应用保存"},
-						{"LLM 网关（租户：虚拟密钥/钱包/账本/租约）", "只读", "允许（owner/ops；写二次确认）", "控制台只读（平台成本视图）", "虚拟密钥明文只显示一次；不打印/不落日志"},
+						{"LLM 网关（租户：虚拟密钥/钱包/账本/租约）", "只读", "允许（所有者/运营；写二次确认）", "控制台只读（平台成本视图）", "虚拟密钥明文只显示一次；不打印/不落日志"},
 						{"LLM 网关平台（模型/路由/上游密钥/租户收费开关）", "禁止", "禁止", "允许（平台管理员；二次确认+原因+审计）", "成本价仅平台可见；上游密钥不回明文"},
 						{"租户管理 / 平台治理 / 账号与角色", "禁止", "禁止", "允许（平台管理员）", "新建租户/建号/改角色/重置密码写审计"},
 						{"MCP 工具 / 审批", "读允许、写禁止", "读允许；写按工具；审批人类专用", "按平台身份 + 工具硬闸", "Agent key 无控制台角色、不能批；审批不能自批"},
@@ -645,12 +645,12 @@ func cosAdminGuideBuildChapters() []cosGuideChapter {
 					"不物理删数据（删除只出候选，purge 需审批）；event_log 只追加；「屏上不显示」不等于删库。",
 					"不私改规则/口径/权限；规则阈值走规则设置或提案审批；受保护键不能经 config_patch。",
 					"Agent/LLM 只读或提案，不持写权、不代批；审批只能人拍板且不能自批。",
-					"不跨租户读写；不把平台管理员控制台钻取只读当 second owner。",
+					"不跨租户读写；不把平台管理员控制台钻取只读当 second 所有者。",
 					"不把未闭环能力当已可用（scope 勾选 UI、config_patch 乐观锁、应用 catalog/发布、平台代写、向导 source_path 持久化、通用分页/增量、auto_sync 统一键）。",
 				},
 			}},
 			Notes: []string{
-				"权限矩阵是验收基线：viewer 写请求服务端一律 403 READ_ONLY_ROLE；前端不渲染写入口只是体验，不是安全边界。",
+				"权限矩阵是验收基线：只读账号写请求服务端一律 403 READ_ONLY_ROLE；前端不渲染写入口只是体验，不是安全边界。",
 				"平台管理员控制台钻取目标租户页面当前只读；代写权限模型未拍板，不要把代写当功能前提。",
 			},
 		},

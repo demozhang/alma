@@ -142,12 +142,12 @@ func cosWizStrPtr(s string) *string { return &s }
 
 func TestCosWizardMappingConfigAndRegisterBody(t *testing.T) {
 	// 数值标准字段缺单位 → 拦（与「映射与权限」页同尺）。
-	_, err := cosWizardMappingConfig("customer", "id", []cosMappingRow{{Source: "amount", Target: "balance_cents"}})
+	_, err := cosWizardMappingConfig("customer", "", "id", []cosMappingRow{{Source: "amount", Target: "balance_cents"}})
 	if err == nil || !strings.Contains(err.Error(), "必须填写单位") {
 		t.Fatalf("numeric unit gate: %v", err)
 	}
 	// 空行跳过、合法行通过。
-	cfg, err := cosWizardMappingConfig("customer", "id", []cosMappingRow{
+	cfg, err := cosWizardMappingConfig("customer", "data.rows", "id", []cosMappingRow{
 		{Source: "amount", Target: "balance_cents", Unit: "分"},
 		{Source: "phone", Target: "phone", Meaning: "联系电话"},
 	})
@@ -156,8 +156,19 @@ func TestCosWizardMappingConfigAndRegisterBody(t *testing.T) {
 	}
 	objs, _ := cfg["objects"].([]any)
 	m, _ := objs[0].(map[string]any)
-	if m["type"] != "customer" || m["id_field"] != "id" {
+	if m["type"] != "customer" || m["id_field"] != "id" || m["source_path"] != "data.rows" {
 		t.Fatalf("object = %+v", m)
+	}
+	cfgNoPath, err := cosWizardMappingConfig("customer", "  ", "id", []cosMappingRow{
+		{Source: "phone", Target: "phone"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	objsNoPath, _ := cfgNoPath["objects"].([]any)
+	mNoPath, _ := objsNoPath[0].(map[string]any)
+	if _, has := mNoPath["source_path"]; has {
+		t.Fatalf("empty source_path must be omitted: %+v", mNoPath)
 	}
 	fm, _ := m["field_map"].(map[string]any)
 	if len(fm) != 2 {

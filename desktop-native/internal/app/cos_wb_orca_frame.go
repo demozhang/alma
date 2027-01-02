@@ -369,6 +369,34 @@ func cosOrcaChip(c *ui.Context, s *cosPanel, p *theme.Palette, key, label string
 	}
 }
 
+// cosOrcaSegTabs 二级页签统一 Orca 分段控件（容器圆角 6 + 1px 边；项高 24/圆角 4/12px；
+// 激活 = Muted 底 + Foreground 600），与标题带页签同款，替代旧胶囊。
+func cosOrcaSegTabs(c *ui.Context, s *cosPanel, p *theme.Palette, keyPrefix string, tabs []cosIATab, active string, onPick func(string)) {
+	ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(1).Padding(2).Radius(6).Border(1, p.Border).Children(func() {
+			for _, tb := range tabs {
+				tb := tb
+				on := tb.id == active
+				b := ui.ButtonBase(c.Key(s.key(keyPrefix+"-tab-"+tb.id))).Shrink(0).Height(24).Radius(4).
+					Padding(0, 8).AlignItems(ui.Center).Label(tb.label)
+				if on {
+					b.Background(p.Muted)
+				}
+				b.Children(func() {
+					fg, fw := p.MutedForeground, 500
+					if on {
+						fg, fw = p.Foreground, 600
+					}
+					ui.Text(c, tb.label).FontSize(cosTextMeta).FontWeight(fw).TextColor(fg).MaxLines(1)
+				})
+				if b.Clicked() && onPick != nil {
+					onPick(tb.id)
+				}
+			}
+		})
+	})
+}
+
 // cosOrcaSearchInput 统一搜索框（工具栏里用；真实绑定既有 state 字段）。
 func cosOrcaSearchInput(c *ui.Context, s *cosPanel, p *theme.Palette, key string, value *string, placeholder string) ui.Element {
 	return ui.TextInput(c.Key(s.key(key)), value).Grow(1).MinWidth(160).Height(30).Radius(6).

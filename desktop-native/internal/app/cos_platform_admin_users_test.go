@@ -360,16 +360,12 @@ func TestCosPlatformUsersTabRenderAndConfirmFlow(t *testing.T) {
 		t.Errorf("note must mention audit: %q", cosPlatformAdminSt.note)
 	}
 
-	// 重置密码 USR-2：展开输入（passFor）→ 填新密码 → 第一击确认重置（进确认条）→ 第二击发送
+	// 重置密码 USR-2：展开输入（passFor）→ 填满 10 位自动进确认条（去掉中间「确认重置」击）→ 第二击发送
 	cosPlatformAdminSt.passFor = "USR-2"
 	cosPlatformAdminSt.passValue = "newpassword123"
 	tt.Frame()
-	if err := tt.Click("确认重置"); err != nil {
-		t.Fatalf("click 确认重置 (arm): %v", err)
-	}
-	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "确认重置密码") || !strings.Contains(texts, "原密码立即失效") {
+	if !strings.Contains(texts, "确认重置密码") || !strings.Contains(texts, "旧会话会被撤销") {
 		t.Fatalf("missing password confirm bar: %q", texts)
 	}
 	if err := tt.Click("确认重置密码"); err != nil {
@@ -386,21 +382,17 @@ func TestCosPlatformUsersTabRenderAndConfirmFlow(t *testing.T) {
 		return false
 	})
 
-	// 角色草稿：改 viewer→owner 需两击（保存角色 → 确认修改）；先等密码写后的列表重载完成
+	// 改角色：选完即确认条（去掉「保存角色」中间击），确认修改才发 PATCH；先等密码写后的列表重载完成
 	cosWaitFor(t, "users reloaded after password reset", func() bool {
 		stt := cosPlatformAdminSt
 		return stt != nil && stt.usersLoaded && !stt.usersLoading && len(stt.users) == 2
 	})
-	cosPlatformAdminSt.roleDraft["USR-2"] = "owner"
+	cosPlatformRoleDraftPick(cosPlatformAdminSt, "USR-2", "owner", "viewer")
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "角色待保存：只读 → 所有者") {
-		t.Fatalf("missing role draft bar: %q", texts)
+	if !strings.Contains(texts, "确认把「李四」的角色改为「所有者」") {
+		t.Fatalf("missing role confirm bar: %q", texts)
 	}
-	if err := tt.Click("保存角色"); err != nil {
-		t.Fatalf("click 保存角色: %v", err)
-	}
-	tt.Frame()
 	if err := tt.Click("确认修改"); err != nil {
 		t.Fatalf("click 确认修改: %v", err)
 	}
@@ -648,8 +640,8 @@ func TestCosPlatformUsersCustomRoleCreateAndPatch(t *testing.T) {
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "确认新建账号「new@a.com」（调度主管（基础：运营））") {
-		t.Fatalf("create confirm bar missing custom role label: %s", texts)
+	if !strings.Contains(texts, "确认新建账号「new@a.com」？账号：new@a.com · 角色：调度主管（基础：运营） · 归属：盛包 · TEN-1") {
+		t.Fatalf("create confirm bar missing account/role/tenant: %s", texts)
 	}
 	mu.Lock()
 	writes := 0
@@ -682,16 +674,8 @@ func TestCosPlatformUsersCustomRoleCreateAndPatch(t *testing.T) {
 		return st != nil && st.note != "" && st.busy == "" && st.usersLoaded && !st.usersLoading
 	})
 
-	// 改角色为自定义角色：草稿条/确认条用自定义标签；PATCH 发 role_id + 基础 role。
-	cosPlatformAdminSt.roleDraft["USR-2"] = "ROLE-DISP"
-	tt.Frame()
-	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "角色待保存：只读 → 调度主管（基础：运营）") {
-		t.Fatalf("role draft bar missing custom label: %s", texts)
-	}
-	if err := tt.Click("保存角色"); err != nil {
-		t.Fatalf("click 保存角色: %v", err)
-	}
+	// 改角色为自定义角色：选完即确认条，用自定义标签；PATCH 发 role_id + 基础 role。
+	cosPlatformRoleDraftPick(cosPlatformAdminSt, "USR-2", "ROLE-DISP", "viewer")
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(texts, "确认把「李四」的角色改为「调度主管（基础：运营）」") {

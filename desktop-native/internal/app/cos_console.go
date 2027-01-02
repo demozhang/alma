@@ -42,19 +42,21 @@ type cosConsoleNavEntry struct {
 }
 
 // cosConsoleNav 控制台侧栏系统导航（纯表，测试靶）：三组深链聚合既有 section。
+// 「系统管理」组直接由 cosPlatformTabs() 生成（单一真源：与系统管理页头页签同名同序，含 LLM 网关）。
 func cosConsoleNav() []cosConsoleNavEntry {
-	return []cosConsoleNavEntry{
-		{Key: "guide", Group: "系统管理", Label: "使用指南", Sec: cosSecPlatformAdmin, Tab: "guide"},
-		{Key: "tenants", Group: "系统管理", Label: "租户管理", Sec: cosSecPlatformAdmin, Tab: "tenants"},
-		{Key: "governance", Group: "系统管理", Label: "平台治理 · 应用与权限", Sec: cosSecPlatformAdmin, Tab: "governance"},
-		{Key: "users", Group: "系统管理", Label: "账号与角色", Sec: cosSecPlatformAdmin, Tab: "users"},
-		{Key: "capabilities", Group: "应用上线", Label: "能力版本", Sec: cosSecCapabilities},
-		{Key: "apps", Group: "应用上线", Label: "应用市场", Sec: cosSecApps},
-		{Key: "sources", Group: "数据对齐", Label: "数据源", Sec: cosSecSources},
-		{Key: "config-center", Group: "数据对齐", Label: "映射与权限", Sec: cosSecConfigCenter},
-		{Key: "ops-intel", Group: "数据对齐", Label: "运维与智能", Sec: cosSecOpsIntel},
-		{Key: "reconcile", Group: "数据对齐", Label: "对账", Sec: cosSecReconcile},
+	nav := make([]cosConsoleNavEntry, 0, 11)
+	for _, t := range cosPlatformTabs() {
+		nav = append(nav, cosConsoleNavEntry{Key: t.id, Group: "系统管理", Label: t.label, Sec: cosSecPlatformAdmin, Tab: t.id})
 	}
+	nav = append(nav,
+		cosConsoleNavEntry{Key: "capabilities", Group: "应用上线", Label: "能力版本", Sec: cosSecCapabilities},
+		cosConsoleNavEntry{Key: "apps", Group: "应用上线", Label: "应用市场", Sec: cosSecApps},
+		cosConsoleNavEntry{Key: "sources", Group: "数据对齐", Label: "数据源", Sec: cosSecSources},
+		cosConsoleNavEntry{Key: "config-center", Group: "数据对齐", Label: "映射与权限", Sec: cosSecConfigCenter},
+		cosConsoleNavEntry{Key: "ops-intel", Group: "数据对齐", Label: "运维与智能", Sec: cosSecOpsIntel},
+		cosConsoleNavEntry{Key: "reconcile", Group: "数据对齐", Label: "对账", Sec: cosSecReconcile},
+	)
+	return nav
 }
 
 // cosConsoleNavActive 该行是否当前高亮（纯函数，测试靶）。

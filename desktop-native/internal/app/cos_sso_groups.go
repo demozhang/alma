@@ -447,24 +447,10 @@ func (a *App) cosSsoGroupsContent(c *ui.Context, s *cosPanel, p *theme.Palette) 
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "SSO 与用户组 · 用户组 / OIDC / SAML（写操作仅所有者/运营）").FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
-		ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Margin(0, 12, 2, 6).Children(func() {
-			for _, tb := range []struct{ id, label string }{{"groups", "用户组"}, {"oidc", "SSO · OIDC"}, {"saml", "SSO · SAML"}} {
-				active := st.tab == tb.id
-				b := ui.ButtonBase(c.Key(s.key("sso-tab-"+tb.id))).Shrink(0).Radius(999).Padding(3.25, 9.75).AlignItems(ui.Center).Label(tb.label)
-				if active {
-					b.Background(p.Primary.Alpha(0.12))
-				}
-				b.Children(func() {
-					ink := p.MutedForeground
-					if active {
-						ink = p.Primary
-					}
-					ui.Text(c, tb.label).FontSize(textXs).TextColor(ink).MaxLines(1)
-				})
-				if b.Clicked() {
-					st.tab = tb.id
-				}
-			}
+		ui.Column(c).FillWidth().Shrink(0).Margin(0, 12, 4, 6).Children(func() {
+			cosOrcaSegTabs(c, s, p, "sso", []cosIATab{
+				{"groups", "用户组"}, {"oidc", "SSO · OIDC"}, {"saml", "SSO · SAML"},
+			}, st.tab, func(id string) { st.tab = id })
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {

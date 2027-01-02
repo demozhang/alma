@@ -389,7 +389,7 @@ func (a *App) coscapabilitiesContent(c *ui.Context, s *cosPanel, p *theme.Palett
 		return
 	}
 	d := st.data
-	canWrite := cosRoleCanManageConsole(s)
+	canWrite := cosRoleCanManageConsole(s) && !cosConsoleMode(s)
 	ui.Column(c.Key("cos-capabilities")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
 			head := fmt.Sprintf("能力版本 · 插件 %d 个", len(d.Plugins))

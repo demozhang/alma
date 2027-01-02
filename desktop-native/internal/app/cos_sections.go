@@ -364,10 +364,19 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					a.cosPaletteOpen(s)
 				})
 				cosTopRefreshButton(c, s.key("refresh"), "刷新", s.loading, p, func() { a.cosRefreshMain(s) })
-				settingsActive := s.section == cosSecSettings || cosSettingsContains(s.section)
-				cosTopGhostButton(c, s.key("settings"), "设置", settingsActive, cosSectionIcon(cosSecSettings), p, func() {
-					a.cosEnterSection(s, cosSecSettings)
-				})
+				// 控制台模式隐藏「设置」（租户设置页在无租户上下文下几乎都不可用）；
+				// 平台管理员进入租户视图时，顶栏常驻「← 系统管理」返回入口。
+				if !cosConsoleMode(s) {
+					settingsActive := s.section == cosSecSettings || cosSettingsContains(s.section)
+					cosTopGhostButton(c, s.key("settings"), "设置", settingsActive, cosSectionIcon(cosSecSettings), p, func() {
+						a.cosEnterSection(s, cosSecSettings)
+					})
+				}
+				if s.client != nil && s.client.platform && !cosConsoleMode(s) {
+					cosTopGhostButton(c, s.key("back-system"), "← 系统管理", false, nil, p, func() {
+						a.cosBackToPlatformConsole(s)
+					})
+				}
 				// 换租户只对平台管理员开放（ProfileCanSwitchTenant）；租户岗位隐藏。
 				if ProfileCanSwitchTenant(cosRoleProfileOf(s)) {
 					a.cosTopbarTenantMenu(c, s)
@@ -918,7 +927,11 @@ func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 // cosNavBottomRows 侧栏底部：小诺助理折叠组 + 分隔线 + 设置入口（所有角色可见）。
+// 控制台模式不渲染（平台管理员在系统管理里不需要租户侧的小诺助理入口）。
 func (a *App) cosNavBottomRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	if cosConsoleMode(s) {
+		return
+	}
 	ui.Box(c).FillWidth().Height(1).Shrink(0).Background(p.Border).Margin(8, 4, 8, 4)
 	almaOpen := cosNavGroupOpen[cosNavGroupAlma]
 	hdr := ui.ButtonBase(c.Key("cos-nav-group-"+cosNavGroupAlma)).FillWidth().Shrink(0).
@@ -1021,6 +1034,23 @@ func (a *App) cosNavRow(c *ui.Context, s *cosPanel, p *theme.Palette, sec, label
 			cosrulesGetState().focus = ""
 		}
 		a.cosEnterSection(s, sec)
+	}
+}
+
+// cosBackToPlatformConsole 平台管理员从租户视图回系统管理：Web 先清租户 cookie 再回 /（网关
+// 会按平台身份落到 ?open=platform-admin 控制台）；桌面端直接切回系统管理分区。
+func (a *App) cosBackToPlatformConsole(s *cosPanel) {
+	if cosWebMode() {
+		cosWebWriteCookie(cosAlmaTenantCookie, "", 0)
+		cosWebNavigate("/")
+		return
+	}
+	if st := cosPlatformAdminGetState(); st != nil {
+		st.tab = "tenants"
+		st.confirm, st.actErr, st.note = "", "", ""
+	}
+	if s != nil {
+		a.cosEnterSection(s, cosSecPlatformAdmin)
 	}
 }
 

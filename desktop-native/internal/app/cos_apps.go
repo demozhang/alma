@@ -58,14 +58,15 @@ type cosAppsResp struct {
 }
 
 type cosAppRequest struct {
-	ID        string   `json:"id"`
-	AppID     string   `json:"app_id"`
-	Kind      string   `json:"kind"`
-	Scopes    []string `json:"scopes"`
-	Reason    string   `json:"reason"`
-	Status    string   `json:"status"`
-	CreatedBy string   `json:"created_by"`
-	CreatedAt string   `json:"created_at"`
+	ID             string   `json:"id"`
+	AppID          string   `json:"app_id"`
+	Kind           string   `json:"kind"`
+	Scopes         []string `json:"scopes"`
+	Reason         string   `json:"reason"`
+	Status         string   `json:"status"`
+	DecisionReason string   `json:"decision_reason"`
+	CreatedBy      string   `json:"created_by"`
+	CreatedAt      string   `json:"created_at"`
 }
 
 type cosAppPolicy struct {
@@ -689,7 +690,7 @@ func (a *App) cosAppsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		cosLoadingLine(c, p)
 		return
 	}
-	canWrite := cosRoleCanManageConsole(s)
+	canWrite := cosRoleCanManageConsole(s) && !cosConsoleMode(s)
 	ui.Column(c.Key("cos-apps")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, fmt.Sprintf("应用市场 · %d 个（内置应用只读展示；自定义应用所有者或运营可管理）", st.apps.Count)).
@@ -1001,7 +1002,7 @@ func (a *App) cosAppFormView(c *ui.Context, s *cosPanel, p *theme.Palette, st *c
 					}
 				}
 			})
-			ui.TextInput(c.Key(s.key("app-f-secret")), &f.Secret).Grow(1).MinWidth(0).Placeholder("凭据密钥（可选，只写不读；留空=不改）")
+			ui.TextInput(c.Key(s.key("app-f-secret")), &f.Secret).Password().Grow(1).MinWidth(0).Placeholder("凭据密钥（可选，只写不读；留空=不改）")
 		})
 		ui.Row(c).FillWidth().Margin(5, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 			if st.busy == "save" {

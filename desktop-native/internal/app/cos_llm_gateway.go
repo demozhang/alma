@@ -1003,28 +1003,13 @@ func (a *App) cosLlmGatewayContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 			}
 			ui.Text(c, hint).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 		}
-		ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Margin(0, 12, 2, 6).Children(func() {
-			for _, tb := range []struct{ id, label string }{
+		ui.Column(c).FillWidth().Shrink(0).Margin(0, 12, 4, 6).Children(func() {
+			cosOrcaSegTabs(c, s, p, "llm", []cosIATab{
 				{"keys", "虚拟密钥"}, {"wallet", "钱包与用量"}, {"ledger", "账本"}, {"leases", "租约"},
-			} {
-				active := st.tab == tb.id
-				b := ui.ButtonBase(c.Key(s.key("llm-tab-"+tb.id))).Shrink(0).Radius(999).Padding(3.25, 9.75).
-					AlignItems(ui.Center).Label(tb.label)
-				if active {
-					b.Background(p.Primary.Alpha(0.12))
-				}
-				b.Children(func() {
-					ink := p.MutedForeground
-					if active {
-						ink = p.Primary
-					}
-					ui.Text(c, tb.label).FontSize(textXs).TextColor(ink).MaxLines(1)
-				})
-				if b.Clicked() {
-					st.tab = tb.id
-					st.confirm, st.actErr, st.note = "", "", ""
-				}
-			}
+			}, st.tab, func(id string) {
+				st.tab = id
+				st.confirm, st.actErr, st.note = "", "", ""
+			})
 		})
 		if st.actErr != "" {
 			cosHumanErrorBlock(c, p, "llm-act-err", st.actErr)

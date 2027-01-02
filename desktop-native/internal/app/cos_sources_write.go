@@ -316,7 +316,7 @@ func (a *App) cosSourceActions(c *ui.Context, s *cosPanel, p *theme.Palette, pl 
 	if st.pluginNote == nil {
 		st.pluginNote = map[string]string{}
 	}
-	canWrite := cosRoleCanManageConsole(s)
+	canWrite := cosRoleCanManageConsole(s) && !cosConsoleMode(s)
 	if canWrite {
 		ui.Row(c).FillWidth().Margin(7, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 			if st.busyPlugin == pl.ID {

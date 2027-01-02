@@ -154,8 +154,66 @@ func cosPalSectionAllowedForUVD(sec string) bool {
 // focus（逐条处理）是盛包岗位收件箱的一次一张，无人车没有 work-inbox，不显示。
 var cosPalUVDForbiddenLocalKeys = map[string]bool{"focus": true}
 
+// cosConsolePaletteItems 控制台专用 ⌘K 命令集：只列系统管理页签 + 租户级只读页 + 控制台动作
+// （不列租户业务页：订单/跟单/今日工作等；避免从控制台误入无租户上下文的业务页面）。
+func (a *App) cosConsolePaletteItems(s *cosPanel) []cosPalItem {
+	items := make([]cosPalItem, 0, 24)
+	for _, t := range cosPlatformTabs() {
+		id, label := t.id, t.label
+		items = append(items, cosPalItem{key: "console-tab-" + id, label: "系统管理 · " + label, run: func() {
+			st := cosPlatformAdminGetState()
+			st.tab = id
+			st.confirm, st.actErr, st.note = "", "", ""
+			a.cosEnterSection(s, cosSecPlatformAdmin)
+		}})
+	}
+	for _, e := range cosConsoleNav() {
+		if e.Sec == cosSecPlatformAdmin {
+			continue
+		}
+		sec := e.Sec
+		items = append(items, cosPalItem{key: "console-sec-" + e.Key, label: e.Label, run: func() {
+			a.cosEnterSection(s, sec)
+		}})
+	}
+	items = append(items,
+		cosPalItem{key: "console-new-tenant", label: "新建租户", run: func() {
+			st := cosPlatformAdminGetState()
+			st.tab = "tenants"
+			st.confirm, st.actErr, st.note = "", "", ""
+			a.cosEnterSection(s, cosSecPlatformAdmin)
+		}},
+		cosPalItem{key: "console-new-user", label: "新建账号（账号与角色）", run: func() {
+			st := cosPlatformAdminGetState()
+			st.tab = "users"
+			st.confirm, st.actErr, st.note = "", "", ""
+			a.cosEnterSection(s, cosSecPlatformAdmin)
+		}},
+	)
+	st := cosPlatformAdminGetState()
+	for _, t := range st.tenants {
+		t := t
+		items = append(items, cosPalItem{key: "console-tenant-" + t.ID, label: "切换目标租户 · " + cosConsoleDrillTenantLabel(t.ID, t.Name), run: func() {
+			cosConsoleDrillSelect(t)
+			if st.tab == "governance" && s.section == cosSecPlatformAdmin {
+				st.govTenant = t.ID
+				st.confirm, st.actErr, st.note = "", "", ""
+				a.cosPlatformAdminLoadGov(s, t.ID)
+			}
+		}})
+	}
+	items = append(items,
+		cosPalItem{key: "console-refresh", label: "刷新系统管理数据", run: func() { a.cosPlatformAdminRefresh(s) }},
+		cosPalItem{key: "console-logout", label: "退出登录", run: func() { a.cosLogout(s) }},
+	)
+	return items
+}
+
 // cosPaletteItems 命令集（本地动作；搜索词大小写不敏感子串）。
 func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
+	if cosConsoleMode(s) {
+		return a.cosConsolePaletteItems(s)
+	}
 	profile := cosRoleProfileOf(s)
 	wbLabel := cosNavWorkbenchLabel(s)
 	items := []cosPalItem{
@@ -340,7 +398,9 @@ func (a *App) cosPaletteSessionItems(s *cosPanel, st *cosPalState) []cosPalItem 
 // cosPaletteAllResults 命令/动作结果（保持旧顺序与旧键）+ 本机会话结果（追加在后）。
 func (a *App) cosPaletteAllResults(s *cosPanel, st *cosPalState) []cosPalItem {
 	items := cosPalFilter(a.cosPaletteItems(s), st.query)
-	items = append(items, a.cosPaletteSessionItems(s, st)...)
+	if !cosConsoleMode(s) {
+		items = append(items, a.cosPaletteSessionItems(s, st)...)
+	}
 	return items
 }
 

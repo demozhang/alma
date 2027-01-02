@@ -191,7 +191,7 @@ func (a *App) cosReconcileFixSubmit(s *cosPanel) {
 }
 
 func (a *App) cosReconcileFixSection(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosreconcileState) {
-	canWrite := cosRoleCanManageConsole(s)
+	canWrite := cosRoleCanManageConsole(s) && !cosConsoleMode(s)
 	ui.Text(c, "漏单补账（只读预览 → 提交待审批）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(14, 0, 4, 0)
 	ui.Text(c, "只读预览：已完成、已计费且有运价、但账上还没有的任务；提交只会创建待审批记录，批准后才写入承诺，不会自动补账。").
 		FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 4).Wrap()
