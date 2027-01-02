@@ -556,14 +556,10 @@ func (a *App) cosDataAgentPanel(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 			ui.Text(c, "🤝 数据对齐助手").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Text(c, cosDataAgentSummaryLine(snap, findings)).FontSize(textXs).
 				TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
-			re := ui.ButtonBase(c.Key(s.key("data-agent-refresh"))).Shrink(0).Label("重新读取快照")
-			re.Children(func() { ui.Text(c, "重新读取快照").FontSize(textXs).TextColor(p.MutedForeground) })
-			if re.Clicked() {
+			if mgBtn(c.Key(s.key("data-agent-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "重新读取快照"}).Shrink(0).Clicked() {
 				a.cossourcesFetch(s)
 			}
-			cl := ui.ButtonBase(c.Key(s.key("data-agent-close"))).Shrink(0).Label("收起")
-			cl.Children(func() { ui.Text(c, "收起").FontSize(textXs).TextColor(p.MutedForeground) })
-			if cl.Clicked() {
+			if mgBtn(c.Key(s.key("data-agent-close")), p, btnOpt{V: btnGhost, Sm: true, Label: "收起"}).Shrink(0).Clicked() {
 				st.open = false
 			}
 		})
@@ -588,11 +584,12 @@ func (a *App) cosDataAgentPanel(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 		// 快捷问题 chips。
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(8, 0, 0, 0).Children(func() {
 			for ci, chip := range cosDataAgentChips() {
-				b := ui.ButtonBase(c.Key(fmt.Sprintf("%s-data-agent-chip-%d", s.prefix, ci))).Shrink(0).Label(chip)
-				b.Children(func() { ui.Text(c, chip).FontSize(textXs).TextColor(p.Primary) })
-				if b.Clicked() && !st.busy {
-					a.cosDataAgentAsk(s, chip)
-				}
+				chip := chip
+				cosOrcaChip(c, s, p, fmt.Sprintf("data-agent-chip-%d", ci), chip, false, func() {
+					if !st.busy {
+						a.cosDataAgentAsk(s, chip)
+					}
+				})
 			}
 		})
 		// AI 问答记录（助手回答带工具/溯源 meta）。
@@ -617,9 +614,7 @@ func (a *App) cosDataAgentPanel(c *ui.Context, s *cosPanel, p *theme.Palette, d 
 		if st.err != "" {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 				ui.Text(c, st.err).FontSize(textXs).TextColor(p.Destructive).Grow(1).MinWidth(0).MaxLines(2).Wrap()
-				rt := ui.ButtonBase(c.Key(s.key("data-agent-retry"))).Shrink(0).Label("重试")
-				rt.Children(func() { ui.Text(c, "重试").FontSize(textXs).TextColor(p.MutedForeground) })
-				if rt.Clicked() {
+				if mgBtn(c.Key(s.key("data-agent-retry")), p, btnOpt{V: btnGhost, Sm: true, Label: "重试"}).Shrink(0).Clicked() {
 					last := ""
 					for i := len(st.msgs) - 1; i >= 0; i-- {
 						if st.msgs[i].Role == "user" {
@@ -668,9 +663,7 @@ func (a *App) cosDataAgentFindingCard(c *ui.Context, s *cosPanel, p *theme.Palet
 				Grow(1).MinWidth(0).MaxLines(2).Wrap()
 			if f.GoTo != "" {
 				gotoSec := f.GoTo
-				b := ui.ButtonBase(c.Key(fmt.Sprintf("%s-data-agent-go-%d", s.prefix, idx))).Shrink(0).Label(f.GoLabel)
-				b.Children(func() { ui.Text(c, "→ "+f.GoLabel).FontSize(textXs).TextColor(p.Primary) })
-				if b.Clicked() {
+				if mgBtn(c.Key(fmt.Sprintf("%s-data-agent-go-%d", s.prefix, idx)), p, btnOpt{V: btnGhost, Sm: true, Label: "→ " + f.GoLabel}).Shrink(0).Clicked() {
 					a.cosMutateState(s, func() { s.section = gotoSec })
 				}
 			}

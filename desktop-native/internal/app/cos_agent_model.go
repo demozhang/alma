@@ -410,12 +410,7 @@ func (a *App) cosAskModelPicker(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					ui.Text(c, "模型列表加载失败："+cosHumanErrorText(st.modelsErr)).
 						FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).
 						Padding(sgMenuItemPadY, sgMenuItemPadX).Wrap()
-					retry := ui.ButtonBase(c.Key("cos-ask-model-retry")).Padding(sgMenuItemPadY, sgMenuItemPadX).
-						Radius(radiusSm).Label("重试")
-					retry.Children(func() {
-						ui.Text(c, "重试").FontSize(textSm).LineHeight(lhSm).TextColor(p.Primary)
-					})
-					if retry.Clicked() {
+					if mgBtn(c.Key("cos-ask-model-retry"), p, btnOpt{V: btnGhost, Sm: true, Label: "重试"}).Shrink(0).Clicked() {
 						a.cosAskModelLoad(s)
 					}
 				case len(st.models) == 0:

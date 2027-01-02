@@ -1186,11 +1186,7 @@ func (a *App) cosOrderLifecycleView(c *ui.Context, s *cosPanel, p *theme.Palette
 				// 有进行中的流程实例时给出入口：真正的人工推进（如 R10「已确认拆批/补发」）
 				// 在流程看板里人点确认；本详情卡只读，不代点。
 				if step != "" && running {
-					jb := ui.ButtonBase(c.Key(s.key("ord-life-board-" + scope + "-" + lc.ExternalID))).Shrink(0).Label("去流程看板处理 ›")
-					jb.Children(func() {
-						ui.Text(c, "去流程看板处理 ›").FontSize(textXs).TextColor(p.Primary)
-					})
-					if jb.Clicked() {
+					if mgBtn(c.Key(s.key("ord-life-board-"+scope+"-"+lc.ExternalID)), p, btnOpt{V: btnGhost, Sm: true, Label: "去流程看板处理 ›"}).Shrink(0).Clicked() {
 						// 从只读弹层点去流程看板时先关弹层，避免之后回到订单页又弹出旧详情。
 						if st := cosOrdersDueDetailSt; st != nil && st.open {
 							a.cosOrdersDueDetailClose()
@@ -1308,11 +1304,7 @@ func (a *App) cosOrderLifecycleView(c *ui.Context, s *cosPanel, p *theme.Palette
 		key := "reorder-" + scope + "-" + lc.ExternalID
 		if !cosapprUI().expanded[key] {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(8, 0, 0, 0).Children(func() {
-				rb := ui.ButtonBase(c.Key(s.key("ord-reorder-" + scope + "-" + lc.ExternalID))).Shrink(0).Label("照这单再下一单 ›")
-				rb.Children(func() {
-					ui.Text(c, "照这单再下一单 ›").FontSize(textXs).TextColor(p.MutedForeground)
-				})
-				if rb.Clicked() {
+				if mgBtn(c.Key(s.key("ord-reorder-"+scope+"-"+lc.ExternalID)), p, btnOpt{V: btnGhost, Sm: true, Label: "照这单再下一单 ›"}).Shrink(0).Clicked() {
 					cosapprUI().expanded[key] = true
 				}
 			})
@@ -1328,15 +1320,11 @@ func (a *App) cosOrderLifecycleView(c *ui.Context, s *cosPanel, p *theme.Palette
 					if ok.Clicked() {
 						a.cosOrderReorderSend(s, scope, lc.ExternalID, sent)
 					}
-					cp := ui.ButtonBase(c.Key(s.key("ord-reorder-copy-" + scope + "-" + lc.ExternalID))).Shrink(0).Label("复制")
-					cp.Children(func() { ui.Text(c, "复制").FontSize(textXs).TextColor(p.MutedForeground) })
-					if cp.Clicked() {
+					if mgBtn(c.Key(s.key("ord-reorder-copy-"+scope+"-"+lc.ExternalID)), p, btnOpt{V: btnGhost, Sm: true, Label: "复制"}).Shrink(0).Clicked() {
 						c.WriteClipboard(sent)
 						a.cosMutateState(s, func() { s.note = "已复制下单语句" })
 					}
-					cc := ui.ButtonBase(c.Key(s.key("ord-reorder-cancel-" + scope + "-" + lc.ExternalID))).Shrink(0).Label("取消")
-					cc.Children(func() { ui.Text(c, "取消").FontSize(textXs).TextColor(p.MutedForeground) })
-					if cc.Clicked() {
+					if mgBtn(c.Key(s.key("ord-reorder-cancel-"+scope+"-"+lc.ExternalID)), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
 						delete(cosapprUI().expanded, key)
 					}
 				})

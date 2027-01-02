@@ -2547,9 +2547,7 @@ func (a *App) cosBriefIssueQueue(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 	}
 	cosSectionCard(c, p, "待处理问题单", func() {
-		ab := ui.ButtonBase(c.Key(s.key("brief-issue-all"))).Shrink(0).Label("异常页全部 ›")
-		ab.Children(func() { ui.Text(c, "异常页全部 ›").FontSize(textXs).TextColor(p.Primary) })
-		if ab.Clicked() {
+		if mgBtn(c.Key(s.key("brief-issue-all")), p, btnOpt{V: btnGhost, Sm: true, Label: "异常页全部 ›"}).Shrink(0).Clicked() {
 			a.cosEnterSection(s, cosSecAlerts)
 		}
 	}, func() {
