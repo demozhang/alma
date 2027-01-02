@@ -955,6 +955,7 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 			ui.Text(c, st.msg).FontSize(cosTextMeta).TextColor(cosIndGreen(p)).Margin(8, 0, 0, 0).Wrap()
 		}
 		a.cosOpsUnloadSection(c, s, p, t)
+		a.cosOpsReplaceSection(c, s, p)
 		a.cosOpsBoardSection(c, s, p)
 		if st.swapOldCode != "" {
 			a.cosOpsSwapSection(c, s, p)
