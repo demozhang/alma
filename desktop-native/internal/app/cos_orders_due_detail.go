@@ -114,67 +114,64 @@ func (a *App) cosOrdersDueDetailOverlay(c *ui.Context, s *cosPanel, p *theme.Pal
 			a.cosOrdersDueDetailClose()
 		}
 		back.Children(func() {
-			panel := ui.Column(c.Key(s.key("orders-due-panel"))).Width(760).Padding(12).Radius(radiusMd).
-				Border(1, p.Border).Background(p.Popover)
-			panel.Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "订单详情").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
-						Grow(1).MinWidth(0).MaxLines(1)
-					cb := ui.ButtonBase(c.Key(s.key("orders-due-close"))).Shrink(0).Label("关闭")
-					cb.Children(func() {
-						ui.Text(c, "关闭").FontSize(textXs).TextColor(p.MutedForeground)
-					})
-					if cb.Clicked() {
-						a.cosOrdersDueDetailClose()
-					}
-				})
-				x := st.sample
-				who := strings.TrimSpace(x.Customer)
-				if g := strings.TrimSpace(x.Goods); g != "" {
-					if who != "" {
-						who += " · "
-					}
-					who += g
+			a.cosOrdersDueDetailBody(c, s, p, st)
+		})
+	})
+}
+
+// cosOrdersDueDetailBody 订单详情弹层正文；与整屏遮罩分开函数，遮罩只负责关闭。
+func (a *App) cosOrdersDueDetailBody(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOrdersDueDetailState) {
+	panel := ui.Column(c.Key(s.key("orders-due-panel"))).Width(760).Padding(12).Radius(radiusMd).
+		Border(1, p.Border).Background(p.Popover)
+	panel.Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, "订单详情").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+				Grow(1).MinWidth(0).MaxLines(1)
+			if mgBtn(c.Key(s.key("orders-due-close")), p, btnOpt{V: btnGhost, Sm: true, Label: "关闭"}).Shrink(0).Clicked() {
+				a.cosOrdersDueDetailClose()
+			}
+		})
+		x := st.sample
+		who := strings.TrimSpace(x.Customer)
+		if g := strings.TrimSpace(x.Goods); g != "" {
+			if who != "" {
+				who += " · "
+			}
+			who += g
+		}
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			if who != "" {
+				ui.Text(c, who).FontSize(textSm).TextColor(p.Foreground).MaxLines(2).Wrap()
+			}
+			if lb := strings.TrimSpace(x.StatusLabel); lb != "" {
+				g2Badge(c, lb, p.MutedForeground, ui.Color{}, p.Border)
+			}
+			// 只在到期状态明确时显示红徽标；报警样例没有到期口径，不显示「业务日 —」。
+			if strings.TrimSpace(x.DueState) != "" {
+				due := cosOrdersTaskDueText(x)
+				g2Badge(c, due, p.Destructive, ui.Color{}, p.Border)
+			}
+		})
+		for _, note := range st.notes {
+			if note = strings.TrimSpace(note); note != "" {
+				ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			}
+		}
+		ui.Column(c).FillWidth().Margin(6, 0, 0, 0).Children(func() {
+			switch {
+			case st.loading:
+				cosLoadingLine(c, p)
+			case st.err != "":
+				cosErrLine(c, p, st.err)
+				if mgBtn(c.Key(s.key("orders-due-retry")), p, btnOpt{V: btnGhost, Sm: true, Label: "重试"}).Shrink(0).Clicked() {
+					a.cosOrdersDueDetailReload(s)
 				}
-				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-					if who != "" {
-						ui.Text(c, who).FontSize(textSm).TextColor(p.Foreground).MaxLines(2).Wrap()
-					}
-					if lb := strings.TrimSpace(x.StatusLabel); lb != "" {
-						g2Badge(c, lb, p.MutedForeground, ui.Color{}, p.Border)
-					}
-					// 只在到期状态明确时显示红徽标；报警样例没有到期口径，不显示「业务日 —」。
-					if strings.TrimSpace(x.DueState) != "" {
-						due := cosOrdersTaskDueText(x)
-						g2Badge(c, due, p.Destructive, ui.Color{}, p.Border)
-					}
+			case st.lc != nil:
+				ui.Scroll(c).FillWidth().MaxHeight(560).Children(func() {
+					// obj=nil：只展示只读生命周期，不触发「照这单再下一单」。
+					a.cosOrderLifecycleView(c, s, p, st.lc, nil, "due")
 				})
-				for _, note := range st.notes {
-					if note = strings.TrimSpace(note); note != "" {
-						ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-					}
-				}
-				ui.Column(c).FillWidth().Margin(6, 0, 0, 0).Children(func() {
-					switch {
-					case st.loading:
-						cosLoadingLine(c, p)
-					case st.err != "":
-						cosErrLine(c, p, st.err)
-						rb := ui.ButtonBase(c.Key(s.key("orders-due-retry"))).Shrink(0).Label("重试")
-						rb.Children(func() {
-							ui.Text(c, "重试").FontSize(textXs).TextColor(p.Primary)
-						})
-						if rb.Clicked() {
-							a.cosOrdersDueDetailReload(s)
-						}
-					case st.lc != nil:
-						ui.Scroll(c).FillWidth().MaxHeight(560).Children(func() {
-							// obj=nil：只展示只读生命周期，不触发「照这单再下一单」。
-							a.cosOrderLifecycleView(c, s, p, st.lc, nil, "due")
-						})
-					}
-				})
-			})
+			}
 		})
 	})
 }

@@ -145,6 +145,12 @@ var btnGuardAllow = map[string]bool{
 	"cos_vehicles.go:cosvehiclesContent":     true,
 	"cos_wb_alerts.go:cosWbAlertsSection":    true,
 	"cos_work_ledger_ui.go:cosWLListView":    true,
+	// 2027-01-02 B9：以下 5 处是整行/页签/卡片折叠头，不是文字按钮（手绘文本按钮已改走 mgBtn / cosOrcaChip）。
+	"cos_agent_model.go:cosAskModelRow":          true, // 模型选择菜单行（整行选择器，同 composer_model.go:cmpModelRow）
+	"cos_ia_pages.go:cosIARuleCard":              true, // 规则卡折叠头（整行展开/收起）
+	"cos_ia_pages.go:cosIATabBar":                true, // 分析页圆角胶囊页签
+	"cos_order_monitor.go:cosOMFocusApprovalRow": true, // 待审批整行（点整行去审批中心）
+	"cos_order_monitor.go:cosOMFocusSampleRow":   true, // 命中样例订单整行（点整行开只读详情）
 	// 统一工作台：带橙点的 Needs you 行不是文本按钮；岗位列表行/侧栏行
 	// 2027-01-01 安静导航改造后已不再手写 p.Muted.Alpha 底色与 p.Border 描边，守卫按提示移除过期白名单。
 	"cos_unified_workbench.go:cosWorkbenchNeedRow": true,

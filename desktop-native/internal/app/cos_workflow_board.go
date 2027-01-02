@@ -1444,9 +1444,7 @@ func (a *App) cosboardDetail(c *ui.Context, s *cosPanel, p *theme.Palette, in co
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
 				ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 				if rawSubject != "" {
-					cb := ui.ButtonBase(c.Key(s.key("board-copy-order-" + in.ID))).Shrink(0).Label("复制单号")
-					cb.Children(func() { ui.Text(c, "复制单号").FontSize(textXs).TextColor(p.Primary) })
-					if cb.Clicked() {
+					if mgBtn(c.Key(s.key("board-copy-order-"+in.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "复制单号"}).Shrink(0).Clicked() {
 						c.WriteClipboard(rawSubject)
 						a.cosMutateState(s, func() { s.note = "已复制单号 " + rawSubject })
 					}

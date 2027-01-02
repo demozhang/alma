@@ -847,11 +847,7 @@ func cosOMFold(c *ui.Context, p *theme.Palette, key, closedLabel, openLabel, raw
 	if open {
 		lbl = openLabel
 	}
-	btn := ui.ButtonBase(c.Key(k)).Shrink(0).Margin(6, 0, 0, 0).Label(lbl)
-	btn.Children(func() {
-		ui.Text(c, lbl).FontSize(textXs).TextColor(p.MutedForeground)
-	})
-	if btn.Clicked() {
+	if mgBtn(c.Key(k), p, btnOpt{V: btnGhost, Sm: true, Label: lbl}).Shrink(0).Margin(6, 0, 0, 0).Clicked() {
 		cosOMFoldOpen[k] = !open
 		open = !open
 	}
@@ -883,25 +879,7 @@ func (a *App) cosOMFocus(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOr
 				if i >= 3 {
 					break
 				}
-				ap := ap
-				row := ui.ButtonBase(c.Key(s.key("om-focus-appr-"+ap.ID))).FillWidth().Shrink(0).Radius(radiusXs).
-					Padding(4, 6).Margin(2, 0, 0, 0).AlignItems(ui.Center).Label(ap.ID)
-				if row.Hovered() {
-					row.Background(p.Muted.Alpha(0.4))
-				}
-				row.Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-						ui.Text(c, cosApprovalActionText(ap)).FontSize(textXs).TextColor(p.Foreground).
-							Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-						if ap.RequestedAt != "" {
-							ui.Text(c, cosalertsTime(ap.RequestedAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-						}
-						ui.Text(c, "去审批 ›").FontSize(textXs).TextColor(p.Primary).Shrink(0).MaxLines(1)
-					})
-				})
-				if row.Clicked() {
-					a.cosEnterSection(s, cosSecApprovals)
-				}
+				a.cosOMFocusApprovalRow(c, s, p, ap)
 			}
 		}
 		if len(rules) > 0 {
@@ -926,11 +904,7 @@ func (a *App) cosOMFocus(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOr
 					more = fmt.Sprintf("另有 %d 条规则（共 %d 条命中）未展开", hiddenRules, hiddenHits)
 				}
 				ui.Text(c, more).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				ab := ui.ButtonBase(c.Key(s.key("om-focus-all-alerts"))).Shrink(0).Label("查看全部报警规则 ›")
-				ab.Children(func() {
-					ui.Text(c, "查看全部报警规则 ›").FontSize(textXs).TextColor(p.Primary)
-				})
-				if ab.Clicked() {
+				if mgBtn(c.Key(s.key("om-focus-all-alerts")), p, btnOpt{V: btnGhost, Sm: true, Label: "查看全部报警规则 ›"}).Shrink(0).Clicked() {
 					a.cosEnterSection(s, cosSecAlerts)
 				}
 			})
@@ -956,6 +930,28 @@ func (a *App) cosOMFocus(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOr
 		}
 		cosHumanTechFoldWithLabel(c, p, "om-focus-raw", "查看技术详情", cosHumanJSON(raw))
 	})
+}
+
+// cosOMFocusApprovalRow 一条待审批整行：点整行去审批中心（行不是文字按钮）。
+func (a *App) cosOMFocusApprovalRow(c *ui.Context, s *cosPanel, p *theme.Palette, ap cosApproval) {
+	row := ui.ButtonBase(c.Key(s.key("om-focus-appr-"+ap.ID))).FillWidth().Shrink(0).Radius(radiusXs).
+		Padding(4, 6).Margin(2, 0, 0, 0).AlignItems(ui.Center).Label(ap.ID)
+	if row.Hovered() {
+		row.Background(p.Muted.Alpha(0.4))
+	}
+	row.Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, cosApprovalActionText(ap)).FontSize(textXs).TextColor(p.Foreground).
+				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			if ap.RequestedAt != "" {
+				ui.Text(c, cosalertsTime(ap.RequestedAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			}
+			ui.Text(c, "去审批 ›").FontSize(textXs).TextColor(p.Primary).Shrink(0).MaxLines(1)
+		})
+	})
+	if row.Clicked() {
+		a.cosEnterSection(s, cosSecApprovals)
+	}
 }
 
 // cosOMFocusSampleRow 一条具体对象：订单可点开只读生命周期详情；对账行/客户只展示。
@@ -1053,9 +1049,7 @@ func (a *App) cosIssueRuleBlock(c *ui.Context, s *cosPanel, p *theme.Palette, r 
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
 				ui.Text(c, "下一步："+hint).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 				if cosRuleHasFlow(r.Rule) {
-					bb := ui.ButtonBase(c.Key(s.key("issue-board-" + scope + "-" + r.Rule))).Shrink(0).Label("去流程看板 ›")
-					bb.Children(func() { ui.Text(c, "去流程看板 ›").FontSize(textXs).TextColor(p.Primary) })
-					if bb.Clicked() {
+					if mgBtn(c.Key(s.key("issue-board-"+scope+"-"+r.Rule)), p, btnOpt{V: btnGhost, Sm: true, Label: "去流程看板 ›"}).Shrink(0).Clicked() {
 						a.cosboardOpenRule(s, r.Rule)
 					}
 				}

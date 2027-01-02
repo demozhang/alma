@@ -392,11 +392,7 @@ func (a *App) cosIAAnalysisContent(c *ui.Context, s *cosPanel, p *theme.Palette)
 		ui.Row(c).FillWidth().Shrink(0).Padding(0, 14, 6, 14).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, "规则命中排行下钻：去「全部任务 · 按规则」看具体订单任务").
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			b := ui.ButtonBase(c.Key(s.key("ia-analysis-goto-rules"))).Shrink(0).Label("看全部任务 · 按规则")
-			b.Children(func() {
-				ui.Text(c, "看全部任务 · 按规则").FontSize(textXs).TextColor(p.Primary).MaxLines(1)
-			})
-			if b.Clicked() {
+			if mgBtn(c.Key(s.key("ia-analysis-goto-rules")), p, btnOpt{V: btnGhost, Sm: true, Label: "看全部任务 · 按规则"}).Shrink(0).Clicked() {
 				a.cosEnterSection(s, cosSecBoard)
 				st.tasksTab = "rules"
 			}
