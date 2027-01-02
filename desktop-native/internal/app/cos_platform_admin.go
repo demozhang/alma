@@ -81,6 +81,10 @@ type cosPlatformAdminState struct {
 	// 重置密码：passFor=正在填新密码的用户 id
 	passFor   string
 	passValue string
+	// 编辑资料（改名/改归属租户）：editFor=正在编辑的用户 id
+	editFor    string
+	editName   string
+	editTenant string
 }
 
 var cosPlatformAdminSt *cosPlatformAdminState
@@ -580,6 +584,22 @@ func cosPlatformUserTenantLabel(st *cosPlatformAdminState, tenantID string) stri
 	return t
 }
 
+// cosPlatformUserProfileBody 编辑账号资料请求体（PATCH /auth/users/{id}）：
+// display_name 必填（1–80 字）；tenant_id 空串表示解绑为平台账号。
+func cosPlatformUserProfileBody(name, tenantID string) (map[string]any, error) {
+	n := strings.TrimSpace(name)
+	if n == "" {
+		return nil, fmt.Errorf("姓名必填")
+	}
+	if len([]rune(n)) > 80 {
+		return nil, fmt.Errorf("姓名最多 80 字")
+	}
+	return map[string]any{
+		"display_name": n,
+		"tenant_id":    strings.TrimSpace(tenantID),
+	}, nil
+}
+
 // cosPlatformUserRoleDraft 该用户待保存的角色草稿（无草稿回当前角色）。
 func cosPlatformUserRoleDraft(st *cosPlatformAdminState, u cosMember) string {
 	if st != nil {
@@ -951,6 +971,30 @@ func (a *App) cosPlatformUsersSetRole(s *cosPanel, u cosMember) {
 	delete(st.roleDraft, uid)
 }
 
+func (a *App) cosPlatformUsersSetProfile(s *cosPanel, u cosMember) {
+	st := cosPlatformAdminGetState()
+	if s == nil || s.client == nil || !s.client.platform || st.busy != "" {
+		return
+	}
+	body, err := cosPlatformUserProfileBody(st.editName, st.editTenant)
+	if err != nil {
+		st.actErr, st.note = "修改账号资料失败："+err.Error(), ""
+		return
+	}
+	uid := u.ID
+	oldName := cosPlatformUserDisplay(u)
+	newName := strings.TrimSpace(st.editName)
+	newTenant := cosPlatformUserTenantLabel(st, st.editTenant)
+	if newTenant != cosPlatformUserTenantLabel(st, u.TenantID) {
+		newName += " → 归属 " + newTenant
+	}
+	st.editFor, st.editName, st.editTenant = "", "", ""
+	a.cosPlatformAdminRun(s, "user-profile:"+uid, "", func() error {
+		_, err := s.client.cosPlatformUpdateUser(uid, body)
+		return err
+	}, "修改账号资料（"+oldName+" → "+newName+"）")
+}
+
 func (a *App) cosPlatformUsersSetStatus(s *cosPanel, u cosMember, enable bool) {
 	st := cosPlatformAdminGetState()
 	if s == nil || s.client == nil || !s.client.platform || st.busy != "" {
@@ -1064,12 +1108,14 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 			case st.confirm == "create":
 				ui.Text(c, "确认创建「"+strings.TrimSpace(st.newName)+"」？（写审计）").
 					FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0).MaxLines(1)
-				ui.Button(c, "取消").Key(s.key("plat-create-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
-				ui.Button(c, "确认创建").Key(s.key("plat-create-ok")).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("plat-create-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+					st.confirm = ""
+				}
+				if mgBtn(c.Key(s.key("plat-create-ok")), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认创建"}).Shrink(0).Clicked() {
 					a.cosPlatformAdminCreateTenant(s)
-				})
+				}
 			default:
-				ui.Button(c, "新建租户").Key(s.key("plat-create-save")).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("plat-create-save")), p, btnOpt{V: btnPrimary, Sm: true, Label: "新建租户"}).Shrink(0).Clicked() {
 					name := strings.TrimSpace(st.newName)
 					if err := cosPlatformValidateTenantName(name); err != nil {
 						st.actErr, st.note, st.confirm = "创建租户失败："+err.Error(), "", ""
@@ -1077,7 +1123,7 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 					}
 					st.newName = name
 					st.actErr, st.note, st.confirm = "", "", "create"
-				})
+				}
 			}
 		})
 	})
@@ -1086,18 +1132,18 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 		ui.Column(c.Key("plat-tenant-"+t.ID)).FillWidth().Padding(9).Margin(0, 0, 6, 0).Radius(radiusMd).
 			Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, t.Name).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				ui.Text(c, t.Name).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 				if t.Status != "" {
 					g2Badge(c, cosPlatformTenantStatusLabel(t.Status), p.MutedForeground, ui.Color{}, p.Border)
 				}
-				ui.Button(c, "进入该租户").Key(s.key("plat-enter-" + t.ID)).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("plat-enter-"+t.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "进入该租户"}).Shrink(0).Clicked() {
 					if cosWebMode() {
 						cosWebWriteCookie(cosAlmaTenantCookie, t.ID, 28800)
 						cosWebNavigate("/?tenant=" + t.ID)
 						return
 					}
 					a.cosSetTenant(s, cosTenant{ID: t.ID, Name: t.Name})
-				})
+				}
 			})
 			meta := "ID：" + t.ID
 			if t.CreatedAt != "" {
@@ -1138,10 +1184,10 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 			ui.Text(c, "加载中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		}
 		if st.govTenant != "" {
-			ui.Button(c, "刷新治理数据").Key(s.key("plat-gov-refresh")).Shrink(0).OnClick(func() {
+			if mgBtn(c.Key(s.key("plat-gov-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新治理数据"}).Shrink(0).Clicked() {
 				st.confirm, st.actErr = "", ""
 				a.cosPlatformAdminLoadGov(s, st.govTenant)
-			})
+			}
 		}
 	})
 	if st.govErr != "" {
@@ -1198,15 +1244,17 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 					ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 				case st.confirm == "policy":
 					ui.Text(c, "确认保存治理策略？（写审计）").FontSize(textXs).TextColor(cvIndAmber(p)).Shrink(0)
-					ui.Button(c, "取消").Key(s.key("plat-policy-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
-					ui.Button(c, "确认保存").Key(s.key("plat-policy-ok")).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("plat-policy-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+						st.confirm = ""
+					}
+					if mgBtn(c.Key(s.key("plat-policy-ok")), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认保存"}).Shrink(0).Clicked() {
 						a.cosPlatformAdminSavePolicy(s)
-					})
+					}
 				default:
-					ui.Button(c, "保存策略").Key(s.key("plat-policy-save")).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("plat-policy-save")), p, btnOpt{V: btnPrimary, Sm: true, Label: "保存策略"}).Shrink(0).Clicked() {
 						st.confirm = "policy"
 						st.actErr, st.note = "", ""
-					})
+					}
 				}
 			})
 		})
@@ -1241,10 +1289,14 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				if st.busy == act {
 					ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 				} else if st.confirm != act {
-					ui.Button(c, label).Key(s.key("plat-app-btn-" + app.AppID)).Shrink(0).OnClick(func() {
+					variant := btnOutline
+					if !app.Installed {
+						variant = btnPrimary
+					}
+					if mgBtn(c.Key(s.key("plat-app-btn-"+app.AppID)), p, btnOpt{V: variant, Sm: true, Label: label}).Shrink(0).Clicked() {
 						st.confirm = act
 						st.actErr, st.note = "", ""
-					})
+					}
 				}
 			})
 			if desc := cosHumanWorkbenchText(app.Description); desc != "" {
@@ -1259,19 +1311,23 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Text(c, "确认安装「"+appName+"」？将授予权限："+cosPlatformScopesText(app.AvailableScopes)+"（写审计）").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-					ui.Button(c, "取消").Key(s.key("plat-app-cancel-" + app.AppID)).Shrink(0).OnClick(func() { st.confirm = "" })
-					ui.Button(c, "确认安装").Key(s.key("plat-app-ok-" + app.AppID)).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("plat-app-cancel-"+app.AppID)), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+						st.confirm = ""
+					}
+					if mgBtn(c.Key(s.key("plat-app-ok-"+app.AppID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认安装"}).Shrink(0).Clicked() {
 						a.cosPlatformAdminAppAction(s, app, true)
-					})
+					}
 				})
 			} else if st.confirm == "revoke:"+app.AppID {
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Text(c, "确认撤销「"+appName+"」安装？已授权权限将被收回（写审计）").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-					ui.Button(c, "取消").Key(s.key("plat-app-cancel-" + app.AppID)).Shrink(0).OnClick(func() { st.confirm = "" })
-					ui.Button(c, "确认撤销").Key(s.key("plat-app-ok-" + app.AppID)).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("plat-app-cancel-"+app.AppID)), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+						st.confirm = ""
+					}
+					if mgBtn(c.Key(s.key("plat-app-ok-"+app.AppID)), p, btnOpt{V: btnDanger, Sm: true, Label: "确认撤销"}).Shrink(0).Clicked() {
 						a.cosPlatformAdminAppAction(s, app, false)
-					})
+					}
 				})
 			}
 		})
@@ -1325,31 +1381,35 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Text(c, "确认批准申请 "+rq.ID+"（"+rqAppName+"）？将安装并授予权限："+cosPlatformScopesText(rq.Scopes)+"（写审计）").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-					ui.Button(c, "取消").Key(s.key("plat-rq-cancel-" + rq.ID)).Shrink(0).OnClick(func() { st.confirm = "" })
-					ui.Button(c, "确认批准").Key(s.key("plat-rq-ok-" + rq.ID)).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("plat-rq-cancel-"+rq.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+						st.confirm = ""
+					}
+					if mgBtn(c.Key(s.key("plat-rq-ok-"+rq.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认批准"}).Shrink(0).Clicked() {
 						a.cosPlatformAdminRequestAction(s, rq, true)
-					})
+					}
 				})
 			case st.confirm == actReject:
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Text(c, "确认驳回申请 "+rq.ID+"（"+rqAppName+"）？（写审计）").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-					ui.Button(c, "取消").Key(s.key("plat-rq-cancel-" + rq.ID)).Shrink(0).OnClick(func() { st.confirm = "" })
-					ui.Button(c, "确认驳回").Key(s.key("plat-rq-ok-" + rq.ID)).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("plat-rq-cancel-"+rq.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+						st.confirm = ""
+					}
+					if mgBtn(c.Key(s.key("plat-rq-ok-"+rq.ID)), p, btnOpt{V: btnDanger, Sm: true, Label: "确认驳回"}).Shrink(0).Clicked() {
 						a.cosPlatformAdminRequestAction(s, rq, false)
-					})
+					}
 				})
 			default:
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Box(c).Grow(1)
-					ui.Button(c, "批准").Key(s.key("plat-rq-btn-" + rq.ID)).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("plat-rq-btn-"+rq.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "批准"}).Shrink(0).Clicked() {
 						st.confirm = actApprove
 						st.actErr, st.note = "", ""
-					})
-					ui.Button(c, "驳回").Key(s.key("plat-rq-rej-" + rq.ID)).Shrink(0).OnClick(func() {
+					}
+					if mgBtn(c.Key(s.key("plat-rq-rej-"+rq.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "驳回"}).Shrink(0).Clicked() {
 						st.confirm = actReject
 						st.actErr, st.note = "", ""
-					})
+					}
 				})
 			}
 		})
@@ -1359,8 +1419,8 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 // ---- 账号与角色 tab（全系统 /auth/users；唯一新增面，2026-12-29 方案 B） ----
 
 func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPlatformAdminState) {
-	ui.Text(c, "账号与角色（全系统；仅平台管理员，写操作限所有者账号且全部二次确认、写入审计）").
-		FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+	ui.Text(c, "账号与角色（全系统）· 写操作限所有者账号，二次确认并写审计 · 支持改角色 / 启停用 / 重置密码 / 编辑资料").
+		FontSize(cosTextMeta).TextColor(p.MutedForeground).Wrap()
 	if st.usersErr != "" {
 		cosHumanErrorBlock(c, p, "plat-users-err", st.usersErr)
 		cosHumanTechFold(c, p, "plat-users-err-raw", st.usersErr)
@@ -1414,19 +1474,21 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			case st.confirm == "user-create":
 				ui.Text(c, "确认新建账号「"+strings.TrimSpace(st.nuIdentifier)+"」（"+cosHumanRole(cosPlatformOrDefault(strings.TrimSpace(st.nuRole), "ops"))+"）？创建会写入审计。").
 					FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-				ui.Button(c, "取消").Key(s.key("plat-user-create-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
-				ui.Button(c, "确认新建").Key(s.key("plat-user-create-ok")).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("plat-user-create-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+					st.confirm = ""
+				}
+				if mgBtn(c.Key(s.key("plat-user-create-ok")), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认新建"}).Shrink(0).Clicked() {
 					a.cosPlatformUsersCreate(s)
-				})
+				}
 			default:
-				ui.Button(c, "新建账号").Key(s.key("plat-user-create-save")).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("plat-user-create-save")), p, btnOpt{V: btnPrimary, Sm: true, Label: "新建账号"}).Shrink(0).Clicked() {
 					role := cosPlatformOrDefault(strings.TrimSpace(st.nuRole), "ops")
 					if err := cosPlatformValidateNewUser(st.nuIdentifier, st.nuPassword, role); err != nil {
 						st.actErr, st.note, st.confirm = "新建账号失败："+err.Error(), "", ""
 						return
 					}
 					st.confirm, st.actErr, st.note = "user-create", "", ""
-				})
+				}
 			}
 		})
 	})
@@ -1450,10 +1512,11 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				g2Badge(c, cosPlatformUserStatusLabel(u.Status), statusOnMute(statusOn, p), ui.Color{}, p.Border)
 				g2Badge(c, cosPlatformUserTenantLabel(st, u.TenantID), p.MutedForeground, ui.Color{}, p.Border)
 			})
-			// 操作行：改角色（草稿）/ 启停用 / 重置密码——全部二次确认
+			// 操作行：改角色（草稿）/ 启停用 / 重置密码 / 编辑资料——全部二次确认
 			roleAct := "user-role:" + u.ID
 			statusAct := "user-status:" + u.ID
 			passAct := "user-pass:" + u.ID
+			profileAct := "user-profile:" + u.ID
 			roleChanged := draft != roleNow
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
 				ui.PopoverMenuButton(c, "角色："+cosHumanRole(draft), func(m *ui.Menu) {
@@ -1468,40 +1531,84 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 						}
 					}
 				})
+				if mgBtn(c.Key(s.key("plat-user-edit-"+u.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "编辑资料"}).Shrink(0).Clicked() {
+					st.editFor = u.ID
+					name := strings.TrimSpace(u.DisplayName)
+					if name == "" {
+						name = strings.TrimSpace(u.Email)
+					}
+					st.editName, st.editTenant = name, strings.TrimSpace(u.TenantID)
+					st.confirm, st.actErr, st.note = "", "", ""
+					st.passFor = ""
+				}
 				// 按钮文案带「账号」二字：与状态徽章（启用/停用）区分，避免同词误点。
 				if statusOn {
-					ui.Button(c, "停用账号").Key(s.key("plat-user-dis-" + u.ID)).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("plat-user-dis-"+u.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "停用账号"}).Shrink(0).Clicked() {
 						st.confirm, st.actErr, st.note = statusAct, "", ""
-					})
+					}
 				} else {
-					ui.Button(c, "启用账号").Key(s.key("plat-user-en-" + u.ID)).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("plat-user-en-"+u.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "启用账号"}).Shrink(0).Clicked() {
 						st.confirm, st.actErr, st.note = statusAct, "", ""
-					})
+					}
 				}
 				if st.passFor != u.ID {
-					ui.Button(c, "重置密码").Key(s.key("plat-user-pass-" + u.ID)).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("plat-user-pass-"+u.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "重置密码"}).Shrink(0).Clicked() {
 						st.passFor, st.passValue = u.ID, ""
 						st.confirm, st.actErr = "", ""
-					})
+					}
 				}
-				if st.busy == roleAct || st.busy == statusAct || st.busy == passAct {
+				if st.busy == roleAct || st.busy == statusAct || st.busy == passAct || st.busy == profileAct {
 					ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 				}
 			})
+			// 编辑资料：改名 + 改归属租户（空=平台账号）；第一击只展开表单，保存资料才进确认条。
+			if st.editFor == u.ID {
+				ui.Column(c.Key("plat-user-editform-"+u.ID)).FillWidth().Padding(8, 10).Margin(5, 0, 0, 0).
+					Radius(radiusSm).Border(1, p.Border).Background(p.Muted.Alpha(0.35)).Children(func() {
+					ui.Text(c, "编辑资料（姓名 1–80 字；归属租户可改为其他租户或平台账号；保存写入审计）").
+						FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+					ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+						ui.TextInput(c.Key(s.key("plat-user-editname-"+u.ID)), &st.editName).Grow(1).MinWidth(120).Placeholder("姓名（必填）")
+						tLabel := cosPlatformUserTenantLabel(st, st.editTenant)
+						ui.PopoverMenuButton(c, "归属租户："+tLabel, func(m *ui.Menu) {
+							if m.Item("平台账号（不绑租户）").Checked(strings.TrimSpace(st.editTenant) == "").Chosen() {
+								st.editTenant = ""
+								st.confirm = ""
+							}
+							for _, ct := range st.tenants {
+								if m.Item(ct.Name).Checked(st.editTenant == ct.ID).Chosen() {
+									st.editTenant = ct.ID
+									st.confirm = ""
+								}
+							}
+						})
+						if mgBtn(c.Key(s.key("plat-user-editsave-"+u.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "保存资料"}).Shrink(0).Clicked() {
+							if _, err := cosPlatformUserProfileBody(st.editName, st.editTenant); err != nil {
+								st.actErr, st.note = "修改账号资料失败："+err.Error(), ""
+							} else {
+								st.confirm, st.actErr = profileAct, ""
+							}
+						}
+						if mgBtn(c.Key(s.key("plat-user-editcancel-"+u.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "取消编辑"}).Shrink(0).Clicked() {
+							st.editFor, st.editName, st.editTenant, st.confirm = "", "", "", ""
+						}
+					})
+				})
+			}
 			// 密码输入（点「重置密码」展开；这里的第一击＝展开输入，确认条才是第二击）
 			if st.passFor == u.ID {
 				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 					ui.TextInput(c.Key(s.key("plat-user-passin-"+u.ID)), &st.passValue).Grow(1).MinWidth(0).Placeholder("新密码（至少 10 位；重置会写入审计）")
-					ui.Button(c, "确认重置").Key(s.key("plat-user-passarm-" + u.ID)).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("plat-user-passarm-"+u.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认重置"}).Shrink(0).Clicked() {
 						if len([]rune(strings.TrimSpace(st.passValue))) < 10 {
 							st.actErr, st.confirm = "重置账号密码失败：新密码至少 10 位", ""
 							return
 						}
 						st.confirm, st.actErr = passAct, ""
-					})
-					ui.Button(c, "收起").Key(s.key("plat-user-passhide-" + u.ID)).Shrink(0).OnClick(func() {
+					}
+					if mgBtn(c.Key(s.key("plat-user-passhide-"+u.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "收起"}).Shrink(0).Clicked() {
 						st.passFor, st.passValue, st.confirm = "", "", ""
-					})
+					}
 				})
 			}
 			// 二次确认条（角色/状态/密码共用一槽：st.confirm）
@@ -1527,16 +1634,25 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					s.key("plat-user-pass-cancel-"+u.ID), s.key("plat-user-pass-ok-"+u.ID), "取消", "确认重置密码", func() {
 						st.confirm = ""
 					}, func() { a.cosPlatformUsersResetPass(s, u) })
+			case st.confirm == profileAct:
+				change := "姓名改为「" + strings.TrimSpace(st.editName) + "」"
+				if strings.TrimSpace(st.editTenant) != strings.TrimSpace(u.TenantID) {
+					change += "，归属改为「" + cosPlatformUserTenantLabel(st, st.editTenant) + "」"
+				}
+				confirmRow(c, s, p, "确认修改「"+cosPlatformUserDisplay(u)+"」资料："+change+"？（写审计）",
+					s.key("plat-user-profile-cancel-"+u.ID), s.key("plat-user-profile-ok-"+u.ID), "取消", "确认保存资料", func() {
+						st.confirm = ""
+					}, func() { a.cosPlatformUsersSetProfile(s, u) })
 			case roleChanged:
 				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 					ui.Text(c, "角色待保存："+cosHumanRole(roleNow)+" → "+cosHumanRole(draft)).
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-					ui.Button(c, "放弃").Key(s.key("plat-user-roledrop-" + u.ID)).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("plat-user-roledrop-"+u.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "放弃"}).Shrink(0).Clicked() {
 						delete(st.roleDraft, u.ID)
-					})
-					ui.Button(c, "保存角色").Key(s.key("plat-user-rolesave-" + u.ID)).Shrink(0).OnClick(func() {
+					}
+					if mgBtn(c.Key(s.key("plat-user-rolesave-"+u.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "保存角色"}).Shrink(0).Clicked() {
 						st.confirm, st.actErr, st.note = roleAct, "", ""
-					})
+					}
 				})
 			}
 		})
@@ -1550,8 +1666,12 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 func confirmRow(c *ui.Context, s *cosPanel, p *theme.Palette, text, cancelKey, okKey, cancelLabel, okLabel string, onCancel, onOK func()) {
 	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 		ui.Text(c, text).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-		ui.Button(c, cancelLabel).Key(cancelKey).Shrink(0).OnClick(onCancel)
-		ui.Button(c, okLabel).Key(okKey).Shrink(0).OnClick(onOK)
+		if mgBtn(c.Key(cancelKey), p, btnOpt{V: btnGhost, Sm: true, Label: cancelLabel}).Shrink(0).Clicked() {
+			onCancel()
+		}
+		if mgBtn(c.Key(okKey), p, btnOpt{V: btnPrimary, Sm: true, Label: okLabel}).Shrink(0).Clicked() {
+			onOK()
+		}
 	})
 }
 

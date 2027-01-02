@@ -919,8 +919,8 @@ func (a *App) cosPlatformLlmTab(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if st.tab == "" {
 		st.tab = "overview"
 	}
-	ui.Text(c, "LLM 网关（仅平台管理员）：概览 / 模型目录 / 路由别名 / 上游密钥 / 租户概览；写操作二次确认并写审计。成本价仅平台可见。配置口径与权限分工见「使用指南」第②/④章（顶部「查看使用指南」）。").
-		FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+	ui.Text(c, "LLM 网关（仅平台管理员）· 成本价仅平台可见 · 写操作二次确认并写审计 · 详解见顶部「查看使用指南」").
+		FontSize(cosTextMeta).TextColor(p.MutedForeground).Wrap()
 	ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Margin(4, 0, 2, 6).Children(func() {
 		for _, tb := range []struct{ id, label string }{
 			{"overview", "概览"}, {"models", "模型目录"}, {"routes", "路由别名"}, {"upstream", "上游密钥"}, {"tenants", "租户概览"},
@@ -984,24 +984,39 @@ func (a *App) cosPlatformLlmOverviewTab(c *ui.Context, s *cosPanel, p *theme.Pal
 	ov := st.overview
 	if !ov.GatewayEnabled {
 		ui.Text(c, "LLM 网关未启用：模型调用仍走旧路径（直连供应商）。本页仅展示配置。").
-			FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
+			FontSize(cosTextMeta).TextColor(cvIndAmber(p)).Margin(4, 0, 4, 0).Wrap()
 	}
-	ui.Column(c.Key(s.key("pllm-overview"))).FillWidth().Padding(9).Margin(4, 0, 8, 0).Radius(radiusMd).
+	gatewayValue := "已启用"
+	if !ov.GatewayEnabled {
+		gatewayValue = "未启用"
+	}
+	a.cosMetricStrip(c, p, []cosMetric{
+		{Label: "网关状态", Value: gatewayValue, Delta: "只读概览"},
+		{Label: "上游密钥", Value: fmt.Sprintf("%d / %d", ov.UpstreamKeys.Active, ov.UpstreamKeys.Total), Delta: fmt.Sprintf("启用 %d · 停用 %d", ov.UpstreamKeys.Active, ov.UpstreamKeys.Disabled)},
+		{Label: "模型", Value: fmt.Sprintf("%d / %d", ov.Models.Active, ov.Models.Total), Delta: "已启用 / 全部"},
+		{Label: "路由别名", Value: itoa(ov.Routes.Total), Delta: strings.Join(ov.Routes.Aliases, "、")},
+		{Label: "租户", Value: itoa(ov.Tenants.Total), Delta: fmt.Sprintf("有钱包 %d · 计费开启 %d", ov.Tenants.WithWallet, ov.Tenants.BillingEnabled)},
+		{Label: "钱包余额合计", Value: cosMoneyCentsText(ov.Tenants.BalanceCentsTotal), Delta: "预留 " + cosMoneyCentsText(ov.Tenants.ReservedCentsTotal)},
+	})
+	ui.Column(c.Key(s.key("pllm-overview"))).FillWidth().Padding(10, 12).Margin(4, 12, 8, 0).Radius(radiusMd).
 		Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
-		ui.Text(c, "网关状态（只读）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
-		ui.Text(c, "网关启用："+cosPlatformLlmBoolLabel(ov.GatewayEnabled)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
-		ui.Text(c, fmt.Sprintf("上游密钥 %d（启用 %d / 停用 %d）", ov.UpstreamKeys.Total, ov.UpstreamKeys.Active, ov.UpstreamKeys.Disabled)).
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
-		ui.Text(c, fmt.Sprintf("模型 %d（启用 %d，供应商 %s）", ov.Models.Total, ov.Models.Active, strings.Join(ov.Models.Providers, "、"))).
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
-		ui.Text(c, fmt.Sprintf("路由别名 %d（%s）", ov.Routes.Total, strings.Join(ov.Routes.Aliases, "、"))).
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
-		ui.Text(c, fmt.Sprintf("租户 %d（有钱包 %d，计费开启 %d，虚拟密钥 %d 个其中启用 %d，待对账租约 %d）",
-			ov.Tenants.Total, ov.Tenants.WithWallet, ov.Tenants.BillingEnabled,
-			ov.Tenants.VirtualKeysTotal, ov.Tenants.ActiveVirtualKeys, ov.Tenants.PendingReconciliationLeases)).
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
-		ui.Text(c, fmt.Sprintf("钱包余额合计 %s · 预留合计 %s", cosMoneyCentsText(ov.Tenants.BalanceCentsTotal), cosMoneyCentsText(ov.Tenants.ReservedCentsTotal))).
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+		ui.Text(c, "配置明细（只读）").FontSize(cosTextMeta).FontWeight(600).TextColor(p.Foreground).Wrap()
+		rows := []struct{ k, v string }{
+			{"供应商", cosPlatformOrDefault(strings.Join(ov.Models.Providers, "、"), "未配置")},
+			{"路由别名", cosPlatformOrDefault(strings.Join(ov.Routes.Aliases, "、"), "未配置")},
+			{"虚拟密钥", fmt.Sprintf("共 %d 个 · 启用 %d", ov.Tenants.VirtualKeysTotal, ov.Tenants.ActiveVirtualKeys)},
+			{"待对账租约", itoa(ov.Tenants.PendingReconciliationLeases)},
+		}
+		for i, r := range rows {
+			top := float32(8)
+			if i == 0 {
+				top = 6
+			}
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(top, 0, 0, 0).Children(func() {
+				ui.Text(c, r.k).FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0).Width(96)
+				ui.Text(c, r.v).FontSize(cosTextMeta).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+			})
+		}
 	})
 	cosHumanTechFold(c, p, "pllm-overview-raw", cosHumanJSON(st.overview))
 }
@@ -1048,12 +1063,12 @@ func (a *App) cosPlatformLlmModelsTab(c *ui.Context, s *cosPanel, p *theme.Palet
 				}
 			})
 			if !creating {
-				ui.Button(c, "取消编辑").Key(s.key("pllm-m-cancel")).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("pllm-m-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消编辑"}).Shrink(0).Clicked() {
 					st.mEditing, st.confirm = "", ""
 					st.mProvider, st.mModelID, st.mAlias, st.mStatus = "", "", "", ""
 					st.mCostInput, st.mCostOutput, st.mContextWindow = "", "", ""
 					st.mCostCacheRead, st.mCostCacheWrite = "", ""
-				})
+				}
 			}
 		})
 		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
@@ -1062,16 +1077,20 @@ func (a *App) cosPlatformLlmModelsTab(c *ui.Context, s *cosPanel, p *theme.Palet
 				ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			case st.confirm == "model:"+st.mEditing:
 				ui.Text(c, "确认"+title+"？成本价将写入平台模型目录（写审计）。").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-				ui.Button(c, "取消").Key(s.key("pllm-m-confirm-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
-				ui.Button(c, "确认保存").Key(s.key("pllm-m-confirm-ok")).Shrink(0).OnClick(func() { a.cosPlatformLlmSaveModel(s) })
+				if mgBtn(c.Key(s.key("pllm-m-confirm-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+					st.confirm = ""
+				}
+				if mgBtn(c.Key(s.key("pllm-m-confirm-ok")), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认保存"}).Shrink(0).Clicked() {
+					a.cosPlatformLlmSaveModel(s)
+				}
 			default:
-				ui.Button(c, title).Key(s.key("pllm-m-save")).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("pllm-m-save")), p, btnOpt{V: btnPrimary, Sm: true, Label: title}).Shrink(0).Clicked() {
 					if _, err := cosPlatformLlmValidateModel(st, creating); err != nil {
 						st.actErr, st.note, st.confirm = "保存模型失败："+err.Error(), "", ""
 						return
 					}
 					st.confirm, st.actErr, st.note = "model:"+st.mEditing, "", ""
-				})
+				}
 			}
 		})
 	})
@@ -1093,7 +1112,7 @@ func (a *App) cosPlatformLlmModelsTab(c *ui.Context, s *cosPanel, p *theme.Palet
 				}
 				ui.Text(c, line).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 				g2Badge(c, cosPlatformLlmStatusLabel(m.Status), p.MutedForeground, ui.Color{}, p.Border)
-				ui.Button(c, "编辑").Key(s.key("pllm-model-edit-" + m.ID)).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("pllm-model-edit-"+m.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "编辑"}).Shrink(0).Clicked() {
 					st.mEditing = m.ID
 					st.mProvider, st.mModelID, st.mAlias, st.mStatus = m.Provider, m.ModelID, m.Alias, m.Status
 					st.mCostInput = cosPlatformLlmCostField(m.CostInputCentsPer1m)
@@ -1102,7 +1121,7 @@ func (a *App) cosPlatformLlmModelsTab(c *ui.Context, s *cosPanel, p *theme.Palet
 					st.mCostCacheWrite = cosPlatformLlmCostField(m.CostCacheWriteCentsPer1m)
 					st.mContextWindow = strconv.Itoa(m.ContextWindow)
 					st.confirm, st.actErr, st.note = "", "", ""
-				})
+				}
 			})
 			meta := "供应商 " + cosLlmEmptyOrDash(m.Provider) + " · 模型 " + cosLlmEmptyOrDash(m.ModelID)
 			if m.ContextWindow > 0 {
@@ -1160,21 +1179,25 @@ func (a *App) cosPlatformLlmRoutesTab(c *ui.Context, s *cosPanel, p *theme.Palet
 				ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			case st.confirm == "route:"+st.rEditing:
 				ui.Text(c, "确认"+title+"？路由变更立即影响模型分流（写审计）。").FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-				ui.Button(c, "取消").Key(s.key("pllm-r-confirm-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
-				ui.Button(c, "确认保存").Key(s.key("pllm-r-confirm-ok")).Shrink(0).OnClick(func() { a.cosPlatformLlmSaveRoute(s) })
+				if mgBtn(c.Key(s.key("pllm-r-confirm-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+					st.confirm = ""
+				}
+				if mgBtn(c.Key(s.key("pllm-r-confirm-ok")), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认保存"}).Shrink(0).Clicked() {
+					a.cosPlatformLlmSaveRoute(s)
+				}
 			default:
-				ui.Button(c, title).Key(s.key("pllm-r-save")).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("pllm-r-save")), p, btnOpt{V: btnPrimary, Sm: true, Label: title}).Shrink(0).Clicked() {
 					if _, err := cosPlatformLlmValidateRoute(st, creating); err != nil {
 						st.actErr, st.note, st.confirm = "保存路由失败："+err.Error(), "", ""
 						return
 					}
 					st.confirm, st.actErr, st.note = "route:"+st.rEditing, "", ""
-				})
+				}
 				if !creating {
-					ui.Button(c, "取消编辑").Key(s.key("pllm-r-cancel")).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("pllm-r-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消编辑"}).Shrink(0).Clicked() {
 						st.rEditing, st.confirm = "", ""
 						st.rAlias, st.rPurpose, st.rCandidates, st.rFailoverMax = "", "", "", ""
-					})
+					}
 				}
 			}
 		})
@@ -1189,13 +1212,13 @@ func (a *App) cosPlatformLlmRoutesTab(c *ui.Context, s *cosPanel, p *theme.Palet
 			Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Text(c, cosLlmEmptyOrDash(r.Alias)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				ui.Button(c, "编辑").Key(s.key("pllm-route-edit-" + r.ID)).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("pllm-route-edit-"+r.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "编辑"}).Shrink(0).Clicked() {
 					st.rEditing = r.ID
 					st.rAlias, st.rPurpose = r.Alias, r.Purpose
 					st.rCandidates = strings.Join(r.Candidates, ", ")
 					st.rFailoverMax = strconv.Itoa(r.FailoverMax)
 					st.confirm, st.actErr, st.note = "", "", ""
-				})
+				}
 			})
 			meta := "候选：" + strings.Join(r.Candidates, " → ")
 			if r.Purpose != "" {
@@ -1237,16 +1260,20 @@ func (a *App) cosPlatformLlmUpstreamTab(c *ui.Context, s *cosPanel, p *theme.Pal
 			case st.confirm == "bootstrap":
 				ui.Text(c, "确认自动初始化？将创建/更新上游密钥、2 个默认模型与 2 条路由（写审计），成本价需随后人工填写。").
 					FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-				ui.Button(c, "取消").Key(s.key("pllm-b-confirm-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
-				ui.Button(c, "确认初始化").Key(s.key("pllm-b-confirm-ok")).Shrink(0).OnClick(func() { a.cosPlatformLlmSaveBootstrap(s) })
+				if mgBtn(c.Key(s.key("pllm-b-confirm-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+					st.confirm = ""
+				}
+				if mgBtn(c.Key(s.key("pllm-b-confirm-ok")), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认初始化"}).Shrink(0).Clicked() {
+					a.cosPlatformLlmSaveBootstrap(s)
+				}
 			default:
-				ui.Button(c, "保存并自动初始化").Key(s.key("pllm-b-save")).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("pllm-b-save")), p, btnOpt{V: btnPrimary, Sm: true, Label: "保存并自动初始化"}).Shrink(0).Clicked() {
 					if _, err := cosPlatformLlmValidateBootstrap(st); err != nil {
 						st.actErr, st.note, st.confirm = "自动初始化失败："+err.Error(), "", ""
 						return
 					}
 					st.confirm, st.actErr, st.note = "bootstrap", "", ""
-				})
+				}
 			}
 		})
 		if st.bootstrapSummary != "" {
@@ -1285,16 +1312,20 @@ func (a *App) cosPlatformLlmUpstreamTab(c *ui.Context, s *cosPanel, p *theme.Pal
 				case st.confirm == "upstream-new":
 					ui.Text(c, "确认手动新增上游密钥？明文仅服务端加密保存，创建后不可再查看（写审计）。").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-					ui.Button(c, "取消").Key(s.key("pllm-u-confirm-cancel")).Shrink(0).OnClick(func() { st.confirm = "" })
-					ui.Button(c, "确认新增").Key(s.key("pllm-u-confirm-ok")).Shrink(0).OnClick(func() { a.cosPlatformLlmSaveUpstream(s) })
+					if mgBtn(c.Key(s.key("pllm-u-confirm-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+						st.confirm = ""
+					}
+					if mgBtn(c.Key(s.key("pllm-u-confirm-ok")), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认新增"}).Shrink(0).Clicked() {
+						a.cosPlatformLlmSaveUpstream(s)
+					}
 				default:
-					ui.Button(c, "手动新增上游密钥").Key(s.key("pllm-u-save")).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("pllm-u-save")), p, btnOpt{V: btnPrimary, Sm: true, Label: "手动新增上游密钥"}).Shrink(0).Clicked() {
 						if _, err := cosPlatformLlmValidateUpstream(st, true); err != nil {
 							st.actErr, st.note, st.confirm = "新增上游密钥失败："+err.Error(), "", ""
 							return
 						}
 						st.confirm, st.actErr, st.note = "upstream-new", "", ""
-					})
+					}
 				}
 			})
 		})
@@ -1347,13 +1378,13 @@ func (a *App) cosPlatformLlmUpstreamTab(c *ui.Context, s *cosPanel, p *theme.Pal
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
 					ui.Box(c).Grow(1)
 					if enable {
-						ui.Button(c, "停用").Key(s.key("pllm-u-dis-" + k.ID)).Shrink(0).OnClick(func() {
+						if mgBtn(c.Key(s.key("pllm-u-dis-"+k.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "停用"}).Shrink(0).Clicked() {
 							st.confirm, st.actErr, st.note = act, "", ""
-						})
+						}
 					} else {
-						ui.Button(c, "启用").Key(s.key("pllm-u-en-" + k.ID)).Shrink(0).OnClick(func() {
+						if mgBtn(c.Key(s.key("pllm-u-en-"+k.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "启用"}).Shrink(0).Clicked() {
 							st.confirm, st.actErr, st.note = act, "", ""
-						})
+						}
 					}
 				})
 			}
@@ -1414,11 +1445,11 @@ func (a *App) cosPlatformLlmTenantsTab(c *ui.Context, s *cosPanel, p *theme.Pale
 			}
 			ui.Row(c).FillWidth().Margin(5, 0, 0, 0).Children(func() {
 				ui.Box(c).Grow(1)
-				ui.Button(c, "查看成本与账单").Key(s.key("pllm-tenant-drill-" + tn.ID)).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("pllm-tenant-drill-"+tn.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "查看成本与账单"}).Shrink(0).Clicked() {
 					st.detailTenantID, st.detailTenantName = tn.ID, tn.Name
 					cosPlatformLlmDetailReset(st)
 					st.confirm, st.actErr, st.note = "", "", ""
-				})
+				}
 			})
 		})
 	}

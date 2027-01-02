@@ -391,16 +391,16 @@ func (a *App) cosPlatformLlmTenantDetailView(c *ui.Context, s *cosPanel, p *them
 	ui.Column(c.Key(s.key("pllm-detail"))).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, "租户成本视图："+display).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			ui.Button(c, "返回租户概览").Key(s.key("pllm-detail-back")).Shrink(0).OnClick(func() {
+			if mgBtn(c.Key(s.key("pllm-detail-back")), p, btnOpt{V: btnGhost, Sm: true, Label: "返回租户概览"}).Shrink(0).Clicked() {
 				st.detailTenantID, st.detailTenantName = "", ""
 				cosPlatformLlmDetailReset(st)
-			})
+			}
 		})
 		if tenantID != display {
-			ui.Text(c, "租户 ID："+tenantID).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "租户 ID："+tenantID).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
-		ui.Text(c, "平台管理员成本视图：调用平台专用 usage/ledger（含供应商成本），不展示任何密钥；计费开关需二次确认并填写原因（写审计，不改余额、不扣费）。").
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		ui.Text(c, "平台管理员成本视图 · 含供应商成本 · 不展示任何密钥 · 计费开关二次确认并写审计（不改余额、不扣费）").
+			FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		if st.detailNote != "" {
 			ui.Text(c, st.detailNote).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(4, 0, 0, 0).Wrap()
 		}
@@ -449,22 +449,22 @@ func (a *App) cosPlatformLlmBillingCard(c *ui.Context, s *cosPanel, p *theme.Pal
 				ui.TextInput(c.Key(s.key("pllm-bill-reason")), &st.detailBillingReason).Grow(1).MinWidth(0).Placeholder("变更原因（必填）")
 			})
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
-				ui.Button(c, "取消").Key(s.key("pllm-bill-cancel")).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("pllm-bill-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
 					st.detailBillingEditing, st.detailBillingReason, st.detailBillingErr = false, "", ""
-				})
-				ui.Button(c, confirmLabel).Key(s.key("pllm-bill-confirm")).Shrink(0).OnClick(func() {
+				}
+				if mgBtn(c.Key(s.key("pllm-bill-confirm")), p, btnOpt{V: btnPrimary, Sm: true, Label: confirmLabel}).Shrink(0).Clicked() {
 					a.cosPlatformLlmBillingSubmit(s, targetEnabled)
-				})
+				}
 			})
 		default:
 			if st.detailBillingKnown {
 				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-					ui.Button(c, toggleLabel).Key(s.key("pllm-bill-toggle")).Shrink(0).OnClick(func() {
+					if mgBtn(c.Key(s.key("pllm-bill-toggle")), p, btnOpt{V: btnOutline, Sm: true, Label: toggleLabel}).Shrink(0).Clicked() {
 						st.detailBillingEditing = true
 						st.detailBillingReason = ""
 						st.detailBillingErr = ""
 						st.detailNote = ""
-					})
+					}
 				})
 			} else {
 				ui.Text(c, "待成本用量加载成功后可切换计费开关。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
@@ -480,9 +480,9 @@ func (a *App) cosPlatformLlmDetailUsageCard(c *ui.Context, s *cosPanel, p *theme
 		if st.detailUsageErr != "" {
 			cosErrLine(c, p, st.detailUsageErr)
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
-				ui.Button(c, "重试成本用量").Key(s.key("pllm-detail-usage-retry")).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("pllm-detail-usage-retry")), p, btnOpt{V: btnOutline, Sm: true, Label: "重试成本用量"}).Shrink(0).Clicked() {
 					st.detailUsage, st.detailUsageLoaded, st.detailUsageLoading, st.detailUsageErr = nil, false, false, ""
-				})
+				}
 			})
 			return
 		}
@@ -550,9 +550,9 @@ func (a *App) cosPlatformLlmDetailLedgerCard(c *ui.Context, s *cosPanel, p *them
 		if st.detailLedgerErr != "" {
 			cosErrLine(c, p, st.detailLedgerErr)
 			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
-				ui.Button(c, "重试账本").Key(s.key("pllm-detail-ledger-retry")).Shrink(0).OnClick(func() {
+				if mgBtn(c.Key(s.key("pllm-detail-ledger-retry")), p, btnOpt{V: btnOutline, Sm: true, Label: "重试账本"}).Shrink(0).Clicked() {
 					st.detailLedger, st.detailLedgerLoaded, st.detailLedgerLoading, st.detailLedgerErr = nil, false, false, ""
-				})
+				}
 			})
 			return
 		}
