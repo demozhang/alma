@@ -272,6 +272,8 @@ func cosSectionIcon(sec string) *ui.SVG {
 		return cosWBIconFinance
 	case cosSecProprietary:
 		return cosIconGem
+	case cosSecChatImport:
+		return cosIconChatImport
 	}
 	return cosIShield
 }

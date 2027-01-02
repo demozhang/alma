@@ -791,6 +791,8 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 					a.cosEnterSection(s, cosSecInbox)
 				}
 			}
+			// 对话转任务：最小工具入口（聊天/会议记录 → 候选任务）。
+			a.cosChatImportWorkbenchToolRows(c, s, p)
 		})
 	})
 }

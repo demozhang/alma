@@ -589,6 +589,9 @@ func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 								// 全部任务/流程看板/按规则/Agent 改进/跟单 = 右栏模块（主区会话不动）。
 								a.cosUnifiedWorkbenchContent(c, s, p)
 							}
+						case cosSecChatImport:
+							// 对话转任务（聊天/会议记录 → 候选任务 → 人审）：全页，不写平台。
+							a.cosChatImportContent(c, s, p)
 						// 无人车「工作台」= 今日运营（真实任务与车辆）套统一壳；盛包=岗位首页（cosRoleHomeContent）。
 						case cosSecWorkbench:
 							if cosTenantIsUnmanned(s) {
@@ -905,9 +908,13 @@ func (a *App) cosNavListRows(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 			a.cosNavRow(c, s, p, it.sec, it.label, cosNavItemBadge(s, it.sec))
 		}
-		return
+	} else {
+		a.cosIANavRows(c, s, p)
 	}
-	a.cosIANavRows(c, s, p)
+	// 对话转任务：最小导航入口（不进 cosNavList/cosUVDNavItems，保留既有导航表与守卫计数）。
+	if cosChatImportNavVisible(s) {
+		a.cosNavRow(c, s, p, cosSecChatImport, "对话转任务", 0)
+	}
 }
 
 // cosNavBottomRows 侧栏底部：小诺助理折叠组 + 分隔线 + 设置入口（所有角色可见）。
@@ -1255,6 +1262,8 @@ func (a *App) cosEnterSection(s *cosPanel, sec string) {
 		a.cosledgerEnsure(s)
 	case cosSecBoard:
 		a.cosboardEnsure(s)
+	case cosSecChatImport:
+		a.cosChatImportEnsure(s)
 	}
 }
 
