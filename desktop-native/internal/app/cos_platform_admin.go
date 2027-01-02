@@ -997,44 +997,26 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 	if st.tab == "users" {
 		a.cosPlatformUsersEnsure(s) // 账号与角色 tab 首次进入拉全系统账号
 	}
+	platTabs := []cosIATab{
+		{"tenants", "租户管理"},
+		{"governance", "平台治理（应用）"},
+		{"users", "账号与角色"},
+		{"llm", "LLM 网关"},
+		{"guide", "使用指南"},
+	}
 	ui.Column(c.Key("cos-platform-admin")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "系统管理 · 租户管理 / 平台治理 / 账号与角色 / LLM 网关 / 使用指南（仅平台管理员）").
-				FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1)
-			if st.tab != "guide" {
-				a.cosAdminGuideLinkButton(c, s, p, "plat-guide")
-			}
-			ui.Button(c, "刷新").Key(s.key("plat-refresh")).Shrink(0).OnClick(func() {
-				a.cosPlatformAdminRefresh(s)
+		cosOrcaHeader(c, s, p, "plat", "系统管理", "仅平台管理员 · 写操作均二次确认并写审计", "", nil,
+			platTabs, st.tab, func(id string) {
+				st.tab = id
+				st.confirm, st.actErr, st.note = "", "", ""
+			}, func() {
+				if st.tab != "guide" {
+					a.cosAdminGuideLinkButton(c, s, p, "plat-guide")
+				}
+				if mgBtn(c.Key(s.key("plat-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+					a.cosPlatformAdminRefresh(s)
+				}
 			})
-		})
-		ui.Row(c).FillWidth().Shrink(0).Gap(6).Margin(0, 12, 2, 6).Children(func() {
-			for _, tb := range []struct{ id, label string }{
-				{"tenants", "租户管理"},
-				{"governance", "平台治理（应用）"},
-				{"users", "账号与角色"},
-				{"llm", "LLM 网关"},
-				{"guide", "使用指南"},
-			} {
-				active := st.tab == tb.id
-				b := ui.ButtonBase(c.Key(s.key("plat-tab-"+tb.id))).Shrink(0).Radius(999).Padding(3.25, 9.75).
-					AlignItems(ui.Center).Label(tb.label)
-				if active {
-					b.Background(p.Primary.Alpha(0.12))
-				}
-				b.Children(func() {
-					ink := p.MutedForeground
-					if active {
-						ink = p.Primary
-					}
-					ui.Text(c, tb.label).FontSize(textXs).TextColor(ink).MaxLines(1)
-				})
-				if b.Clicked() {
-					st.tab = tb.id
-					st.confirm, st.actErr, st.note = "", "", ""
-				}
-			}
-		})
 		if st.actErr != "" {
 			cosHumanErrorBlock(c, p, "plat-act-err", st.actErr)
 		}
