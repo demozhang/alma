@@ -39,25 +39,33 @@ func decodeJSONBody(r io.Reader, v any) error { return json.NewDecoder(r).Decode
 
 // cosAfterLoginMain 主栏视图登录/换租户后的后台拉取：角标数据（待办）与可切租户列表。
 func (a *App) cosAfterLoginMain(s *cosPanel) {
-	a.cosTenantCapEnsure(s) // 登录后先加载能力注册表（缓存命中同步生效）
+	// 控制台模式（平台管理员，无租户上下文）不拉租户业务数据：能力表/数据源探针/
+	// 待办都会按 whoami 回落的租户 ID 发请求，被后端按 TENANT_FORBIDDEN 拒绝并留
+	// 拒绝日志。只保留 /v1/tenants 列表（平台级只读，租户选择/选择器要用）。
+	console := cosConsoleMode(s)
+	if !console {
+		a.cosTenantCapEnsure(s) // 登录后先加载能力注册表（缓存命中同步生效）
+	}
 	// 登录/会话恢复后的默认落点走岗位契约 ProfileHome（只在用户尚未选分区时落，
 	// 不覆盖深链/已选分区；渲染刷新也不重设）。
 	if s != nil && strings.TrimSpace(s.section) == "" {
 		a.cosMutateState(s, func() { cosApplyProfileLanding(s) })
 	}
-	a.cosAvailEnsure(s) // 登录后即探当前租户的数据源可用性（cos_avail.go，幂等）
-	go func() {
-		want, _ := s.client.tenantInfo()
-		in, err := s.client.inbox()
-		a.cosMutateState(s, func() {
-			if cur, _ := s.client.tenantInfo(); cur != want {
-				return // 租户守卫
-			}
-			if err == nil {
-				s.inbox = in
-			}
-		})
-	}()
+	if !console {
+		a.cosAvailEnsure(s) // 登录后即探当前租户的数据源可用性（cos_avail.go，幂等）
+		go func() {
+			want, _ := s.client.tenantInfo()
+			in, err := s.client.inbox()
+			a.cosMutateState(s, func() {
+				if cur, _ := s.client.tenantInfo(); cur != want {
+					return // 租户守卫
+				}
+				if err == nil {
+					s.inbox = in
+				}
+			})
+		}()
+	}
 	go func() {
 		ts, err := s.client.listTenants()
 		if err != nil {
@@ -297,7 +305,10 @@ func cosApplyProfileLanding(s *cosPanel) bool {
 
 func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	// 能力注册表（去租户硬分支）：缓存命中同步生效；未命中异步拉取，失败回退旧判定。
-	a.cosTenantCapEnsure(s)
+	// 控制台模式用平台导航（cosConsoleNav），不读回落租户的能力表。
+	if !cosConsoleMode(s) {
+		a.cosTenantCapEnsure(s)
+	}
 	// 首次进入/刷新空分区：按岗位契约落 ProfileHome（owner = 全局工作台分区，
 	// 平台管理员 = 系统管理台）；已有分区不覆盖（用户选择/详情路由保持）。
 	cosApplyProfileLanding(s)
@@ -1249,6 +1260,12 @@ func (a *App) cosRefreshMain(s *cosPanel) {
 	cosWBExecInvalidate()
 	a.cosMutateState(s, func() { s.loading, s.err, s.note = true, "", "" })
 	a.cosRefreshSectionData(s)
+	if cosConsoleMode(s) {
+		// 控制台模式只刷平台分区数据（cosRefreshSectionData 已按分区分发），
+		// 不拉租户待批/待办/今日运营（无租户上下文，会被后端拒绝）。
+		a.cosMutateState(s, func() { s.loading = false })
+		return
+	}
 	go func() {
 		want, _ := s.client.tenantInfo() // 租户守卫：切走后旧结果不回写
 		s.client.fetchApprovalSettings()
