@@ -58,7 +58,7 @@ var cosWBRightTabDefs = []cosWBRightTabDef{
 	{cosWBRightTabOrders, "订单", cosSecOrders, cosINavOrders},
 	{cosWBRightTabCustomers, "客户", cosSecCustomers, cosINavCustomersIcon},
 	{cosWBRightTabInventory, "库存", cosSecInventory, cosINavInventoryIcon},
-	{cosWBRightTabAnalysis, "分析", cosSecAnalysis, cosINavKPI},
+	{cosWBRightTabAnalysis, "分析", cosSecAnalysis, cosIconChartPie},
 	{cosWBRightTabOps, "运维", cosSecOpsIntel, luActivity},
 	{cosWBRightTabDocs, "资料", cosSecWorkspaceFiles, piFolderOpen},
 	{cosWBRightTabRules, "规则", "", artFIScrollText},

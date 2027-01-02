@@ -4,9 +4,12 @@ import "github.com/egoist/mygo/ui"
 
 // Semantic carries the AA-verified semantic colours (C-02, 2027-01-02).
 //
-// Single source for status/link tokens: pages read these fields (或经 app 包
-// 的 cosSemantic) instead of scattering hex literals. Every foreground/background
-// pair below is checked by TestCosSemanticContrastAA (>= 4.5:1, light/dark/soft-dark).
+// Single source for status/link tokens: shared components read these fields
+// (or via app's cosSemantic). 只有 4 个共享 token 文件（cos_style、
+// chatview_indicators、cos_wb_orca_frame、cos_unified_workbench）在本批清零
+// ui.Hex；其它 cos 文件存量 hex 与页面里 TextColor(p.Primary)（167 处/83 文件，
+// cos 内 91/36；深色 p.Primary 作文字 3.53 未达 AA）不在本批，列为后续迁移。
+// 对比度由 TestCosSemanticContrastAA 守住（浅/深/SoftDark 全部前景背景 ≥4.5:1）。
 type Semantic struct {
 	// Status text on the page/card background.
 	Danger, DangerBg   ui.Color

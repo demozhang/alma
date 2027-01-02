@@ -17,7 +17,7 @@ import (
 var btnGuardSkip = regexp.MustCompile(`(_test\.go$|^gwmine_|^lz_winxp|^wx_longhorn|^w3_retro|^sl_winscreen|^z6r)`)
 
 // btnGuardFill is what a hand-rolled text button paints itself with.
-var btnGuardFill = regexp.MustCompile(`p\.(Primary|Destructive)(\.Alpha\(|\.Mix\(|\))|Background\(p\.Muted\.Alpha|Border\(1, p\.(Border|Input)\)|hoverFill\(p\)|p\.Input\.Alpha|outlineSurface\(|g3OutlineLook\(|agOutlineLook\(|qwPaOutline\(|gwlOutline\(`)
+var btnGuardFill = regexp.MustCompile(`p\.(Primary|Destructive)(\.Alpha\(|\.Mix\(|\))|Background\(p\.Muted\.Alpha|Border\(1, p\.(Border|Input)\)|hoverFill\(p\)|p\.Input\.Alpha|outlineSurface\(|g3OutlineLook\(|agOutlineLook\(|qwPaOutline\(|gwlOutline\(|cosPrimaryInk\(|cosIndGreen\(|cosWarnInk\(|cosDangerInk\(|cosSemantic\(`)
 
 // btnGuardAllow are ButtonBases that paint with those colours and are not
 // text buttons (rows, segmented controls, chips, tabs) — "file.go:func".
@@ -59,6 +59,10 @@ var btnGuardAllow = map[string]bool{
 	// 沿用既有 COS 卡片/行样式，登记为非文本 ButtonBase。
 	// C-03 标题带：窄屏页签下拉（当前页签 + 菜单行）是 tab/选择器，不是文本按钮。
 	"cos_wb_orca_frame.go:cosOrcaHeaderCompactTabs": true,
+	// 站内「去学习中心 / 订单监控 / 问 COS 助手」文字链接（真实语义链接，不是按钮）：
+	// btnGuardFill 已覆盖 cosPrimaryInk，恢复可见性后仍按链接例外登记。
+	"cos_sections.go:cosInboxActionButtons":         true,
+	"cos_sections.go:cosBriefContent":               true,
 	"cos_workbench_chat_cards.go:cosWBCardDecision": true,
 	"cos_workbench_chat_cards.go:cosWBItemRow":      true,
 	// cosWBRightHeader：2027-01-01 Material 角色改造后，其浮层不再在函数体内直接写

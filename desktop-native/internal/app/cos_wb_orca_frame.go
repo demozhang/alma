@@ -71,7 +71,7 @@ func cosOrcaHeaderCompactTabs(c *ui.Context, s *cosPanel, p *theme.Palette, key 
 	}
 	mk := "hdr-tabs-" + key
 	open := cosOrcaHeaderMenuOpen[mk]
-	trig := ui.ButtonBase(c.Key(s.key(key+"-tabs-menu"))).Shrink(0).Height(28).Radius(6).Padding(0, 8).
+	trig := ui.ButtonBase(c.Key(s.key(key+"-tabs-menu"))).Shrink(0).Height(44).Radius(6).Padding(0, 10).
 		AlignItems(ui.Center).Gap(4).Label("切换页签").Tooltip("切换页签（当前：" + cur + "）").KeepFocus()
 	trig.Border(1, p.Border).Background(p.Background)
 	if open || trig.Hovered() {
@@ -125,7 +125,7 @@ func cosOrcaHeaderCompactTabs(c *ui.Context, s *cosPanel, p *theme.Palette, key 
 func cosOrcaHeaderCompactActions(c *ui.Context, s *cosPanel, p *theme.Palette, key string, actions func()) {
 	mk := "hdr-acts-" + key
 	open := cosOrcaHeaderMenuOpen[mk]
-	more := ui.ButtonBase(c.Key(s.key(key+"-actions-menu"))).Shrink(0).Size(28, 28).Radius(7).
+	more := ui.ButtonBase(c.Key(s.key(key+"-actions-menu"))).Shrink(0).Size(44, 44).Radius(7).
 		Justify(ui.Center).AlignItems(ui.Center).Label("更多操作").Tooltip("更多操作").KeepFocus()
 	if open {
 		more.Background(p.Muted)
@@ -141,6 +141,14 @@ func cosOrcaHeaderCompactActions(c *ui.Context, s *cosPanel, p *theme.Palette, k
 	ui.PopoverBase(c, more, &open, func(panel ui.Element) {
 		panel.Margin(sgMenuGap, 0, 0, 0)
 		mgMaterialPanel(panel.Width(208).Clip(), p, mgMatPopover)
+		// 菜单行按触控口径 ≥44 高；点任意动作后自动关闭（mgBtnAfterClick 由 mgBtn 的 OnClick 触发）。
+		oldH, oldAfter := mgBtnTouchH, mgBtnAfterClick
+		mgBtnTouchH = 44
+		mgBtnAfterClick = func() {
+			cosOrcaHeaderMenuOpen[mk] = false
+			open = false
+		}
+		defer func() { mgBtnTouchH, mgBtnAfterClick = oldH, oldAfter }()
 		panel.Children(func() {
 			ui.Column(c).Padding(4).Children(func() {
 				ui.Text(c, "操作").FontSize(cosTextMeta).TextColor(p.MutedForeground).Padding(2, 8, 3, 8)

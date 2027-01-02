@@ -10,6 +10,9 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -179,6 +182,158 @@ func TestCosSemanticSwatchesProbe(t *testing.T) {
 
 // ---- C-04 图标唯一 ----
 
+var (
+	cosIconTagRe  = regexp.MustCompile(`<([a-zA-Z]+)([^>]*)>`)
+	cosIconAttrRe = regexp.MustCompile(`([a-zA-Z:_-]+)\s*=\s*"([^"]*)"`)
+	cosIconTokRe  = regexp.MustCompile(`[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?`)
+	cosIconNumRe  = regexp.MustCompile(`-?(?:\d+\.?\d*|\.\d+)`)
+	cosSVGArity   = map[byte]int{'m': 2, 'l': 2, 'h': 1, 'v': 1, 'c': 6, 's': 4, 'q': 4, 't': 2, 'a': 7, 'z': 0}
+)
+
+func cosIconNum(s string) string {
+	if f, err := strconv.ParseFloat(s, 64); err == nil {
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	return s
+}
+
+// cosIconNormPath 规范化 SVG path：隐式命令展开 + 数字归一（m9 14 2 2 4-4 ≡ m9 14l2 2l4-4）。
+func cosIconNormPath(d string) string {
+	toks := cosIconTokRe.FindAllString(d, -1)
+	var out []string
+	cur := byte(0)
+	i := 0
+	readN := func(n int) []string {
+		args := make([]string, 0, n)
+		for k := 0; k < n && i < len(toks); k++ {
+			if len(toks[i]) == 1 && ((toks[i][0] >= 'a' && toks[i][0] <= 'z') || (toks[i][0] >= 'A' && toks[i][0] <= 'Z')) {
+				break
+			}
+			args = append(args, cosIconNum(toks[i]))
+			i++
+		}
+		return args
+	}
+	for i < len(toks) {
+		t := toks[i]
+		if len(t) == 1 && ((t[0] >= 'a' && t[0] <= 'z') || (t[0] >= 'A' && t[0] <= 'Z')) {
+			cur = t[0]
+			i++
+			if cur == 'z' || cur == 'Z' {
+				out = append(out, "Z")
+				cur = 0
+				continue
+			}
+			n := cosSVGArity[byte(strings.ToLower(string(cur))[0])]
+			args := readN(n)
+			out = append(out, string(cur)+":"+strings.Join(args, ","))
+			if cur == 'm' {
+				cur = 'l'
+			} else if cur == 'M' {
+				cur = 'L'
+			}
+			continue
+		}
+		if cur == 0 {
+			i++
+			continue
+		}
+		n := cosSVGArity[byte(strings.ToLower(string(cur))[0])]
+		args := readN(n)
+		if len(args) == 0 {
+			i++
+			continue
+		}
+		out = append(out, string(cur)+":"+strings.Join(args, ","))
+	}
+	return strings.Join(out, "|")
+}
+
+// cosIconGeometrySig 归一化 lucide body 的几何签名（忽略表现属性、属性顺序、自闭合/成对标签、
+// 空白与 path 隐式命令；rect 缺 ry 时按 SVG 语义补 ry=rx）。两枚不同变量画同一图形会得到同一签名。
+func cosIconGeometrySig(body string) string {
+	var els []string
+	for _, m := range cosIconTagRe.FindAllStringSubmatch(body, -1) {
+		tag := strings.ToLower(m[1])
+		if tag == "g" || tag == "svg" {
+			continue
+		}
+		attrs := map[string]string{}
+		for _, am := range cosIconAttrRe.FindAllStringSubmatch(m[2], -1) {
+			k, v := strings.ToLower(am[1]), am[2]
+			switch k {
+			case "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "class":
+				continue
+			case "d":
+				v = cosIconNormPath(v)
+			case "points":
+				nums := cosIconNumRe.FindAllString(v, -1)
+				for i := range nums {
+					nums[i] = cosIconNum(nums[i])
+				}
+				v = strings.Join(nums, ",")
+			default:
+				if cosIconNumRe.MatchString(v) && len(cosIconNumRe.FindAllString(v, -1)) == 1 {
+					v = cosIconNum(v)
+				}
+			}
+			attrs[k] = v
+		}
+		if tag == "rect" {
+			if rx, ok := attrs["rx"]; ok {
+				if _, ok2 := attrs["ry"]; !ok2 {
+					attrs["ry"] = rx
+				}
+			}
+		}
+		keys := make([]string, 0, len(attrs))
+		for k := range attrs {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, k := range keys {
+			parts = append(parts, k+"="+attrs[k])
+		}
+		els = append(els, tag+"("+strings.Join(parts, ",")+")")
+	}
+	return strings.Join(els, ";")
+}
+
+func cosIconSig(t *testing.T, svg *ui.SVG) string {
+	t.Helper()
+	if svg == nil {
+		return ""
+	}
+	body, ok := lucideBodyOf(svg)
+	if !ok {
+		t.Fatalf("图标 %p 不在 lucide 注册表（无法做几何去重）", svg)
+	}
+	return cosIconGeometrySig(body)
+}
+
+func cosAssertIconSetUnique(t *testing.T, label string, items []struct{ sec, name string }) {
+	t.Helper()
+	seen := map[string]string{}
+	ptr := map[*ui.SVG]string{}
+	for _, it := range items {
+		ic := cosSectionIcon(it.sec)
+		if ic == nil || ic == cosIShield {
+			t.Errorf("%s %s（%s）图标为空/默认盾牌", label, it.name, it.sec)
+			continue
+		}
+		if prev, ok := ptr[ic]; ok {
+			t.Errorf("%s %s 与 %s 共用同一图标指针", label, it.name, prev)
+		}
+		ptr[ic] = it.name
+		sig := cosIconSig(t, ic)
+		if prev, ok := seen[sig]; ok {
+			t.Errorf("%s %s 与 %s 几何图形相同（不同变量同一 lucide path）", label, it.name, prev)
+		}
+		seen[sig] = it.name
+	}
+}
+
 func TestCosIconMapUnique(t *testing.T) {
 	// 此前 15 个落默认盾牌的分区必须全部有显式图标，且不得再返回 cosIShield。
 	filled := []string{
@@ -196,72 +351,92 @@ func TestCosIconMapUnique(t *testing.T) {
 			t.Errorf("cosSectionIcon(%s) 仍落默认盾牌", sec)
 		}
 	}
-	// UVD 侧栏 13 行（12 项 + 协同看板）图标互异，无默认盾牌。
+	// 盛包侧栏（cosRoleNavEntries：我的工作/工作台/全部任务/订单/客户/库存/总览/分析/资料与规则/通知归档/AI 助手）
+	// 同屏图标必须两两不同（含几何签名相等：我的工作 ≠ 工作台 inbox）。
+	shenbao := make([]struct{ sec, name string }, 0, 12)
+	for _, e := range cosRoleNavEntries() {
+		shenbao = append(shenbao, struct{ sec, name string }{e.Sec, e.Label})
+	}
+	if len(shenbao) < 11 {
+		t.Fatalf("盛包侧栏条目数 = %d，want ≥11", len(shenbao))
+	}
+	cosAssertIconSetUnique(t, "盛包侧栏", shenbao)
+
+	// UVD 侧栏 13 行（12 项 + 协同看板）图标两两不同，无默认盾牌。
 	side := make([]struct{ sec, name string }, 0, len(cosUVDNavItems)+1)
 	for _, it := range cosUVDNavItems {
 		side = append(side, struct{ sec, name string }{it.sec, it.label})
 	}
 	side = append(side, struct{ sec, name string }{cosSecKanban, "看板"})
-	seen := map[*ui.SVG]string{}
-	for _, it := range side {
-		ic := cosSectionIcon(it.sec)
-		if ic == nil || ic == cosIShield {
-			t.Errorf("UVD 侧栏 %s 图标为空/默认盾牌", it.name)
-			continue
-		}
-		if prev, ok := seen[ic]; ok {
-			t.Errorf("UVD 侧栏 %s 与 %s 共用同一图标指针", it.name, prev)
-		}
-		seen[ic] = it.name
+	if len(side) != 13 {
+		t.Fatalf("UVD 侧栏条目数 = %d，want 13", len(side))
 	}
-	if len(seen) != len(side) {
-		t.Errorf("UVD 侧栏图标唯一数 = %d，want %d", len(seen), len(side))
-	}
-	// UVD 右栏 11 tab 图标互异，无默认盾牌。
-	seen = map[*ui.SVG]string{}
+	cosAssertIconSetUnique(t, "UVD 侧栏", side)
+
+	// UVD 右栏 11 tab 图标两两不同。
+	uvdTabs := make([]struct{ sec, name string }, 0, len(cosUVDRightTabDefs))
 	for _, td := range cosUVDRightTabDefs {
-		ic := cosSectionIcon(td.sec)
-		if ic == nil || ic == cosIShield {
-			t.Errorf("UVD 右栏 %s 图标为空/默认盾牌", td.label)
-			continue
-		}
-		if prev, ok := seen[ic]; ok {
-			t.Errorf("UVD 右栏 %s 与 %s 共用同一图标指针", td.label, prev)
-		}
-		seen[ic] = td.label
+		uvdTabs = append(uvdTabs, struct{ sec, name string }{td.sec, td.label})
 	}
-	if len(seen) != len(cosUVDRightTabDefs) {
-		t.Errorf("UVD 右栏图标唯一数 = %d，want %d", len(seen), len(cosUVDRightTabDefs))
-	}
-	// 盛包右栏 11 tab 图标也应互异且不落默认盾牌。
-	seen = map[*ui.SVG]string{}
+	cosAssertIconSetUnique(t, "UVD 右栏", uvdTabs)
+
+	// 盛包右栏 11 tab 图标也应两两不同且不落默认盾牌（含几何签名）。
+	seen := map[string]string{}
+	ptr := map[*ui.SVG]string{}
 	for _, td := range cosWBRightTabDefs {
 		if td.icon == nil || td.icon == cosIShield {
 			t.Errorf("盛包右栏 %s 图标为空/默认盾牌", td.label)
 			continue
 		}
-		if prev, ok := seen[td.icon]; ok {
+		if prev, ok := ptr[td.icon]; ok {
 			t.Errorf("盛包右栏 %s 与 %s 共用同一图标指针", td.label, prev)
 		}
-		seen[td.icon] = td.label
+		ptr[td.icon] = td.label
+		sig := cosIconSig(t, td.icon)
+		if prev, ok := seen[sig]; ok {
+			t.Errorf("盛包右栏 %s 与 %s 几何图形相同", td.label, prev)
+		}
+		seen[sig] = td.label
 	}
-	// 全量分区常量：除系统管理（cosSecPlatformAdmin）外不应用默认盾牌兜底。
-	all := []string{
-		cosSecWorkbench, cosSecWork, cosSecFollow, cosSecAI, cosSecBrief, cosSecPatrol, cosSecAlerts,
-		cosSecOpsAlerts, cosSecNotify, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecKPI,
-		cosSecAnalysis, cosSecBoard, cosSecMentions, cosSecWorkspaceFiles, cosSecSettings, cosSecRules,
-		cosSecApprovalCenter, cosSecOnboarding, cosSecWorkflows, cosSecAutomations, cosSecNotices,
-		cosSecSources, cosSecConnectors, cosSecCapabilities, cosSecPluginTools, cosSecApps,
-		cosSecConfigCenter, cosSecSystem, cosSecSysExtra, cosSecSsoGroups, cosSecOpsIntel,
-		cosSecLlmGateway, cosSecMembers, cosSecMy2FA, cosSecPlatformAdmin,
+
+	// 全量映射级唯一：cosSectionIcon 的所有已映射分区（不同屏也尽量不复用同一图形；
+	// 同屏唯一是最低线，这里是更严的映射级唯一，新增分区若复用已有图标会在此暴露）。
+	all := []struct{ sec, name string }{
+		{cosSecWorkbench, "工作台"}, {cosSecWork, "今日工作"}, {cosSecFollow, "跟单"}, {cosSecAI, "AI 助手"},
+		{cosSecBrief, "总览"}, {cosSecPatrol, "巡检"}, {cosSecAlerts, "报警"}, {cosSecOpsAlerts, "无人车报警"},
+		{cosSecNotify, "通知"}, {cosSecOrders, "订单"}, {cosSecCustomers, "客户"}, {cosSecInventory, "库存"},
+		{cosSecKPI, "KPI"}, {cosSecAnalysis, "分析"}, {cosSecBoard, "全部任务"}, {cosSecMentions, "通知归档"},
+		{cosSecWorkspaceFiles, "资料与规则"}, {cosSecSettings, "设置"}, {cosSecRules, "规则"},
+		{cosSecApprovalCenter, "审批中心"}, {cosSecOnboarding, "引导"}, {cosSecWorkflows, "流程"},
+		{cosSecAutomations, "自动化"}, {cosSecNotices, "公告"}, {cosSecSources, "数据源"},
+		{cosSecConnectors, "连接器"}, {cosSecCapabilities, "能力"}, {cosSecPluginTools, "插件工具"},
+		{cosSecApps, "应用"}, {cosSecConfigCenter, "配置中心"}, {cosSecSystem, "系统安全"},
+		{cosSecSysExtra, "系统扩展"}, {cosSecSsoGroups, "SSO 组"}, {cosSecOpsIntel, "运维与智能"},
+		{cosSecLlmGateway, "LLM 网关"}, {cosSecMembers, "成员"}, {cosSecMy2FA, "2FA"},
+		{cosSecReconcile, "财务对账"}, {cosSecVehicles, "车辆"}, {cosSecPlan, "排布"},
+		{cosSecBilling, "计费"}, {cosSecVehicleOps, "线路车效"}, {cosSecWorkLedger, "工作账本"},
+		{cosSecKanban, "看板"}, {cosSecPlatformAdmin, "系统管理"}, {cosSecInbox, "工作台(待办)"},
+		{cosSecTodo, "待办"}, {cosSecApprovals, "审批"}, {cosSecOrderMonitor, "订单监控"},
+		{cosSecLearning, "学习"}, {cosSecLedger, "决策账"}, {cosSecProprietary, "专有智能"},
 	}
-	for _, sec := range all {
-		if sec == cosSecPlatformAdmin {
+	seenAll := map[string]string{}
+	for _, it := range all {
+		ic := cosSectionIcon(it.sec)
+		if ic == nil {
+			t.Errorf("分区 %s 返回 nil 图标", it.name)
 			continue
 		}
-		if cosSectionIcon(sec) == cosIShield {
-			t.Errorf("分区 %s 落默认盾牌", sec)
+		if it.sec != cosSecPlatformAdmin && ic == cosIShield {
+			t.Errorf("分区 %s 落默认盾牌", it.name)
 		}
+		sig := cosIconSig(t, ic)
+		if prev, ok := seenAll[sig]; ok {
+			t.Errorf("映射级重复：%s 与 %s 几何图形相同", it.name, prev)
+		}
+		seenAll[sig] = it.name
+	}
+	if len(seenAll) != len(all) {
+		t.Errorf("映射级唯一签名字数 = %d，want %d", len(seenAll), len(all))
 	}
 }
 
@@ -502,8 +677,10 @@ func TestCosHeaderNarrowNoClip(t *testing.T) {
 		}
 		if width < 720 {
 			// 页签折叠：经「切换页签」下拉可点全部 5 个页签。
-			if _, ok := tt.Find("切换页签"); !ok {
+			if r, ok := tt.Find("切换页签"); !ok {
 				t.Fatalf("width %d: 缺「切换页签」下拉入口\n%s", width, strings.Join(tt.Texts(), " | "))
+			} else if r.H < 44 {
+				t.Errorf("width %d: 页签下拉触发按钮高 %.1f < 44", width, r.H)
 			}
 			if err := tt.Click("切换页签"); err != nil {
 				t.Fatalf("width %d: 点切换页签失败: %v", width, err)
@@ -543,8 +720,10 @@ func TestCosHeaderNarrowNoClip(t *testing.T) {
 				t.Errorf("width %d: 切换后菜单应关闭", width)
 			}
 			// 动作：560/640 收进「更多操作」菜单，可点真回调。
-			if _, ok := tt.Find("更多操作"); !ok {
+			if r, ok := tt.Find("更多操作"); !ok {
 				t.Fatalf("width %d: 缺「更多操作」菜单入口", width)
+			} else if r.H < 44 || r.W < 44 {
+				t.Errorf("width %d: 更多操作触发按钮 %.1fx%.1f < 44x44", width, r.W, r.H)
 			}
 			if err := tt.Click("更多操作"); err != nil {
 				t.Fatalf("width %d: 点更多操作失败: %v", width, err)
@@ -556,6 +735,16 @@ func TestCosHeaderNarrowNoClip(t *testing.T) {
 				if !strings.Contains(actMenu, want) {
 					t.Errorf("width %d: 更多操作菜单缺 %q\n%s", width, want, actMenu)
 				}
+				rs := tt.FindAll(want)
+				okH := false
+				for _, r := range rs {
+					if r.H >= 44 {
+						okH = true
+					}
+				}
+				if !okH {
+					t.Errorf("width %d: 更多操作菜单行 %q 高度 <44：%v", width, want, rs)
+				}
 			}
 			if err := tt.Click("刷新"); err != nil {
 				t.Fatalf("width %d: 点菜单刷新失败: %v", width, err)
@@ -564,12 +753,23 @@ func TestCosHeaderNarrowNoClip(t *testing.T) {
 			if refresh != 1 {
 				t.Errorf("width %d: 菜单「刷新」未触发回调 refresh=%d", width, refresh)
 			}
+			// P2：点菜单动作后自动关闭菜单（页签菜单同口径）。
+			if strings.Contains(strings.Join(tt.Texts(), "\n"), "查看使用指南") {
+				t.Errorf("width %d: 点菜单动作后菜单应自动关闭", width)
+			}
+			if err := tt.Click("更多操作"); err != nil {
+				t.Fatalf("width %d: 二次点更多操作失败: %v", width, err)
+			}
+			tt.Frame()
 			if err := tt.Click("查看使用指南"); err != nil {
 				t.Fatalf("width %d: 点菜单指南失败: %v", width, err)
 			}
 			tt.Frame()
 			if guide != 1 {
 				t.Errorf("width %d: 菜单「查看使用指南」未触发回调 guide=%d", width, guide)
+			}
+			if strings.Contains(strings.Join(tt.Texts(), "\n"), "查看使用指南") {
+				t.Errorf("width %d: 点「查看使用指南」后菜单应自动关闭", width)
 			}
 		} else {
 			// 720/1020：完整显示 5 页签 + 2 动作。

@@ -137,7 +137,7 @@ func (a *App) cosUVDWorkbenchSidebarNav(c *ui.Context, s *cosPanel, p *theme.Pal
 				}
 			}
 			boardRow.Children(func() {
-				cosNavIconTile(c, p, cosIBoard, boardActive)
+				cosNavIconTile(c, p, cosSectionIcon(cosSecKanban), boardActive)
 				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 					ink, weight := cosNavTitleStyle(p, boardActive)
 					ui.Text(c, "看板").FontSize(cosTextRow).FontWeight(weight).TextColor(ink).MaxLines(1)

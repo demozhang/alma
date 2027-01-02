@@ -165,7 +165,7 @@ var (
 func cosSectionIcon(sec string) *ui.SVG {
 	switch sec {
 	case cosSecWorkbench:
-		return cosINavWorkbench
+		return luMessageSquare
 	case cosSecWork:
 		return cosINavWork
 	case cosSecFollow:
@@ -179,7 +179,7 @@ func cosSectionIcon(sec string) *ui.SVG {
 	case cosSecAlerts:
 		return cosINavAlerts
 	case cosSecOpsAlerts:
-		return cosINavAlerts
+		return cosIconSiren
 	case cosSecNotify:
 		return hdsIBell
 	case cosSecOrders:
@@ -191,8 +191,8 @@ func cosSectionIcon(sec string) *ui.SVG {
 	case cosSecKPI:
 		return cosINavKPI
 	case cosSecAnalysis:
-		// 新 IA「分析」单入口（内部 tabs 复用 KPI/账本/学习/决策/专有）沿用 KPI 图标。
-		return cosINavKPI
+		// 新 IA「分析」单入口（内部 tabs 复用 KPI/账本/学习/决策/专有）。
+		return cosIconChartPie
 	case cosSecBoard:
 		return cosINavBoard
 	case cosSecMentions:
@@ -232,7 +232,7 @@ func cosSectionIcon(sec string) *ui.SVG {
 	case cosSecSysExtra:
 		return smartISettings
 	case cosSecSsoGroups:
-		return lgIUsers
+		return cosIconUserCog
 	case cosSecOpsIntel:
 		return siChatSparkles
 	case cosSecLlmGateway:
@@ -255,15 +255,15 @@ func cosSectionIcon(sec string) *ui.SVG {
 	case cosSecWorkLedger:
 		return cosIconBookOpenTxt
 	case cosSecKanban:
-		return cosIBoard
+		return luFolderKanban
 	case cosSecPlatformAdmin:
 		return cosIShield
 	case cosSecInbox:
 		return cosIRuntimeInbox
 	case cosSecTodo:
-		return sbIInbox
+		return cosIconListTodo
 	case cosSecApprovals:
-		return cosIconClipboardOk
+		return cosIconClipboardList
 	case cosSecOrderMonitor:
 		return cosIconChartColumn
 	case cosSecLearning:
@@ -271,7 +271,7 @@ func cosSectionIcon(sec string) *ui.SVG {
 	case cosSecLedger:
 		return cosWBIconFinance
 	case cosSecProprietary:
-		return piSparkles
+		return cosIconGem
 	}
 	return cosIShield
 }
