@@ -24,7 +24,135 @@ import (
 // 嵌入态：顶部 tab 胶囊已显示模块名，52px 页标题带改为 44px、不再重复标题；详情页（有 backLabel）保持。
 var cosWBEmbeddedModule bool
 
+// cosOrcaHeaderFrameW 当前帧 cosOrcaHeader 可用的内容宽（由主壳/右栏模块设置；0 = 用窗口宽）。
+// 宽度感知溢出（C-03）靠它判断是否需要收起页签/动作，不靠猜容器布局。
+var (
+	cosOrcaHeaderFrameW   float32
+	cosOrcaHeaderMenuOpen = map[string]bool{}
+)
+
+// cosSetHeaderFrameW 设置/恢复当前帧标题带可用宽（返回值用于 defer）。
+func cosSetHeaderFrameW(w float32) func() {
+	old := cosOrcaHeaderFrameW
+	cosOrcaHeaderFrameW = w
+	return func() { cosOrcaHeaderFrameW = old }
+}
+
+func cosOrcaHeaderAvailW(c *ui.Context) float32 {
+	if cosOrcaHeaderFrameW > 0 {
+		return cosOrcaHeaderFrameW
+	}
+	if c != nil {
+		if w, _ := c.Size(); w > 0 {
+			return w
+		}
+	}
+	return 0
+}
+
+func cosOrcaHeaderTextW(c *ui.Context, text string, size float32, weight int) float32 {
+	if c == nil || strings.TrimSpace(text) == "" {
+		return 0
+	}
+	w, _ := c.MeasureText(0, ui.Span{Text: text, Size: size, Weight: weight})
+	return w
+}
+
+// cosOrcaHeaderCompactTabs 窄屏页签降级：当前页签 + 下拉（列全部页签，行高 44）。
+func cosOrcaHeaderCompactTabs(c *ui.Context, s *cosPanel, p *theme.Palette, key string, tabs []cosIATab, active string, onTab func(string)) {
+	cur := active
+	for _, tb := range tabs {
+		if tb.id == active {
+			cur = tb.label
+		}
+	}
+	if cur == "" && len(tabs) > 0 {
+		cur = tabs[0].label
+	}
+	mk := "hdr-tabs-" + key
+	open := cosOrcaHeaderMenuOpen[mk]
+	trig := ui.ButtonBase(c.Key(s.key(key+"-tabs-menu"))).Shrink(0).Height(28).Radius(6).Padding(0, 8).
+		AlignItems(ui.Center).Gap(4).Label("切换页签").Tooltip("切换页签（当前：" + cur + "）").KeepFocus()
+	trig.Border(1, p.Border).Background(p.Background)
+	if open || trig.Hovered() {
+		trig.Background(p.Muted)
+	}
+	trig.Children(func() {
+		ui.Text(c, cur).FontSize(cosTextMeta).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
+		ui.Icon(c, luChevronDown).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
+	})
+	if trig.Clicked() {
+		open = !open
+	}
+	ui.PopoverBase(c, trig, &open, func(panel ui.Element) {
+		panel.Margin(sgMenuGap, 0, 0, 0)
+		mgMaterialPanel(panel.Width(224).Clip(), p, mgMatPopover)
+		panel.Children(func() {
+			ui.Column(c).Padding(4).Children(func() {
+				ui.Text(c, "页签").FontSize(cosTextMeta).TextColor(p.MutedForeground).Padding(2, 8, 3, 8)
+				for _, tb := range tabs {
+					tb := tb
+					on := tb.id == active
+					row := ui.ButtonBase(c.Key(s.key(key+"-tabs-menu-"+tb.id))).FillWidth().Shrink(0).
+						Height(44).Padding(0, 10).Radius(6).AlignItems(ui.Center).Gap(8).Label(tb.label).KeepFocus()
+					if on {
+						row.Background(p.Muted)
+					} else if row.Hovered() {
+						row.Background(rowHover(p))
+					}
+					row.Children(func() {
+						fg, fw := p.Foreground, 500
+						if on {
+							fw = 600
+						}
+						ui.Text(c, tb.label).FontSize(textSm).FontWeight(fw).TextColor(fg).Grow(1).MinWidth(0).MaxLines(1)
+						if on {
+							ui.Text(c, "当前").FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
+						}
+					})
+					if row.Clicked() && !on && onTab != nil {
+						onTab(tb.id)
+						open = false
+					}
+				}
+			})
+		})
+	})
+	cosOrcaHeaderMenuOpen[mk] = open
+}
+
+// cosOrcaHeaderCompactActions 窄屏动作降级：动作收进「更多操作」菜单（仍由 actions 回调生成，真实可点）。
+func cosOrcaHeaderCompactActions(c *ui.Context, s *cosPanel, p *theme.Palette, key string, actions func()) {
+	mk := "hdr-acts-" + key
+	open := cosOrcaHeaderMenuOpen[mk]
+	more := ui.ButtonBase(c.Key(s.key(key+"-actions-menu"))).Shrink(0).Size(28, 28).Radius(7).
+		Justify(ui.Center).AlignItems(ui.Center).Label("更多操作").Tooltip("更多操作").KeepFocus()
+	if open {
+		more.Background(p.Muted)
+	} else if more.Hovered() {
+		more.Background(rowHover(p))
+	}
+	more.Children(func() {
+		ui.Icon(c, luEllipsis).Size(15, 15).TextColor(p.MutedForeground)
+	})
+	if more.Clicked() {
+		open = !open
+	}
+	ui.PopoverBase(c, more, &open, func(panel ui.Element) {
+		panel.Margin(sgMenuGap, 0, 0, 0)
+		mgMaterialPanel(panel.Width(208).Clip(), p, mgMatPopover)
+		panel.Children(func() {
+			ui.Column(c).Padding(4).Children(func() {
+				ui.Text(c, "操作").FontSize(cosTextMeta).TextColor(p.MutedForeground).Padding(2, 8, 3, 8)
+				ui.Column(c).Gap(4).Children(actions)
+			})
+		})
+	})
+	cosOrcaHeaderMenuOpen[mk] = open
+}
+
 // cosOrcaHeader 统一标题带（Orca RailPageHeader：52px、标题 15px semibold、分段 scope、meta、右侧动作）。
+// C-03：宽度感知——页签放不下时降级为「当前页签 + 下拉」（行高 44），动作放不下时收进「更多操作」，窄屏不再裁切。
 func cosOrcaHeader(c *ui.Context, s *cosPanel, p *theme.Palette, key, title, meta, backLabel string, onBack func(),
 	tabs []cosIATab, active string, onTab func(string), actions func()) {
 	embedded := cosWBEmbeddedModule && strings.TrimSpace(backLabel) == ""
@@ -32,6 +160,45 @@ func cosOrcaHeader(c *ui.Context, s *cosPanel, p *theme.Palette, key, title, met
 	if embedded {
 		height = 44
 	}
+	availW := cosOrcaHeaderAvailW(c)
+	titleW := float32(0)
+	if !embedded {
+		titleW = cosOrcaHeaderTextW(c, title, 15, 600)
+	}
+	tabsW := float32(0)
+	if len(tabs) > 0 {
+		tabsW = 4 // p-0.5*2
+		for _, tb := range tabs {
+			tabsW += cosOrcaHeaderTextW(c, tb.label, cosTextMeta, 500) + 16 + 1
+		}
+	}
+	items := 0
+	if backLabel != "" && onBack != nil {
+		items++
+	}
+	if !embedded {
+		items++
+	}
+	if len(tabs) > 0 {
+		items++
+	}
+	if strings.TrimSpace(meta) != "" {
+		items++
+	}
+	if actions != nil {
+		items++
+	}
+	gaps := float32(0)
+	if items > 1 {
+		gaps = float32(items-1) * 12
+	}
+	actionReserve := float32(0)
+	if actions != nil {
+		actionReserve = 140 // 常见两枚文字动作的预算；真宽不足则收起
+	}
+	requiredWide := 48 + titleW + tabsW + gaps + actionReserve
+	compactTabs := len(tabs) > 1 && availW > 0 && requiredWide > availW
+	compactActions := actions != nil && availW > 0 && (availW < 400 || compactTabs)
 	ui.Row(c).FillWidth().Height(height).Shrink(0).Padding(0, 24).AlignItems(ui.Center).Gap(12).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 		if backLabel != "" && onBack != nil {
@@ -42,7 +209,9 @@ func cosOrcaHeader(c *ui.Context, s *cosPanel, p *theme.Palette, key, title, met
 		if !embedded {
 			ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(p.Foreground).Shrink(0).MaxLines(1)
 		}
-		if len(tabs) > 0 {
+		if len(tabs) > 1 && compactTabs {
+			cosOrcaHeaderCompactTabs(c, s, p, key, tabs, active, onTab)
+		} else if len(tabs) > 0 {
 			// Orca TaskPageSourceBar：rounded-md border border-border p-0.5 的分段控件，激活项用主题底。
 			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(1).Padding(2).Radius(6).
 				Border(1, p.Border).Children(func() {
@@ -74,7 +243,11 @@ func cosOrcaHeader(c *ui.Context, s *cosPanel, p *theme.Palette, key, title, met
 			ui.Row(c).Grow(1).MinWidth(0)
 		}
 		if actions != nil {
-			actions()
+			if compactActions {
+				cosOrcaHeaderCompactActions(c, s, p, key, actions)
+			} else {
+				actions()
+			}
 		}
 	})
 }
@@ -151,33 +324,20 @@ func cosOrcaRow(c *ui.Context, key string, p *theme.Palette, selected bool, labe
 	return b
 }
 
-// cosOrcaTone 状态色：浅色/深色都返回可读的前景/背景（不再把浅奶油底写死在深色上）。
+// cosOrcaTone 状态色：全部读统一语义 token（C-02），浅/深色都满足 AA。
 func cosOrcaTone(p *theme.Palette, tone string) (fg, bg ui.Color) {
-	if p != nil && p.Dark {
-		switch tone {
-		case "red":
-			return ui.Hex("#ffb4a8"), ui.Hex("#4a2420")
-		case "amber":
-			return ui.Hex("#f4cf7a"), ui.Hex("#443819")
-		case "green":
-			return ui.Hex("#8fd9ae"), ui.Hex("#1f3b2b")
-		case "blue":
-			return ui.Hex("#a8c3f7"), ui.Hex("#24344f")
-		default:
-			return p.MutedForeground, p.Muted.Alpha(0.65)
-		}
-	}
+	sem := cosSemantic(p)
 	switch tone {
 	case "red":
-		return ui.Hex("#b42318"), ui.Hex("#fde8e6")
+		return sem.PillRed, sem.PillRedBg
 	case "amber":
-		return ui.Hex("#805500"), ui.Hex("#fff4d6")
+		return sem.PillAmber, sem.PillAmberBg
 	case "green":
-		return ui.Hex("#1c7c4a"), ui.Hex("#e7f6ed")
+		return sem.PillGreen, sem.PillGreenBg
 	case "blue":
-		return ui.Hex("#355ba5"), ui.Hex("#eef3ff")
+		return sem.PillBlue, sem.PillBlueBg
 	default:
-		return ui.Hex("#5f5f66"), ui.Hex("#f2f1ed")
+		return sem.PillNeutral, sem.PillNeutralBg
 	}
 }
 

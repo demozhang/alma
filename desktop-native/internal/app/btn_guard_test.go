@@ -57,6 +57,8 @@ var btnGuardAllow = map[string]bool{
 
 	// Orca 统一工作台（2026-12-30）：行/决策卡/右栏 tab 头是自绘行与 tab（非文本按钮），
 	// 沿用既有 COS 卡片/行样式，登记为非文本 ButtonBase。
+	// C-03 标题带：窄屏页签下拉（当前页签 + 菜单行）是 tab/选择器，不是文本按钮。
+	"cos_wb_orca_frame.go:cosOrcaHeaderCompactTabs": true,
 	"cos_workbench_chat_cards.go:cosWBCardDecision": true,
 	"cos_workbench_chat_cards.go:cosWBItemRow":      true,
 	// cosWBRightHeader：2027-01-01 Material 角色改造后，其浮层不再在函数体内直接写
@@ -120,9 +122,7 @@ var btnGuardAllow = map[string]bool{
 	"cos_rules.go:cosRuleCard":                         true,
 	"cos_rules.go:cosRulesOwnerChips":                  true,
 	"cos_sections.go:cosApprListRow":                   true,
-	"cos_sections.go:cosBriefContent":                  true,
 	"cos_sections.go:cosBriefRiskRow":                  true,
-	"cos_sections.go:cosInboxActionButtons":            true,
 	"cos_sections.go:cosNavBottomRows":                 true,
 	"cos_sections.go:cosNavGroupHeader":                true,
 	"cos_sections.go:cosNavRow":                        true,

@@ -181,7 +181,7 @@ func cosSectionIcon(sec string) *ui.SVG {
 	case cosSecOpsAlerts:
 		return cosINavAlerts
 	case cosSecNotify:
-		return cosIDuty
+		return hdsIBell
 	case cosSecOrders:
 		return cosINavOrders
 	case cosSecCustomers:
@@ -198,8 +198,8 @@ func cosSectionIcon(sec string) *ui.SVG {
 	case cosSecMentions:
 		return cosINavMentions
 	case cosSecWorkspaceFiles:
-		// 新 IA「资料与规则」沿用今日运营的文档/看板类图标（不新增资源）。
-		return cosINavBrief
+		// 工作区文件与今日运营分开（C-04）：文件夹图标。
+		return piFolderOpen
 	case cosSecSettings:
 		return cosISettings
 	// 设置成员页图标：此前全部落到默认盾牌，所有设置卡长得一样；按语义分配。
@@ -241,6 +241,37 @@ func cosSectionIcon(sec string) *ui.SVG {
 		return siTeamUserRoundCheck
 	case cosSecMy2FA:
 		return piMonitorSmartphone
+	// ---- 补齐剩余 15 个此前落默认盾牌的分区（C-04）----
+	case cosSecReconcile:
+		return cosIconReceiptText
+	case cosSecVehicles:
+		return cosIconTruck
+	case cosSecPlan:
+		return cosIconMap
+	case cosSecBilling:
+		return cosIconCalculator
+	case cosSecVehicleOps:
+		return cosIconRoute
+	case cosSecWorkLedger:
+		return cosIconBookOpenTxt
+	case cosSecKanban:
+		return cosIBoard
+	case cosSecPlatformAdmin:
+		return cosIShield
+	case cosSecInbox:
+		return cosIRuntimeInbox
+	case cosSecTodo:
+		return sbIInbox
+	case cosSecApprovals:
+		return cosIconClipboardOk
+	case cosSecOrderMonitor:
+		return cosIconChartColumn
+	case cosSecLearning:
+		return sbIBookOpen
+	case cosSecLedger:
+		return cosWBIconFinance
+	case cosSecProprietary:
+		return piSparkles
 	}
 	return cosIShield
 }

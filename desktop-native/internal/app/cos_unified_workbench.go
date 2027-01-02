@@ -215,6 +215,8 @@ type cosWBState struct {
 	rightTab         string // 右栏单例 tab（仅 rules 摘要；其余模块 tab 由 section 派生，见 cosWBRightActiveTab）
 	rightCollapsed   bool   // 右栏收起态（中列保留，标题带给「展开右栏」）
 	rightMenuOpen    bool   // 右栏顶部 … 功能模块菜单是否展开
+	rightDrawerOpen  bool   // 窄屏（<780 可用宽）右栏抽屉是否展开（C-01）
+	rightDrawerSec   string // 上一帧 section：窄屏从侧栏点模块时自动打开抽屉
 	chatFontSize     int    // 会话字号 px（0=默认 14；12..28）
 	chatWidth        string // 会话宽度：comfortable(736) / wide(960) / full
 	chatSettingsOpen bool   // 会话外观设置菜单是否展开
@@ -301,19 +303,10 @@ func cosWBGet() *cosWBState {
 	return cosWBSt
 }
 
-func cosWBOrangeInk(p *theme.Palette) ui.Color {
-	if p != nil && p.Dark {
-		return ui.Hex("#fb923c")
-	}
-	return ui.Hex("#9a4a06")
-}
+// cosWBOrangeInk / cosWBOrangeBg 读统一语义 token（C-02）。
+func cosWBOrangeInk(p *theme.Palette) ui.Color { return cosSemantic(p).OrangeInk }
 
-func cosWBOrangeBg(p *theme.Palette) ui.Color {
-	if p != nil && p.Dark {
-		return ui.Hex("#3b2a1a")
-	}
-	return ui.Hex("#fdf0e1")
-}
+func cosWBOrangeBg(p *theme.Palette) ui.Color { return cosSemantic(p).OrangeBg }
 
 // cosWorkbenchSidebarActive 当前是否处于统一工作台（用于让左侧栏切换成岗位 Agent / 隐藏个人·企业切换）。
 func cosWorkbenchSidebarActive() bool {
@@ -400,6 +393,8 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.rightTab = ""
 		wb.rightCollapsed = false
 		wb.rightMenuOpen = false
+		wb.rightDrawerOpen = false
+		wb.rightDrawerSec = ""
 		wb.cardDecisions = map[string]string{}
 		wb.cardNotes = map[string]*string{}
 		wb.approvalBusy = map[string]bool{}
@@ -931,9 +926,20 @@ func (a *App) cosUnifiedWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Pa
 	d := wi.data
 	cosWBInitRole(s, d)
 	a.cosWBMentionMembersEnsure(s)
+	// C-01：窄屏（可用宽 < 480+300）右栏不再并排挤压会话列，改标题带按钮 + 抽屉；
+	// 宽屏三栏并排保持不变。断点与无人车共用 cosWBRightLayoutFor。
+	drawer := a.cosWBRightLayoutNow(c) == cosWBRightLayoutDrawer
+	if drawer {
+		// 从侧栏点进具体模块（订单/看板/…)时自动打开抽屉；主会话区不自动弹。
+		if s.section != wb.rightDrawerSec && s.section != "" && s.section != cosSecInbox &&
+			cosWBRightSectionTab(s.section) != "" {
+			wb.rightDrawerOpen = true
+		}
+		wb.rightDrawerSec = s.section
+	}
 	ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		a.cosWorkbenchThread(c, s, p, wi, wb, d)
-		if !cosWBRightCollapsed(s, wb) {
+		if !drawer && !cosWBRightCollapsed(s, wb) {
 			tab := cosWBRightActiveTab(s, wb)
 			switchLabel := ""
 			if s.section != cosSecInbox {
@@ -945,6 +951,9 @@ func (a *App) cosUnifiedWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Pa
 				})
 		}
 	})
+	if drawer && wb.rightDrawerOpen {
+		a.cosWBDrawerOverlay(c, s, p, wi, wb, d)
+	}
 	a.cosWBAutoManageOverlay(c, s, p, wb)
 }
 
@@ -1017,6 +1026,22 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 					if mgBtn(c.Key(s.key("wb-uvd-right-expand")), p, btnOpt{V: btnGhost, Sm: true, Label: "展开右栏"}).Shrink(0).Clicked() {
 						rs.collapsed = false
 					}
+				}
+			} else if a.cosWBRightLayoutNow(c) == cosWBRightLayoutDrawer {
+				// 窄屏：右栏改抽屉；标题带按钮显示当前 tab 名（如「待办」），打开/收起抽屉。
+				label := "待办"
+				if def := cosWBRightTabByID(cosWBRightActiveTab(s, wb)); def != nil {
+					label = def.label
+				}
+				if wb.rightDrawerOpen {
+					label += " · 收起"
+				}
+				tb := mgBtn(c.Key(s.key("wb-right-drawer")), p, btnOpt{V: btnGhost, Sm: true, Label: label})
+				tb.Shrink(0).Height(44)
+				tb.Tooltip("打开/收起右栏（窄屏为抽屉）")
+				if tb.Clicked() {
+					wb.rightDrawerOpen = !wb.rightDrawerOpen
+					wb.rightMenuOpen = false
 				}
 			} else if cosWBRightCollapsed(s, wb) {
 				if mgBtn(c.Key(s.key("wb-right-expand")), p, btnOpt{V: btnGhost, Sm: true, Label: "展开右栏"}).Shrink(0).Clicked() {

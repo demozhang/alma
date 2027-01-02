@@ -304,6 +304,12 @@ func cosApplyProfileLanding(s *cosPanel) bool {
 }
 
 func (a *App) cosMainShell(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	// 标题带（cosOrcaHeader）宽度感知（C-03）：按窗口宽扣除实际侧栏占用，窄屏据此折叠页签/动作。
+	if c != nil {
+		if winW, _ := c.Size(); winW > 0 {
+			defer cosSetHeaderFrameW(winW - a.artSidebarOccupied())()
+		}
+	}
 	// 能力注册表（去租户硬分支）：缓存命中同步生效；未命中异步拉取，失败回退旧判定。
 	// 控制台模式用平台导航（cosConsoleNav），不读回落租户的能力表。
 	if !cosConsoleMode(s) {
@@ -991,7 +997,7 @@ func (a *App) cosNavRow(c *ui.Context, s *cosPanel, p *theme.Palette, sec, label
 	}
 	iconInk := p.MutedForeground
 	if active {
-		iconInk = p.Primary
+		iconInk = cosPrimaryInk(p)
 	}
 	b.Children(func() {
 		ui.Icon(c, cosSectionIcon(sec)).Size(14, 14).Shrink(0).TextColor(iconInk)
@@ -2219,7 +2225,7 @@ func (a *App) cosInboxActionButtons(c *ui.Context, s *cosPanel, p *theme.Palette
 		if cosInboxActionKind(act) == "jump" {
 			// 只读跳转（如「去学习中心」）：直接开控制台页面（base+url），不写任何东西。
 			jb := ui.ButtonBase(c.Key(s.key("todo-act-" + it.RefID + "-" + strconv.Itoa(i)))).Shrink(0).Label(act.Label)
-			jb.Children(func() { ui.Text(c, act.Label).FontSize(textXs).TextColor(p.Primary) })
+			jb.Children(func() { ui.Text(c, act.Label).FontSize(textXs).TextColor(cosPrimaryInk(p)) })
 			if jb.Clicked() {
 				openExternalWeb(cosBaseURL() + act.URL)
 			}
@@ -2455,7 +2461,7 @@ func (a *App) cosBriefContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			if ost := cosordersSt; ost != nil && ost.board != nil && len(ost.board.Tasks) > 0 {
 				cosSectionCard(c, p, "今日任务指标", func() {
 					jb := ui.ButtonBase(c.Key(s.key("brief-task-go"))).Shrink(0).Label("订单监控 ›")
-					jb.Children(func() { ui.Text(c, "订单监控 ›").FontSize(textXs).TextColor(p.Primary) })
+					jb.Children(func() { ui.Text(c, "订单监控 ›").FontSize(textXs).TextColor(cosPrimaryInk(p)) })
 					if jb.Clicked() {
 						a.cosEnterSection(s, cosSecOrders)
 					}
@@ -2653,7 +2659,7 @@ func cosBriefRuleInk(p *theme.Palette, rule string) ui.Color {
 			}
 		}
 	}
-	return p.Primary
+	return cosPrimaryInk(p)
 }
 
 // cosBriefRiskRow 一条首要风险：色点 + 类别:标题 / 「怎么办」1 行截断 / 点击展开完整+证据；
@@ -2706,7 +2712,7 @@ func (a *App) cosBriefRiskRow(c *ui.Context, s *cosPanel, p *theme.Palette, idx 
 			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
 				qb := ui.ButtonBase(c.Key(s.key(key + "-ask"))).Shrink(0).Label("问 COS 助手 ›")
 				qb.Children(func() {
-					ui.Text(c, "问 COS 助手 ›").FontSize(textXs).TextColor(p.Primary)
+					ui.Text(c, "问 COS 助手 ›").FontSize(textXs).TextColor(cosPrimaryInk(p))
 				})
 				if qb.Clicked() {
 					lines := []string{"【承诺 OS · 首要风险】" + pr.Category + "：" + pr.Title}

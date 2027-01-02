@@ -52,7 +52,7 @@ type cosWBRightTabDef struct {
 // cosWBRightTabDefs 右栏顶部模块（顺序=Orca 参考图：主页/待办在前，图标 tab 跟随，… 里可看全名）。
 var cosWBRightTabDefs = []cosWBRightTabDef{
 	{cosWBRightTabTodo, "待办", "", cosINavWorkbench},
-	{cosWBRightTabMessages, "通知", cosSecMentions, luMessageSquare},
+	{cosWBRightTabMessages, "通知", cosSecMentions, hdsIBell},
 	{cosWBRightTabTasks, "全部任务", cosSecBoard, cosINavBoard},
 	{cosWBRightTabBoard, "看板", cosSecBrief, cosINavBrief},
 	{cosWBRightTabOrders, "订单", cosSecOrders, cosINavOrders},
@@ -60,8 +60,8 @@ var cosWBRightTabDefs = []cosWBRightTabDef{
 	{cosWBRightTabInventory, "库存", cosSecInventory, cosINavInventoryIcon},
 	{cosWBRightTabAnalysis, "分析", cosSecAnalysis, cosINavKPI},
 	{cosWBRightTabOps, "运维", cosSecOpsIntel, luActivity},
-	{cosWBRightTabDocs, "资料", cosSecWorkspaceFiles, luFolder},
-	{cosWBRightTabRules, "规则", "", cosIShield},
+	{cosWBRightTabDocs, "资料", cosSecWorkspaceFiles, piFolderOpen},
+	{cosWBRightTabRules, "规则", "", artFIScrollText},
 }
 
 func cosWBRightTabByID(id string) *cosWBRightTabDef {
@@ -342,7 +342,11 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 			ui.Icon(c, luPanelLeftDashed).Size(15, 15).TextColor(p.MutedForeground)
 		})
 		if cl.Clicked() && wb != nil {
-			wb.rightCollapsed = true
+			if a.cosWBRightLayoutNow(c) == cosWBRightLayoutDrawer {
+				wb.rightDrawerOpen = false // 抽屉形态：收起 = 关抽屉（不写桌面收起态）
+			} else {
+				wb.rightCollapsed = true
+			}
 			wb.rightMenuOpen = false
 		}
 	})
@@ -389,9 +393,29 @@ func (a *App) cosWBRightWidth(c *ui.Context, wb *cosWBState) float32 {
 	return w
 }
 
+// cosWBRightDrawerW > 0 时（窄屏抽屉渲染中）右栏宽度强制为抽屉宽度，不再按窗口上限算。
+var cosWBRightDrawerW float32
+
+// cosWBRightLayoutNow 当前窗口/侧栏占用下盛包右栏的形态（C-01，和无人车共用断点）。
+func (a *App) cosWBRightLayoutNow(c *ui.Context) cosWBRightLayoutMode {
+	winW := float32(0)
+	if c != nil {
+		winW, _ = c.Size()
+	}
+	occ := float32(0)
+	if a != nil {
+		occ = a.artSidebarOccupied()
+	}
+	return cosWBRightLayoutFor(winW, occ)
+}
+
 // cosWBRightEffectiveWidth 当前实际右栏宽度：模块（看板/订单/客户/库存/分析/资料/全部任务）
 // 至少 720、可到 900（窗口不够时按窗口上限）；待办/规则摘要仍按 cosWBRightWidth。
+// 窄屏抽屉里由 cosWBRightDrawerW 覆盖为抽屉可用宽。
 func (a *App) cosWBRightEffectiveWidth(c *ui.Context, s *cosPanel, wb *cosWBState) float32 {
+	if cosWBRightDrawerW > 0 {
+		return cosWBRightDrawerW
+	}
 	tab := cosWBRightActiveTab(s, wb)
 	if !cosWBRightIsModuleTab(tab) {
 		return a.cosWBRightWidth(c, wb)
@@ -414,8 +438,8 @@ func (a *App) cosWBRightEffectiveWidth(c *ui.Context, s *cosPanel, wb *cosWBStat
 // 模块 tab 进右栏后 min 720 / max 900；待办/规则摘要仍 min 220 / max 640。
 // 松开时把宽度写回 settings.ui.cosWorkbenchRightWidth（同原生侧栏 sbSaveWidth 持久化）。
 func (a *App) cosWBRightResizeHandle(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState) {
-	if wb == nil {
-		return
+	if wb == nil || cosWBRightDrawerW > 0 {
+		return // 抽屉形态不提供左缘拖宽（抽屉宽度随窗口）
 	}
 	tab := cosWBRightActiveTab(s, wb)
 	minW, maxCap := float32(220), float32(640)
@@ -543,7 +567,9 @@ func (a *App) cosWBRightTabsPanel(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	if cosWBRightIsModuleTab(tab) {
 		pad = 0
 	}
-	ui.Column(c).Width(a.cosWBRightEffectiveWidth(c, s, wb)).Shrink(0).FillHeight().Padding(0, pad, 8, pad).
+	pw := a.cosWBRightEffectiveWidth(c, s, wb)
+	defer cosSetHeaderFrameW(pw - 2*pad)()
+	ui.Column(c).Width(pw).Shrink(0).FillHeight().Padding(0, pad, 8, pad).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
 		a.cosWBRightHeader(c, s, p, wb)
 		ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
@@ -574,6 +600,61 @@ func (a *App) cosWBRightTabsPanel(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		})
 		// 最后画：覆盖在右栏左缘之上，保证能抓到拖动（同原生侧栏 sbResizeHandle）。
 		a.cosWBRightResizeHandle(c, s, p, wb)
+	})
+}
+
+// cosWBDrawerOverlay 窄屏右栏抽屉（C-01，与无人车 cosUVDDrawerOverlay 同口径）：
+// 覆盖在会话之上，遮罩点击/关闭按钮/Esc 均可关；抽屉内复用同一右栏 header 与模块内容。
+func (a *App) cosWBDrawerOverlay(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState, wb *cosWBState, d *cosWorkInboxResp) {
+	if c == nil || wb == nil {
+		return
+	}
+	tab := cosWBRightActiveTab(s, wb)
+	label := "待办"
+	if def := cosWBRightTabByID(tab); def != nil {
+		label = def.label
+	}
+	ui.Overlay(c, func() {
+		back := ui.ButtonBase(c.Key(s.key("wb-drawer-back"))).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+			Label("关闭右栏").Background(p.Foreground.Alpha(0.18))
+		if back.Clicked() {
+			wb.rightDrawerOpen = false
+			wb.rightMenuOpen = false
+			return
+		}
+		w := float32(720)
+		if winW, _ := c.Size(); winW > 0 {
+			if m := winW - 24; m < w {
+				w = m
+			}
+		}
+		if w < 280 {
+			w = 280
+		}
+		panel := ui.Column(c.Key(s.key("wb-drawer"))).Absolute().Top(0).Right(0).Bottom(0).Width(w).
+			Background(p.Background).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).
+			Shadow(-18, 0, 44, 0, ui.RGBA(15, 23, 42, 0.18)).Modal()
+		if panel.OverlayShortcut(0, ui.KeyEscape) {
+			wb.rightDrawerOpen = false
+			wb.rightMenuOpen = false
+			return
+		}
+		panel.Children(func() {
+			ui.Row(c).FillWidth().Shrink(0).Padding(8, 12, 2, 12).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, "模块 · "+label).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+					Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+				if mgBtn(c.Key(s.key("wb-drawer-close")), p, btnOpt{V: btnGhost, Sm: true, Label: "关闭"}).Shrink(0).Clicked() {
+					wb.rightDrawerOpen = false
+					wb.rightMenuOpen = false
+				}
+			})
+			ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+				oldW := cosWBRightDrawerW
+				cosWBRightDrawerW = w
+				defer func() { cosWBRightDrawerW = oldW }()
+				a.cosWorkbenchRight(c, s, p, wi, wb, d)
+			})
+		})
 	})
 }
 
@@ -878,7 +959,7 @@ func (a *App) cosWBRightRulesTab(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				ui.Column(c).FillWidth().Shrink(0).Padding(5, 6).Radius(7).Margin(0, 0, 4, 0).
 					Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
-						ui.Text(c, orDash(r.ID)).FontSize(textXs).FontWeight(600).TextColor(p.Primary).Shrink(0)
+						ui.Text(c, orDash(r.ID)).FontSize(textXs).FontWeight(600).TextColor(cosPrimaryInk(p)).Shrink(0)
 						ui.Text(c, orDash(r.Title)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
 							Grow(1).MinWidth(0).MaxLines(2).Wrap()
 					})

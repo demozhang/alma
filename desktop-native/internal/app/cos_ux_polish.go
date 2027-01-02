@@ -147,28 +147,47 @@ func cosUXFreshnessLabel(fetchedAt, now time.Time) string {
 	return "数据可能过期（读取于 " + cosUXFetchedAtLabel(fetchedAt) + "，已过 " + strconv.Itoa(int(age.Minutes())) + " 分钟）"
 }
 
-// ---- 窄屏断点（无人车工作台）----
+// ---- 窄屏断点（共享：盛包 + 无人车工作台，C-01）----
 
-// cosUVDMinChatW 会话列可用的最小宽度（低于它就把右栏改为抽屉，不挤聊天区）。
-const cosUVDMinChatW = 420
+// 共享断点：主区会话至少 480 且右栏至少 300（合计 780）才固定并排；否则右栏改抽屉。
+// 无人车旧口径是 420 + 360 = 780，数值一致；cosUVDLayoutFor 保留并委托同一函数，
+// 既有 TestCosUVDResponsiveLayoutAndDrawer 的行为不变。
+const (
+	cosWBMinChatW        = 480
+	cosWBRightDockedMinW = 300
+	// 保留旧常量名（外部测试/注释引用）：无人车会话最小宽（右栏最小宽 cosUVDRightMinW 在 cos_uvd_workbench.go）。
+	cosUVDMinChatW = 420
+)
 
 type cosUVDLayoutMode int
 
 const (
 	// cosUVDLayoutDocked 宽屏：主区会话 + 右栏固定并排（右栏可收起）。
 	cosUVDLayoutDocked cosUVDLayoutMode = iota
-	// cosUVDLayoutDrawer 中/窄屏：主区会话占满，右栏通过标题带「模块」按钮以抽屉打开。
+	// cosUVDLayoutDrawer 中/窄屏：主区会话占满，右栏通过标题带按钮以抽屉打开。
 	cosUVDLayoutDrawer
 )
 
-// cosUVDLayoutFor 按窗口宽与左侧栏占用（sbLaidW+10）决定右栏形态：
-// 需同时容纳 会话最小宽 + 右栏最小宽 才固定并排；否则抽屉（390/768 等不挤没会话列）。
-func cosUVDLayoutFor(winW, sidebarOcc float32) cosUVDLayoutMode {
+// cosWBRightLayoutMode / cosWBRightLayoutFor 是盛包与无人车共用的右栏断点：
+// 按窗口宽与左侧栏实际占用（sbLaidW+10）决定并排还是抽屉。
+type cosWBRightLayoutMode = cosUVDLayoutMode
+
+const (
+	cosWBRightLayoutDocked = cosUVDLayoutDocked
+	cosWBRightLayoutDrawer = cosUVDLayoutDrawer
+)
+
+func cosWBRightLayoutFor(winW, sidebarOcc float32) cosWBRightLayoutMode {
 	if winW <= 0 {
-		return cosUVDLayoutDocked
+		return cosWBRightLayoutDocked
 	}
-	if winW-sidebarOcc >= cosUVDMinChatW+float32(cosUVDRightMinW) {
-		return cosUVDLayoutDocked
+	if winW-sidebarOcc >= cosWBMinChatW+cosWBRightDockedMinW {
+		return cosWBRightLayoutDocked
 	}
-	return cosUVDLayoutDrawer
+	return cosWBRightLayoutDrawer
+}
+
+// cosUVDLayoutFor 无人车右栏形态（委托共享断点，行为与旧 420+360 一致）。
+func cosUVDLayoutFor(winW, sidebarOcc float32) cosUVDLayoutMode {
+	return cosWBRightLayoutFor(winW, sidebarOcc)
 }

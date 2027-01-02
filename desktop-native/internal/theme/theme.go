@@ -55,7 +55,7 @@ func Light() *Palette {
 		Secondary: ui.Hex("#f2f2f7"), SecondaryFg: ui.Hex("#3a3a3c"),
 		Muted: ui.Hex("#f2f2f7"), MutedForeground: ui.Hex("#6e6e73"),
 		Accent: ui.Hex("#e8e8ed"), AccentForeground: ui.Hex("#1d1d1f"),
-		Destructive: ui.Hex("#d64545"),
+		Destructive: ui.Hex("#c62f2f"),
 		Border:      ui.Hex("#e5e5ea"), Input: ui.Hex("#d2d2d7"), Ring: ui.Hex("#007aff"),
 		Sidebar: ui.Hex("#f5f5f7"), SidebarForeground: ui.Hex("#3a3a3c"),
 		SidebarAccent: ui.Hex("#ffffff"), SidebarAccFg: ui.Hex("#1d1d1f"),
