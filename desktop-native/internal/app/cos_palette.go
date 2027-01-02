@@ -195,7 +195,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		{"members", "成员与角色（只读）", func() { a.cosEnterSection(s, cosSecMembers) }},
 		{"orders", "订单（订单中心）", func() { a.cosEnterSection(s, cosSecOrders) }},
 		{"all-tasks", "全部任务（流程看板 / 按规则 / 跟单）", func() { a.cosEnterSection(s, cosSecBoard) }},
-		{"analysis", "分析（运营 KPI / 工作账本 / 学习闭环 / 决策账 / 专有智能账）", func() { a.cosEnterSection(s, cosSecAnalysis) }},
+		{"analysis", "分析（运营 KPI / 延迟归因 / 工作账本 / 学习闭环 / 决策账 / 专有智能账）", func() { a.cosEnterSection(s, cosSecAnalysis) }},
 		{"work-inbox", "工作台（岗位 Agent 会话 + 待办）", func() { a.cosEnterSection(s, cosSecInbox) }},
 		{"kpi", "分析 · 运营 KPI", func() { a.cosEnterSection(s, cosSecKPI) }},
 		{"learning", "分析 · 学习闭环", func() { a.cosEnterSection(s, cosSecLearning) }},
@@ -213,7 +213,7 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		{"ask-alma", "COS 助手（查 COS 台账）", func() { a.cosOpenCurrentAskInAlma(s) }},
 		{"duty", "COS 值班（在小诺打开）", func() { a.cosOpenDutyInAlma(s) }},
 		{"alma", "返回小诺对话", func() { a.navigate("") }},
-		{"board", "看板（交给 Agent 长期跟踪）", func() { a.cosOpenBoardPage() }},
+		{"board", "看板（跟进已交事项）", func() { a.cosOpenBoardPage() }},
 		{"legion", "军团（项目多 Agent 并行）", func() { a.cosOpenLegionPage() }},
 		{"ask", "展开/收起对话抽屉", func() {
 			ask := cosAskGet()
@@ -237,7 +237,10 @@ func (a *App) cosPaletteItems(s *cosPanel) []cosPalItem {
 		filtered := make([]cosPalItem, 0, len(items))
 		for _, it := range items {
 			if sec, ok := cosPalSectionByKey[it.key]; ok {
-				if !cosPalSectionAllowedForUVD(sec) {
+				// 旧静态 UVD 白名单 + 能力注册表（只裁 UVD 会话可见入口）：
+				// 非 UVD 租户的 owner ⌘K 旧口径本来就不裁车辆/对账等 UVD 分区，
+				// 这里不额外隐藏，开/关能力门控前后外观与现网一致。
+				if !cosPalSectionAllowedForUVD(sec) || !cosTenantCapSectionAllowed(s, sec) {
 					continue
 				}
 			} else if cosPalUVDForbiddenLocalKeys[it.key] {
@@ -357,7 +360,7 @@ func (a *App) cosPaletteOpenSession(s *cosPanel, role, sessionID string) {
 	// 第 1 批合入：⌘K 打开会话同样按「岗位 + 会话」存旧草稿、载入目标草稿，避免草稿串到别的会话。
 	oldRoleKey := cosWBChatRoleKey(s)
 	oldSession := strings.TrimSpace(wb.sessionID)
-	cosWBDraftStore(wb, oldRoleKey, oldSession)
+	a.cosWBDraftStorePersist(s, wb, oldRoleKey, oldSession)
 	wb.rolePinned = true
 	wb.sessionID, wb.sessionTitle = sessionID, ""
 	wb.chatErr = ""
@@ -398,8 +401,7 @@ func (a *App) cosPaletteOverlay(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			st.open = false
 		}
 		back.Children(func() {
-			panel := ui.Column(c.Key("cos-pal")).Width(440).Padding(10).Radius(radiusMd).
-				Border(1, p.Border).Background(p.Popover)
+			panel := mgMaterialPanel(ui.Column(c.Key("cos-pal")).Width(440).Padding(10), p, mgMatModal)
 			panel.Children(func() {
 				q := ui.TextInput(c.Key("cos-pal-q"), &st.query).FillWidth().AutoFocus().
 					Placeholder("搜索功能、设置、动作、本机会话…（↑↓ 选择 · Enter 执行 · Esc 关闭）")
@@ -467,10 +469,10 @@ func (a *App) cosPaletteOverlay(c *ui.Context, s *cosPanel, p *theme.Palette) {
 					ui.Text(c, "会话结果仅来自当前账号本机已保存的会话（最多 50 个 / 每个最近 100 条消息）；不搜服务端或其他设备。").
 						FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 2, 0, 0).Wrap()
 				}
-				ui.Row(c).FillWidth().Margin(8, 2, 0, 0).Gap(10).Children(func() {
-					ui.Text(c, "↑↓ 选择").FontSize(textXs).TextColor(p.MutedForeground)
-					ui.Text(c, "Enter 执行").FontSize(textXs).TextColor(p.MutedForeground)
-					ui.Text(c, "Esc 关闭").FontSize(textXs).TextColor(p.MutedForeground)
+				ui.Row(c).FillWidth().Margin(8, 2, 0, 0).Gap(10).AlignItems(ui.Center).Children(func() {
+					cosKeycapHint(c, p, "↑↓", "选择")
+					cosKeycapHint(c, p, "↵", "执行")
+					cosKeycapHint(c, p, "esc", "关闭")
 				})
 			})
 		})

@@ -99,11 +99,11 @@ func TestCosAgentImproveRender(t *testing.T) {
 		"共 5 项", "待处理 3", "已关闭 2", "库存核账 3", "源单补录 2",
 		"已加载 2 / 共 5 条",
 		"来源负库存 239 条", "缺来源单号 81 条（入库 64 / 出库 17）",
-		"上次 Agent 巡检 2026-12-30 21:00（新建 5 · 更新 0 · 闭单 2）",
+		"上次自动巡检 2026-12-30 21:00（新建 5 · 更新 0 · 完成 2）",
 		"WayLink 同步成功且数据完整时自动巡检，间隔 60 分钟；也可手动运行。",
-		"运行 Agent 巡检",
-		"AI 研判记分卡", "人工反馈 4 · 采纳 2 · 驳回 1 · 人工修改 1 · 人工采纳率 50.0%",
-		"采纳后回读闭单 1 · 重开 0 · 进入学习案例 4",
+		"运行自动巡检",
+		"建议采纳情况", "人工反馈 4 · 采纳 2 · 驳回 1 · 人工修改 1 · 人工采纳率 50.0%",
+		"采纳后平台核对已完成 1 · 重开 0 · 进入学习案例 4",
 		"全部 5", "库存核账 3", "源单补录 2",
 		"待处理 3", "已关闭 2",
 		"高优先级", "已关闭",
@@ -114,7 +114,7 @@ func TestCosAgentImproveRender(t *testing.T) {
 		"核账建议：核对入库数量、出库及后续耗用",
 		"按核账建议核对期初/入库或出库证据；确认前不改库存。",
 		"补来源单号 · 入库 · 测试商品 · +10件", "供应", "中", "已关闭",
-		"Agent 只创建/更新/关闭本地工作项；不改 WayLink", "闭单依据当前 active 同步快照",
+		"智能助手 只创建/更新/关闭本地工作项；不改 WayLink", "结束依据当前 active 同步快照",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("Agent 改进页渲染缺 %q\n--- texts ---\n%s", want, texts)
@@ -149,7 +149,7 @@ func TestCosAgentImproveRender(t *testing.T) {
 		"负责人 仓管 · 优先级 高 · 截止 2026-12-31 21:00",
 		"下一步：按核账建议核对期初/入库或出库证据；确认前不改库存。",
 		"核账建议：核对入库数量、出库及后续耗用",
-		"Agent 建单 2026-12-30 21:00 · 最后巡检 2026-12-30 21:00",
+		"系统建单 2026-12-30 21:00 · 最后巡检 2026-12-30 21:00",
 		"去库存核账",
 		"类型", "库存核账", "工作项", "WI-1", "对象", "6209",
 	} {
@@ -157,7 +157,7 @@ func TestCosAgentImproveRender(t *testing.T) {
 			t.Errorf("Agent 详情页缺 %q\n--- texts ---\n%s", want, texts)
 		}
 	}
-	for _, gone := range []string{"已加载 2 / 共 5 条", "运行 Agent 巡检"} {
+	for _, gone := range []string{"已加载 2 / 共 5 条", "运行自动巡检"} {
 		if strings.Contains(texts, gone) {
 			t.Errorf("详情页不应仍显示列表工具栏/摘要 %q\n--- texts ---\n%s", gone, texts)
 		}
@@ -178,7 +178,7 @@ func TestCosAgentImproveRender(t *testing.T) {
 		"负责人 供应 · 优先级 中 · 截止 2027-01-02 21:00",
 		"下一步：补齐采购单号/其他出库单号/批次/单价；WayLink 不回写。",
 		"缺来源单号：采购单号/其他出库单号/批次/单价待补",
-		"Agent 建单 2026-12-30 21:00 · 最后巡检 2026-12-30 22:00 · 闭单 2026-12-30 22:00",
+		"系统建单 2026-12-30 21:00 · 最后巡检 2026-12-30 22:00 · 完成 2026-12-30 22:00",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("已关闭 Agent 详情缺 %q\n--- texts ---\n%s", want, texts)
@@ -201,10 +201,10 @@ func TestCosAgentImproveRender(t *testing.T) {
 	}, 1520, 2220)
 	roTT.Frame()
 	roTexts := strings.Join(roTT.Texts(), "\n")
-	if !strings.Contains(roTexts, "只读账号可查看；运行巡检需 owner/运营。") {
+	if !strings.Contains(roTexts, "当前账号仅可查看；运行巡检需要所有者或运营。") {
 		t.Errorf("只读角色应显示只读说明\n--- texts ---\n%s", roTexts)
 	}
-	if strings.Contains(roTexts, "运行 Agent 巡检") {
+	if strings.Contains(roTexts, "运行自动巡检") {
 		t.Errorf("只读角色不应看到运行巡检按钮\n--- texts ---\n%s", roTexts)
 	}
 	if !strings.Contains(roTexts, "负库存核账 · 烤五行 · -8件 · 有入库仍为负") {
@@ -237,7 +237,7 @@ func TestCosAgentImproveDetailProviderAndBack(t *testing.T) {
 	}, 1520, 2220)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"全部任务", "Agent 改进", "运行 Agent 巡检", "已加载 2 / 共 5 条"} {
+	for _, want := range []string{"全部任务", "问题整理", "运行自动巡检", "已加载 2 / 共 5 条"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("全部任务 · Agent 改进列表缺 %q\n%s", want, texts)
 		}
@@ -265,7 +265,7 @@ func TestCosAgentImproveDetailProviderAndBack(t *testing.T) {
 			t.Errorf("统一标题带详情态缺 %q\n%s", want, texts)
 		}
 	}
-	for _, gone := range []string{"已加载 2 / 共 5 条", "运行 Agent 巡检"} {
+	for _, gone := range []string{"已加载 2 / 共 5 条", "运行自动巡检"} {
 		if strings.Contains(texts, gone) {
 			t.Errorf("详情态不应显示列表工具栏/列表内容 %q\n%s", gone, texts)
 		}
@@ -279,7 +279,7 @@ func TestCosAgentImproveDetailProviderAndBack(t *testing.T) {
 		t.Fatalf("返回后 openID = %q, want empty", cosAgentImproveSt.openID)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"全部任务", "Agent 改进", "运行 Agent 巡检", "已加载 2 / 共 5 条", "高优先级", "已关闭"} {
+	for _, want := range []string{"全部任务", "问题整理", "运行自动巡检", "已加载 2 / 共 5 条", "高优先级", "已关闭"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("返回列表后缺 %q\n%s", want, texts)
 		}
@@ -432,16 +432,16 @@ func TestCosAgentImproveAIRenderAndDetail(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"AI 已研判 2 / 待处理 3（高可信 1 · 候选单号 1 · 未过校验 0）",
-		"待 AI 研判 1 项",
-		"上次 AI 研判 2026-12-31 02:40（分析 2 · 调整优先级 1 · 丢弃 0）",
-		"AI 分析（待 1）",
-		"AI 根因 Top 3 · 全部类型", "已研判 2 / 待处理 3",
+		"系统已分析 2 / 待处理 3（高可信 1 · 候选单号 1 · 未过校验 0）",
+		"待系统分析 1 项",
+		"上次系统分析 2026-12-31 02:40（分析 2 · 调整优先级 1 · 丢弃 0）",
+		"系统分析（待 1）",
+		"常见原因前 3 项 · 全部类型", "已分析 2 / 待处理 3",
 		"· 缺期初/采购入库未导入", "2 项",
 		"· 缺采购来源单号，备注有疑似编号", "· 入库不足",
-		"AI 根因：缺期初/采购入库未导入 · 置信度 高",
-		"AI：请仓管核对流水 M-IN 前的期初/采购入库记录，再判断是否超卖。",
-		"AI 根因：缺采购来源单号，备注有疑似编号 · 置信度 中 · 候选单号 202612181446001（待人工确认）",
+		"系统分析的原因：缺期初/采购入库未导入 · 可信度 高",
+		"下一步（系统建议）：请仓管核对流水 M-IN 前的期初/采购入库记录，再判断是否超卖。",
+		"系统分析的原因：缺采购来源单号，备注有疑似编号 · 可信度 中 · 候选单号 202612181446001（待人工确认）",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("AI 列表缺 %q\n--- texts ---\n%s", want, texts)
@@ -460,20 +460,20 @@ func TestCosAgentImproveAIRenderAndDetail(t *testing.T) {
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"下一步（AI 建议）：请仓管核对流水 M-IN 前的期初/采购入库记录，再判断是否超卖。",
-		"AI 研判", "置信度 高", "研判于 2026-12-31 02:40 · 模型 deepseek-flash",
-		"根因：缺期初/采购入库未导入",
-		"诊断：首条流水 M-IN 前库存 0，随后拣货出库 -18，当前 -8，更像缺期初或采购入库未导入。",
-		"证据（均来自当前 COS 快照）：",
+		"下一步（系统建议）：请仓管核对流水 M-IN 前的期初/采购入库记录，再判断是否超卖。",
+		"系统分析", "可信度 高", "分析于 2026-12-31 02:40 · 分析模型 deepseek-flash",
+		"原因：缺期初/采购入库未导入",
+		"说明：首条流水 M-IN 前库存 0，随后拣货出库 -18，当前 -8，更像缺期初或采购入库未导入。",
+		"依据（均来自当前已有数据）：",
 		"· 流水 M-IN 入库 +10 件",
 		"· 流水 M-PICK 拣货 -18 件",
-		"AI 建议负责人：仓管",
+		"系统建议负责人：仓管",
 		"已上线学习能力 shengbao.agent_improvement_decide v-test：本次输出判定「驳回」",
 		"命中「库存核账 · 高置信 · 仓管 · 优先级 1 · 无候选」（历史人工判断 2 条）",
 		"已暂停自动调整本地优先级",
 		"命中驳回/人工修改模式时，本轮暂停自动调整本地优先级",
-		"AI 仅基于当前 COS 快照证据给出研判与建议",
-		"采纳 AI 研判", "驳回",
+		"AI 仅基于当前 COS 快照证据给出分析与建议",
+		"采纳建议", "驳回",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("AI 详情缺 %q\n--- texts ---\n%s", want, texts)
@@ -491,7 +491,7 @@ func TestCosAgentImproveAIRenderAndDetail(t *testing.T) {
 	for _, want := range []string{
 		"候选来源单号：202612181446001（待人工确认 · 来自备注中的编号）",
 		"候选依据：来自该流水备注中的编号，未确认，需核对原件",
-		"下一步（AI 建议）：请采购/财务拿原件核对备注编号 202612181446001",
+		"下一步（系统建议）：请采购/财务拿原件核对备注编号 202612181446001",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("候选单号详情缺 %q\n--- texts ---\n%s", want, texts)
@@ -511,7 +511,7 @@ func TestCosAgentImproveAIRenderAndDetail(t *testing.T) {
 	}, 1520, 2420)
 	roTT.Frame()
 	roTexts := strings.Join(roTT.Texts(), "\n")
-	for _, gone := range []string{"AI 分析（待 1）", "运行 Agent 巡检"} {
+	for _, gone := range []string{"系统分析（待 1）", "运行自动巡检"} {
 		if strings.Contains(roTexts, gone) {
 			t.Errorf("只读角色不应看到 %q\n%s", gone, roTexts)
 		}
@@ -582,22 +582,22 @@ func TestCosAgentImproveMemoryPanelAndFeedbackButtons(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"Agent 学习记忆 2 条", "上次整理：新增 2 条经验，归档 0 条",
-		"整理学习记忆", "撤销上次整理", "查看记忆",
+		"处理经验 2 条", "上次整理：新增 2 条经验，归档 0 条",
+		"整理处理经验", "撤销上次整理", "查看经验",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("学习记忆面板缺 %q\n%s", want, texts)
 		}
 	}
-	if err := tt.Click("查看记忆"); err != nil {
+	if err := tt.Click("查看经验"); err != nil {
 		t.Fatalf("click view memory: %v", err)
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"收起记忆", "[库存核账] 负库存先核对期初与采购入库",
+		"收起经验", "[库存核账] 负库存先核对期初与采购入库",
 		"[源单补录] 备注中的编号只能当待确认候选",
-		"学习历史（最近 2 次整理/撤销）", "· 2026-12-31 03:06 整理：新增 2 条经验（新增/更新 2 · 替换 0 · 合并 0 · 归档 0）",
+		"经验整理记录（最近 2 次整理/撤销）", "· 2026-12-31 03:06 整理：新增 2 条经验（新增/更新 2 · 替换 0 · 合并 0 · 归档 0）",
 		"· 2026-12-31 03:05 撤销整理：恢复 1 条记忆",
 	} {
 		if !strings.Contains(texts, want) {
@@ -618,10 +618,10 @@ func TestCosAgentImproveMemoryPanelAndFeedbackButtons(t *testing.T) {
 	}, 1520, 2420)
 	roTT.Frame()
 	roTexts := strings.Join(roTT.Texts(), "\n")
-	if !strings.Contains(roTexts, "查看记忆") {
+	if !strings.Contains(roTexts, "查看经验") {
 		t.Errorf("只读角色应可查看学习记忆\n%s", roTexts)
 	}
-	for _, gone := range []string{"整理学习记忆", "撤销上次整理"} {
+	for _, gone := range []string{"整理处理经验", "撤销上次整理"} {
 		if strings.Contains(roTexts, gone) {
 			t.Errorf("只读角色不应看到 %q\n%s", gone, roTexts)
 		}
@@ -704,13 +704,13 @@ func TestCosAgentImproveScorecardZeroNoFakeRate(t *testing.T) {
 	}, 920, 260)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "AI 研判记分卡") || !strings.Contains(texts, "暂无人工反馈：采纳率不显示") {
+	if !strings.Contains(texts, "建议采纳情况") || !strings.Contains(texts, "暂时没有人工反馈，所以不显示采纳率") {
 		t.Fatalf("无反馈记分卡应如实说明不显示采纳率\n%s", texts)
 	}
 	if !strings.Contains(texts, "学习案例与能力") {
 		t.Fatalf("记分卡应给 owner/运营查看学习闭环的入口\n%s", texts)
 	}
-	if strings.Contains(texts, "人工采纳率") || strings.Contains(texts, "采纳后回读闭单") {
+	if strings.Contains(texts, "人工采纳率") || strings.Contains(texts, "采纳后平台核对已完成") {
 		t.Fatalf("无反馈不应出现假 0%% 或闭单统计\n%s", texts)
 	}
 }
@@ -793,7 +793,7 @@ func TestCosAgentImproveEditedFeedbackUI(t *testing.T) {
 	}, 1520, 2420)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"采纳 AI 研判", "驳回", "人工修改"} {
+	for _, want := range []string{"采纳建议", "驳回", "人工修改"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("AI 研判反馈区缺 %q\n%s", want, texts)
 		}
@@ -805,7 +805,7 @@ func TestCosAgentImproveEditedFeedbackUI(t *testing.T) {
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"改了什么（必填）", "提交人工修改", "取消",
-		"人工修改会作为人工判断记入学习案例", "不改 AI 原文、不改库存或来源单号",
+		"人工修改会作为人工判断记入学习案例", "不会改动系统原来的分析，也不会改库存或来源单号",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("人工修改表单缺 %q\n%s", want, texts)

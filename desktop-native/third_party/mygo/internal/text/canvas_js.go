@@ -99,7 +99,7 @@ func cssFamily(list string) string {
 	for _, f := range familyList(list) {
 		switch generic(f) {
 		case "system-ui":
-			out = append(out, `system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji"`)
+			out = append(out, `system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "SF Pro Icons", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif, "Apple Color Emoji", "Segoe UI Emoji"`)
 		case "sans-serif":
 			out = append(out, "sans-serif")
 		case "serif":

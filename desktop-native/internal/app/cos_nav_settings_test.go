@@ -57,12 +57,12 @@ func TestCosNavSettingsCoverage(t *testing.T) {
 			}
 		}
 	}
-	if nsettings != 18 || cosSettingsCount() != 18 {
-		t.Fatalf("settings items = %d, want 18", nsettings)
+	if nsettings != 19 || cosSettingsCount() != 19 {
+		t.Fatalf("settings items = %d, want 19", nsettings)
 	}
-	// 新导航 11 + 设置 18 = 29 个分区各出现一次；通知归档（原提及页）现在在导航里。
-	if len(seen) != 29 {
-		t.Errorf("distinct sections = %d, want 29", len(seen))
+	// 新导航 11 + 设置 19 = 30 个分区各出现一次；通知归档（原提及页）现在在导航里。
+	if len(seen) != 30 {
+		t.Errorf("distinct sections = %d, want 30", len(seen))
 	}
 	for sec, n := range seen {
 		if n != 1 {
@@ -91,12 +91,12 @@ func TestCosNavSettingsCoverage(t *testing.T) {
 			t.Errorf("legacy section %s lost from cosProfileAllSections", sec)
 		}
 	}
-	// 18 项设置成员具体名单
+	// 19 项设置成员具体名单
 	wantSettings := []string{
 		cosSecRules, cosSecApprovalCenter, cosSecOnboarding,
 		cosSecWorkflows, cosSecAutomations, cosSecNotices,
 		cosSecSources, cosSecConnectors, cosSecCapabilities, cosSecPluginTools, cosSecApps, cosSecConfigCenter,
-		cosSecSystem, cosSecSysExtra, cosSecSsoGroups, cosSecOpsIntel,
+		cosSecSystem, cosSecSysExtra, cosSecSsoGroups, cosSecOpsIntel, cosSecLlmGateway,
 		cosSecMembers, cosSecMy2FA,
 	}
 	for _, sec := range wantSettings {

@@ -303,7 +303,9 @@ func TestCosPlatformUsersTabRenderAndConfirmFlow(t *testing.T) {
 	})
 	cosWaitFor(t, "users reloaded", func() bool {
 		stt := cosPlatformAdminSt
-		return stt != nil && stt.note != "" && stt.busy == ""
+		// 写操作后列表会异步重载（usersLoaded=false → 拉取 → true）：必须等重载完成，
+		// 否则下一帧仍画加载态，直接点「确认重置」会找不到按钮（既有偶发竞态）。
+		return stt != nil && stt.note != "" && stt.busy == "" && stt.usersLoaded && !stt.usersLoading
 	})
 	if !strings.Contains(cosPlatformAdminSt.note, "写审计") {
 		t.Errorf("note must mention audit: %q", cosPlatformAdminSt.note)

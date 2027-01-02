@@ -22,14 +22,14 @@ func TestCosTasksSessionCopyPlainLanguage(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("会话条数 = %d，want 2（创建 1 条 + 4 次催办合并 1 条）：%+v", len(got), got)
 	}
-	if got[0].Who != "履约值班 Agent" {
-		t.Errorf("创建记录 Who = %q，want 履约值班 Agent", got[0].Who)
+	if got[0].Who != "履约值班助手" {
+		t.Errorf("创建记录 Who = %q，want 履约值班助手", got[0].Who)
 	}
 	if got[0].Text != "命中规则 R10（部分发货未发齐闭环），已创建跟进任务。" {
 		t.Errorf("创建记录 = %q", got[0].Text)
 	}
-	if got[1].Who != "履约值班 Agent" {
-		t.Errorf("催办记录 Who = %q，want 履约值班 Agent", got[1].Who)
+	if got[1].Who != "履约值班助手" {
+		t.Errorf("催办记录 Who = %q，want 履约值班助手", got[1].Who)
 	}
 	if got[1].Text != "在 #订单·履约 催办（累计第 4 次）。" {
 		t.Errorf("催办记录 = %q", got[1].Text)
@@ -51,13 +51,13 @@ func TestCosTasksHistoryEntryText(t *testing.T) {
 		note   string
 		want   string
 	}{
-		{"签收回读关单", "closed", "订单 fulfillment_status=SIGNED，回读自动关单", "订单在源端已签收，系统回读后自动关单。"},
-		{"发货事实自动推进", "advanced", "waylink 源侧发货事实 shipped_qty=20.0，物流确认自动推进（替代人点击）", "源端回读已发货 20，物流确认自动推进（系统自动处理，无需人工点击）。"},
+		{"签收回读关单", "closed", "订单 fulfillment_status=SIGNED，回读自动关单", "订单在平台已显示签收，系统核对后已自动完成。"},
+		{"发货事实自动推进", "advanced", "waylink 源侧发货事实 shipped_qty=20.0，物流确认自动推进（替代人点击）", "平台记录已发货 20，物流确认自动推进（系统自动处理，无需人工点击）。"},
 		{"暂结", "superseded", "规则口径已调整（不算解决）", "规则口径已调整（不算解决）。"},
 		{"中文动作加备注", "催办", "已通知盛包仓管", "催办：已通知盛包仓管。"},
 		{"规则负责人同步", "owner_synced", "规则管理更新负责人/账号，同步到进行中实例", "规则管理里更新了负责人/账号，已同步到进行中的任务。"},
 		{"未登记内部码不暴露", "some_new_code", "", "任务动态。"},
-		{"中文动作无备注", "回读闭单", "", "回读闭单。"},
+		{"中文动作无备注", "回读闭单", "", "核对后完成。"},
 	}
 	for _, tc := range cases {
 		h := cosBoardHistoryItem{At: "2026-12-30T00:00:00Z", Actor: "agent:shengbao-fulfillment", Action: tc.action, Note: tc.note}
@@ -69,7 +69,7 @@ func TestCosTasksHistoryEntryText(t *testing.T) {
 
 func TestCosTasksHistoryActorName(t *testing.T) {
 	cases := map[string]string{
-		"agent:shengbao-fulfillment":    "履约值班 Agent",
+		"agent:shengbao-fulfillment":    "履约值班助手",
 		"approval:APV-D44036884FFE4DC0": "审批",
 		"USR-F50641BBED65":              "系统",
 		"":                              "系统",

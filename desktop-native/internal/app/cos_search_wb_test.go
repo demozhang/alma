@@ -72,7 +72,7 @@ func TestCosWBTodoSearchFiltersLoadedItemsAndClearRestores(t *testing.T) {
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"SO-10002", "已加载 4 项 · 匹配 1 项", "只筛待办事项", "没有匹配的等待中事项（仅搜当前已加载待办）"} {
+	for _, want := range []string{"SO-10002", "已加载 4 项 · 匹配 1 项", "只筛选待办", "没有符合搜索条件的等结果事项（只搜了已加载的待办）"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("搜索渲染缺少 %q\n%s", want, texts)
 		}
@@ -91,7 +91,7 @@ func TestCosWBTodoSearchFiltersLoadedItemsAndClearRestores(t *testing.T) {
 	}
 	texts = strings.Join(tt.Texts(), "\n")
 	// 等待中分组默认折叠是既有行为；清空后恢复显示全部进行中项即可，等待中计数由分组头展示。
-	for _, want := range []string{"SO-10001", "SO-10002", "SO-10003", "等待中"} {
+	for _, want := range []string{"SO-10001", "SO-10002", "SO-10003", "等结果"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("清空搜索后应恢复显示 %q\n%s", want, texts)
 		}
@@ -116,9 +116,9 @@ func TestCosWBTodoSearchEmptyStateKeepsPlannedRows(t *testing.T) {
 	tt := cosWBRenderTester(t, &App{}, panel)
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"没有匹配的待选事项（仅搜当前已加载待办）",
-		"没有匹配的进行中事项（仅搜当前已加载待办）",
-		"已计划与自动化不随搜索变化",
+		"没有符合搜索条件的待决定事项（只搜了已加载的待办）",
+		"没有符合搜索条件的处理中事项（只搜了已加载的待办）",
+		"已计划和自动化不会跟着变",
 		"SO-PLAN-77",
 		"已加载 5 项 · 匹配 0 项",
 	} {

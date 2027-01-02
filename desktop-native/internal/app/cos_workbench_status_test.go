@@ -34,8 +34,14 @@ func TestCosWBPlannedEventsUsesFutureRemindAndEscalate(t *testing.T) {
 		t.Fatalf("planned 排序/来源不对: %+v", ev)
 	}
 	for _, x := range ev {
-		if x.TimeLabel == "" || !strings.HasPrefix(x.TimeLabel, "今天") {
-			t.Errorf("未来 2~4 小时的计划应显示今天时间，got %q", x.TimeLabel)
+		lt := x.At.In(time.Local)
+		wantDay := "今天"
+		if ny, nm, nd := now.In(time.Local).AddDate(0, 0, 1).Date(); lt.Year() == ny && lt.Month() == time.Month(nm) && lt.Day() == nd {
+			wantDay = "明天"
+		}
+		want := wantDay + " " + lt.Format("15:04")
+		if x.TimeLabel != want {
+			t.Errorf("计划时间应按本地日期显示 %q，got %q", want, x.TimeLabel)
 		}
 	}
 	if got := cosWBPlannedEvents(d, "财务经理"); len(got) != 0 {
@@ -62,9 +68,17 @@ func TestCosWBStatusGroupsShowPlannedAndClosed(t *testing.T) {
 	a := &App{}
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
+	dayOf := func(t time.Time) string {
+		l := t.In(time.Local)
+		lnow := now.In(time.Local)
+		if l.Year() == lnow.Year() && l.Month() == lnow.Month() && l.Day() == lnow.Day() {
+			return "今天"
+		}
+		return "明天"
+	}
 	for _, want := range []string{
-		"需要你选择", "进行中", "等待中", "已计划", "已关闭", "自动化",
-		"提醒 · 今天", "升级 · 今天", "自动调度",
+		"需要你决定", "处理中", "等结果", "已安排", "已完成", "自动运行",
+		"提醒 · " + dayOf(now.Add(2*time.Hour)), "升级 · " + dayOf(now.Add(4*time.Hour)), "自动安排处理",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("状态分组缺 %q\n%s", want, texts)
@@ -95,7 +109,7 @@ func TestCosWBStatusGroupsShowPlannedAndClosed(t *testing.T) {
 	if !strings.Contains(closed, "SO-DONE-1") {
 		t.Errorf("展开已关闭应显示真实 done_items\n%s", closed)
 	}
-	if !strings.Contains(closed, "今日已关闭共 2 件，这里显示最近 1 件") {
+	if !strings.Contains(closed, "今天已完成共 2 件，这里显示最近 1 件") {
 		t.Errorf("已关闭计数与可见条目数应如实说明\n%s", closed)
 	}
 	if err := tt.Click("SO-DONE-1"); err != nil {
@@ -134,7 +148,7 @@ func TestCosWBAutomationGroupShowsAutopilotAndEnabledRules(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"自动化", "自动调度", "上次运行", "未闭环自动委托 2",
+		"自动运行", "自动安排处理", "上次运行", "仍在处理的自动委托 2",
 		"超期提醒", "定时触发 · 已启用", "关键词催办", "关键词 · 已启用",
 	} {
 		if !strings.Contains(texts, want) {

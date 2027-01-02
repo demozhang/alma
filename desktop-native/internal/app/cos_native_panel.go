@@ -654,6 +654,13 @@ type cosPanel struct {
 	loading   bool
 	err       string
 	note      string // 最近一次操作的结果提示
+	// 交看板动作的常驻行内反馈（报警卡里紧贴操作区，不只靠屏幕底部 4 秒 toast）：
+	// boardBusy 按关联 key 防重复点击；boardErrs 保存每个失败项供行内「重试」；
+	// boardNoteTone 取 pending / ok / err。
+	boardNote     string
+	boardNoteTone string
+	boardBusy     map[string]bool
+	boardErrs     map[string]string
 
 	// —— 主栏功能区的分区状态（cos_sections.go；独立窗不用这些）——
 	section string // "approvals"（默认）| "todo" | "brief"
@@ -981,6 +988,11 @@ var cosWebWriteCookieHook func(string, string, int)
 var cosWebNavigateHook func(string)
 var cosWebQueryHook func(string) string
 
+// cosWebHashHook / cosWebReplaceHashHook 统一 Runtime 深链（#/work-item/:id 等）测试钩子：
+// 读地址栏 hash / 只 replaceState 不导航；桌面端默认空/no-op。
+var cosWebHashHook func() string
+var cosWebReplaceHashHook func(string)
+
 const cosAlmaTenantCookie = "cos_alma_tenant"
 
 func cosWebMode() bool { return webBuild || cosWebModeOverride }
@@ -993,6 +1005,7 @@ func (a *App) cosLogout(s *cosPanel) {
 		// Web：先本地清 cookie/租户/session 文件（不改 s.authed，避免壳内登录视图闪一帧），
 		// 后台同源 POST /auth/logout 清 HttpOnly 会话 cookie，完成后整页跳独立登录页。
 		cosAvailReset()
+		cosTenantCapReset()
 		if s != nil && s.client != nil {
 			s.client.mu.Lock()
 			s.client.cookie, s.client.tenant = "", ""
@@ -1016,6 +1029,7 @@ func (a *App) cosLogout(s *cosPanel) {
 	a.cosMutateState(s, func() {
 		s.authed, s.approvals, s.err, s.note = false, nil, "", ""
 		cosAvailReset() // 退出清可用性缓存（换账号重新探；换租户不真清——按租户键控）
+		cosTenantCapReset()
 		if s.win == nil {
 			cosClearSections(s)
 		}
@@ -1037,6 +1051,7 @@ func (a *App) cosAuthGone(s *cosPanel, err error) bool {
 	if cosWebMode() {
 		// Web 401：不留壳内登录视图；清本地态并整页回独立登录页（由网关负责后续登录）。
 		cosAvailReset()
+		cosTenantCapReset()
 		if s != nil && s.client != nil {
 			s.client.mu.Lock()
 			s.client.cookie, s.client.tenant = "", ""

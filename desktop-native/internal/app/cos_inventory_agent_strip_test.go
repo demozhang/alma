@@ -57,12 +57,12 @@ func TestCosInventoryAgentStripShowsRealProgressAndActions(t *testing.T) {
 	tt := cosInvAgentStripRender(t, cosDataTestPanel("TEN-X"))
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"Agent 自动处理", "库存核账 + 源单补录",
-		"工作项 325（待处理 244 · 已关闭 81）· 库存核账 244 · 源单补录 81",
-		"AI 已研判 240 / 244 · 待研判 4 · 候选来源单号 12 条待人工确认 · 高置信 18",
-		"上次巡检 2026-12-31 04:30：新增 3 · 更新 321 · 自动闭单 1",
-		"改库存、补期初/入库、回写来源单号仍需人工确认并在 WayLink 源端处理",
-		"让 Agent 处理", "补齐 AI 研判（待 4）", "查看库存核账研判",
+		"自动处理", "库存核账 + 源单补录",
+		"事项 325（待处理 244 · 已完成 81）· 库存核账 244 · 源单补录 81",
+		"系统已分析 240 / 244 · 待分析 4 · 候选来源单号 12 条待人工确认 · 高可信 18",
+		"上次巡检 2026-12-31 04:30：新增 3 · 更新 321 · 自动完成 1",
+		"改库存、补期初或入库、回写来源单号，仍需人工确认并在 WayLink 平台处理。",
+		"让系统处理", "补齐系统分析（待 4）", "查看库存核账建议",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("负库存核账页 Agent 条缺 %q\n--- texts ---\n%s", want, texts)
@@ -78,12 +78,12 @@ func TestCosInventoryAgentStripReadOnlyHasNoRunActions(t *testing.T) {
 	panel := &cosPanel{client: &cosClient{tenant: "TEN-X", role: "viewer", roleLabel: "只读", userID: "USR-V"}}
 	tt := cosInvAgentStripRender(t, panel)
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"Agent 自动处理", "AI 已研判 240 / 244", "查看库存核账研判"} {
+	for _, want := range []string{"自动处理", "系统已分析 240 / 244", "查看库存核账建议"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("只读账号应能看到 Agent 进度与查看入口：缺 %q\n%s", want, texts)
 		}
 	}
-	for _, gone := range []string{"让 Agent 处理", "补齐 AI 研判"} {
+	for _, gone := range []string{"让系统处理", "补齐系统分析"} {
 		if strings.Contains(texts, gone) {
 			t.Errorf("只读账号不应看到可执行按钮 %q\n%s", gone, texts)
 		}
@@ -109,8 +109,8 @@ func TestCosInventoryOpenAgentJumpsToInventoryQueue(t *testing.T) {
 	}
 
 	tt := cosInvAgentStripRender(t, panel)
-	if err := tt.Click("查看库存核账研判"); err != nil {
-		t.Fatalf("click 查看库存核账研判: %v", err)
+	if err := tt.Click("查看库存核账建议"); err != nil {
+		t.Fatalf("click 查看库存核账建议: %v", err)
 	}
 	tt.Frame()
 	cosWaitFor(t, "Agent 改进筛选生效", func() bool {
@@ -153,10 +153,10 @@ func TestCosWorkbenchInventoryReconcileShowsAgentStrip(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"Agent 自动处理", "库存核账 + 源单补录",
-		"工作项 325（待处理 244 · 已关闭 81）· 库存核账 244 · 源单补录 81",
-		"AI 已研判 240 / 244 · 待研判 4 · 候选来源单号 12 条待人工确认 · 高置信 18",
-		"让 Agent 处理", "补齐 AI 研判（待 4）", "查看库存核账研判",
+		"自动处理", "库存核账 + 源单补录",
+		"事项 325（待处理 244 · 已完成 81）· 库存核账 244 · 源单补录 81",
+		"系统已分析 240 / 244 · 待分析 4 · 候选来源单号 12 条待人工确认 · 高可信 18",
+		"让系统处理", "补齐系统分析（待 4）", "查看库存核账建议",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("工作台负库存核账视图缺 Agent 处理区内容 %q\n--- texts ---\n%s", want, texts)

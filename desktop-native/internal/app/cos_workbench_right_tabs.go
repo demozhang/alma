@@ -73,6 +73,19 @@ func cosWBRightTabByID(id string) *cosWBRightTabDef {
 	return nil
 }
 
+// cosWBRightVisibleTabDefs 当前租户可见的右栏 tab（能力表已加载时按能力裁剪；
+// 未加载/失败/旧后端 = 全部保留，保持现网模块不消失）。
+func cosWBRightVisibleTabDefs(s *cosPanel) []cosWBRightTabDef {
+	out := make([]cosWBRightTabDef, 0, len(cosWBRightTabDefs))
+	for _, td := range cosWBRightTabDefs {
+		if td.sec != "" && !cosTenantCapSectionAllowed(s, td.sec) {
+			continue
+		}
+		out = append(out, td)
+	}
+	return out
+}
+
 // cosWBRightSectionTab：模块 section → 右栏 tab。空 = 不是右栏模块。
 func cosWBRightSectionTab(sec string) string {
 	switch sec {
@@ -186,6 +199,7 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 		return
 	}
 	tab := cosWBRightActiveTab(s, wb)
+	tabs := cosWBRightVisibleTabDefs(s)
 	width := a.cosWBRightEffectiveWidth(c, s, wb)
 	msgUnread := cosMentionsUnread(s)
 	// Orca 口径：命中区 32px（原 24）、当前 tab 永远带文字；其它图标按可用宽逐项装填，
@@ -202,7 +216,7 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 	avail := width - 8 - 28 - 28 - 10
 	visible := map[string]bool{tab: true}
 	used := activeW + 2
-	for _, td := range cosWBRightTabDefs {
+	for _, td := range tabs {
 		if td.id == tab {
 			continue
 		}
@@ -212,7 +226,7 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 		}
 	}
 	ui.Row(c).FillWidth().Padding(4, 4, 4, 4).AlignItems(ui.Center).Gap(2).Children(func() {
-		for _, td := range cosWBRightTabDefs {
+		for _, td := range tabs {
 			td := td
 			on := td.id == tab
 			if !visible[td.id] {
@@ -279,11 +293,11 @@ func (a *App) cosWBRightHeader(c *ui.Context, s *cosPanel, p *theme.Palette, wb 
 		}
 		ui.PopoverBase(c, more, &open, func(panel ui.Element) {
 			panel.Margin(sgMenuGap, 0, 0, 0)
-			popShadow(panel.Width(212).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
+			mgMaterialPanel(panel.Width(212).Clip(), p, mgMatPopover)
 			panel.Children(func() {
 				ui.Column(c).Padding(4).Children(func() {
 					ui.Text(c, "功能模块").FontSize(cosTextMeta).TextColor(p.MutedForeground).Padding(2, 6, 3, 6)
-					for _, td := range cosWBRightTabDefs {
+					for _, td := range tabs {
 						td := td
 						row := ui.ButtonBase(c.Key(s.key("wb-rtab-menu-"+cosWBRightTabKey(td.id)))).FillWidth().Shrink(0).
 							Height(28).Padding(0, 8).Radius(6).AlignItems(ui.Center).Gap(8).Label(td.label).KeepFocus()

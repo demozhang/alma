@@ -3,7 +3,7 @@ package app
 // 订单任务闭环台原型 v1 导航与归位页守卫（2026-12-30）：
 //   - 新顶层导航（盛包/各岗位/owner/platform）与无人车旧导航不变；
 //   - 隐藏旧入口不可见，但原 section 路由/深链仍可进入；
-//   - wrapper tabs 切换（全部任务：任务/按规则；资料与规则：工作区文件/规则口径只读）。
+//   - wrapper tabs 切换（全部任务：任务/按规则；资料与规则：工作区文件/规则说明只读）。
 
 import (
 	"strings"
@@ -154,7 +154,7 @@ func TestCosIATasksTabsSwitch(t *testing.T) {
 	}, 1020, 820)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"全部任务", "任务", "流程看板", "按规则", "Agent 改进", "跟单", "SO-IA-1", "部分发货未发齐闭环"} {
+	for _, want := range []string{"全部任务", "任务", "流程看板", "按规则", "问题整理", "跟单", "SO-IA-1", "部分发货未发齐闭环"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("全部任务 page missing %q: %s", want, texts)
 		}
@@ -218,26 +218,26 @@ func TestCosIADocsTabsSwitchAndRulesReadOnly(t *testing.T) {
 	}, 1020, 820)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"资料与规则", "工作区文件", "规则口径", "工作区文件与画布", "履约SOP.md", "拆批与补发口径"} {
+	for _, want := range []string{"资料与规则", "工作区文件", "规则说明", "工作区文件与画布", "履约SOP.md", "拆批与补发口径"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("资料与规则 page missing %q: %s", want, texts)
 		}
 	}
-	if err := tt.Click("规则口径"); err != nil {
-		t.Fatalf("click 规则口径: %v", err)
+	if err := tt.Click("规则说明"); err != nil {
+		t.Fatalf("click 规则说明: %v", err)
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(texts, "R2") || !strings.Contains(texts, "已签收但应收为 0") {
-		t.Fatalf("规则口径 tab missing rule card: %s", texts)
+		t.Fatalf("规则说明 tab missing rule card: %s", texts)
 	}
 	if strings.Contains(texts, "工作区文件与画布") {
-		t.Fatalf("规则口径 tab should replace 工作区文件 content: %s", texts)
+		t.Fatalf("规则说明 tab should replace 工作区文件 content: %s", texts)
 	}
 	// 只读：不出现规则管理写表单/写动作。
 	for _, forbidden := range []string{"提交修改审批", "保存修改", "启用规则", "停用规则", "新建规则"} {
 		if strings.Contains(texts, forbidden) {
-			t.Errorf("规则口径 tab leaked admin write control %q: %s", forbidden, texts)
+			t.Errorf("规则说明 tab leaked admin write control %q: %s", forbidden, texts)
 		}
 	}
 	// 展开规则卡：显示真实字段（状态条件/动作），仍是只读。

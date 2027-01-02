@@ -133,7 +133,7 @@ func TestCosOpsAlertBannerDefaultPriorityAndSwitch(t *testing.T) {
 	tt, _, texts := cosOpsBannerRender(t, "ops", d, 480, 1500)
 	for _, want := range []string{
 		"无人车报警", "有紧急项 · 需立即处理",
-		"数据日 2026-12-29 · 低电合计 3 台 · 只读平台数据",
+		"截至 2026-12-29 · 车辆平台数据 · 低电共 3 台",
 		"执行中低电", "在线空闲低电", "任务延误", "待卸货", "其他低电（离线/充电/无任务）",
 	} {
 		if !strings.Contains(texts, want) {
@@ -173,12 +173,12 @@ func TestCosOpsAlertBannerDefaultPriorityAndSwitch(t *testing.T) {
 		t.Errorf("切到任务延误后不应再显示执行中低电明细\n%s", delayTexts)
 	}
 
-	// 切到待卸货：卡片字段 + 代点标记 + 两击确认按钮。
+	// 切到待卸货：卡片字段 + 代点标记 + 确认已卸货按钮。
 	unloadTexts := clickFrame("待卸货")
 	if cosOpsAlertBannerTab != cosOpsAlertTabUnload {
 		t.Fatalf("点击待卸货后 tab = %q", cosOpsAlertBannerTab)
 	}
-	for _, want := range []string{"待卸货（1 条 · 等待超 60 分钟标红）", "任务 T-U1", "车牌 鲁B-U1", "路线 A → B", "已等待 45 分钟", "代点", "确认卸货"} {
+	for _, want := range []string{"待卸货（1 条 · 等待超 60 分钟标红）", "任务 T-U1", "车牌 鲁B-U1", "路线 A → B", "已等待 45 分钟", "代点", "确认已卸货"} {
 		if !strings.Contains(unloadTexts, want) {
 			t.Errorf("待卸货详情缺 %q\n%s", want, unloadTexts)
 		}
@@ -271,7 +271,7 @@ func TestCosOpsAlertBannerCountsAllClearAndTaskError(t *testing.T) {
 		t.Fatal("空数据应判定 all-clear")
 	}
 	_, _, texts := cosOpsBannerRender(t, "ops", empty, 480, 1400)
-	for _, want := range []string{"无人车报警", "正常", "数据日 2026-12-29 · 低电合计 0 台 · 只读平台数据", "当前没有低电量车辆，也没有任务延误或待卸货。"} {
+	for _, want := range []string{"无人车报警", "正常", "截至 2026-12-29 · 车辆平台数据 · 低电共 0 台", "当前没有低电量车辆，也没有任务延误或待卸货。"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("全清横幅缺 %q\n%s", want, texts)
 		}
@@ -417,7 +417,7 @@ func TestCosOpsAlertBannerUnloadCardsLimitAndConfirm(t *testing.T) {
 	}
 	d.Counts.PendingUnload = 9
 	tt, _, texts := cosOpsBannerRender(t, "ops", d, 480, 1800)
-	for _, want := range []string{"待卸货（9 条 · 等待超 60 分钟标红）", "任务 T-U1", "车牌 鲁B-U1", "路线 A → B", "已等待 11 分钟", "代点", "另有 1 条待卸货", "确认卸货"} {
+	for _, want := range []string{"待卸货（9 条 · 等待超 60 分钟标红）", "任务 T-U1", "车牌 鲁B-U1", "路线 A → B", "已等待 11 分钟", "代点", "另有 1 条待卸货", "确认已卸货"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("待卸货详情缺 %q\n%s", want, texts)
 		}
@@ -425,8 +425,8 @@ func TestCosOpsAlertBannerUnloadCardsLimitAndConfirm(t *testing.T) {
 	if strings.Contains(texts, "任务 T-U9") {
 		t.Errorf("超过 8 条的第 9 条不应渲染\n%s", texts)
 	}
-	if err := tt.Click("确认卸货"); err != nil {
-		t.Fatalf("click 确认卸货: %v", err)
+	if err := tt.Click("确认已卸货"); err != nil {
+		t.Fatalf("click 确认已卸货: %v", err)
 	}
 	tt.Frame()
 	if _, _, msg := cosOpsAlertsConfirmState(); msg != "" {
@@ -436,8 +436,20 @@ func TestCosOpsAlertBannerUnloadCardsLimitAndConfirm(t *testing.T) {
 	if armed != "101" {
 		t.Fatalf("第一击应 arm 第一条（101），实际 %q", armed)
 	}
-	if !tt.HasText("再点确认") {
-		t.Fatalf("第一击后应显示再点确认：%q", tt.Texts())
+	for _, want := range []string{"确认这单已经卸完了吗？", "确认后会记下你的名字，并立刻向车辆平台核对结果；核对失败不算完成。", "先不确认"} {
+		if !tt.HasText(want) {
+			t.Fatalf("第一击后应显示确认卡片段 %q：%q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("先不确认"); err != nil {
+		t.Fatalf("click 先不确认: %v", err)
+	}
+	tt.Frame()
+	if armed, _, _ := cosOpsAlertsConfirmState(); armed != "" {
+		t.Fatalf("点先不确认后应取消选中，实际 armed=%q", armed)
+	}
+	if tt.HasText("确认这单已经卸完了吗？") {
+		t.Fatalf("取消后确认卡应关闭：%q", tt.Texts())
 	}
 
 	// viewer 只读：能看到卡片字段，但没有确认按钮。
@@ -450,8 +462,8 @@ func TestCosOpsAlertBannerUnloadCardsLimitAndConfirm(t *testing.T) {
 			t.Errorf("viewer 待卸货详情缺 %q\n%s", want, textsV)
 		}
 	}
-	if _, ok := ttv.Find("确认卸货"); ok || strings.Contains(textsV, "确认卸货") {
-		t.Errorf("viewer 不应看到确认卸货按钮\n%s", textsV)
+	if _, ok := ttv.Find("确认已卸货"); ok || ttv.HasText("先不确认") || strings.Contains(textsV, "先不确认") {
+		t.Errorf("viewer 不应看到确认已卸货按钮\n%s", textsV)
 	}
 }
 
@@ -474,17 +486,18 @@ func TestCosOpsAlertsPageMetricsUnloadAllClear(t *testing.T) {
 	tt, texts := cosOpsPageRender(t, "owner", d, 1000, 2000)
 	for _, want := range []string{
 		"报警",
-		"数据日 2026-12-29 · 只读平台数据",
+		"截至 2026-12-29 · 来自车辆平台",
 		"低电量车辆", "在线执行低电", "任务延误", "待卸货",
 		"低电 <15% · 在线 1 · 离线/充电 1",
 		"计划发车已过 >10 分钟",
-		"等待超 60 分钟标红 · 两击确认",
+		"等待超 60 分钟标红 · 核对后确认两次",
 		"重点：在线且执行任务（1 台）",
 		"任务延误（1 条）", "任务 T-D1", "已延误 30 分钟", "计划发车", "路线 甲 → 乙",
 		"待卸货（2 条）", "等待超 60 分钟标红",
-		"任务 T-U1", "车牌 鲁B-U1", "路线 A → B", "已等待 45 分钟", "代点", "确认卸货",
+		"任务 T-U1", "车牌 鲁B-U1", "路线 A → B", "已等待 45 分钟", "代点", "确认已卸货",
 		"任务 T-U2", "等待超时",
-		"本页不派车、不改任务；「交看板」= 交给 Alma 看板长期跟踪；待卸货确认 = 人工两击确认并回读（结果以平台回读为准）。",
+		"这些车已经到站，或任务已被平台标记完成，但还没确认卸货。负责人或运营核对车牌后点「确认已卸货」；为避免误点需要点两次，确认结果以车辆平台为准；其他人只能查看。",
+		"这里不会派车，也不会改动任务；「交看板」只是放进跟进看板继续跟踪。确认卸货需要负责人或运营核对车牌后点两次，确认后会再向车辆平台核实。",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("报警页缺 %q\n%s", want, texts)
@@ -493,7 +506,7 @@ func TestCosOpsAlertsPageMetricsUnloadAllClear(t *testing.T) {
 	if strings.Contains(texts, "数据日期") {
 		t.Errorf("指标带第4项应改为待卸货（数据日期只在标题带），不应再有“数据日期”\n%s", texts)
 	}
-	if got := cosOpsAlertsHeaderMeta(d); got != "数据日 2026-12-29 · 只读平台数据" {
+	if got := cosOpsAlertsHeaderMeta(d); got != "截至 2026-12-29 · 来自车辆平台" {
 		t.Errorf("报警页标题带应精简为数据日+只读，实际 %q", got)
 	}
 	if strings.Contains(texts, "无人车低电量与任务延误 · 低电") {
@@ -502,22 +515,24 @@ func TestCosOpsAlertsPageMetricsUnloadAllClear(t *testing.T) {
 	if strings.Contains(texts, "本页只读") {
 		t.Errorf("footer 不应再写“本页只读”\n%s", texts)
 	}
-	if err := tt.Click("确认卸货"); err != nil {
-		t.Fatalf("click 确认卸货: %v", err)
+	if err := tt.Click("确认已卸货"); err != nil {
+		t.Fatalf("click 确认已卸货: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("再点确认") {
-		t.Fatalf("报警页第一击应 arm 再点确认：%q", tt.Texts())
+	for _, want := range []string{"确认这单已经卸完了吗？", "先不确认"} {
+		if !tt.HasText(want) {
+			t.Fatalf("报警页第一击应展开确认卡 %q：%q", want, tt.Texts())
+		}
 	}
 
 	// viewer 报警页：有卡片但无确认按钮。
-	_, viewerTexts := cosOpsPageRender(t, "viewer", d, 1000, 2000)
+	ttv, viewerTexts := cosOpsPageRender(t, "viewer", d, 1000, 2000)
 	for _, want := range []string{"待卸货（2 条）", "任务 T-U1", "车牌 鲁B-U1"} {
 		if !strings.Contains(viewerTexts, want) {
 			t.Errorf("viewer 报警页缺 %q\n%s", want, viewerTexts)
 		}
 	}
-	if strings.Contains(viewerTexts, "确认卸货") || strings.Contains(viewerTexts, "再点确认") {
+	if _, ok := ttv.Find("确认已卸货"); ok || strings.Contains(viewerTexts, "先不确认") || strings.Contains(viewerTexts, "确认这单已经卸完了吗？") {
 		t.Errorf("viewer 报警页不应显示确认按钮\n%s", viewerTexts)
 	}
 
@@ -551,7 +566,7 @@ func TestCosOpsAlertsPageMetricsUnloadAllClear(t *testing.T) {
 	if !strings.Contains(texts, "当前没有低电量车辆，也没有任务延误或待卸货 ✓") {
 		t.Errorf("空数据应显示全清\n%s", texts)
 	}
-	if strings.Contains(texts, "待卸货（") || strings.Contains(texts, "确认卸货") {
+	if strings.Contains(texts, "待卸货（") || strings.Contains(texts, "确认已卸货") || strings.Contains(texts, "先不确认") {
 		t.Errorf("旧后端缺 pending_unload 时不应渲染待卸货卡/确认按钮\n%s", texts)
 	}
 

@@ -53,6 +53,7 @@ func cosSettingsGroups() []cosSettingsGroup {
 			{cosSecSysExtra, "系统扩展", "每日应收定时、AI 模型、数据驻留、用户同步令牌"},
 			{cosSecSsoGroups, "SSO 与用户组", "用户组管理、单点登录配置与测试"},
 			{cosSecOpsIntel, "运维与智能", "可观测案例、主动智能体、健康度与模型用量"},
+			{cosSecLlmGateway, "LLM 网关", "虚拟密钥、钱包与用量账单"},
 		}},
 		{Key: "team-account", Title: "团队与账号", Items: []cosSettingsItem{
 			{cosSecMembers, "成员与角色", "成员、邀请、角色与权限矩阵、工作区设置"},
@@ -221,6 +222,11 @@ func (a *App) cosSettingsBreadcrumb(c *ui.Context, s *cosPanel, p *theme.Palette
 // cosTopGhostButton 顶栏统一幽灵按钮（刷新/设置/退出）：同高 28、圆角 7、细边框、hover 统一；
 // active=true 为柔和品牌高亮（设置按钮在设置中心/设置成员页时）。
 func cosTopGhostButton(c *ui.Context, key, label string, active bool, icon *ui.SVG, p *theme.Palette, onClick func()) {
+	// Raycast：搜索按钮旁标 ⌘K（按钮本身仍可点）；窄窗口不显示键帽，避免挤掉租户/账号信息。
+	hint := ""
+	if strings.HasSuffix(key, "topbar-search") {
+		hint = "⌘K"
+	}
 	b := ui.ButtonBase(c.Key(key)).Shrink(0).Height(28).Radius(7).Padding(0, 10).
 		Gap(5).AlignItems(ui.Center).Border(1, p.Border.Alpha(0.7)).Label(label)
 	fg := p.Foreground.Alpha(0.82)
@@ -240,6 +246,11 @@ func cosTopGhostButton(c *ui.Context, key, label string, active bool, icon *ui.S
 			ui.Icon(c, icon).Size(13.5, 13.5).Shrink(0).TextColor(fg)
 		}
 		ui.Text(c, label).FontSize(textXs).FontWeight(600).TextColor(fg).MaxLines(1)
+		if hint != "" {
+			if w, _ := c.Size(); w >= 760 {
+				cosKeycap(c, p, hint)
+			}
+		}
 	})
 	if b.Clicked() {
 		onClick()

@@ -95,7 +95,7 @@ func TestCosWBItemAdviceCardActions(t *testing.T) {
 		t.Fatalf("推进失败: %s", e)
 	}
 	tt.Frame()
-	if got := strings.Join(tt.Texts(), "\n"); !strings.Contains(got, "✓ 已推进本步，等待源端回读") {
+	if got := strings.Join(tt.Texts(), "\n"); !strings.Contains(got, "✓ 已推进本步，等平台核对") {
 		t.Errorf("推进成功后应显示真实成功反馈（等待源端回读，不假报已刷新）\n%s", got)
 	}
 	// 催一下：真实调用委托催办接口。
@@ -178,7 +178,7 @@ func TestCosWBRightRailDedupesChatCardsAndSummary(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	// 摘要与消息都只指向右栏，不重复事项/卡片。
 	for _, want := range []string{
-		"待办清单已在右侧按状态分组列出（待办 3 件 · 等待中 1 件）；点右栏一条直接打开处理窗口。",
+		"清单已经在右侧按进度分好；点一条就能处理。",
 		"工作台待办已列在右侧「待办」（本批 2 项）",
 		"SO-10001 第2件待确认 · R10 · 石器时代",
 		"SO-10002 #8116 R3 积压 · 客户乙",

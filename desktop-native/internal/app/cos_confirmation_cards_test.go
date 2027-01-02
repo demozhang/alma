@@ -79,11 +79,11 @@ func TestCosRoleHomeRendersPendingCards(t *testing.T) {
 	st := cosRoleHomeTestState("TEN-X", "USR-OPS", "ops", data)
 	texts := cosRoleHomeRenderTexts(t, panel, st)
 	for _, want := range []string{
-		"待你处理·拍板（1）", "待确认卡（1）", "待确认",
+		"等你处理（1）", "待确认卡（1）", "待确认",
 		"10720 改交期（工厂确认 12-30 发货）",
-		"对象 SO-10720（order）· 动作 改交期 · 规则 R7",
-		`草稿：参数 {"planned_ship_date":"2026-12-30"} · 生效 2026-12-30 · 审批人 运营经理`,
-		"渠道：页面（D-02 未接，仅落页面；不假装已推企微/飞书）",
+		"订单 SO-10720 · 要办的事：改交期",
+		"补充信息：计划发货日期 2026-12-30 · 生效日期 2026-12-30 · 确认人 运营经理",
+		"送达方式：页面（不会自动发到企业微信或飞书）",
 		"说明：工厂确认 12-30 发货，供应经理申请改期",
 		"确认人 运营经理", "超时不自动批准", "批准", "驳回", "看订单",
 	} {
@@ -98,7 +98,7 @@ func TestCosRoleHomeRendersPendingCards(t *testing.T) {
 	cv.apprCfg.Settings.ApproverRoles = []string{"owner", "ops"}
 	stv := cosRoleHomeTestState("TEN-X", "USR-V", "viewer", data)
 	textsV := cosRoleHomeRenderTexts(t, cosRoleHomeTestPanel(cv), stv)
-	if !strings.Contains(textsV, "只读账号：等待审批人确认") {
+	if !strings.Contains(textsV, "当前账号仅可查看：请有审批权限的人确认") {
 		t.Errorf("只读角色应显示等待审批人确认\n%s", textsV)
 	}
 }
@@ -169,11 +169,12 @@ func TestCosApprovalCenterRendersPendingCards(t *testing.T) {
 	}
 	texts := cosApprovalCenterRenderTexts(t, panel, st)
 	for _, want := range []string{
-		"来自规则命中 / Agent 草稿的 L2 动作卡", "待确认卡（1）", "待确认",
+		"需要你确认的事项：批准后会按既定权限办理；暂时不能自动办理的会如实说明。驳回会记录原因，超时不会自动批准。通知只显示在页面。",
+		"待确认卡（1）", "待确认",
 		"10720 改期（工厂确认 12-31 发货）",
-		"对象 SO-10720（order）· 动作 改期 · 规则 R10",
-		`草稿：参数 {"new_date":"2026-12-31"} · 生效 2026-12-31 · 审批人 运营经理`,
-		"渠道：页面（D-02 未接，仅落页面；不假装已推企微/飞书）",
+		"订单 SO-10720 · 要办的事：改期",
+		"补充信息：新的日期 2026-12-31 · 生效日期 2026-12-31 · 确认人 运营经理",
+		"送达方式：页面（不会自动发到企业微信或飞书）",
 		"确认人 运营经理", "超时不自动批准", "批准", "驳回", "看订单",
 	} {
 		if !strings.Contains(texts, want) {
@@ -183,12 +184,12 @@ func TestCosApprovalCenterRendersPendingCards(t *testing.T) {
 	// 只读角色：只提示等待，不放批准/驳回。
 	cv := cosRoleHomeTestClient("viewer", "只读", "USR-V")
 	textsV := cosApprovalCenterRenderTexts(t, cosRoleHomeTestPanel(cv), st)
-	if !strings.Contains(textsV, "只读账号：等待审批人确认") {
+	if !strings.Contains(textsV, "当前账号仅可查看：请有审批权限的人确认") {
 		t.Errorf("只读角色应显示等待审批人确认\n%s", textsV)
 	}
 	// 空态：说清楚这里会出现什么。
 	empty := cosApprovalCenterRenderTexts(t, panel, &cosapprovalcenterState{tenant: "TEN-X", cardsFetched: true})
-	if !strings.Contains(empty, "待你拍板 · 待确认卡：当前没有 ✓") {
+	if !strings.Contains(empty, "需要你确认的事项：当前没有 ✓（系统发现异常或智能助手起草的处理，会出现在这里）") {
 		t.Errorf("空态缺失\n%s", empty)
 	}
 	// 拉卡失败：如实显示错误，不装成 0 张。

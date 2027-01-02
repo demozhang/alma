@@ -91,10 +91,14 @@ type cosWBStoredMsg struct {
 	WorkedSeconds int                     `json:"worked_seconds,omitempty"`
 	Failed        bool                    `json:"failed,omitempty"`
 	Cancelled     bool                    `json:"cancelled,omitempty"`
+	Retried       bool                    `json:"retried,omitempty"`
 	Quote         *cosWBChatQuote         `json:"quote,omitempty"`
 	SentAt        int64                   `json:"sent_at,omitempty"`
 	Images        []cosWBChatImage        `json:"images,omitempty"`      // 已发送图片的小预览（≤3；原图不落盘）
 	Attachments   []cosWBChatAttachment   `json:"attachments,omitempty"` // PDF/Excel 元数据（不存正文/base64）
+	// 贴图卸货确认：用户消息图片分类 + 助手消息确认状态/回执（全部是真实分类/结果，不含密钥）。
+	ImagePurpose string              `json:"image_purpose,omitempty"`
+	Unload       *cosWBUnloadConfirm `json:"unload,omitempty"`
 }
 
 // cosWBStoredThread 单个岗位线程（键已包含租户+账号+岗位+线程 key）。
@@ -223,28 +227,48 @@ func cosWBThreadsEnsure(s *cosPanel, wb *cosWBState) {
 		// 切租户/账号/会话：旧消息只能写回旧身份+旧会话，绝不写到新身份/新会话下。
 		cosWBThreadsSaveForSession(wb, oldTenant, oldUser, oldSession)
 		if identityChanged {
-			// 换账号/租户时待发草稿不能跟着走；旧草稿池与输入区一并清空。
+			// 换账号/租户时待发草稿不能跟着走：先按旧身份写回本机草稿文件，再清空内存池，
+			// 随后按新身份从本机草稿文件载入（切回旧身份还能恢复文字/引用/@）。
+			cosWBDraftStore(wb, cosWBChatRoleKey(s), oldSession)
+			cosWBDraftsSaveAllFor(wb, oldTenant, oldUser)
 			wb.drafts = map[string]cosWBDraft{}
 			wb.input = ""
 			wb.pendingMentions = nil
 			wb.notice = nil
+			wb.draftLostAttach, wb.draftUnsaved = false, false
 			wb.stopThenSend, wb.stopThenSendRole = false, ""
 		}
 		wb.chat = map[string][]cosWorkChatMsg{}
 		// 待发图片/附件同样属于旧身份旧会话，切走即清空，避免下一轮误发到新身份。
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+		wb.imagePurpose = ""
 		wb.attachments = nil
 		wb.attachErr = ""
 		wb.selQuote, wb.selScopes = cosWBSelQuoteState{}, nil
 	} else if sess != "" && oldSession != sess {
 		wb.chat = map[string][]cosWorkChatMsg{}
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+		wb.imagePurpose = ""
 		wb.attachments = nil
 		wb.attachErr = ""
 		wb.selQuote, wb.selScopes = cosWBSelQuoteState{}, nil
 		wb.stopThenSend, wb.stopThenSendRole = false, ""
 	}
 	wb.threadTenant, wb.threadUser, wb.threadSession = tenant, user, sess
+	// 首次绑定身份或切身份时，把本机草稿文件里该身份的草稿槽载入内存池；
+	// 内存已有同槽草稿则保留内存值（不覆盖刚输入的内容）。
+	if identityChanged || (oldTenant == "" && oldUser == "") {
+		if loaded := cosWBDraftLoadIdentity(tenant, user); len(loaded) > 0 {
+			if wb.drafts == nil {
+				wb.drafts = map[string]cosWBDraft{}
+			}
+			for k, v := range loaded {
+				if _, exists := wb.drafts[k]; !exists {
+					wb.drafts[k] = v
+				}
+			}
+		}
+	}
 	cosWBThreadsLoadIntoSession(wb, tenant, user, sess)
 }
 
@@ -341,7 +365,7 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 	}
 	// 助手流式空占位（无正文、无结构化内容）是瞬时状态，不落盘。
 	if role == "assistant" && strings.TrimSpace(text) == "" && len(m.Items) == 0 && len(m.Cards) == 0 &&
-		len(m.Tools) == 0 && len(m.ToolCalls) == 0 && len(m.Choices) == 0 && len(m.Approvals) == 0 && !m.Cancelled {
+		len(m.Tools) == 0 && len(m.ToolCalls) == 0 && len(m.Choices) == 0 && len(m.Approvals) == 0 && !m.Cancelled && m.Unload == nil {
 		return cosWBStoredMsg{}, false
 	}
 	if role == "user" && strings.TrimSpace(text) == "" && len(m.Images) == 0 && len(m.Attachments) == 0 {
@@ -357,8 +381,10 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 		WorkedSeconds: m.WorkedSeconds,
 		Failed:        m.Failed,
 		Cancelled:     m.Cancelled,
+		Retried:       m.Retried,
 		Mentions:      cosWBCloneChatMentions(m.Mentions),
 		SentAt:        m.SentAt,
+		ImagePurpose:  cosWBNormalizeImageChoice(m.ImagePurpose),
 	}
 	if m.Quote != nil {
 		q := *m.Quote
@@ -423,6 +449,16 @@ func cosWBMsgToStored(m cosWorkChatMsg) (cosWBStoredMsg, bool) {
 	if len(m.Attachments) > 0 {
 		out.Attachments = append([]cosWBChatAttachment(nil), m.Attachments...)
 	}
+	if m.Unload != nil {
+		un := *m.Unload
+		if len(m.Unload.Candidates) > 0 {
+			un.Candidates = append([]cosWBUnloadCandidate(nil), m.Unload.Candidates...)
+		}
+		if len(m.Unload.TaskNos) > 0 {
+			un.TaskNos = append([]string(nil), m.Unload.TaskNos...)
+		}
+		out.Unload = &un
+	}
 	// m.View 为 SSE 瞬时协议载荷，显式丢弃不落盘。
 	return out, true
 }
@@ -459,8 +495,10 @@ func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
 			WorkedSeconds: m.WorkedSeconds,
 			Failed:        m.Failed,
 			Cancelled:     m.Cancelled,
+			Retried:       m.Retried,
 			Mentions:      cosWBCloneChatMentions(m.Mentions),
 			SentAt:        m.SentAt,
+			ImagePurpose:  cosWBNormalizeImageChoice(m.ImagePurpose),
 		}
 		if m.Quote != nil {
 			q := *m.Quote
@@ -495,6 +533,16 @@ func cosWBStoredToRuntime(msgs []cosWBStoredMsg) []cosWorkChatMsg {
 		}
 		if len(m.Attachments) > 0 {
 			cm.Attachments = append([]cosWBChatAttachment(nil), m.Attachments...)
+		}
+		if m.Unload != nil {
+			un := *m.Unload
+			if len(m.Unload.Candidates) > 0 {
+				un.Candidates = append([]cosWBUnloadCandidate(nil), m.Unload.Candidates...)
+			}
+			if len(m.Unload.TaskNos) > 0 {
+				un.TaskNos = append([]string(nil), m.Unload.TaskNos...)
+			}
+			cm.Unload = &un
 		}
 		out = append(out, cm)
 	}

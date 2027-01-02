@@ -359,6 +359,11 @@ func (a *App) cosAutomationsFetch(s *cosPanel) {
 		st.err = "未登录或没有可用租户"
 		return
 	}
+	if s.client.hc == nil {
+		// 与 cosWBExecEnsure 同口径：未登录/测试面板没有 HTTP 客户端时不要起 goroutine 空指针崩溃。
+		st.err = "COS 服务未就绪，请稍后再试"
+		return
+	}
 	st.fetching, st.loading, st.err = true, true, ""
 	go func() {
 		rules, err := cosFetchRetry2(func() ([]cosAutomationRule, error) { return s.client.cosAutomationRulesFor(cur) })

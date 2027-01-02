@@ -22,46 +22,13 @@ const (
 
 func (a *App) cosOpenBoardPage() {
 	s := cosMainSt
-	a.update(func() {
-		a.updRestoreMarkExplicit()
-		if s == nil || s.client == nil {
-			a.navigate(bdRoute)
-			return
-		}
-		tenant, tname := s.client.tenantInfo()
-		if tenant == "" {
-			a.navigate(bdRoute)
-			return
-		}
-		bd := a.bdSt()
-		if bd.be == nil {
-			bd.be = a.bdBackend(bd)
-		}
-		a.navigate(bdRoute)
-		if bd.be == nil {
-			s.note = "看板服务未连接（Herdr 未就绪）"
-			return
-		}
-		// 按租户选板：盛包沿用改名后的旧板；无人车/其他租户各自独立的看板，不串盛包数据。
-		go func() {
-			board, err := a.cosBoardEnsureTenantBoard(bd, tenant, tname)
-			a.update(func() {
-				if err != nil || board == nil || board.ID == "" {
-					if s != nil {
-						msg := "打开看板失败"
-						if err != nil {
-							msg += "：" + err.Error()
-						}
-						s.note = msg
-					}
-					return
-				}
-				a.bdSelectOf(bd, board.ID)
-				a.bdRefreshListOf(bd)
-				a.cosBoardSyncEnsure(s, true)
-			})
-		}()
-	})
+	if s == nil || s.client == nil {
+		return
+	}
+	// 旧的 /agents/boards 是 Alma/Herdr 遗留页（带安装 Agent、连接本机等引导），
+	// 不是承诺 OS 工作台的看板。所有「看板 / 打开看板」入口统一进入工作台内的
+	// COS 原生跟进看板，复用同一份租户看板数据。
+	a.cosEnterSection(s, cosSecKanban)
 }
 
 func (a *App) cosOpenLegionPage() {

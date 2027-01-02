@@ -96,9 +96,9 @@ func cosODFlowStatus(in cosBoardInstance) (kind, label string) {
 	case in.Status == "in_progress" && in.CanAdvance:
 		return cosODNeedsYou, "待你处理"
 	case in.Status == "in_progress":
-		return cosODWaiting, "Agent 跟进中"
+		return cosODWaiting, "跟进中"
 	default:
-		return cosODDone, "已回读闭单"
+		return cosODDone, "已核对完成"
 	}
 }
 
@@ -426,7 +426,7 @@ func (a *App) cosRoleHomeFlowDetailOrca(c *ui.Context, s *cosPanel, p *theme.Pal
 		})
 	}
 	if step := strings.TrimSpace(cosHumanWorkbenchText(in.CurrentStepName)); step != "" && in.Status == "in_progress" && !in.CanAdvance {
-		chips = append(chips, cosODChip{ID: "wait", Label: "等回读 · " + step, Icon: cosODIcClock})
+		chips = append(chips, cosODChip{ID: "wait", Label: "等平台核对 · " + cosPlainText(step), Icon: cosODIcClock})
 	}
 	if o := strings.TrimSpace(fc.Owner); o != "" {
 		chips = append(chips, cosODChip{ID: "owner", Label: "负责人 " + o, Icon: luUsers})
@@ -455,9 +455,9 @@ func (a *App) cosRoleHomeFlowDetailOrca(c *ui.Context, s *cosPanel, p *theme.Pal
 				}
 				nextText = "你确认并推进（" + lbl + "）"
 			case in.Status == "in_progress":
-				nextText = "Agent 跟进中：等源端/别人回读，本页无人工推进步"
+				nextText = "跟进中：当前步骤需要等平台或其他人核对，这一页没有需要你推进的动作。"
 			default:
-				nextText = "已回读闭单（只读）"
+				nextText = "已核对完成（仅可查看）"
 			}
 			ui.Column(c).FillWidth().Children(func() {
 				ui.Text(c, "下一步："+nextText).FontSize(15).FontWeight(500).LineHeight(1.4).
@@ -504,15 +504,15 @@ func (a *App) cosRoleHomeFlowDetailOrca(c *ui.Context, s *cosPanel, p *theme.Pal
 				}
 			}
 			if strings.TrimSpace(fc.ClosedText) != "" {
-				fields = append(fields, cosODField{"闭环", fc.ClosedText})
+				fields = append(fields, cosODField{"完成", fc.ClosedText})
 			}
 			cosODFields(c, p, fields)
 			if e := st.advErr[in.ID]; e != "" {
 				cosHumanErrorBlock(c, p, "rh-od-err-"+in.ID, e)
 			}
-			// 依据折叠（Orca 的描述/字段扩展）：原因、规则口径、催办记录。
+			// 依据折叠：原因、处理方式和催办记录。
 			if ev := cosRoleHomeEvidenceOf(in, t.Rule); strings.TrimSpace(ev) != "" {
-				cosODFold(c, s, p, "rh-flow-ev-"+in.ID, "原因、规则口径与催办记录", ev)
+				cosODFold(c, s, p, "rh-flow-ev-"+in.ID, "原因、处理方式和催办记录", ev)
 			}
 			// Activity：真实任务动态。
 			entries := cosRoleHomeSessionOf(in, t.Rule)
@@ -601,12 +601,12 @@ func (a *App) cosRoleHomeApprovalDetailOrca(c *ui.Context, s *cosPanel, p *theme
 		at = "提交 " + cosalertsTime(ap.RequestedAt)
 	}
 	cosODHeaderView(c, s, p, "rh-od-ap", cosODHeaderSpec{
-		Number: "审批", Title: title, Status: cosODNeedsYou, StatusLabel: "待你拍板",
+		Number: "审批", Title: title, Status: cosODNeedsYou, StatusLabel: "待你决定",
 		At: at, Chips: chips,
 	})
 	ui.Scroll(c.Key(s.key("rh-od-ap-scroll-" + ap.ID))).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().Padding(12, 24, 16, 24).Children(func() {
-			ui.Text(c, "下一步：你拍板（批准后写源端并回读；驳回退回补充依据）").FontSize(15).FontWeight(500).
+			ui.Text(c, "下一步：等你决定（批准后会写入平台并核对结果；驳回会退回补充依据）").FontSize(15).FontWeight(500).
 				LineHeight(1.4).TextColor(p.Foreground).Wrap()
 			fields := []cosODField{{"审批号", ap.ID}}
 			if fact := strings.TrimSpace(cosApprovalFacts(*ap)); fact != "" {
@@ -625,11 +625,11 @@ func (a *App) cosRoleHomeApprovalDetailOrca(c *ui.Context, s *cosPanel, p *theme
 			cosODFold(c, s, p, "rh-ap-ev-"+ap.ID, "原因与依据", strings.TrimSpace(ap.describe()))
 			entries := []cosRoleHomeSessionEntry{{
 				At: cosalertsTime(ap.RequestedAt), Who: orDash(ap.AgentID),
-				Text: "提交「" + cosRoleHomeApprovalWhat(*ap) + "」待你拍板。", Tone: "agent",
+				Text: "提交「" + cosRoleHomeApprovalWhat(*ap) + "」等你决定。", Tone: "agent",
 			}}
 			if strings.TrimSpace(ap.DecidedBy) != "" {
 				entries = append(entries, cosRoleHomeSessionEntry{
-					At: cosalertsTime(ap.DecidedAt), Who: ap.DecidedBy, Text: "已拍板。", Tone: "done"})
+					At: cosalertsTime(ap.DecidedAt), Who: ap.DecidedBy, Text: "已决定。", Tone: "done"})
 			}
 			if st.sessionLog != nil {
 				entries = append(entries, st.sessionLog["ap:"+ap.ID]...)
@@ -671,7 +671,7 @@ func (a *App) cosRoleHomeR5DetailOrca(c *ui.Context, s *cosPanel, p *theme.Palet
 	r cosAlertRule, order []string, cur string, pick func(string)) {
 	kind, label := cosODNeedsYou, "待你处理"
 	if st.r5Notified {
-		kind, label = cosODWaiting, "等待回读"
+		kind, label = cosODWaiting, "等平台核对"
 	}
 	chips := make([]cosODChip, 0, 6)
 	for _, txt := range cosRoleHomeAlertChips(r) {
@@ -687,11 +687,11 @@ func (a *App) cosRoleHomeR5DetailOrca(c *ui.Context, s *cosPanel, p *theme.Palet
 	})
 	ui.Scroll(c.Key(s.key("rh-od-r5-scroll"))).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().Padding(12, 24, 16, 24).Children(func() {
-			ui.Text(c, fmt.Sprintf("%d 条命中 · 平台无补录口：补名在源端 WayLink，由盛包数据运维处理，回读自动销项", r.Count)).
+			ui.Text(c, fmt.Sprintf("%d 条命中 · 承诺 OS 不能直接修改：请在 WayLink 补客户名，由盛包数据运维处理，平台核对后自动完成", r.Count)).
 				FontSize(textSm).LineHeight(1.5).TextColor(p.Foreground).Wrap()
 			ui.Text(c, "下一步："+cosRoleHomeNextStep(r)).FontSize(15).FontWeight(500).
 				LineHeight(1.4).TextColor(p.Foreground).Margin(8, 0, 0, 0).Wrap()
-			cosODFields(c, p, []cosODField{{"负责人", "盛包数据运维（源端 WayLink）"}})
+			cosODFields(c, p, []cosODField{{"负责人", "盛包数据运维（WayLink 平台）"}})
 			if st.r5Err != "" {
 				cosHumanErrorBlock(c, p, "rh-od-r5-err", st.r5Err)
 			}
@@ -725,8 +725,8 @@ func (a *App) cosRoleHomeR5DetailOrca(c *ui.Context, s *cosPanel, p *theme.Palet
 			}
 			entries := []cosRoleHomeSessionEntry{{
 				// 告警响应没有命中时间字段：不拿当前时间冒充发生时间（留空，Orca 也允许无时间的卡）。
-				At: "", Who: "履约值班 Agent",
-				Text: fmt.Sprintf("巡检命中 R5：%d 条订单缺客户名，平台无补录口，需通知盛包数据运维在源端 WayLink 补名。", r.Count),
+				At: "", Who: "履约值班助手",
+				Text: fmt.Sprintf("巡检发现 R5：%d 条订单缺客户名，承诺 OS 不能直接修改，需要通知盛包数据运维去 WayLink 补客户名。", r.Count),
 				Tone: "agent",
 			}}
 			if st.sessionLog != nil {

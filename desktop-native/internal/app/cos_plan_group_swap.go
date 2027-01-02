@@ -107,6 +107,31 @@ func (c *cosClient) cosGroupSwapSubmitFor(tenant string, params map[string]any, 
 	return &out, nil
 }
 
+// cosGroupSwapApprovalStatusText 审批/动作状态中文（与源平台任务状态分开；
+// pending → 待审批，不把审批状态写成任务状态）。复用全仓决策状态词典。
+func cosGroupSwapApprovalStatusText(st string) string {
+	return cosHumanDecisionStatusLabel(st)
+}
+
+// cosGroupSwapResultLine 提交结果行：明确写「审批状态/审批号」，不露 status= 英文枚举。
+func cosGroupSwapResultLine(res *cosGroupSwapSubmitResp) string {
+	if res == nil {
+		return ""
+	}
+	line := fmt.Sprintf("审批提交结果：审批状态=%s · 审批号=%s",
+		cosGroupSwapApprovalStatusText(res.Status), orDash(res.ApprovalID))
+	if res.IdempotentReplay {
+		line += " · 幂等重放"
+	}
+	if res.HumanModified {
+		line += " · 人工修改"
+	}
+	if res.RevisedFrom != "" {
+		line += " · 原审批 " + res.RevisedFrom
+	}
+	return line
+}
+
 func cosGroupSwapSummaryLine(pv *cosGroupSwapPreview) string {
 	if pv == nil || len(pv.Summary) == 0 {
 		return ""
@@ -130,6 +155,9 @@ func cosGroupSwapSummaryLine(pv *cosGroupSwapPreview) string {
 				parts = append(parts, label+"="+strings.Join(vals, ","))
 			} else {
 				if s := strings.TrimSpace(fmt.Sprint(v)); s != "" && s != "<nil>" {
+					if k == "new_vehicle_status" {
+						s = cosVehiclePlatformStatusText(s)
+					}
 					parts = append(parts, label+"="+s)
 				}
 			}
@@ -190,7 +218,7 @@ func (a *App) cosGroupSwapSubmit(s *cosPanel) {
 		return
 	}
 	if st.preview == nil || !st.preview.Eligible {
-		st.submitErr, st.note = "请先预览且仅当 eligible=true 时才能提交待审批", ""
+		st.submitErr, st.note = "请先预览且仅当预览判定「可提交」时才能提交待审批", ""
 		return
 	}
 	st.submitErr, st.note, st.confirm = "", "", false
@@ -216,7 +244,7 @@ func (a *App) cosGroupSwapSubmit(s *cosPanel) {
 					st.note = "已提交整组换车待审批 " + res.ApprovalID + "（批准前不改平台任务）"
 				}
 			} else {
-				st.note = "未创建审批（status=" + res.Status + "）"
+				st.note = "未创建审批（审批状态：" + cosGroupSwapApprovalStatusText(res.Status) + "）"
 			}
 		})
 	}()
@@ -225,7 +253,7 @@ func (a *App) cosGroupSwapSubmit(s *cosPanel) {
 func (a *App) cosPlanGroupSwapSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	st := cosGroupSwapGetState()
 	ui.Text(c, "整组换车（平台意图 platform.group_swap：预览 → 提交待审批）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(14, 0, 4, 0)
-	ui.Text(c, "把旧车当天名下未发车任务整组换到新车：预览只读；提交只建 pending 审批，批准后才调平台 by-car 写口并回读验证。").
+	ui.Text(c, "把旧车当天名下未发车任务整组换到新车：预览只读；提交只建「待审批」记录（审批状态，不是源平台任务状态），批准后才调平台 by-car 写口并回读验证。").
 		FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 4).Wrap()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.TextInput(c.Key(s.key("gsw-day")), &st.day).Width(110).Placeholder("day YYYY-MM-DD")
@@ -272,7 +300,13 @@ func (a *App) cosPlanGroupSwapSection(c *ui.Context, s *cosPanel, p *theme.Palet
 	if pv := st.preview; pv != nil {
 		ui.Column(c.Key("cos-gsw-preview")).FillWidth().Padding(9).Margin(4, 0, 0, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, fmt.Sprintf("换车预览 · eligible=%v · dry_run=%v", pv.Eligible, pv.DryRun)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).Wrap()
+				b2s := func(b bool) string {
+					if b {
+						return "是"
+					}
+					return "否"
+				}
+				ui.Text(c, fmt.Sprintf("换车预览（审批前不动平台）· 可提交：%s · 预演：%s", b2s(pv.Eligible), b2s(pv.DryRun))).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).Wrap()
 				if pv.Eligible {
 					g2Badge(c, "可提交", cosIndGreen(p), ui.Color{}, p.Border)
 				} else {
@@ -309,7 +343,7 @@ func (a *App) cosPlanGroupSwapSection(c *ui.Context, s *cosPanel, p *theme.Palet
 						return
 					}
 					if st.preview == nil || !st.preview.Eligible {
-						st.submitErr, st.note = "请先预览且仅当 eligible=true 时才能提交待审批", ""
+						st.submitErr, st.note = "请先预览且仅当预览判定「可提交」时才能提交待审批", ""
 						return
 					}
 					st.submitErr, st.note, st.confirm = "", "", true
@@ -320,17 +354,7 @@ func (a *App) cosPlanGroupSwapSection(c *ui.Context, s *cosPanel, p *theme.Palet
 		ui.Text(c, "viewer/只读：预览可看，提交换车审批需 owner/ops。").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
 	}
 	if res := st.result; res != nil {
-		line := fmt.Sprintf("提交结果：status=%s · approval_id=%s", res.Status, orDash(res.ApprovalID))
-		if res.IdempotentReplay {
-			line += " · 幂等重放"
-		}
-		if res.HumanModified {
-			line += " · 人工修改"
-		}
-		if res.RevisedFrom != "" {
-			line += " · 原审批 " + res.RevisedFrom
-		}
-		ui.Text(c, line).FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
+		ui.Text(c, cosGroupSwapResultLine(res)).FontSize(textXs).TextColor(p.Foreground).Margin(4, 0, 0, 0).Wrap()
 		if res.Message != "" {
 			ui.Text(c, res.Message).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}

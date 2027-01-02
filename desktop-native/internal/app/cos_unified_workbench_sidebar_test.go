@@ -71,10 +71,10 @@ func TestCosWorkbenchSidebarOrcaCopyAndBadges(t *testing.T) {
 	texts, list := cosWBSidebarRender(t, data)
 
 	for _, want := range []string{
-		"岗位 Agent", "6 个岗位", "运营经理", "自动调度", "全部岗位",
+		"岗位助手", "6 个岗位", "运营经理", "自动调度", "全部岗位",
 		"共 3 件需要你", "等待 1 · 今日完成 2", "等待 2", "今日完成 4",
-		"系统 · 派单 / 催办 / 回读",
-		"供应 · 采购核对", "数据 · 同步巡检", "总览 · 拍板升级",
+		"系统 · 派单、催办、核对结果",
+		"供应 · 采购核对", "数据 · 同步巡检", "总览 · 等决定和提醒",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("侧栏缺 %q\n%s", want, texts)
@@ -106,7 +106,7 @@ func TestCosWorkbenchSidebarZeroCountsShowPurpose(t *testing.T) {
 	for _, want := range []string{
 		"6 个岗位", "当前没有需要你处理的事",
 		"值班 · 订单跟进", "供应 · 采购核对", "财务 · 对账核验",
-		"销售 · 客户交付", "数据 · 同步巡检", "总览 · 拍板升级",
+		"销售 · 客户交付", "数据 · 同步巡检", "总览 · 等决定和提醒",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("空数侧栏缺 %q\n%s", want, texts)

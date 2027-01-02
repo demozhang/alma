@@ -47,11 +47,11 @@ func TestCosWBChatModelSelectorRealAllowlist(t *testing.T) {
 	}
 	tt := cosWBRenderTester(t, a, panel)
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "运营经理 Agent") {
+	if !strings.Contains(texts, "运营经理助手") {
 		t.Fatalf("模型按钮应显示当前真实入口文案：\n%s", texts)
 	}
-	// 页面上摘要头也有「运营经理 Agent」；模型按钮在输入区底部，取最靠下那一个。
-	rects := tt.FindAll("运营经理 Agent")
+	// 页面上摘要头也有「运营经理助手」；模型按钮在输入区底部，取最靠下那一个。
+	rects := tt.FindAll("运营经理助手")
 	if len(rects) == 0 {
 		t.Fatal("找不到模型按钮")
 	}
@@ -64,7 +64,7 @@ func TestCosWBChatModelSelectorRealAllowlist(t *testing.T) {
 	tt.ClickAt(last.X+last.W/2, last.Y+last.H/2)
 	tt.Frame()
 	menu := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"default-m（默认）", "deepseek-reasoner", "本轮实际模型：运营经理 Agent"} {
+	for _, want := range []string{"default-m（默认）", "deepseek-reasoner", "本轮实际模型：运营经理助手"} {
 		if !strings.Contains(menu, want) {
 			t.Errorf("模型菜单缺 %q\n%s", want, menu)
 		}

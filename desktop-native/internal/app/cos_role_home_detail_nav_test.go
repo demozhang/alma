@@ -38,7 +38,7 @@ func TestCosRoleHomeDetailRouteReplacesBoard(t *testing.T) {
 	}, 1520, 2420)
 	tt.Frame()
 	boardText := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(boardText, "待你处理·拍板（1）") || !strings.Contains(boardText, "看详情") {
+	if !strings.Contains(boardText, "等你处理（1）") || !strings.Contains(boardText, "看详情") {
 		t.Fatalf("初始应显示三栏与看详情：\n%s", boardText)
 	}
 
@@ -61,7 +61,7 @@ func TestCosRoleHomeDetailRouteReplacesBoard(t *testing.T) {
 	}
 	tt.Frame()
 	backText := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(backText, "待你处理·拍板（1）") || strings.Contains(backText, "← 返回三栏") {
+	if !strings.Contains(backText, "等你处理（1）") || strings.Contains(backText, "← 返回三栏") {
 		t.Fatalf("返回后应回到三栏列表：\n%s", backText)
 	}
 }

@@ -47,7 +47,7 @@ func TestCosAlertsTimeLocalOrRaw(t *testing.T) {
 }
 
 func TestCosAlertsAgentLabel(t *testing.T) {
-	if got := cosalertsAgentLabel(&cosWfOverview{}); got != "巡检 Agent 未运行" {
+	if got := cosalertsAgentLabel(&cosWfOverview{}); got != "巡检助手未运行" {
 		t.Fatalf("latest_run 为 null 应如实说未运行，实得 %q", got)
 	}
 }

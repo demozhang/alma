@@ -57,6 +57,8 @@ type cosWorkChatMsg struct {
 	Failed bool
 	// 用户点了停止生成：保留已生成半截内容，状态行显示「已停止生成」，不冒充失败或完成。
 	Cancelled bool
+	// Retried 这条失败/停止的半截已被重试：旧半截继续留在会话里并标注「已重试」，不静默删除。
+	Retried bool
 	// @ 通知/指派结果（后端在回答完成后创建站内通知 + 工作台待办；旧线程/未 @ 为 nil）。
 	Mentions *cosChatMentions
 	// 用户消息引用的通知上下文（从通知点「对话」时带上；Orca reply quote 的最小落地）。
@@ -70,6 +72,10 @@ type cosWorkChatMsg struct {
 	imageViews []ui.ImageSource
 	// 用户消息的 PDF/Excel 附件元数据（后端真实抽取结果；不保存正文/base64）。
 	Attachments []cosWBChatAttachment
+	// 贴图卸货确认：用户消息选的图片分类（unload/exception/other；""=未选不自动确认）。
+	ImagePurpose string
+	// 助手消息上的卸货确认状态/回执（仅选「1 卸货确认」且带图时产生；旧消息为 nil）。
+	Unload *cosWBUnloadConfirm
 }
 
 type cosWBChatImage struct {
@@ -139,8 +145,16 @@ type cosWBState struct {
 	showClosed  bool
 	chat        map[string][]cosWorkChatMsg
 	input       string
-	// 待发草稿按「岗位 + 会话」隔离（见 cos_wb_draft.go）；只本机内存，不落盘。
+	// 待发草稿按「岗位 + 会话」隔离（见 cos_wb_draft.go / cos_wb_draft_store.go）：
+	// 内存池保存完整待发态，落盘只保存文字/通知引用/待发 @；写盘失败如实显示未保存提示。
 	drafts map[string]cosWBDraft
+	// draftUnsaved 最近一次草稿写盘失败（仅本次运行保留，不冒充已保存）。
+	draftUnsaved bool
+	// draftLostAttach 从落盘草稿恢复时发现原草稿含图片/附件（未落盘），提示重新添加。
+	draftLostAttach bool
+	// draftInitKey 记录首次按岗位/会话恢复草稿时的 scope；同一 scope 不重复恢复，
+	// 避免用户刚清掉引用条/提示后被草稿池又还原回来。
+	draftInitKey string
 	// 聊天模型：租户可用模型（GET /model 的 available_models）+ 用户选择的下一轮模型。
 	// 空 choice = 用租户默认；实际本轮模型仍以响应 model 展示（不把选择器当已生效）。
 	modelOptions    []string
@@ -171,6 +185,8 @@ type cosWBState struct {
 	images      []string
 	imageNames  []string
 	imageThumbs []ui.ImageSource
+	// 待发图片三选一：unload/exception/other；""=未选（默认不选，不自动确认卸货）。
+	imagePurpose string
 	// composer 待发 PDF/Excel 附件（发送走 ChatIn.attachments；≤3 个、单文件≤8MB；不随线程落盘）。
 	attachments []cosWBPendingAttachment
 	attachErr   string
@@ -310,7 +326,7 @@ func cosWorkbenchSidebarActive() bool {
 		// 用真实功能列作统一侧栏：设置首页与设置成员页也留在统一壳里（左栏仍是真实功能），
 		// 不再切回旧「分区导航/小诺助理」侧栏。
 		sec := cosMainSt.section
-		if sec == cosSecSettings || cosSettingsContains(sec) {
+		if sec == cosSecSettings || cosSettingsContains(sec) || sec == cosSecKanban {
 			return true
 		}
 		return cosUVDWorkbenchSidebarActive(sec)
@@ -322,7 +338,7 @@ func cosWorkbenchSidebarActive() bool {
 	// 不再一跳去看板/订单就切回旧「分区导航」。设置等工具页仍走原壳。
 	switch cosMainSt.section {
 	case cosSecBrief, cosSecOrders, cosSecCustomers, cosSecInventory, cosSecAnalysis, cosSecWorkspaceFiles,
-		cosSecBoard, cosSecMentions, cosSecOpsIntel: // 「全部任务」/通知/运维与智能等右栏模块：也留在统一壳内
+		cosSecBoard, cosSecMentions, cosSecKanban, cosSecOpsIntel: // 「全部任务」/通知/运维与智能/跟进看板等从右栏模块或入口可达：也留在统一壳内
 		return true
 	}
 	return false
@@ -341,6 +357,9 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		// 切租户前先把旧租户线程按旧身份存盘（此时 client 可能已是新租户，不能按新身份写旧消息）。
 		if wb.threadTenant != "" || wb.threadUser != "" {
 			cosWBThreadsSaveFor(wb, wb.threadTenant, wb.threadUser)
+			// 旧租户的草稿池与当前输入区也先写回旧身份，切回时还能恢复（文字/引用/@）。
+			cosWBDraftStore(wb, cosWBChatRoleKey(s), strings.TrimSpace(wb.sessionID))
+			cosWBDraftsSaveAllFor(wb, wb.threadTenant, wb.threadUser)
 		}
 		wb.tenant = cur
 		wb.roleTenant = ""
@@ -356,9 +375,13 @@ func (a *App) cosWBSyncTenant(s *cosPanel) string {
 		wb.sessionID, wb.sessionTitle = "", ""
 		wb.input = ""
 		wb.drafts = map[string]cosWBDraft{}
+		wb.draftUnsaved = false
+		wb.draftLostAttach = false
+		wb.draftInitKey = ""
 		wb.modelChoice, wb.modelOptions, wb.modelFetchedFor, wb.modelErr, wb.modelLoading = "", nil, "", "", false
 		wb.deep = false
 		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+		wb.imagePurpose = ""
 		wb.attachments = nil
 		wb.mentionMembers, wb.mentionMembersFor, wb.mentionMembersLoading, wb.mentionMembersErr = nil, "", false, ""
 		wb.pendingMentions = nil
@@ -448,13 +471,28 @@ func cosWBInitRole(s *cosPanel, d *cosWorkInboxResp) {
 	if s != nil && s.client != nil {
 		want = strings.TrimSpace(s.client.cosRoleDisplay())
 	}
+	restoreOnce := func() {
+		roleKey, sessionID := cosWBChatRoleKey(s), strings.TrimSpace(wb.sessionID)
+		scope := cosWBDraftScopeKey(roleKey, sessionID)
+		if wb.draftInitKey == scope {
+			return
+		}
+		wb.draftInitKey = scope
+		cosWBDraftRestore(wb, roleKey, sessionID)
+	}
 	for _, r := range d.Roles {
 		if r.Key == want && r.Todo+r.Waiting+r.DoneToday > 0 {
 			wi.role = r.Key
+			if strings.TrimSpace(wb.input) == "" && wb.notice == nil && len(wb.images) == 0 && len(wb.attachments) == 0 {
+				restoreOnce()
+			}
 			return
 		}
 	}
 	wi.role = ""
+	if strings.TrimSpace(wb.input) == "" && wb.notice == nil && len(wb.images) == 0 && len(wb.attachments) == 0 {
+		restoreOnce()
+	}
 }
 
 func cosWBSelectRole(s *cosPanel, key string) {
@@ -468,7 +506,7 @@ func cosWBSelectRole(s *cosPanel, key string) {
 	oldRoleKey := cosWBChatRoleKey(s)
 	oldSession := strings.TrimSpace(wb.sessionID)
 	// 待发草稿归旧「岗位 + 会话」；切换后载入目标草稿（没有就清空），不把 A 岗位的草稿/图片/@ 带到 B 岗位。
-	cosWBDraftStore(wb, oldRoleKey, oldSession)
+	cosWBDraftStorePersistFree(s, wb, oldRoleKey, oldSession)
 	// 切岗位前保存当前会话（运行时按岗位分 key，各岗位线程互不覆盖）。
 	cosWBThreadsSavePanel(s, wb)
 	// 切岗位回到该岗位主会话（来源会话仍留在存储里，从对应通知再打开）。
@@ -622,9 +660,9 @@ func cosWBRolePurpose(role string) string {
 	case "数据运维":
 		return "数据 · 同步巡检"
 	case "所有者":
-		return "总览 · 拍板升级"
+		return "总览 · 等决定和提醒"
 	}
-	return "岗位 Agent"
+	return "岗位助手"
 }
 
 // cosWBNeedsYouText 对齐 Orca BotNeedsYouBadge：超过三位数显示 999+，避免胶囊撑宽挤掉文案；
@@ -665,6 +703,17 @@ func (a *App) cosWorkbenchSidebarHeader(c *ui.Context, p *theme.Palette) {
 
 // cosWorkbenchSidebarNav 工作台侧栏：只留岗位 Agent 列表 + 自动调度 + 全部岗位。
 // 全局功能模块已全部收进右栏顶部（cos_workbench_right_tabs.go）；左最外 rail 已删除，设置入口在顶栏。
+// cosWBSidebarNavFn 默认渲染左栏岗位导航；测试可替换以验证左栏渲染边界。
+var cosWBSidebarNavFn = (*App).cosWorkbenchSidebarNav
+
+// cosWorkbenchLeftBoundary 包住左栏岗位导航：渲染 panic 时只兜底左栏（不拖垮主区/右栏），
+// 左栏没有可切换的模块，所以不传切换按钮。
+func (a *App) cosWorkbenchLeftBoundary(c *ui.Context, s *cosPanel, p *theme.Palette) {
+	a.cosSectionBoundary(c, s, p, "left", "岗位列表", 0, "", "", func() {
+		cosWBSidebarNavFn(a, c, p)
+	})
+}
+
 func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 	s := cosMainSt
 	if s == nil || s.client == nil {
@@ -700,7 +749,7 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 			}
 			cosWBInitRole(s, wi.data)
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(2, 6, 4, 6).Children(func() {
-				ui.Text(c, "岗位 Agent").FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1)
+				ui.Text(c, "岗位助手").FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1)
 				ui.Text(c, fmt.Sprintf("%d 个岗位", len(wi.data.Roles))).FontSize(cosTextMeta).
 					TextColor(p.MutedForeground).Shrink(0)
 			})
@@ -713,7 +762,7 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 			allRow := ui.ButtonBase(c.Key(s.key("wbs-role-all"))).FillWidth().Shrink(0).Height(52).Radius(8).
 				Padding(4, 8).AlignItems(ui.Center).Gap(8).Margin(0, 0, 2, 0).Label("全部岗位")
 			if allActive {
-				allRow.Background(p.SidebarAccent).Border(1, p.Border)
+				allRow.Background(p.SidebarAccent).Border(1, cosNavActiveBorder(p))
 			} else {
 				allRow.Border(1, p.Border.Alpha(0))
 				if allRow.Hovered() {
@@ -721,12 +770,10 @@ func (a *App) cosWorkbenchSidebarNav(c *ui.Context, p *theme.Palette) {
 				}
 			}
 			allRow.Children(func() {
-				ui.Column(c).Width(32).Height(32).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-					Background(p.Muted.Alpha(0.65)).Children(func() {
-					ui.Icon(c, luUsers).Size(16, 16).TextColor(p.Foreground.Alpha(0.75))
-				})
+				cosNavIconTile(c, p, luUsers, allActive)
 				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					ui.Text(c, "全部岗位").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
+					allInk, allWeight := cosNavTitleStyle(p, allActive)
+					ui.Text(c, "全部岗位").FontSize(cosTextRow).FontWeight(allWeight).TextColor(allInk).MaxLines(1)
 					sub := "当前没有需要你处理的事"
 					if wi.data.Counts.Todo > 0 {
 						sub = fmt.Sprintf("共 %d 件需要你", wi.data.Counts.Todo)
@@ -754,7 +801,7 @@ func (a *App) cosWorkbenchAgentRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 	b := ui.ButtonBase(c.Key(s.key("wbs-role-"+r.Key))).FillWidth().Shrink(0).Height(52).Radius(8).
 		Padding(4, 8).AlignItems(ui.Center).Gap(8).Margin(0, 0, 2, 0)
 	if active {
-		b.Background(p.SidebarAccent).Border(1, p.Border)
+		b.Background(p.SidebarAccent).Border(1, cosNavActiveBorder(p))
 	} else {
 		b.Border(1, p.Border.Alpha(0))
 		if b.Hovered() {
@@ -762,12 +809,10 @@ func (a *App) cosWorkbenchAgentRow(c *ui.Context, s *cosPanel, p *theme.Palette,
 		}
 	}
 	b.Children(func() {
-		ui.Column(c).Width(32).Height(32).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-			Background(p.Muted.Alpha(0.65)).Children(func() {
-			ui.Icon(c, cosWBRoleIcon(r.Key)).Size(16, 16).TextColor(p.Foreground.Alpha(0.75))
-		})
+		cosNavIconTile(c, p, cosWBRoleIcon(r.Key), active)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, r.Label).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
+			ink, weight := cosNavTitleStyle(p, active)
+			ui.Text(c, r.Label).FontSize(cosTextRow).FontWeight(weight).TextColor(ink).
 				MaxLines(1).Ellipsis("…")
 			// Orca：只有有动态时才显示 activity 行；没有等待/完成就显示岗位 purpose，不堆 0。
 			sub := cosWBRolePurpose(r.Key)
@@ -826,17 +871,17 @@ func (a *App) cosWorkbenchAutoRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	// 订单巡检 Bot 摘要与规则；不在这里改业务数据，也不新增写口。
 	row := ui.ButtonBase(c.Key(s.key("wbs-auto"))).FillWidth().Shrink(0).Height(52).Radius(8).
 		Padding(4, 8).AlignItems(ui.Center).Gap(8).Label("打开自动化管理").
-		Tooltip("打开自动化管理：自动调度状态、订单巡检 Bot 与规则")
+		Tooltip("打开自动化管理：自动安排状态、订单巡检助手与规则")
 	row.Border(1, p.Border.Alpha(0))
 	if row.Hovered() {
 		row.Background(rowHover(p))
 	}
 	row.Children(func() {
-		ui.Column(c).Width(32).Height(32).Radius(8).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-			Background(p.Muted.Alpha(0.65)).Children(func() { ui.Icon(c, luCog).Size(16, 16).TextColor(p.Foreground.Alpha(0.75)) })
+		cosNavIconTile(c, p, luCog, false)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, "自动调度").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
-			ui.Text(c, "系统 · 派单 / 催办 / 回读").FontSize(cosTextMeta).TextColor(p.MutedForeground).
+			autoInk, autoWeight := cosNavTitleStyle(p, false)
+			ui.Text(c, "自动调度").FontSize(cosTextRow).FontWeight(autoWeight).TextColor(autoInk)
+			ui.Text(c, "系统 · 派单、催办、核对结果").FontSize(cosTextMeta).TextColor(p.MutedForeground).
 				MaxLines(1).Ellipsis("…")
 		})
 		ui.Text(c, "›").FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
@@ -885,7 +930,15 @@ func (a *App) cosUnifiedWorkbenchContent(c *ui.Context, s *cosPanel, p *theme.Pa
 	ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		a.cosWorkbenchThread(c, s, p, wi, wb, d)
 		if !cosWBRightCollapsed(s, wb) {
-			a.cosWorkbenchRight(c, s, p, wi, wb, d)
+			tab := cosWBRightActiveTab(s, wb)
+			switchLabel := ""
+			if s.section != cosSecInbox {
+				switchLabel = "切到待办"
+			}
+			a.cosSectionBoundary(c, s, p, "right:"+tab, "右侧模块", a.cosWBRightEffectiveWidth(c, s, wb),
+				switchLabel, cosSecInbox, func() {
+					a.cosWorkbenchRight(c, s, p, wi, wb, d)
+				})
 		}
 	})
 	a.cosWBAutoManageOverlay(c, s, p, wb)
@@ -914,7 +967,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 	}
 	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Children(func() {
 		// 一条标题带（不再有第二条“岗位收件箱”大标题 + 重复刷新）
-		ui.Row(c).FillWidth().Shrink(0).Padding(10, 14, 8, 14).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Row(c).FillWidth().Shrink(0).Padding(10, 14, 8, 14).AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
 			ui.Text(c, roleLabel).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Row(c).AlignItems(ui.Center).Gap(5).Shrink(0).Children(func() {
 				ui.Text(c, cosWBThreadAsOf(s, d)).FontSize(cosTextMeta).TextColor(p.MutedForeground)
@@ -937,7 +990,31 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				}
 			}
 			a.cosWBChatSettingsButton(c, s, p, wb)
-			if cosWBRightCollapsed(s, wb) {
+			if isUVD {
+				rs := cosUVDRightGet()
+				if rs.drawer {
+					// 窄屏：右栏=抽屉，标题带保留「模块」入口（显示当前模块名），点开/收起抽屉。
+					label := "模块"
+					if def := cosUVDRightTabBySec(cosUVDRightActiveTab(s)); def != nil {
+						label = def.label
+					}
+					if rs.drawerOpen {
+						label += " · 收起"
+					}
+					tb := mgBtn(c.Key(s.key("wb-uvd-right-drawer")), p, btnOpt{V: btnGhost, Sm: true, Label: label})
+					tb.Shrink(0)
+					tb.Tooltip("打开/收起右栏模块（窄屏为抽屉）")
+					if tb.Clicked() {
+						rs.drawerOpen = !rs.drawerOpen
+						rs.menuOpen = false
+					}
+				} else if rs.collapsed {
+					// 宽屏右栏收起后保留「展开右栏」入口（此前无人车缺少该入口）。
+					if mgBtn(c.Key(s.key("wb-uvd-right-expand")), p, btnOpt{V: btnGhost, Sm: true, Label: "展开右栏"}).Shrink(0).Clicked() {
+						rs.collapsed = false
+					}
+				}
+			} else if cosWBRightCollapsed(s, wb) {
 				if mgBtn(c.Key(s.key("wb-right-expand")), p, btnOpt{V: btnGhost, Sm: true, Label: "展开右栏"}).Shrink(0).Clicked() {
 					wb.rightCollapsed = false
 				}
@@ -1076,26 +1153,44 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		ui.Column(c).FillWidth().Shrink(0).Padding(8, 16, 16, 16).Children(func() {
 			ui.Column(c).FillWidth().MaxWidth(cosWBChatMaxWidth(wb)).AlignSelf(ui.Center).Children(func() {
 				if len(chatMsgs) == 0 {
-					suggestions := []string{"今天最急的几单？", "今天还有哪些需要我处理？", "R10 为什么卡住？"}
 					if isUVD {
-						suggestions = []string{"今日有哪些在途任务？", "今天有低电量车辆需要处理吗？", "待卸确认还剩多少？"}
+						// 无人车：改成一张开场建议卡（自然语言问题 + 点选即发送），不再散放技术词按钮。
+						a.cosUVDStarterCard(c, s, p)
+					} else {
+						// 盛包等客户：同一张开场建议卡，问题改用本岗位的业务说法，点一下直接发送。
+						a.cosWBStarterCard(c, s, p, []cosWBStarterPrompt{
+							{Q: "今天最急的几单？", Hint: "先看今天最急的几单"},
+							{Q: "今天还有哪些需要我处理？", Hint: "看今天还要处理的事项"},
+							{Q: "哪些订单卡住了，先处理哪一单？", Hint: "先看卡住的订单和下一步"},
+						})
 					}
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 8, 0).Children(func() {
-						for _, q := range suggestions {
-							qq := q
-							if mgBtn(c.Key(s.key("wb-sug-"+qq)), p, btnOpt{V: btnGhost, Sm: true, Label: qq}).Shrink(0).Clicked() {
-								a.cosWBSend(s, qq)
-							}
-						}
-					})
 				}
 				a.cosWBRewindBar(c, s, p, wb, chatRoleKey)
 				a.cosWBQueueList(c, s, p, wb, chatRoleKey)
+				if wb.draftUnsaved {
+					ui.Text(c, "草稿仅本次运行保留（未保存）：写本机失败，请检查磁盘权限或空间").
+						FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 4, 0, 4).Wrap()
+				}
+				if wb.draftLostAttach {
+					ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 4).Children(func() {
+						ui.Text(c, "上次草稿里的图片/附件不随草稿保存，请重新添加").
+							FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+						if mgBtn(c.Key(s.key("wb-draft-lost-ack")), p, btnOpt{V: btnGhost, Sm: true, Label: "知道了"}).
+							Shrink(0).Clicked() {
+							wb.draftLostAttach = false
+							// 关掉提示也要写回草稿：否则清掉图片/附件记录后，下次载入依旧提示重新添加。
+							a.cosWBDraftStorePersist(s, wb, cosWBChatRoleKey(s), strings.TrimSpace(wb.sessionID))
+						}
+					})
+				}
 				if strings.TrimSpace(wb.attachErr) != "" {
 					ui.Text(c, wb.attachErr).FontSize(textXs).TextColor(p.Destructive).
 						Margin(2, 4, 0, 4).Wrap()
 				}
-				modelLabel := roleLabel + " Agent"
+				modelLabel := roleLabel + "助手"
+				if isUVD {
+					modelLabel = "无人车运营助手"
+				}
 				modelActual := false
 				for i := len(chatMsgs) - 1; i >= 0; i-- {
 					if chatMsgs[i].Role == "assistant" && strings.TrimSpace(chatMsgs[i].Model) != "" {
@@ -1120,19 +1215,33 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 				composerBox.Children(func() {
 					a.cosWBComposerQuoteStrip(c, s, p, wb)
 					a.cosWBComposerImages(c, s, p, wb)
+					a.cosWBComposerImagePurpose(c, s, p, wb)
 					a.cosWBComposerAttachments(c, s, p, wb)
 					if !isUVD {
 						a.cosWBSlashMenu(c, s, p, wb)
+					}
+					inputPlaceholder := "有问题尽管问，@ 或 /"
+					if isUVD {
+						// 无人车工作台没有 / 常见咨询菜单（那是盛包运营场景的常用问法），
+						// 不提示一个不存在的快捷键；@ 引用/通知真实可用。
+						inputPlaceholder = "有问题尽管问，@ 引用/通知"
 					}
 					ta := ui.TextAreaBase(c.Key(s.key("wb-chat-in")), &wb.input)
 					ta.FillWidth().MinWidth(0).Lines(1, 8).MinHeight(48).Padding(4, 6, 2, 6).
 						FontSize(float32(cosWBChatFontSize(wb))).LineHeight(cosWBChatLineHeight(wb)).TextColor(p.Foreground).
 						Background(ui.Transparent).BorderWidth(0).
-						Placeholder("有问题尽管问…").
+						Placeholder(inputPlaceholder).
 						OnPaste(a.cosWBOnPaste(c, s)).
 						OnTextKey(func(k ui.TextKey) bool {
 							if k.Composing() {
 								return false
+							}
+							st, en := k.Selection()
+							if next, ok := wbHistory.Step(cosWBHistoryBoxKey(s, chatRoleKey, wb.sessionID),
+								k.Key, k.Mods, k.Text(), st, en); ok {
+								k.SetText(next)
+								wb.input = next
+								return true
 							}
 							if kbSFormat(k.Mods, k.Key) == submitKey {
 								if wb.busy {
@@ -1144,7 +1253,7 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 									}
 									return true
 								}
-								if strings.TrimSpace(k.Text()) != "" && a.cosWBSend(s, k.Text()) {
+								if (strings.TrimSpace(k.Text()) != "" || len(wb.images) > 0) && a.cosWBSend(s, k.Text()) {
 									k.SetText("")
 									wb.input = ""
 								}
@@ -1152,12 +1261,16 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							}
 							return false // 其余键（含 Shift+Enter 换行）交给输入框默认行为
 						})
+					if ta.Changed() {
+						// 输入变化即把当前「岗位 + 会话」草稿写回本机（写盘失败由 persist 置 draftUnsaved）。
+						a.cosWBDraftPersistCurrent(s, wb, chatRoleKey)
+					}
 					if wb.focusComposer {
 						ta.Focus()
 						wb.focusComposer = false
 					}
 					a.cosVoiceStatusLine(c, p, cosVoiceTargetWB)
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(2, 0, 0, 0).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(4).Margin(2, 0, 0, 0).Children(func() {
 						attachDisabled := wb.busy || len(wb.images) >= cosWBMaxImages
 						if (ghostIcon{w: 28, radius: 14, icon: 15, fg: p.MutedForeground,
 							disabled: attachDisabled, hoverBg: p.Muted.Alpha(0.5)}).
@@ -1169,6 +1282,17 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 							disabled: attachFilesDisabled, hoverBg: p.Muted.Alpha(0.5)}).
 							build(c, p, luPaperclip, "添加 PDF / Excel 文件").Clicked() && !attachFilesDisabled {
 							a.cosWBPickFiles(s)
+						}
+						// 无人车租户 + 可写角色：任务生成单入口（群消息识别/手选站点 → 预览 → 二次确认 → 逐台建单并系统内预排）。
+						if isUVD && s.client != nil && s.client.cosCanOperate() {
+							tfBtn := mgBtn(c.Key(s.key("wb-task-form")), p, btnOpt{
+								V: btnGhost, Sm: true, Icon: luSquarePen, Label: "建单",
+							})
+							tfBtn.Shrink(0)
+							tfBtn.Tooltip("任务生成单：粘贴群消息识别 → 改站点/数量 → 预览 → 二次确认 → 逐台建单并系统内预排")
+							if tfBtn.Clicked() {
+								a.cosTaskFormOpen(s)
+							}
 						}
 						refBtn := mgBtn(c.Key(s.key("wb-ref-mention")), p, btnOpt{
 							V: btnGhost, Sm: true, Icon: luAtSign, Label: "引用 / 通知",
@@ -1206,25 +1330,29 @@ func (a *App) cosWorkbenchThread(c *ui.Context, s *cosPanel, p *theme.Palette, w
 						if db.Clicked() && !deepDisabled {
 							wb.deep = !wb.deep
 						}
-						ui.Box(c).Grow(1)
+						ui.Box(c).Grow(1).MinWidth(0)
 						// 模型名仍展示本轮真实响应值；点击打开真实可选模型菜单（下一轮生效）。
 						a.cosWBModelButton(c, s, p, wb, modelLabel, modelActual)
 						a.cosVoiceMicButton(c, s, p, cosVoiceTargetWB, 28)
 						rawInput := strings.TrimSpace(wb.input)
 						inputRunes := len([]rune(rawInput))
 						inputTooLong := inputRunes > cosWBQuestionMaxRunes
-						sendDisabled := wb.busy || rawInput == "" || inputTooLong
+						sendDisabled := wb.busy || (rawInput == "" && len(wb.images) == 0) || inputTooLong
 						sendLabel := "发送"
 						sendTip := sendLabel
 						queueMode := false
 						if wb.busy {
 							if rawInput != "" {
 								// 忙碌时发送键如实变成「排队」（不是停止/强插）：本轮结束后自动发下一条。
+								// 队列只收纯文本：带待发图片/附件时先禁用，等移除或本轮结束再发，避免把图配错文字。
 								queueMode = true
-								sendDisabled = wb.cancelRequested || inputTooLong
+								hasPendingAttach := len(wb.images) > 0 || len(wb.attachments) > 0
+								sendDisabled = wb.cancelRequested || inputTooLong || hasPendingAttach
 								sendLabel = "排队"
 								sendTip = "加入队列；本轮回答结束后自动发送（仅文本，不含图片/附件）"
-								if inputTooLong {
+								if hasPendingAttach {
+									sendTip = "队列只收纯文本：请先移除图片/附件，或等本轮结束后再发送"
+								} else if inputTooLong {
 									sendTip = fmt.Sprintf("排队消息最多 %d 字，请拆短后再排队", cosWBQuestionMaxRunes)
 								}
 							} else {
@@ -1312,12 +1440,12 @@ func cosWBThreadAsOf(s *cosPanel, d *cosWorkInboxResp) string {
 	if s != nil && cosTenantIsUnmanned(s) {
 		st := cosUnmannedGet()
 		if st != nil && st.tasks != nil {
-			return "数据日 " + orDash(st.tasks.Day) + " · 来源 " + orDash(st.tasks.Source)
+			return "截至 " + orDash(st.tasks.Day) + " · 来自" + cosUVDSourceLabel(st.tasks.Source)
 		}
 		return ""
 	}
 	if d != nil {
-		return "数据截至 " + orDash(d.AsOfLabel)
+		return "截至 " + orDash(d.AsOfLabel)
 	}
 	return ""
 }
@@ -1328,7 +1456,65 @@ func cosWBThreadSubtitle(s *cosPanel, cards, active, waiting, done int) string {
 	if s != nil && cosTenantIsUnmanned(s) {
 		return cosUVDThreadSubtitle()
 	}
-	return fmt.Sprintf("需要你选择 %d · 进行中 %d · 等待中 %d · 已关闭 %d", cards, active, waiting, done)
+	return fmt.Sprintf("待你决定 %d · 处理中 %d · 等结果 %d · 已完成 %d", cards, active, waiting, done)
+}
+
+// cosWBStarterCard 各客户工作台共用的开场建议卡：只发用户看得到的那句自然语言，
+// 不暴露命令或参数；问题与提示由各岗位按自己的业务给。
+func (a *App) cosWBStarterCard(c *ui.Context, s *cosPanel, p *theme.Palette, starters []cosWBStarterPrompt) {
+	ui.Column(c).FillWidth().Shrink(0).Padding(10, 12).Margin(0, 0, 8, 0).Radius(10).
+		Border(1, p.Border.Alpha(0.8)).Background(p.Muted.Alpha(0.16)).Children(func() {
+		ui.Text(c, "不知道先问什么？可以直接点：").FontSize(textXs).TextColor(p.MutedForeground).
+			Margin(0, 0, 6, 0).Wrap()
+		ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
+			for _, qa := range starters {
+				q := qa.Q
+				b := mgBtn(c.Key(s.key("wb-sug-"+q)), p, btnOpt{V: btnOutlineSm, Sm: true, Label: q})
+				b.Shrink(0).Tooltip(qa.Hint)
+				if b.Clicked() {
+					a.cosWBSend(s, q)
+				}
+			}
+		})
+	})
+}
+
+// cosWBStarterPrompt 一张开场问题卡：Q 是直接发送的自然语言，Hint 是鼠标悬停的一句说明。
+type cosWBStarterPrompt struct {
+	Q    string
+	Hint string
+}
+
+// cosWBFocusLine 工作台摘要的第一句：先说今天最需要人做什么，再补正在处理和等结果的数量。
+func cosWBFocusLine(cards, active, waiting, done int) string {
+	var b strings.Builder
+	switch {
+	case cards > 0:
+		fmt.Fprintf(&b, "有 %d 件事需要你拍板", cards)
+		switch {
+		case active > 0 && waiting > 0:
+			fmt.Fprintf(&b, "；另外 %d 件正在处理，%d 件在等结果", active, waiting)
+		case active > 0:
+			fmt.Fprintf(&b, "；另外 %d 件正在处理", active)
+		case waiting > 0:
+			fmt.Fprintf(&b, "；另外 %d 件在等结果", waiting)
+		}
+		b.WriteString("。")
+	case active > 0:
+		fmt.Fprintf(&b, "现在没有需要你拍板的事；%d 件正在处理", active)
+		if waiting > 0 {
+			fmt.Fprintf(&b, "，%d 件在等结果", waiting)
+		}
+		b.WriteString("。")
+	case waiting > 0:
+		fmt.Fprintf(&b, "现在没有需要你拍板的事；%d 件在等结果。", waiting)
+	default:
+		b.WriteString("现在没有待处理的事。")
+	}
+	if done > 0 {
+		fmt.Fprintf(&b, "今天已关闭 %d 件。", done)
+	}
+	return b.String()
 }
 
 func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, wi *cosWorkInboxState, wb *cosWBState,
@@ -1339,29 +1525,25 @@ func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				Background(p.Muted.Alpha(0.65)).Children(func() {
 				ui.Icon(c, cosWBRoleIcon(cosWBRoleKey(wi))).Size(14, 14).TextColor(p.Foreground.Alpha(0.75))
 			})
-			ui.Text(c, roleLabel+" Agent").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
-			ui.Text(c, "值班摘要 · 当前收件箱").FontSize(cosTextMeta).TextColor(p.MutedForeground)
+			ui.Text(c, roleLabel+"助手").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground)
+			ui.Text(c, "今天先做什么").FontSize(cosTextMeta).TextColor(p.MutedForeground)
 		})
 		cards := cosWBCountCards(roleTodos)
 		active := todo - cards
 		if active < 0 {
 			active = 0
 		}
-		body := fmt.Sprintf("现在需要你选择 %d 件、进行中 %d 件，等待中 %d 件；今日已关闭 %d 件。", cards, active, waiting, done)
+		body := cosWBFocusLine(cards, active, waiting, done)
 		ui.Text(c, body).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
 		rightTodo := cosWBRightShowsTodo(s, wb)
 		switch {
 		case rightTodo && len(roleTodos) > 0:
 			// 2026-12-31 创始人：「中间和右边会不会重复呢」——右栏「待办」展开且就在待办 tab 时，
 			// 右栏是待办主列表；摘要只报数量并指向右栏，不再把同批事项再列一遍。
-			line := fmt.Sprintf("待办清单已在右侧按状态分组列出（待办 %d 件", len(roleTodos))
-			if len(roleWaiting) > 0 {
-				line += fmt.Sprintf(" · 等待中 %d 件", len(roleWaiting))
-			}
-			line += "）；点右栏一条直接打开处理窗口。"
-			ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6).Wrap()
+			ui.Text(c, "清单已经在右侧按进度分好；点一条就能处理。").FontSize(textXs).
+				TextColor(p.MutedForeground).Margin(4, 0, 0, 6).Wrap()
 		case rightTodo && len(roleWaiting) > 0 && wb != nil && wb.showWaiting:
-			ui.Text(c, fmt.Sprintf("等待中的 %d 件已在右侧展开列出；点右栏一条直接打开处理窗口。", len(roleWaiting))).
+			ui.Text(c, fmt.Sprintf("等结果的 %d 件已在右侧展开；点一条就能处理。", len(roleWaiting))).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6).Wrap()
 		case len(roleTodos) > 0 || len(roleWaiting) > 0:
 			items := roleTodos
@@ -1384,14 +1566,14 @@ func (a *App) cosWorkbenchSummary(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				rest = 0
 			}
 			if rest > 0 {
-				ui.Text(c, fmt.Sprintf("其余 %d 件在右侧按状态分组；点一条直接打开处理窗口。", rest)).
+				ui.Text(c, fmt.Sprintf("其余 %d 件在右侧按进度列好了；点一条就能处理。", rest)).
 					FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6)
 			}
 		default:
 			ui.Text(c, "这个岗位现在没有待处理事项 ✓").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 6)
 		}
 		ui.Row(c).Gap(5).Margin(2, 0, 0, 0).Children(func() {
-			ui.Text(c, "数据截至 "+orDash(wbAsOf(wi))).FontSize(textXs).TextColor(p.MutedForeground).
+			ui.Text(c, "截至 "+orDash(wbAsOf(wi))).FontSize(textXs).TextColor(p.MutedForeground).
 				Padding(2, 6).Radius(5).Background(p.Muted.Alpha(0.35))
 		})
 	})
@@ -1468,7 +1650,7 @@ func (a *App) cosWorkbenchNeedRow(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			ui.Text(c, it.RuleID).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).
 				Padding(1, 4).Radius(4).Border(1, p.Border).Background(p.Card)
 		}
-		ui.Text(c, it.Title).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).
+		ui.Text(c, cosPlainText(it.Title)).FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).
 			MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
 		if w := cosWIWaitedText(it.WaitedMinutes); w != "" && !compact {
 			ui.Text(c, w).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
@@ -1487,10 +1669,15 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 	if m.Role == "user" {
 		// Orca NativeChatUserBubble：右对齐、max-w-[80%]、rounded-xl、px-3.5 py-2.5、chat-user-surface；
 		// 气泡内容也走 Markdown（text-sm，正文行高），不是纯文本。
-		ui.Column(c).FillWidth().AlignItems(ui.End).Margin(0, 0, 16, 0).Children(func() {
+		wrap := ui.Column(c).FillWidth().AlignItems(ui.End).Margin(0, 0, 16, 0)
+		// Orca NativeChatUserMessageRow：复制/引用/时刻/回退是 hover 才出现的元信息行
+		// （USER_META_REVEAL），默认只留干净气泡；节点与标签仍在，键盘/测试可达。
+		hovered := wrap.Hovered()
+		wrap.Children(func() {
 			bubble := ui.Column(c).MaxWidthPercent(80).Shrink(0).Padding(10, 14).Radius(12).Background(p.ChatUserBg)
 			bubble.Children(func() {
 				a.cosWBUserQuoteChip(c, p, m.Quote, cosWBChatMetaSize(wb))
+				cosWBUserImagePurposeChip(c, p, m)
 				if len(m.Attachments) > 0 {
 					a.cosWBUserAttachments(c, p, m)
 				}
@@ -1502,32 +1689,35 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 				if md.Theme != nil {
 					th := *md.Theme
 					th.Text, th.Strong = p.ChatUserFg, p.ChatUserFg // 用户气泡前景是 chat-foreground-strong
+					th.Code = p.ChatUserFg                          // 行内代码继承气泡正文色（Orca code color: inherit）
 					md.Theme = &th
 				}
 				markdown.View(c, m.Text, &md)
 			})
-			// Orca NativeChatUserMessageRow：用户气泡下是复制/时刻（原版悬停出现；这里常驻，
-			// 不依赖 hover 才发现）。没有真实发送时刻的旧线程只留复制。
+			// Orca UserMessageMeta：复制、引用、时刻、回退；gap-1（4px 用 2 紧排），24px 热区。
 			if strings.TrimSpace(m.Text) != "" || m.SentAt > 0 {
-				ui.Row(c).AlignItems(ui.Center).Gap(4).Margin(4, 0, 0, 0).Children(func() {
+				meta := ui.Row(c.Key(s.key("wb-umeta-"+msgKey))).AlignItems(ui.Center).Gap(2).Margin(2, 0, 0, 0)
+				metaOpacity := float32(0)
+				if hovered || meta.FocusWithin() {
+					metaOpacity = 1
+				}
+				meta.Opacity(metaOpacity).Children(func() {
 					if strings.TrimSpace(m.Text) != "" {
 						a.cosWBCopyAction(c, p, s.key("wb-ucopy-"+msgKey),
 							s.prefix+"wbumsg-copy:"+msgKey, m.Text)
 						a.cosWBQuoteMessageAction(c, s, p, wb, msgKey, chatRole, "我", m.SentAt, m.Text)
 					}
+					if m.SentAt > 0 {
+						cosWBChatTime(c, p, time.UnixMilli(m.SentAt), cosWBChatMetaSize(wb), 1)
+					}
 					// 第2批：本地回退（需确认）；只对纯文本用户消息提供，带图消息不提供以免丢图。
 					if strings.TrimSpace(m.Text) != "" && len(m.Images) == 0 && wb != nil {
-						rw := mgBtn(c.Key(s.key("wb-rewind-"+msgKey)), p, btnOpt{
-							V: btnGhost, Sm: true, Label: "回退", Disabled: wb.busy,
-						})
-						rw.Shrink(0)
-						rw.Tooltip("回退到此（仅本地对话；不回滚审批/委托/订单）")
-						if rw.Clicked() && !wb.busy {
+						rw := ghostIcon{w: 24, radius: 6, icon: 14, fg: cosWBHintColor(p), hoverFg: p.Foreground,
+							hoverBg: p.Muted.Alpha(0.5), dur: 200 * time.Millisecond, disabled: wb.busy}
+						if rw.build(c.Key(s.key("wb-rewind-"+msgKey)), p, luWBHistory,
+							"回退到这条消息（仅本地对话；不回滚审批/委托/订单）").Clicked() && !wb.busy {
 							cosWBRewindRequest(chatRole, idx)
 						}
-					}
-					if m.SentAt > 0 {
-						cosWBChatTime(c, p, time.UnixMilli(m.SentAt), cosWBChatMetaSize(wb))
 					}
 				})
 			}
@@ -1544,6 +1734,17 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 		// Orca useNativeChatElapsedSeconds：每整秒换一次，不每帧重算。
 		c.After(cosWBNextSecondTick(m.StartedAt, now))
 	}
+	// 最近一条助手回复的操作行常驻；更早的回复像 Orca NativeChatAssistantMessageRow 一样
+	// 仅在该消息悬停时显现（用透明度，不改版面高度）。
+	latestAssistant := true
+	if wb != nil {
+		for j := idx + 1; j < len(wb.chat[chatRole]); j++ {
+			if wb.chat[chatRole][j].Role == "assistant" && cosWBMsgRenderable(wb.chat[chatRole][j]) {
+				latestAssistant = false
+				break
+			}
+		}
+	}
 	row := ui.Column(c.Key(s.key("wb-msg-"+msgKey))).FillWidth().Margin(0, 0, 16, 0)
 	// 上一帧这条消息的屏幕 Y + 当前滚动量 - 视口 Y = 这条消息在滚动内容里的顶部。
 	// 记下来供 footer 的「将此消息滚动到顶部」用；第一帧量不到就不猜。
@@ -1557,35 +1758,41 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			}
 		}
 	}
+	rowHovered := row.Hovered()
 	row.Children(func() {
-		drawHead := func() {
+		// Orca NativeChatAssistantMessageRow：回复没有头像/代理名/「Re: 主题」重复标题行；
+		// 只有一条 slim 的工作状态行（头像 + 「工作了 X」+ 可选展开箭头），正文从左缘开始。
+		statusFG := p.MutedForeground
+		drawHead := func(fg ui.Color) {
 			ui.Column(c).Width(24).Height(24).Radius(7).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 				Background(p.Muted.Alpha(0.65)).Children(func() {
 				ui.Icon(c, cosWBRoleIcon(role)).Size(13, 13).TextColor(p.Foreground.Alpha(0.75))
 			})
 			// Orca NativeChatWorkingStatus：状态行走 text-sm（正文字号），不是 text-xs。
-			ui.Text(c, status).FontSize(float32(cosWBChatFontSize(wb))).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			ui.Text(c, status).FontSize(float32(cosWBChatFontSize(wb))).TextColor(fg).Shrink(0).MaxLines(1)
 			if len(entries) > 0 {
-				chev := "›"
+				ic := luChevronRight
 				if wb != nil && wb.toolOpen[msgKey] {
-					chev = "⌄"
+					ic = luChevronDown
 				}
-				ui.Text(c, chev).FontSize(textSm).TextColor(p.MutedForeground).Shrink(0)
+				ui.Icon(c, ic).Size(14, 14).TextColor(fg).Shrink(0)
 			}
 		}
 		if len(entries) > 0 {
-			// Orca NativeChatWorkingStatus：耗时行本身就是展开本轮明细的入口。
-			head := ui.ButtonBase(c.Key(s.key("wb-status-" + msgKey))).Shrink(0).Radius(6).
-				AlignItems(ui.Center).Gap(8).Label("查看本轮明细").Tooltip("查看本轮明细").AlignSelf(ui.Start)
+			// Orca NativeChatWorkingStatus：耗时行本身就是展开本轮明细的入口（settled 时整行按钮，
+			// hover 只把文字提到 Foreground，不加整行底色）。
+			head := ui.ButtonBase(c.Key(s.key("wb-status-"+msgKey))).FillWidth().Shrink(0).
+				Radius(6).Padding(0, 0).AlignItems(ui.Center).Justify(ui.Start).Gap(6).
+				Label("查看本轮明细").Tooltip("查看本轮明细")
 			if head.Hovered() {
-				head.Background(rowHover(p))
+				statusFG = p.Foreground
 			}
-			head.Children(drawHead)
+			head.Children(func() { drawHead(statusFG) })
 			if head.Clicked() {
 				cosWBSetToolOpen(wb, msgKey, wb == nil || !wb.toolOpen[msgKey])
 			}
 		} else {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).AlignSelf(ui.Start).Children(drawHead)
+			ui.Row(c).AlignItems(ui.Center).Gap(6).AlignSelf(ui.Start).Children(func() { drawHead(statusFG) })
 		}
 		// 正文：复用 Alma 既有 Markdown 渲染（表格/代码块/列表/粗体等），流式用 Stream、终态用 View。
 		// 长回答默认只显示换行边界内的精简预览，可一键展开全文（旧线程里的长回答也不会一屏字）。
@@ -1603,7 +1810,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			if collapsible && !expanded {
 				show = preview
 			}
-			ui.Column(c).FillWidth().Margin(1, 0, 0, 0).Children(func() {
+			ui.Column(c).FillWidth().Margin(12, 0, 0, 0).Children(func() {
 				// 助手正文用 markdown 自带的 Selectable 根（保留 Copy as Markdown 菜单）；按返回元素 ID
 				// 记下该根属于哪条消息，划词浮层据此把选区定位回消息并发起引用。
 				var mdEl ui.Element
@@ -1637,6 +1844,10 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 					}
 				}
 			})
+		}
+		// 贴图卸货确认：真实状态/结果/多候选选择（只有用户选了「1 卸货确认」才有）。
+		if m.Unload != nil {
+			a.cosWBUnloadCard(c, s, p, m.Unload, msgKey)
 		}
 		// D1：Orca NativeChatToolRun（真实 tool 数据才显示）。
 		if len(entries) > 0 {
@@ -1698,16 +1909,32 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 			a.cosWBApprovalCards(c, s, p, wb, m.Approvals)
 		}
 		if m.Mentions != nil && strings.TrimSpace(m.Mentions.Notice) != "" {
-			ui.Text(c, m.Mentions.Notice).FontSize(textXs).TextColor(p.MutedForeground).
-				Margin(5, 0, 0, 0).Wrap()
+			// Orca 代理消息的「已交给/交接」行：纸飞机图标 + 单行/wrap 说明。
+			// 文本仍是后端真实 mentions.notice（站内通知/待办），不改写语义。
+			ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Start).Gap(6).Margin(5, 0, 0, 0).Children(func() {
+				ui.Icon(c, luSend).Size(13, 13).TextColor(p.MutedForeground).Shrink(0).Margin(1, 0, 0, 0)
+				ui.Text(c, m.Mentions.Notice).FontSize(textXs).TextColor(p.MutedForeground).
+					Grow(1).MinWidth(0).Wrap()
+			})
 		}
 		// Orca NativeChatAgentControls：回答完成后的轻量操作行（复制、置顶、时刻）。
 		// 流式 frontier 不显示；Reply/Fork/Rewind 等没有协议的能力不放假按钮。
 		if !(m.StartedAt > 0 && m.WorkedSeconds == 0) {
 			hasCopy := strings.TrimSpace(m.Text) != ""
 			if hasCopy || m.StartedAt > 0 {
-				// Orca NativeChatAgentControls：正文下 mt-3.5、图标间 gap-1（4px）。
-				ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(4).Margin(14, 0, 0, 0).Children(func() {
+				// Orca NativeChatAgentControls：正文下 mt-3.5（14px）、图标间 gap-1（4px）、
+				// 色调 --chat-hint；更早的回复 hover 才显现，时刻也随 hover 淡入（不改版面高度）。
+				controls := ui.Row(c.Key(s.key("wb-msgctl-"+msgKey))).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(4).Margin(14, 0, 0, 0)
+				focusIn := controls.FocusWithin()
+				ctrlOpacity := float32(1)
+				if !latestAssistant && !rowHovered && !focusIn {
+					ctrlOpacity = 0
+				}
+				timeOpacity := float32(0)
+				if rowHovered || focusIn {
+					timeOpacity = 1
+				}
+				controls.Opacity(ctrlOpacity).Children(func() {
 					if hasCopy {
 						a.cosWBCopyAction(c, p, s.key("wb-copy-"+msgKey),
 							s.prefix+"wbmsg-copy:"+msgKey, m.Text)
@@ -1727,10 +1954,12 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 					}
 					// 第2批：从此分叉新本地会话（复制到这条消息为止的前缀；原会话不动）。
 					if wb != nil && !wb.busy {
-						fk := mgBtn(c.Key(s.key("wb-fork-"+msgKey)), p, btnOpt{V: btnGhost, Sm: true, Label: "分叉"})
-						fk.Shrink(0)
-						fk.Tooltip("从此分叉新会话（仅本地；复制到这条消息为止）")
-						if fk.Clicked() {
+						// Orca NativeChatForkAction：与复制/引用/置顶同一枚 24px 图标钮，
+						// 悬停才出 tooltip；不再单画一个「分叉」文字按钮。
+						fk := ghostIcon{w: 24, radius: 6, icon: 14, fg: cosWBHintColor(p), hoverFg: p.Foreground,
+							hoverBg: p.Muted.Alpha(0.5), dur: 200 * time.Millisecond}
+						if fk.build(c.Key(s.key("wb-fork-"+msgKey)), p, luWBFork,
+							"从此分叉新会话（仅本地；复制到这条消息为止）").Clicked() {
 							a.cosWBThreadFork(s, chatRole, idx)
 						}
 					}
@@ -1738,7 +1967,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 						a.cosWBScrollTopAction(c, s, p, wb, msgKey)
 					}
 					if m.StartedAt > 0 {
-						cosWBChatTime(c, p, time.UnixMilli(m.StartedAt), cosWBChatMetaSize(wb))
+						cosWBChatTime(c, p, time.UnixMilli(m.StartedAt), cosWBChatMetaSize(wb), timeOpacity)
 					}
 					// 失败消息重试：只对最后一轮、纯文本可重试；移除失败交换后重发同一问题（不是平台续写）。
 					if (m.Failed || m.Cancelled) && wb != nil && idx > 0 && idx == len(wb.chat[chatRole])-1 {
@@ -1752,24 +1981,29 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 					}
 				})
 			}
-			// 第1增量：下一问卡片（后端 choices；旧后端只有 suggestions 时回退）。点击发 say，不是 label。
+			// AI 追问选择卡：后端 choices（旧后端只有 suggestions 时回退）。点一张卡发该卡的自然语言 say。
 			if len(m.Choices) > 0 {
-				ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(5).Margin(8, 0, 0, 0).Children(func() {
-					for j, ch := range m.Choices {
-						if j >= 4 {
-							break
+				ui.Column(c).FillWidth().Shrink(0).Padding(10, 12).Margin(8, 0, 0, 0).Radius(10).
+					Border(1, p.Border.Alpha(0.8)).Background(p.Muted.Alpha(0.16)).Children(func() {
+					ui.Text(c, "接下来想先看哪一项？").FontSize(textXs).TextColor(p.MutedForeground).
+						Margin(0, 0, 6, 0).Wrap()
+					ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
+						for j, ch := range m.Choices {
+							if j >= 4 {
+								break
+							}
+							ch := ch
+							disabled := wb != nil && wb.busy
+							cb := mgBtn(c.Key(s.key(fmt.Sprintf("wb-choice-%s-%d", msgKey, j))), p, btnOpt{
+								V: btnOutlineSm, Sm: true, Label: ch.Label, Disabled: disabled,
+							})
+							cb.Shrink(0)
+							cb.Tooltip("点击直接发送：" + ch.Say)
+							if cb.Clicked() && !disabled {
+								a.cosWBSend(s, ch.Say)
+							}
 						}
-						ch := ch
-						disabled := wb != nil && wb.busy
-						cb := mgBtn(c.Key(s.key(fmt.Sprintf("wb-choice-%s-%d", msgKey, j))), p, btnOpt{
-							V: btnGhost, Sm: true, Label: ch.Label, Disabled: disabled,
-						})
-						cb.Shrink(0)
-						cb.Tooltip("下一问：" + ch.Say)
-						if cb.Clicked() && !disabled {
-							a.cosWBSend(s, ch.Say)
-						}
-					}
+					})
 				})
 			}
 			// 本轮真实模型/深度分析/tokens/耗时/是否估算；旧消息没有 usage 不渲染。
@@ -1786,7 +2020,7 @@ func (a *App) cosWorkbenchMsg(c *ui.Context, s *cosPanel, p *theme.Palette, wb *
 func cosWBMsgRenderable(m cosWorkChatMsg) bool {
 	if strings.TrimSpace(m.Text) != "" || len(m.Cards) > 0 || len(m.Items) > 0 ||
 		len(m.Tools) > 0 || len(m.ToolCalls) > 0 || len(m.Images) > 0 || len(m.Attachments) > 0 || len(m.Choices) > 0 ||
-		len(m.Approvals) > 0 || m.Cancelled {
+		len(m.Approvals) > 0 || m.Cancelled || m.Unload != nil || strings.TrimSpace(m.ImagePurpose) != "" {
 		return true
 	}
 	return m.StartedAt > 0 && m.WorkedSeconds == 0
@@ -1807,14 +2041,38 @@ func cosWBDurationText(sec int) string {
 	return fmt.Sprintf("%d 小时 %d 分 %d 秒", sec/3600, (sec%3600)/60, sec%60)
 }
 
+// cosWBSendOptions 发送选项：默认发送（追加用户消息 + 助手占位，清空输入区）；
+// retry 重试只复用已有用户问题并追加一次助手尝试，保留旧失败半截，也不动输入区草稿/待发附件。
+type cosWBSendOptions struct {
+	retry        bool
+	reuseUserIdx int
+	quote        *cosWBChatQuote
+}
+
 // cosWBSend 走 /chat/stream（SSE，带当前岗位与页面上下文）；status/tool/delta 实时显示，done 落正文。
 // 失败如实显示；流提前结束但已有半截正文时保留正文并标明未收到 done（不假装完成）。
 func (a *App) cosWBSend(s *cosPanel, text string) bool {
+	return a.cosWBSendWithOptions(s, text, cosWBSendOptions{})
+}
+
+func (a *App) cosWBSendWithOptions(s *cosPanel, text string, opts cosWBSendOptions) bool {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	wb := cosWBGet()
+	if wb == nil {
 		return false
 	}
-	wb := cosWBGet()
+	if opts.retry {
+		if text == "" {
+			return false
+		}
+	} else if text == "" && len(wb.images) == 0 {
+		return false
+	}
+	if text == "" {
+		// 旧 Slack 同款：只发图片不写字时用默认问句，仍按所选图片分类发送。
+		text = cosWBImageDefaultQuestion
+	}
+	historyText := text
 	// 发消息前确保当前租户+账号线程已加载/绑定身份，避免把消息写进旧身份线程。
 	cosWBThreadsEnsure(s, wb)
 	if wb.busy {
@@ -1826,7 +2084,12 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 	}
 	// 发送前预检：原文与最终问句（含引用通知/系统补充）都不得超过后端 ChatIn.question 的 2000 字上限。
 	// 超限不发送、不丢输入，只在输入区上方如实报错。
-	if msg := cosWBSendLimitError(s, wb, text); msg != "" {
+	if opts.retry {
+		if msg := cosWBQuestionLimitError(s, text, opts.quote); msg != "" {
+			wb.attachErr = msg
+			return false
+		}
+	} else if msg := cosWBSendLimitError(s, wb, text); msg != "" {
 		wb.attachErr = msg
 		return false
 	}
@@ -1840,20 +2103,58 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 		wb.chatErr = "未登录"
 		return false
 	}
+	// 无人车叫车消息：本地高精度预筛命中 → 异步解析并预填「任务生成单」，拦截本次 AI 发送；
+	// 解析无结果/请求失败会恢复输入，并让同文下一次直接照常发 AI（不丢消息）。重试只重发原问题，不再拦截。
+	if !opts.retry && a.cosTaskFormIntercept(s, wb, text) {
+		return true
+	}
 	uid, _, _, _, _ := client.myIdentity()
 	wi := cosWIGet()
 	roleKey := cosWBChatRoleKey(s)
 	roleLabel := cosWBChatRoleLabel(s)
 	old := wb.chat[roleKey]
+	reuseIdx := -1
+	if opts.retry {
+		reuseIdx = opts.reuseUserIdx
+		if reuseIdx < 0 || reuseIdx >= len(old) || old[reuseIdx].Role != "user" {
+			return false
+		}
+	}
 	// 从通知点「对话」带来的上下文只发给对应岗位的这一问；切了岗位就丢弃，不串给新 Agent。
+	// 重试沿用被重试那条用户消息自己的引用，不拿输入区当前通知上下文顶替。
 	quote := wb.notice
+	if opts.retry {
+		quote = opts.quote
+	}
 	if quote != nil && quote.RoleKey != "" && quote.RoleKey != roleKey {
 		quote = nil
 	}
 	// 待发图片快照（真实 data URL；后端 ChatIn.images 上限 3 张）。清空在发请求前，避免重复带图。
-	images := append([]string(nil), wb.images...)
+	// 重试只重发文本原问题，不带输入区当前待发图片/附件/@。
+	var images []string
+	if !opts.retry {
+		images = append([]string(nil), wb.images...)
+	}
 	if len(images) > cosWBMaxImages {
 		images = images[:cosWBMaxImages]
+	}
+	hasImages := len(images) > 0
+	// 图片三选一（仅无人车能力 + owner/ops 生效；viewer/非无人车/旧路径一律不选=>不自动确认）。
+	imageChoice := ""
+	if hasImages && cosWBImageUnloadChooserVisible(s) {
+		imageChoice = cosWBNormalizeImageChoice(wb.imagePurpose)
+	}
+	imagePurposeName, imagePurposeNote := cosWBImagePurposePayload(imageChoice)
+	if hasImages && imagePurposeName == "" {
+		imagePurposeName = "other"
+	}
+	questionText := text
+	if hasImages {
+		questionText = cosWBImagePurposePrefix(imageChoice) + text
+	}
+	if msg := cosWBQuestionLimitError(s, questionText, quote); msg != "" {
+		wb.attachErr = msg
+		return false
 	}
 	sendModel := strings.TrimSpace(wb.modelChoice)
 	if len(images) > 0 {
@@ -1877,7 +2178,10 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 	}
 	sentImageViews := cosWBChatImageViews(sentImages)
 	// 待发 PDF/Excel 快照（真实 base64 只随本轮发出，不写线程）；清空在发请求前，避免重复带附件。
-	pendingAttachments := append([]cosWBPendingAttachment(nil), wb.attachments...)
+	var pendingAttachments []cosWBPendingAttachment
+	if !opts.retry {
+		pendingAttachments = append([]cosWBPendingAttachment(nil), wb.attachments...)
+	}
 	if len(pendingAttachments) > cosWBMaxAttachments {
 		pendingAttachments = pendingAttachments[:cosWBMaxAttachments]
 	}
@@ -1902,10 +2206,19 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 			Filename: name, ContentBase64: at.Base64,
 		})
 	}
-	mentionIDs := cosWBMentionIDsForSend(wb, text)
+	var mentionIDs []string
+	if !opts.retry {
+		mentionIDs = cosWBMentionIDsForSend(wb, text)
+	}
+	historyOld := old
+	if opts.retry {
+		// 重试问题会作为本轮 question 单独发出；历史只取被重试问题之前的内容，
+		// 不把同一个问题/失败半截再喂一次，避免重复上下文。
+		historyOld = old[:reuseIdx]
+	}
 	history := make([]map[string]string, 0, 6)
-	for i := len(old) - 1; i >= 0 && len(history) < 6; i-- {
-		m := old[i]
+	for i := len(historyOld) - 1; i >= 0 && len(history) < 6; i-- {
+		m := historyOld[i]
 		if strings.TrimSpace(m.Text) == "" {
 			continue
 		}
@@ -1920,26 +2233,42 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 		}
 		history = append([]map[string]string{{"role": r, "content": content}}, history...)
 	}
-	wb.input, wb.chatErr, wb.attachErr = "", "", ""
-	wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
-	wb.attachments = nil
-	wb.pendingMentions = nil
-	wb.notice = nil
+	wb.chatErr = ""
+	if opts.retry {
+		// 重试不动输入区：正在写的草稿、图片/附件、@ 与通知引用都保留，用户随时可继续写。
+		wb.attachErr = ""
+	} else {
+		wb.input, wb.attachErr = "", ""
+		wb.images, wb.imageNames, wb.imageThumbs = nil, nil, nil
+		wb.imagePurpose = ""
+		wb.attachments = nil
+		wb.pendingMentions = nil
+		wb.notice = nil
+		// 发出的提问记入本岗位会话的 ↑ 历史；当前草稿槽（内存+落盘）清空。
+		wbHistory.Add(cosWBHistoryBoxKey(s, roleKey, wb.sessionID), historyText)
+		a.cosWBDraftStorePersist(s, wb, roleKey, strings.TrimSpace(wb.sessionID))
+	}
 	wb.gen++
 	gen := wb.gen
 	startedAt := time.Now()
 	streamCtx, streamCancel := context.WithCancel(context.Background())
 	wb.turnID, wb.streamCancel, wb.cancelRequested = "", streamCancel, false
 	wb.stopThenSend, wb.stopThenSendRole = false, ""
-	wb.chat[roleKey] = append(old,
-		cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text, Quote: quote, SentAt: startedAt.UnixMilli(),
-			Images: sentImages, imageViews: sentImageViews, Attachments: sentAttachments},
-		cosWorkChatMsg{RoleKey: roleKey, Role: "assistant", StartedAt: startedAt.UnixMilli()},
-	)
-	wb.busy, wb.status, wb.scrollToEnd, wb.followEnd = true, "正在连接 Agent…", true, true
+	turnUserIdx := len(old)
+	if opts.retry {
+		turnUserIdx = reuseIdx
+		wb.chat[roleKey] = append(old, cosWorkChatMsg{RoleKey: roleKey, Role: "assistant", StartedAt: startedAt.UnixMilli()})
+	} else {
+		wb.chat[roleKey] = append(old,
+			cosWorkChatMsg{RoleKey: roleKey, Role: "user", Text: text, Quote: quote, SentAt: startedAt.UnixMilli(),
+				Images: sentImages, imageViews: sentImageViews, Attachments: sentAttachments, ImagePurpose: imageChoice},
+			cosWorkChatMsg{RoleKey: roleKey, Role: "assistant", StartedAt: startedAt.UnixMilli()},
+		)
+	}
+	wb.busy, wb.status, wb.scrollToEnd, wb.followEnd = true, "正在连接助手…", true, true
 	// 用户消息立即落盘（空助手占位在存储层剥离）；回答在完成/报错终态统一保存。
 	cosWBThreadsSavePanel(s, wb)
-	question := cosWBQuestionWithQuote(cosDataAskAugment(text), quote)
+	question := cosWBQuestionWithQuote(cosDataAskAugment(questionText), quote)
 	// 岗位上下文：后端 _ui_context_note 只收白名单字段；role_label 已登记。
 	ctxMap := map[string]any{
 		"screen":      cosSecInbox,
@@ -2044,8 +2373,9 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 						msgs[idx].Mentions = cosWBCloneChatMentions(ev.Response.Mentions)
 					}
 					// 后端真实抽取元数据（页/表/字符/是否截断）回写到本轮用户消息；不覆盖正文。
-					if len(ev.Response.Attachments) > 0 && idx > 0 && msgs[idx-1].Role == "user" {
-						msgs[idx-1].Attachments = append([]cosWBChatAttachment(nil), ev.Response.Attachments...)
+					if len(ev.Response.Attachments) > 0 && turnUserIdx >= 0 && turnUserIdx < len(msgs) &&
+						turnUserIdx != idx && msgs[turnUserIdx].Role == "user" {
+						msgs[turnUserIdx].Attachments = append([]cosWBChatAttachment(nil), ev.Response.Attachments...)
 					}
 					wb.chat[roleKey] = msgs
 				}
@@ -2056,7 +2386,7 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 	}
 	go func() {
 		defer streamCancel()
-		resp, err := client.aiChatStreamContextWithAttachments(streamCtx, "", "", question, history, ctxMap, images, "other", sendModel, sendDeep, mentionIDs, attachmentReqs, onEvent)
+		resp, err := client.aiChatStreamContextWithImageChoice(streamCtx, "", "", question, history, ctxMap, images, imagePurposeName, imagePurposeNote, sendModel, sendDeep, mentionIDs, attachmentReqs, onEvent)
 		a.cosMutateState(s, func() {
 			if c2, _ := client.tenantInfo(); c2 != cur {
 				return
@@ -2136,8 +2466,9 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 				if resp.Mentions != nil {
 					last.Mentions = cosWBCloneChatMentions(resp.Mentions)
 				}
-				if len(resp.Attachments) > 0 && len(msgs) >= 2 && msgs[len(msgs)-2].Role == "user" {
-					msgs[len(msgs)-2].Attachments = append([]cosWBChatAttachment(nil), resp.Attachments...)
+				if len(resp.Attachments) > 0 && turnUserIdx >= 0 && turnUserIdx < len(msgs) &&
+					msgs[turnUserIdx].Role == "user" {
+					msgs[turnUserIdx].Attachments = append([]cosWBChatAttachment(nil), resp.Attachments...)
 					wb.chat[roleKey] = msgs
 				}
 				if strings.TrimSpace(resp.ErrorMessage) != "" {
@@ -2150,6 +2481,20 @@ func (a *App) cosWBSend(s *cosPanel, text string) bool {
 				if wb.chatErr == "" {
 					wb.chatErr = "COS 助手没有返回正文，请重试"
 				}
+			} else if err == nil && !cancelled && hasImages && imageChoice == cosWBImagePurposeUnload &&
+				resp != nil && strings.TrimSpace(resp.ErrorMessage) == "" {
+				// 贴图卸货确认：用户明确选了「1 卸货确认」且本轮成功 → 后台按真实 unload_request/任务定位并确认。
+				uc := &cosWBUnloadConfirm{State: cosWBUnloadStateLocating, Message: "正在按车牌/任务号定位今日待卸任务…"}
+				if resp.UnloadRequest != nil {
+					uc.ApprovalID = strings.TrimSpace(resp.UnloadRequest.ID)
+				}
+				last.Unload = uc
+				wb.chat[roleKey] = msgs
+				autoAnswer := strings.TrimSpace(resp.Answer)
+				if autoAnswer == "" {
+					autoAnswer = last.Text
+				}
+				go a.cosWBRunAutoUnload(s, cur, uc, autoAnswer, resp.UnloadRequest)
 			}
 			wb.scrollToEnd = wb.followEnd
 		})
@@ -2255,11 +2600,11 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 		a.cosWBRightHeader(c, s, p, wb)
 		ui.Row(c).FillWidth().Padding(2, 6, 4, 0).Children(func() {
 			ui.TextInput(c.Key(s.key("wb-todo-search")), &wi.todoQuery).FillWidth().Height(30).Radius(6).
-				Placeholder("搜单号 / 客户 / 规则 / 标题（仅当前已加载待办）")
+				Placeholder("搜单号、客户、规则或标题（只查已加载的待办）")
 		})
 		if q != "" {
 			ui.Row(c).FillWidth().Padding(0, 6, 4, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, "只筛待办事项（需要你选择/进行中/等待中/已关闭）；已计划与自动化不随搜索变化").
+				ui.Text(c, "只筛选待办；已计划和自动化不会跟着变。").
 					FontSize(cosTextMeta).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 				if mgBtn(c.Key(s.key("wb-todo-search-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清空"}).Shrink(0).Clicked() {
 					wi.todoQuery = ""
@@ -2267,7 +2612,7 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 			})
 		}
 		ui.Row(c).FillWidth().Padding(4, 6, 2, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "数据截至 "+orDash(d.AsOfLabel)).FontSize(cosTextMeta).TextColor(p.MutedForeground).
+			ui.Text(c, "截至 "+orDash(d.AsOfLabel)).FontSize(cosTextMeta).TextColor(p.MutedForeground).
 				Grow(1).MinWidth(0).MaxLines(1)
 			if label := cosWBRightLoadedLabel(todo, loadedTodos, len(todos), q); label != "" {
 				ui.Text(c, label).FontSize(cosTextMeta).
@@ -2277,12 +2622,12 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(0, 2, 8, 2).Children(func() {
 				// 需要你选择：待确认卡（approve/reject），不折叠。
-				a.cosWBGroupHead(c, s, p, "need", "需要你选择", len(cards), false, false, "", nil, "", nil)
+				a.cosWBGroupHead(c, s, p, "need", "需要你决定", len(cards), false, false, "", nil, "", nil)
 				if len(cards) == 0 {
 					if q != "" {
-						cosWBMutedLine(c, p, "没有匹配的待选事项（仅搜当前已加载待办）")
+						cosWBMutedLine(c, p, "没有符合搜索条件的待决定事项（只搜了已加载的待办）")
 					} else {
-						cosWBMutedLine(c, p, "暂无待你选择的事项")
+						cosWBMutedLine(c, p, "暂时没有等你决定的事")
 					}
 				} else {
 					for i := range cards {
@@ -2290,12 +2635,12 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 					}
 				}
 				// 进行中：流程人工步 / 委托催办。
-				a.cosWBGroupHead(c, s, p, "active", "进行中", len(others), false, false, "", nil, "", nil)
+				a.cosWBGroupHead(c, s, p, "active", "处理中", len(others), false, false, "", nil, "", nil)
 				if len(others) == 0 {
 					if q != "" {
-						cosWBMutedLine(c, p, "没有匹配的进行中事项（仅搜当前已加载待办）")
+						cosWBMutedLine(c, p, "没有符合搜索条件的处理中事项（只搜了已加载的待办）")
 					} else {
-						cosWBMutedLine(c, p, "暂无进行中的事项")
+						cosWBMutedLine(c, p, "暂时没有正在处理的事")
 					}
 				} else {
 					shownOthers := others
@@ -2317,13 +2662,13 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 					}
 				}
 				// 等待中：默认折叠。
-				a.cosWBGroupHead(c, s, p, "waiting", "等待中", len(waits), len(waits) > 0, wb.showWaiting,
+				a.cosWBGroupHead(c, s, p, "waiting", "等结果", len(waits), len(waits) > 0, wb.showWaiting,
 					"wb-wait-fold", func() { wb.showWaiting = !wb.showWaiting }, "", nil)
 				if len(waits) == 0 {
 					if q != "" {
-						cosWBMutedLine(c, p, "没有匹配的等待中事项（仅搜当前已加载待办）")
+						cosWBMutedLine(c, p, "没有符合搜索条件的等结果事项（只搜了已加载的待办）")
 					} else {
-						cosWBMutedLine(c, p, "暂无等待中的事项")
+						cosWBMutedLine(c, p, "暂时没有在等结果的事")
 					}
 				} else if wb.showWaiting {
 					for i := range waits {
@@ -2331,9 +2676,9 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 					}
 				}
 				// 已计划：未来的提醒 / 升级时间（真值，不预测）；默认只露 3 条。
-				a.cosWBGroupHead(c, s, p, "planned", "已计划", len(planned), false, false, "", nil, "", nil)
+				a.cosWBGroupHead(c, s, p, "planned", "已安排", len(planned), false, false, "", nil, "", nil)
 				if len(planned) == 0 {
-					cosWBMutedLine(c, p, "暂无已计划事项（未来的提醒/升级）")
+					cosWBMutedLine(c, p, "暂时没有安排后续提醒的事")
 				} else {
 					shownPlanned := planned
 					if !wb.showPlanned && len(shownPlanned) > 3 {
@@ -2353,21 +2698,21 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 						}
 					}
 				}
-				// 已关闭：今日关闭的具体事项（点开可看详情），默认折叠。
+				// 已完成：今天结束的具体事项（点开可看详情），默认折叠。
 				closedCount := done
 				if q != "" {
 					closedCount = len(doneItems)
 				}
-				a.cosWBGroupHead(c, s, p, "closed", "已关闭", closedCount, done > 0, wb.showClosed,
+				a.cosWBGroupHead(c, s, p, "closed", "已完成", closedCount, done > 0, wb.showClosed,
 					"wb-closed-fold", func() { wb.showClosed = !wb.showClosed }, "", nil)
 				if done == 0 {
-					cosWBMutedLine(c, p, "今日暂无已关闭事项")
+					cosWBMutedLine(c, p, "今天暂时没有已完成的事")
 				} else if wb.showClosed {
 					if len(doneItems) == 0 {
 						if q != "" {
-							cosWBMutedLine(c, p, "没有匹配的已关闭事项（仅搜当前已加载待办）")
+							cosWBMutedLine(c, p, "没有符合搜索条件的已完成事项（只搜了已加载的待办）")
 						} else {
-							cosWBMutedLine(c, p, "已关闭条目未加载（只有计数）")
+							cosWBMutedLine(c, p, "已完成的事还没有展开明细，目前只有数量")
 						}
 					} else {
 						shownDone := doneItems
@@ -2378,14 +2723,14 @@ func (a *App) cosWorkbenchRight(c *ui.Context, s *cosPanel, p *theme.Palette, wi
 							a.cosWorkbenchRightRow(c, s, p, wb, shownDone[i], wb.selectedID == shownDone[i].ID)
 						}
 						if q != "" {
-							cosWBMutedLine(c, p, fmt.Sprintf("搜索匹配 %d 件（今日已关闭共 %d 件）", len(doneItems), done))
+							cosWBMutedLine(c, p, fmt.Sprintf("搜到 %d 件（今天已完成共 %d 件）", len(doneItems), done))
 						} else if done > len(shownDone) {
-							cosWBMutedLine(c, p, fmt.Sprintf("今日已关闭共 %d 件，这里显示最近 %d 件", done, len(shownDone)))
+							cosWBMutedLine(c, p, fmt.Sprintf("今天已完成共 %d 件，这里显示最近 %d 件", done, len(shownDone)))
 						}
 					}
 				}
-				// 自动化：自动调度状态 + 启用中的自动化规则。
-				a.cosWBGroupHead(c, s, p, "automation", "自动化", autoCount, false, false, "wb-auto", nil,
+				// 自动运行：自动安排的状态 + 已开启的自动规则。
+				a.cosWBGroupHead(c, s, p, "automation", "自动运行", autoCount, false, false, "wb-auto", nil,
 					"管理", func() { a.cosWBAutoManageOpen(s) })
 				a.cosWBAutomationRows(c, s, p, execSt)
 			})
@@ -2520,6 +2865,7 @@ func cosWIRowDisplay(it cosWorkInboxItem) (primary, secondary string) {
 
 func (a *App) cosWorkbenchRightRow(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cosWBState, it cosWorkInboxItem, selected bool) {
 	primary, secondary := cosWIRowDisplay(it)
+	primary, secondary = cosPlainText(primary), cosPlainText(secondary)
 	b := ui.ButtonBase(c.Key(s.key("wb-right-"+it.ID))).FillWidth().Shrink(0).Radius(8).Padding(6, 8).
 		AlignItems(ui.Start).Gap(8).Margin(0, 0, 2, 0).Label(primary)
 	b.Children(func() {
@@ -2593,13 +2939,13 @@ func (a *App) cosWorkbenchDetail(c *ui.Context, s *cosPanel, p *theme.Palette, w
 			}
 			return ""
 		}()).FontSize(cosTextMeta).FontWeight(600).TextColor(cosWBOrangeInk(p))
-		ui.Text(c, it.Title).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+		ui.Text(c, cosPlainText(it.Title)).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
 		meta := cosWIItemMeta(it)
 		if meta != "" {
 			ui.Text(c, meta).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 2, 0).Wrap()
 		}
 		if strings.TrimSpace(it.Summary) != "" {
-			ui.Text(c, it.Summary).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).Wrap()
+			ui.Text(c, cosPlainText(it.Summary)).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).Wrap()
 		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Wrap().Children(func() {
 			if mgBtn(c.Key(s.key("wb-treat-"+it.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "处理"}).Shrink(0).Clicked() {
@@ -2620,7 +2966,7 @@ func (a *App) cosWorkbenchDetail(c *ui.Context, s *cosPanel, p *theme.Palette, w
 					}
 				}
 			} else if len(it.Actions) > 0 {
-				ui.Text(c, "只读账号：等待审批人/负责人处理").FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
+				ui.Text(c, "当前账号仅可查看：请有审批权限的人处理").FontSize(cosTextMeta).TextColor(p.MutedForeground).Shrink(0)
 			}
 			if it.Kind == "flow" {
 				if mgBtn(c.Key(s.key("wb-board-"+it.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "去流程看板"}).Shrink(0).Clicked() {
@@ -2636,7 +2982,7 @@ func (a *App) cosWorkbenchDetail(c *ui.Context, s *cosPanel, p *theme.Palette, w
 		if e := wi.actErr[it.ID]; e != "" {
 			ui.Text(c, "失败："+e).FontSize(cosTextMeta).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()
 		}
-		ui.Text(c, "处理结果以源端回读为准。").
+		ui.Text(c, "处理结果以平台核对为准。").
 			FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 	})
 }

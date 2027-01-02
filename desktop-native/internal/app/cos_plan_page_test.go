@@ -118,7 +118,7 @@ func TestCosPlanFormatters(t *testing.T) {
 	if got := cosPlanVehicleText(cosPlanTaskRow{}); got != "未派车" {
 		t.Errorf("vehicle none = %q", got)
 	}
-	if got := cosPlanStatusLabel(cosPlanTaskRow{Status: "planned"}); got != "planned" {
+	if got := cosPlanStatusLabel(cosPlanTaskRow{Status: "planned"}); got != "待发车" {
 		t.Errorf("status fallback = %q", got)
 	}
 	if got := cosPlanConflictText(float64(278329)); got != "278329" {

@@ -140,11 +140,11 @@ func cosApprovalExecutionText(a cosApprovalPolicyAction) string {
 	}
 	switch strings.TrimSpace(a.ExecutionMode) {
 	case "auto_apply_readback":
-		return "批准后自动应用并回读"
+		return "自动处理，并核对结果"
 	case "manual_receipt":
-		return "批准后只记人工执行回执"
+		return "只记录人工处理结果"
 	case "manual":
-		return "批准后人工执行"
+		return "由人工办理"
 	case "":
 		return "—"
 	}
@@ -157,9 +157,9 @@ func cosApprovalExecutionText(a cosApprovalPolicyAction) string {
 func cosApprovalRequireText(a cosApprovalPolicyAction) string {
 	switch {
 	case a.LockedRequired:
-		return "必审（锁定）"
+		return "必须审批"
 	case a.RequireApproval:
-		return "需人工审批"
+		return "需要审批"
 	default:
 		return "无需审批"
 	}
@@ -179,7 +179,7 @@ func cosApprovalDefaultApproversText(cfg *cosApprovalPolicyResp) string {
 			}
 		}
 		if len(labs) > 0 {
-			parts = append(parts, "角色："+strings.Join(labs, "、"))
+			parts = append(parts, "按岗位："+strings.Join(labs, "、"))
 		}
 	}
 	if len(cfg.Settings.ApproverUserIDs) > 0 {
@@ -190,7 +190,7 @@ func cosApprovalDefaultApproversText(cfg *cosApprovalPolicyResp) string {
 			}
 		}
 		if len(labs) > 0 {
-			parts = append(parts, "指定成员："+strings.Join(labs, "、"))
+			parts = append(parts, "指定人员："+strings.Join(labs, "、"))
 		}
 	}
 	if len(parts) == 0 {
@@ -305,14 +305,14 @@ func (a *App) cosapprovalcenterContent(c *ui.Context, s *cosPanel, p *theme.Pale
 	cfg := st.data
 	ui.Column(c.Key("cos-approval-center")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 12).AlignItems(ui.Center).Children(func() {
-			head := fmt.Sprintf("审批分工 · 动作 %d 类 · 分工行 %d 条",
+			head := fmt.Sprintf("谁来批准 · 共 %d 类事项 · %d 条指定",
 				len(cfg.Actions), len(cfg.Settings.ActionAssignments))
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
-		ui.Text(c, "某动作有分工行时只由指定人审批（覆盖默认审批人）；角色名称仅用于显示，实际审批权只认指定人账号。动作是否必须审批与批准后执行方式是固定安全边界。").
+		ui.Text(c, "某类事项指定了审批人时，只由指定的人批准；没有单独指定的，由默认审批人处理。批准以实际指定的人为准。哪些事项必须审批、批准后怎么处理，由系统固定规则决定。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		if !cfg.CanManage {
-			ui.Text(c, "当前角色只读：只有所有者可以修改审批分工与默认审批人；运营与只读角色只能查看。").
+			ui.Text(c, "当前仅可查看：只有所有者可以修改审批分工和默认审批人，其他人员只能查看。").
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 6).Wrap()
 		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
@@ -340,7 +340,7 @@ func (a *App) cosapprovalcenterContent(c *ui.Context, s *cosPanel, p *theme.Pale
 				// 动作目录 + 各自分工（当前生效）。
 				known := map[string]bool{}
 				if len(cfg.Actions) == 0 {
-					cosEmptyLine(c, p, "当前租户没有审批动作目录（接口 actions 为空）。")
+					cosEmptyLine(c, p, "还没有可配置的审批事项。")
 				}
 				for _, act := range cfg.Actions {
 					known[strings.TrimSpace(act.Key)] = true
@@ -358,7 +358,7 @@ func (a *App) cosapprovalcenterContent(c *ui.Context, s *cosPanel, p *theme.Pale
 					extraKeys = append(extraKeys, k)
 				}
 				if len(extraKeys) > 0 {
-					ui.Text(c, "其他动作分工（不在当前动作目录）").FontSize(textXs).TextColor(p.MutedForeground).Margin(10, 0, 4, 0)
+					ui.Text(c, "其他历史审批分工（已不在当前事项清单）").FontSize(textXs).TextColor(p.MutedForeground).Margin(10, 0, 4, 0)
 					for _, k := range extraKeys {
 						a.cosApprovalAssignmentLines(c, p, cfg, k, cosApprovalAssignmentsFor(cfg.Settings.ActionAssignments, k))
 					}
@@ -375,7 +375,7 @@ func (a *App) cosApprovalActionCard(c *ui.Context, p *theme.Palette, cfg *cosApp
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			title := strings.TrimSpace(act.Label)
 			if title == "" {
-				title = "未命名动作"
+				title = "未命名事项"
 			}
 			ui.Text(c, title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
@@ -389,7 +389,7 @@ func (a *App) cosApprovalActionCard(c *ui.Context, p *theme.Palette, cfg *cosApp
 			if len(asgs) > 0 {
 				g2Badge(c, fmt.Sprintf("已指定 %d 人", len(asgs)), p.Primary, ui.Color{}, p.Border)
 			} else {
-				g2Badge(c, "沿用默认", p.MutedForeground, ui.Color{}, p.Border)
+				g2Badge(c, "按默认审批人", p.MutedForeground, ui.Color{}, p.Border)
 			}
 		})
 		if k := strings.TrimSpace(act.Key); k != "" {
@@ -402,18 +402,18 @@ func (a *App) cosApprovalActionCard(c *ui.Context, p *theme.Palette, cfg *cosApp
 			cosHumanTechFold(c, p, "appr-act-"+k, cosHumanJSON(tech))
 		}
 		if s := strings.TrimSpace(act.Scope); s != "" {
-			ui.Text(c, "范围："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
+			ui.Text(c, "适用："+cosPlainText(s)).FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 		}
 		if s := strings.TrimSpace(act.Why); s != "" {
-			ui.Text(c, "为什么："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Text(c, "原因："+cosPlainText(s)).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}
-		ui.Text(c, "批准后执行："+cosApprovalExecutionText(act)).FontSize(textXs).TextColor(p.MutedForeground).
+		ui.Text(c, "批准后："+cosPlainText(cosApprovalExecutionText(act))).FontSize(textXs).TextColor(p.MutedForeground).
 			Margin(2, 0, 0, 0).Wrap()
 		if len(asgs) > 0 {
-			ui.Text(c, "审批人（分工指定，覆盖默认）：").FontSize(textXs).TextColor(p.Foreground).Margin(6, 0, 0, 0)
+			ui.Text(c, "指定审批人（优先于默认）：").FontSize(textXs).TextColor(p.Foreground).Margin(6, 0, 0, 0)
 			a.cosApprovalAssignmentLines(c, p, cfg, act.Key, asgs)
 		} else {
-			ui.Text(c, "未指定分工行 → 沿用默认审批人："+cosApprovalDefaultApproversText(cfg)).
+			ui.Text(c, "未单独指定 → 由默认审批人处理："+cosApprovalDefaultApproversText(cfg)).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 		}
 	})
@@ -421,17 +421,17 @@ func (a *App) cosApprovalActionCard(c *ui.Context, p *theme.Palette, cfg *cosApp
 
 func (a *App) cosApprovalAssignmentLines(c *ui.Context, p *theme.Palette, cfg *cosApprovalPolicyResp, actionKey string, asgs []cosApprovalAssignment) {
 	if len(asgs) == 0 {
-		ui.Text(c, "（无分工行）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		ui.Text(c, "（未单独指定）").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		return
 	}
 	for _, asg := range asgs {
 		role := strings.TrimSpace(asg.RoleName)
 		if role == "" {
-			role = "未填角色名称"
+			role = "未填岗位名称"
 		}
 		who := cosApprovalMemberLabel(cfg.Members, asg.UserID)
 		if who == "" {
-			who = "未指定成员"
+			who = "未指定人员"
 		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(3, 0, 0, 0).Children(func() {
 			ui.Text(c, "· "+role).FontSize(textXs).TextColor(p.Foreground).Shrink(0).MaxLines(1)
@@ -449,7 +449,7 @@ func (a *App) cosApprovalCenterCardsBlock(c *ui.Context, s *cosPanel, p *theme.P
 	if len(st.cards) > 0 {
 		ui.Column(c.Key("approval-center-cards")).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 			Radius(radiusSm).Border(1, p.Border).Children(func() {
-			ui.Text(c, "来自规则命中 / Agent 草稿的 L2 动作卡：批准才走能力白名单写口（未接如实标 not_wired），驳回记学习事件；超时不自动批准；渠道 D-02 未接，只落页面。").
+			ui.Text(c, "需要你确认的事项：批准后会按既定权限办理；暂时不能自动办理的会如实说明。驳回会记录原因，超时不会自动批准。通知只显示在页面。").
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 2, 4).Wrap()
 			a.cosRoleHomeCardSection(c, s, p, st.cards, st.cardsErr, "审批中心")
 		})
@@ -459,6 +459,6 @@ func (a *App) cosApprovalCenterCardsBlock(c *ui.Context, s *cosPanel, p *theme.P
 		ui.Text(c, "待确认卡："+st.cardsErr).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 8, 0).Wrap()
 		return
 	}
-	ui.Text(c, "待你拍板 · 待确认卡：当前没有 ✓（规则命中 / Agent 草稿的 L2 动作卡会出现在这里）").
+	ui.Text(c, "需要你确认的事项：当前没有 ✓（系统发现异常或智能助手起草的处理，会出现在这里）").
 		FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 8, 0).Wrap()
 }

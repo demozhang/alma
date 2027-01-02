@@ -126,7 +126,7 @@ func TestCosSettingsSearchRenderAndClickClearsQuery(t *testing.T) {
 	}, 920, 1400)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"我的 2FA", "找到 1 项（共 18 项）", "清空搜索"} {
+	for _, want := range []string{"我的 2FA", "找到 1 项（共 19 项）", "清空搜索"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("设置搜索渲染缺 %q\n%s", want, texts)
 		}
@@ -156,7 +156,7 @@ func TestCosSettingsSearchEmptyState(t *testing.T) {
 	}, 920, 1400)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"找到 0 项（共 18 项）", "没有匹配的设置项"} {
+	for _, want := range []string{"找到 0 项（共 19 项）", "没有匹配的设置项"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("设置搜索空态缺 %q\n%s", want, texts)
 		}
@@ -175,7 +175,7 @@ func TestCosUVDSettingsSearchFiltersCards(t *testing.T) {
 	}
 	panel.settingsQuery = "成员"
 	tt, texts := cosRenderUVDSettingsPage(t, panel, 1120, 2000)
-	for _, want := range []string{"成员与角色", "找到 1 项（共 18 项）", "清空搜索"} {
+	for _, want := range []string{"成员与角色", "找到 1 项（共 19 项）", "清空搜索"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("无人车设置搜索缺 %q\n%s", want, texts)
 		}

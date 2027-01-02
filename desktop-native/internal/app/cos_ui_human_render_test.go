@@ -50,12 +50,12 @@ func TestCosWorkLedgerDetailHumanizedRender(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"关单闸：暂不可关单", "还没有提交处理结果", "还没有通过独立验收", "还有 1 个等待条件未满足",
-		"交付契约", "期望产出物", "签收回读证据（必需）", "来源回读",
-		"验收标准", "订单已签收回读", "订单状态属于：已签收",
-		"证据来源：来源回读", "确认人：尚未确认", "是否必需：是",
-		"签收催办流程", "等待条件 · 订单条目 3602 · 对象状态：等待中",
-		"已提交", "企业微信", "已投递", "查看技术详情",
+		"完成条件：暂时不能结束", "还没有提交处理结果", "还没有通过他人确认", "还有 1 个等待事项未满足",
+		"交付要求", "需要提交的材料", "签收核对证据（必需）", "平台核对",
+		"需要满足的条件", "订单已签收", "订单状态属于：已签收",
+		"证据来源：平台核对", "确认人：尚未确认", "是否必需：是",
+		"流程：签收催办流程", "等待事项 · 订单条目 3602 · 对象状态：等待中",
+		"处理结果（1）", "确认记录（1）", "交付记录（1）", "已提交", "企业微信", "已交付", "查看技术详情",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("detail render missing %q\n--- texts ---\n%s", want, texts)
@@ -65,6 +65,7 @@ func TestCosWorkLedgerDetailHumanizedRender(t *testing.T) {
 		"result_missing", "acceptance_not_accepted", "open_wait_conditions",
 		"\"code\"", "\"detail\"", "c01_expected_artifacts", "source_readback", "params",
 		"{", "}", "WWC-53C0B1A2", "SIGNED", "submitted", "wecom",
+		"r4_sign_chase", "回读核销", "契约", "关单闸", "阻塞", "投递", "验收", "独立验收", "未履行责任", "等待条件",
 	} {
 		if strings.Contains(texts, bad) {
 			t.Errorf("detail main copy leaked %q\n--- texts ---\n%s", bad, texts)
@@ -160,7 +161,7 @@ func TestCosApprovalCenterActionCardHumanizedRender(t *testing.T) {
 	}, 920, 900)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"规则参数变更", "批准后自动应用并回读", "必审（锁定）", "查看技术详情"} {
+	for _, want := range []string{"规则参数变更", "自动处理，并核对结果", "必须审批", "查看技术详情"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("action card missing %q\n%s", want, texts)
 		}

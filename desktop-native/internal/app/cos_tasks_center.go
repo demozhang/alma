@@ -69,11 +69,11 @@ var cosTasksBaseRules = []string{"R1", "R2", "R3", "R4", "R5", "R7", "R8", "R9",
 
 // cosTasksRuleRoster 每规则的对接专家（从现有规则动作派生；未知规则不补人）。
 var cosTasksRuleRoster = map[string][]struct{ Name, Role string }{
-	"R1":  {{"数据运维", "核实源端是否真无/过期"}},
+	"R1":  {{"数据运维", "核实平台数据是否准确或过期"}},
 	"R2":  {{"财务经理", "核对签收单并补应收"}},
 	"R3":  {{"盛包仓管", "安排自仓拣配"}},
 	"R4":  {{"运营+司机", "催签收/查物流"}},
-	"R5":  {{"盛包数据运维", "源端 WayLink 补客户名"}},
+	"R5":  {{"盛包数据运维", "在 WayLink 补客户名"}},
 	"R7":  {{"供应经理", "跟工厂交期"}},
 	"R8":  {{"运营", "核对父子单状态"}},
 	"R9":  {{"盛包仓管", "核实少拣/差异"}},
@@ -372,7 +372,7 @@ func (a *App) cosTasksLoadMore(s *cosPanel) {
 				}
 			}
 			if added == 0 {
-				st.moreErr = "服务端未按当前筛选返回新数据（可能忽略了筛选参数）：本页全是已加载过的实例"
+				st.moreErr = "刷新后没有拿到新的任务，可能还停留在原来的结果；可以调整筛选或重新打开这一页。"
 				st.moreDone = true
 				return
 			}
@@ -503,17 +503,17 @@ func cosTasksReadbackClosed(in cosBoardInstance) bool {
 	return strings.Contains(reason, "回读") || strings.Contains(reason, "源端")
 }
 
-// cosTasksStatusLabel 展示状态：待你处理 / Agent 跟进中 / 已回读闭单 / 已关闭 / 已替代。
+// cosTasksStatusLabel 展示状态：待你处理 / 跟进中 / 已核对完成 / 已关闭 / 已替代。
 func cosTasksStatusLabel(in cosBoardInstance) string {
 	switch strings.TrimSpace(in.Status) {
 	case "in_progress":
 		if in.CanAdvance {
 			return "待你处理"
 		}
-		return "Agent 跟进中"
+		return "跟进中"
 	case "closed":
 		if cosTasksReadbackClosed(in) {
-			return "已回读闭单"
+			return "已核对完成"
 		}
 		return "已关闭"
 	case "superseded":
@@ -530,9 +530,9 @@ func cosTasksStatusInk(p *theme.Palette, label string) ui.Color {
 	switch label {
 	case "待你处理":
 		return p.Destructive
-	case "Agent 跟进中":
+	case "跟进中":
 		return cvIndAmber(p)
-	case "已回读闭单":
+	case "已核对完成":
 		return cosIndGreen(p)
 	}
 	return p.MutedForeground
@@ -548,7 +548,7 @@ func cosTasksSubject(in cosBoardInstance) string {
 
 // cosTasksTitle 流程/问题短名（后端 workflow_name；空则规则号；再空「流程实例」）。
 func cosTasksTitle(in cosBoardInstance) string {
-	name := strings.TrimSpace(cosHumanWorkbenchText(in.WorkflowName))
+	name := strings.TrimSpace(cosPlainText(cosHumanWorkbenchText(in.WorkflowName)))
 	if name == "" {
 		name = strings.TrimSpace(in.RuleID)
 	}
@@ -600,7 +600,7 @@ func cosTasksCurrentStep(in cosBoardInstance) (name, owner string) {
 		name = strings.TrimSpace(in.CurrentStep)
 	}
 	if isBoardR5(in) && in.CurrentStep == "ops_fix_customer" {
-		name = "运营核对客户归属（补名在源端）"
+		name = "运营核对客户归属（先在承诺 OS 登记）"
 	}
 	return name, owner
 }
@@ -618,29 +618,29 @@ func cosTasksNextText(in cosBoardInstance) string {
 		}
 		step, _ := cosTasksCurrentStep(in)
 		if step == "" {
-			step = "源端回读"
+			step = "平台核对"
 		}
-		return "等「" + step + "」回读"
+		return "等「" + cosPlainText(step) + "」核对"
 	case "closed":
 		prefix := "已关闭"
 		if cosTasksReadbackClosed(in) {
-			prefix = "已回读闭单"
+			prefix = "已核对完成"
 		}
 		reason := strings.TrimSpace(cosHumanWorkbenchText(in.CloseReasonLabel))
 		if reason == "" {
 			reason = strings.TrimSpace(cosHumanWorkbenchText(in.CloseReason))
 		}
 		if reason != "" {
-			return prefix + "：" + reason
+			return prefix + "：" + cosPlainText(reason)
 		}
-		return prefix + "（关闭原因未记录）"
+		return prefix + "（未记录结束原因）"
 	case "superseded":
 		reason := strings.TrimSpace(cosHumanWorkbenchText(in.CloseReasonLabel))
 		if reason == "" {
 			reason = strings.TrimSpace(cosHumanWorkbenchText(in.CloseReason))
 		}
 		if reason != "" {
-			return "已替代：" + reason
+			return "已替代：" + cosPlainText(reason)
 		}
 		return "已替代（原因未记录）"
 	}
@@ -742,11 +742,11 @@ func cosTasksSessionOf(in cosBoardInstance) []cosTasksSessionEntry {
 	if in.Status == "in_progress" && !in.CanAdvance {
 		step, _ := cosTasksCurrentStep(in)
 		if step == "" {
-			step = "源端回读"
+			step = "平台核对"
 		}
 		out = append(out, cosTasksSessionEntry{
-			At: cosalertsTime(in.UpdatedAt), Who: "履约值班 Agent",
-			Text: "跟进中：等「" + step + "」回读。", Tone: "wait"})
+			At: cosalertsTime(in.UpdatedAt), Who: "履约值班助手",
+			Text: "跟进中：等「" + cosPlainText(step) + "」核对。", Tone: "wait"})
 	}
 	if in.Status != "in_progress" && cosTasksReadbackClosed(in) {
 		closedAt := ""
@@ -754,7 +754,7 @@ func cosTasksSessionOf(in cosBoardInstance) []cosTasksSessionEntry {
 			closedAt = cosalertsTime(t)
 		}
 		out = append(out, cosTasksSessionEntry{
-			At: closedAt, Who: "系统", Text: "源端回读满足，自动闭单。", Tone: "done"})
+			At: closedAt, Who: "系统", Text: "平台核对符合条件，已自动完成。", Tone: "done"})
 	}
 	return out
 }
@@ -784,7 +784,7 @@ func cosTasksHandbookOf(in cosBoardInstance, roleLabel string) []cosTasksHbStep 
 		}
 		by := strings.TrimSpace(cosHumanWorkbenchText(st.Owner))
 		if by == "" {
-			by = "履约值班 Agent"
+			by = "履约值班助手"
 		}
 		state := "todo"
 		switch {
@@ -816,17 +816,17 @@ func cosTasksTeamOf(in cosBoardInstance, roleLabel string) []cosTasksTeamMember 
 	}
 	closed := in.Status != "in_progress"
 	waiting := in.Status == "in_progress" && !in.CanAdvance
-	agent := cosTasksTeamMember{Name: "履约值班 Agent", Role: "巡检 · 拟稿 · 催办 · 跟踪回读", State: "运行中"}
-	me := cosTasksTeamMember{Name: you, Role: "确认推进/拍板", State: "待你确认"}
+	agent := cosTasksTeamMember{Name: "履约值班助手", Role: "巡检 · 起草提醒 · 催办 · 跟进核对", State: "处理中"}
+	me := cosTasksTeamMember{Name: you, Role: "确认并推进", State: "待你确认"}
 	switch {
 	case closed:
 		agent.State = "已完成"
-		me.State, me.Role = "已完成", "已确认/已拍板"
+		me.State, me.Role = "已完成", "已确认并推进"
 	case waiting:
 		me.State, me.Role = "已完成", "已确认并推进"
 	}
 	members := []cosTasksTeamMember{agent, me}
-	seen := map[string]bool{"履约值班 Agent": true, you: true, "系统": true}
+	seen := map[string]bool{"履约值班助手": true, you: true, "系统": true}
 	add := func(m cosTasksTeamMember) {
 		name := strings.TrimSpace(m.Name)
 		if name == "" || seen[name] {
@@ -856,7 +856,7 @@ func cosTasksTeamOf(in cosBoardInstance, roleLabel string) []cosTasksTeamMember 
 		case closed:
 			state = "已完成"
 		case waiting:
-			state = "待回读"
+			state = "等平台核对"
 		case in.Status == "in_progress" && in.CanAdvance:
 			state = "当前步骤负责人"
 		}
@@ -869,13 +869,13 @@ func cosTasksTeamOf(in cosBoardInstance, roleLabel string) []cosTasksTeamMember 
 		case closed:
 			state = "已完成"
 		case waiting:
-			state = "已通知"
+			state = "已提醒"
 		case in.Status == "in_progress" && in.CanAdvance:
 			state = "待命"
 		}
 		add(cosTasksTeamMember{Name: m.Name, Role: m.Role, State: state})
 	}
-	sys := cosTasksTeamMember{Name: "系统", Role: "回读闭单", State: "待回读"}
+	sys := cosTasksTeamMember{Name: "系统", Role: "平台核对后完成", State: "等平台核对"}
 	if closed {
 		sys.State = "已完成"
 	}
@@ -889,9 +889,9 @@ func cosTasksEvidenceOf(in cosBoardInstance) string {
 	if br := in.BreakInfo; br != nil {
 		label := "原因"
 		if r := strings.TrimSpace(br.Rule); r != "" {
-			label = "原因（" + r + "）"
+			label = "原因"
 		}
-		lines = append(lines, label+"："+orDash(strings.TrimSpace(cosHumanWorkbenchText(br.Reason))))
+		lines = append(lines, label+"："+orDash(cosPlainText(strings.TrimSpace(cosHumanWorkbenchText(br.Reason)))))
 	}
 	if len(in.Steps) > 0 {
 		lines = append(lines, "步骤：")
@@ -900,30 +900,30 @@ func cosTasksEvidenceOf(in cosBoardInstance) string {
 			if st.Key == in.CurrentStep {
 				mark = "▶"
 			}
-			line := fmt.Sprintf("%s %s（%s）", mark, cosHumanWorkbenchText(st.Name), orDash(strings.TrimSpace(cosHumanWorkbenchText(st.Owner))))
+			line := fmt.Sprintf("%s %s（%s）", mark, cosPlainText(cosHumanWorkbenchText(st.Name)), orDash(cosPlainText(strings.TrimSpace(cosHumanWorkbenchText(st.Owner)))))
 			if h := strings.TrimSpace(cosHumanWorkbenchText(st.Hint)); h != "" {
-				line += " — " + h
+				line += " — " + cosPlainText(h)
 			}
 			lines = append(lines, line)
 		}
 	} else {
-		lines = append(lines, "步骤：—（后端未返回流程步骤）")
+		lines = append(lines, "步骤：—（还没有配置处理步骤）")
 	}
 	if hint := cosWorkRuleHint(in.RuleID); hint != "" {
-		lines = append(lines, "规则口径："+hint)
+		lines = append(lines, "处理建议："+cosPlainText(hint))
 	}
 	if ag := strings.TrimSpace(cosHumanWorkbenchText(in.AgentStateLabel)); ag != "" {
-		lines = append(lines, "Agent 状态："+ag)
+		lines = append(lines, "当前进度："+cosPlainText(ag))
 	}
 	closeText := strings.TrimSpace(cosHumanWorkbenchText(in.CloseReasonLabel))
 	if closeText == "" {
 		closeText = strings.TrimSpace(cosHumanWorkbenchText(in.CloseReason))
 	}
 	if closeText != "" {
-		lines = append(lines, "关闭条件："+closeText)
+		lines = append(lines, "结束原因："+cosPlainText(closeText))
 	}
 	if len(in.History) > 0 {
-		lines = append(lines, "历史：")
+		lines = append(lines, "进展记录：")
 		for _, h := range in.History {
 			actor := strings.TrimSpace(h.Actor)
 			if actor == "" {
@@ -938,10 +938,10 @@ func cosTasksEvidenceOf(in cosBoardInstance) string {
 			if text == "" {
 				text = "流程更新"
 			}
-			lines = append(lines, fmt.Sprintf("%s %s：%s", cosalertsTime(h.At), actor, text))
+			lines = append(lines, fmt.Sprintf("%s %s：%s", cosalertsTime(h.At), cosPlainText(actor), cosPlainText(text)))
 		}
 	} else {
-		lines = append(lines, "历史：暂无记录")
+		lines = append(lines, "进展记录：暂无")
 	}
 	return strings.Join(lines, "\n")
 }
@@ -1113,7 +1113,7 @@ func (a *App) cosTasksFilterBar(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				}
 			})
 		})
-		cosLocalFilterNote(c, p, "口径：Agent 已自动建流程/催办/回读；进行中 = 待你确认（人工步骤，Agent 不代批）+ Agent 跟进中（等回读）；已关闭 / 已替代按流程状态；闭单只认源端回读。规则/状态/搜索/我的走后端参数，前端再按角色与账号兜底。")
+		cosLocalFilterNote(c, p, "说明：系统会自动建立流程、提醒跟进并核对平台结果；需要你确认的步骤不会由系统代替。进行中包括待你确认和系统跟进中；已结束或已替代以流程状态为准，能否结束只看平台核对结果。")
 	})
 }
 
@@ -1216,9 +1216,9 @@ func cosTasksStatusTone(label string) string {
 	switch label {
 	case "待你处理":
 		return "red"
-	case "Agent 跟进中":
+	case "跟进中":
 		return "amber"
-	case "已回读闭单":
+	case "已核对完成":
 		return "green"
 	}
 	return "default"
@@ -1257,7 +1257,7 @@ func cosTasksGroupRows(list []cosBoardInstance) []cosTasksRowGroup {
 	}
 	out := make([]cosTasksRowGroup, 0, len(by))
 	used := make(map[string]bool, len(by))
-	for _, lbl := range []string{"待你处理", "Agent 跟进中", "已回读闭单", "已关闭", "已替代"} {
+	for _, lbl := range []string{"待你处理", "跟进中", "已核对完成", "已关闭", "已替代"} {
 		if items := by[lbl]; len(items) > 0 {
 			out = append(out, cosTasksRowGroup{Label: lbl, Items: items})
 			used[lbl] = true
@@ -1377,7 +1377,7 @@ func (a *App) cosTasksListPanel(c *ui.Context, s *cosPanel, p *theme.Palette, st
 	}
 	cosOrcaNotice(c, p, countText)
 	if st.mine && len(list) < len(st.data.Instances) {
-		cosOrcaNotice(c, p, "「我的」按 owner_account（当前账号）做了本地兜底过滤；未绑定负责人账号的实例不算我的。")
+		cosOrcaNotice(c, p, "「我的」只显示负责人绑定为你当前登录账号的任务；没有绑定负责人的不算在内。")
 	}
 	if len(list) == 0 {
 		ui.Column(c).FillWidth().Padding(4, 24, 4, 24).Children(func() {
@@ -1467,9 +1467,9 @@ func cosTasksStatusGlyph(c *ui.Context, p *theme.Palette, label string) {
 	switch label {
 	case "待你处理":
 		ui.Box(c).Width(10).Height(10).Radius(5).Background(cosWBOrangeInk(p)).Shrink(0)
-	case "Agent 跟进中":
+	case "跟进中":
 		ui.Icon(c, cosTasksGlyphWorking).Size(11, 11).TextColor(cvIndAmber(p)).Shrink(0)
-	case "已回读闭单":
+	case "已核对完成":
 		ui.Icon(c, cosTasksGlyphCheck).Size(11, 11).TextColor(cosIndGreen(p)).Shrink(0)
 	case "已关闭":
 		ui.Icon(c, cosTasksGlyphCheck).Size(11, 11).TextColor(p.MutedForeground).Shrink(0)
@@ -1547,7 +1547,7 @@ func (a *App) cosTasksFoldRow(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 		chevron = "▾"
 	}
 	b := ui.ButtonBase(c.Key(s.key("tasks-fold-"+fg.Key))).FillWidth().Shrink(0).Radius(4).
-		Padding(5, 8).Margin(0, 0, 1, 0).AlignItems(ui.Start).Label(cosTasksFoldLabel(fg, now))
+		MinHeight(cosTableRowH()).Padding(cosTablePadY(), 8).Margin(0, 0, 1, 0).AlignItems(ui.Start).Label(cosTasksFoldLabel(fg, now))
 	if b.Hovered() {
 		b.Background(rowHover(p))
 	}
@@ -1592,7 +1592,7 @@ func (a *App) cosTasksRowLayout(c *ui.Context, s *cosPanel, p *theme.Palette, st
 	}
 	statusLabel := cosTasksStatusLabel(in)
 	b := ui.ButtonBase(c.Key(s.key("tasks-row-"+in.ID))).FillWidth().Shrink(0).Radius(4).
-		Padding(5, 8).Margin(0, 0, 1, 0).AlignItems(ui.Start).Label(label)
+		MinHeight(cosTableRowH()).Padding(cosTablePadY(), 8).Margin(0, 0, 1, 0).AlignItems(ui.Start).Label(label)
 	if b.Hovered() {
 		b.Background(rowHover(p))
 	}
@@ -1729,9 +1729,9 @@ func (a *App) cosTasksDetail(c *ui.Context, s *cosPanel, p *theme.Palette, st *c
 	})
 	// 折叠证据（默认收起）。
 	evOpen := st.evidenceOpen[in.ID]
-	evLabel := "查看原因、步骤、断点与历史"
+	evLabel := "查看原因、步骤、卡点与记录"
 	if evOpen {
-		evLabel = "收起原因、步骤、断点与历史"
+		evLabel = "收起原因、步骤、卡点与记录"
 	}
 	evBtn := ui.ButtonBase(c.Key(s.key("tasks-ev-"+in.ID))).Shrink(0).Margin(8, 0, 0, 0).Label(evLabel)
 	evBtn.Children(func() {
@@ -1773,14 +1773,14 @@ func (a *App) cosTasksNextBox(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 					ui.Text(c, lbl).FontSize(textSm).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
 				} else {
 					ui.Text(c, "下一步 · 待有操作权限的负责人").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
-					ui.Text(c, lbl+"（当前角色只读，不显示写按钮）").FontSize(textSm).TextColor(p.MutedForeground).
+					ui.Text(c, lbl+"（当前账号仅可查看）").FontSize(textSm).TextColor(p.MutedForeground).
 						Margin(2, 0, 0, 0).Wrap()
 				}
 			} else {
 				if step == "" {
-					step = "源端回读"
+					step = "平台核对"
 				}
-				line := "Agent 跟进中 · 等「" + step + "」回读"
+				line := "跟进中 · 等「" + cosPlainText(step) + "」核对"
 				if strings.TrimSpace(stepOwner) != "" {
 					line += "（等 " + stepOwner + "）"
 				}
@@ -1789,7 +1789,7 @@ func (a *App) cosTasksNextBox(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 		case "closed":
 			title := "已关闭"
 			if cosTasksReadbackClosed(in) {
-				title = "已回读闭单"
+				title = "已核对完成"
 			}
 			if ts := strings.TrimSpace(in.ClosedAt); ts != "" {
 				title += " · " + cosalertsTime(ts)
@@ -1800,12 +1800,12 @@ func (a *App) cosTasksNextBox(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 				reason = strings.TrimSpace(cosHumanWorkbenchText(in.CloseReason))
 			}
 			if reason != "" {
-				ui.Text(c, reason).FontSize(textSm).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+				ui.Text(c, cosPlainText(reason)).FontSize(textSm).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
 			} else {
-				ui.Text(c, "关闭原因未记录（后端未提供）").FontSize(textXs).TextColor(p.MutedForeground).
+				ui.Text(c, "未记录结束原因").FontSize(textXs).TextColor(p.MutedForeground).
 					Margin(2, 0, 0, 0).Wrap()
 			}
-			ui.Text(c, "闭单只认源端回读，人不需要再点「已处理」。").FontSize(textXs).TextColor(p.MutedForeground).
+			ui.Text(c, "平台核对符合条件后会自动结束，不需要再手动点完成。").FontSize(textXs).TextColor(p.MutedForeground).
 				Margin(2, 0, 0, 0).Wrap()
 		case "superseded":
 			ui.Text(c, "已替代").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
@@ -1814,9 +1814,9 @@ func (a *App) cosTasksNextBox(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 				reason = strings.TrimSpace(cosHumanWorkbenchText(in.CloseReason))
 			}
 			if reason != "" {
-				ui.Text(c, reason).FontSize(textSm).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+				ui.Text(c, cosPlainText(reason)).FontSize(textSm).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
 			} else {
-				ui.Text(c, "替代原因未记录（后端未提供）").FontSize(textXs).TextColor(p.MutedForeground).
+				ui.Text(c, "未记录替代原因").FontSize(textXs).TextColor(p.MutedForeground).
 					Margin(2, 0, 0, 0).Wrap()
 			}
 		default:
@@ -1830,7 +1830,7 @@ func (a *App) cosTasksNextBox(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 		}
 		ui.Text(c, ageText).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).MaxLines(1)
 		if hint := cosWorkRuleHint(in.RuleID); hint != "" {
-			ui.Text(c, "规则动作："+hint).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+			ui.Text(c, "处理建议："+cosPlainText(hint)).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
 		}
 	})
 }
@@ -1877,11 +1877,11 @@ func (a *App) cosTasksAdvanceBox(c *ui.Context, s *cosPanel, p *theme.Palette, s
 		return
 	}
 	line := "确认「确认并推进」？"
-	nextName := strings.TrimSpace(cosHumanWorkbenchText(cosboardNextStepName(in.Steps, in.CurrentStep)))
+	nextName := strings.TrimSpace(cosPlainText(cosHumanWorkbenchText(cosboardNextStepName(in.Steps, in.CurrentStep))))
 	if nextName != "" {
-		line += "推进后进入「" + nextName + "」，由 runner 回读源端满足条件自动关单。"
+		line += "推进后进入「" + nextName + "」，系统会核对平台数据，符合条件时自动结束。"
 	} else {
-		line += "推进后等待源端回读。"
+		line += "推进后会等平台核对结果。"
 	}
 	if lbl != "" {
 		line += "（" + lbl + "）"
@@ -1945,8 +1945,8 @@ func (a *App) cosTasksAdvanceSubmit(s *cosPanel, in cosBoardInstance, adv *cosbo
 				text += " → " + next
 				s.note = "已推进（" + lbl + "）→ " + next
 			} else {
-				text += " → 等待源端回读"
-				s.note = "已推进（" + lbl + "）→ 等待源端回读"
+				text += " → 等待平台核对"
+				s.note = "已推进（" + lbl + "）→ 等待平台核对"
 			}
 			st.appendLog(id, "你", text)
 			a.cosTasksFetch(s)
@@ -2053,14 +2053,14 @@ func (a *App) cosTasksMentionSend(s *cosPanel, st *cosTasksCenterState, in cosBo
 	}()
 }
 
-// cosTasksTeamTabs 智能体团队三 tab（会话 / 开始 / 团队）。
+// cosTasksTeamTabs 处理团队三 tab（进展 / 步骤 / 成员）。
 func (a *App) cosTasksTeamTabs(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosTasksCenterState,
 	in cosBoardInstance, canOperate bool) {
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(12, 0, 0, 0).Children(func() {
-		ui.Text(c, "智能体团队").FontSize(textBody).FontWeight(700).TextColor(p.Foreground).Shrink(0)
+		ui.Text(c, "处理团队").FontSize(textBody).FontWeight(700).TextColor(p.Foreground).Shrink(0)
 		ui.Row(c).Shrink(0).Gap(2).Background(p.Muted.Alpha(0.5)).Radius(radiusSm).Padding(2).Children(func() {
 			for _, tab := range []struct{ key, label string }{
-				{"session", "会话"}, {"start", "开始"}, {"team", "团队"},
+				{"session", "进展"}, {"start", "步骤"}, {"team", "成员"},
 			} {
 				active := st.teamTab == tab.key
 				bg := p.Background
@@ -2102,7 +2102,7 @@ func (a *App) cosTasksSessionTab(c *ui.Context, s *cosPanel, p *theme.Palette, s
 			TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		return
 	}
-	ui.Text(c, "任务动态（系统自动记录）。本页点的「开始团队会话」只记在这里，不会通知或启动 Agent。").
+	ui.Text(c, "处理进展（系统自动记录）。本页点的「开始团队会话」只在这里留记录，不会通知别人或启动助手。").
 		FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 2, 0).Wrap()
 	ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
 		for _, e := range entries {
@@ -2130,13 +2130,13 @@ func (a *App) cosTasksStartTab(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 	in cosBoardInstance, canOperate bool) {
 	steps := cosTasksHandbookOf(in, roleLabelOf(s))
 	if len(steps) == 0 {
-		ui.Text(c, "该流程实例没有步骤手册（后端未返回 steps，不编造步骤）").FontSize(textXs).
+		ui.Text(c, "这个流程还没有配置处理步骤。").FontSize(textXs).
 			TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 	} else {
 		ui.Column(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
 			for _, hb := range steps {
 				dot := p.MutedForeground
-				stateTxt := "待回读"
+				stateTxt := "等平台核对"
 				switch hb.State {
 				case "done":
 					dot = cosIndGreen(p)
@@ -2164,7 +2164,7 @@ func (a *App) cosTasksStartTab(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 		}
 	}
 	if !canOperate {
-		ui.Text(c, "当前角色只读：不能发起团队会话（仅可查看步骤与会话）").FontSize(textXs).
+		ui.Text(c, "当前账号仅可查看：不能发起团队会话。").FontSize(textXs).
 			TextColor(p.MutedForeground).Margin(8, 0, 0, 0).Wrap()
 		return
 	}
@@ -2175,15 +2175,15 @@ func (a *App) cosTasksStartTab(c *ui.Context, s *cosPanel, p *theme.Palette, st 
 		}
 		ui.Button(c.Key(s.key("tasks-start-session")), lbl).Shrink(0).OnClick(func() {
 			if !started {
-				// 只记在本页：不写后端、不通知或启动 Agent，也不推进任务。
-				st.appendLog(in.ID, "你", "点了「开始团队会话」。仅在本页记录，不会通知或启动 Agent，也不会推进任务。")
-				s.note = "已在本页记录开始团队会话（不会通知 Agent、不会推进任务）"
+				// 只记在本页：不写后端、不通知或启动助手，也不推进任务。
+				st.appendLog(in.ID, "你", "点了「开始团队会话」。仅在本页记录，不会通知别人或启动助手，也不会推进任务。")
+				s.note = "已在本页记录开始团队会话（不会通知别人或启动助手，也不会推进任务）"
 			} else {
-				s.note = "本页已有开始团队会话的记录（不会通知 Agent、不会推进任务）"
+				s.note = "本页已有开始团队会话的记录（不会通知别人或启动助手，也不会推进任务）"
 			}
 			st.teamTab = "session"
 		})
-		ui.Text(c, "仅在本页留一条记录，不会通知或启动 Agent；要推进任务，请用「确认并推进」或「催办」。").
+		ui.Text(c, "仅在本页留一条记录，不会通知别人或启动助手；要推进任务，请用「确认并推进」或「催办」。").
 			FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(2).Wrap()
 	})
 }
@@ -2204,9 +2204,9 @@ func (a *App) cosTasksTeamTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 					MaxLines(1).Ellipsis("…")
 				ink := p.MutedForeground
 				switch m.State {
-				case "运行中", "已通知", "跟进中", "待命（等你确认）", "当前步骤负责人":
+				case "处理中", "已提醒", "跟进中", "待命（等你确认）", "当前步骤负责人":
 					ink = cvIndAmber(p)
-				case "待你确认", "待回读":
+				case "待你确认", "等平台核对":
 					ink = p.Primary
 				case "已完成":
 					ink = cosIndGreen(p)
@@ -2214,7 +2214,7 @@ func (a *App) cosTasksTeamTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *
 				ui.Text(c, m.State).FontSize(textXs).TextColor(ink).Shrink(0).MaxLines(1)
 			})
 		}
-		ui.Text(c, "成员由负责人 / 当前步骤 / 规则 / 系统派生；未涉及当前步骤的标「未涉及 / 待命」，不编后端不存在的成员。").
+		ui.Text(c, "这里只列出这件事真实涉及的负责人、处理人和系统；还没轮到的标为「未涉及」或「待命」。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 	})
 }

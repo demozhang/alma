@@ -273,14 +273,14 @@ func cosWBCountCards(items []cosWorkInboxItem) int {
 func cosWBItemStatusLabel(it cosWorkInboxItem) string {
 	switch it.State {
 	case "waiting":
-		return "等待中"
+		return "等结果"
 	case "done":
-		return "已关闭"
+		return "已完成"
 	}
 	if it.Kind == "card" {
-		return "需要你选择"
+		return "需要你决定"
 	}
-	return "进行中"
+	return "处理中"
 }
 
 // cosWBPlanTimeLabel：只按真实时间格式化为「今天 HH:MM / 明天 HH:MM / MM-DD HH:MM」。

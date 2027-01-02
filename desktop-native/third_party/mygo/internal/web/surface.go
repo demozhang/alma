@@ -177,6 +177,14 @@ func (s *surface) listen() {
 		}
 		s.focus()
 		button := e.Get("button").Int()
+		if button == 2 {
+			// The context menu is drawn by Mygo, not the browser: pre-read the
+			// system clipboard while this right-click still counts as a user
+			// gesture, so its Paste item (which reads synchronously in the UI
+			// thread) gets what the user actually copied. Cmd/Ctrl+V already
+			// receives the system clipboard through the DOM paste event.
+			s.w.b.refreshClipboard()
+		}
 		switch button {
 		case 3, 4:
 			k := platform.KeyBack

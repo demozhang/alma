@@ -135,11 +135,11 @@ func TestCosOpsAlertsContentRender(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"数据日 2026-12-29 · 只读平台数据",
+		"截至 2026-12-29 · 来自车辆平台",
 		"低电量车辆", "在线执行低电", "低电 <15% · 在线 1 · 离线/充电 0",
 		"重点：在线且执行任务（1 台）", "任务延误（1 条）", "计划发车已过",
 		"DP-1 已过计划发车 30 分钟仍未发车",
-		"本页不派车、不改任务；「交看板」= 交给 Alma 看板长期跟踪；待卸货确认 = 人工两击确认并回读（结果以平台回读为准）。",
+		"这里不会派车，也不会改动任务；「交看板」只是放进跟进看板继续跟踪。确认卸货需要负责人或运营核对车牌后点两次，确认后会再向车辆平台核实。",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("alerts page missing %q\n%s", want, texts)

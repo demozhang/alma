@@ -96,25 +96,25 @@ func (a *App) cosWBPlanRow(c *ui.Context, s *cosPanel, p *theme.Palette, ev cosW
 
 func (a *App) cosWBAutomationRows(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosWBExecState) {
 	// 订单巡检 Bot（每 30 分钟只读巡检全部订单状态与处理结果）。
-	patrolSub := "每 30 分钟 · 只读巡检全部订单与处理结果"
+	patrolSub := "每 30 分钟自动检查全部订单，只查看不改数据"
 	running := st != nil && st.patrolRunning
 	if st != nil {
 		switch {
 		case st.patrol != nil && st.patrol.Report != nil:
 			rep := st.patrol.Report
-			patrolSub = fmt.Sprintf("最近 %s · 全部订单 %d · 命中 %d · 异常项 %d",
+			patrolSub = fmt.Sprintf("最近 %s · 全部订单 %d · 有异常 %d · 异常项 %d",
 				cosalertsTime(rep.RanAt), rep.Orders.Total, rep.Rules.HitOrders, len(rep.Anomalies))
 		case st.patrolErr != "" && st.patrolDone:
-			patrolSub = "巡检报告暂不可用"
+			patrolSub = "暂时没有拿到巡检报告"
 		case st.patrolDone:
-			patrolSub = "尚未巡检，可点「立即巡检」"
+			patrolSub = "还没有检查过，可以点「立即巡检」"
 		case !st.patrolDone:
-			patrolSub = "正在读取巡检报告…"
+			patrolSub = "正在读取上次检查结果…"
 		}
 	}
 	ui.Column(c).FillWidth().Padding(4, 8, 3, 4).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "订单巡检 Bot").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
+			ui.Text(c, "订单巡检助手").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).
 				Grow(1).MinWidth(0).MaxLines(1)
 			if running {
 				ui.Text(c, "巡检中…").FontSize(cosTextMeta).TextColor(cosWBOrangeInk(p)).Shrink(0)
@@ -137,28 +137,28 @@ func (a *App) cosWBAutomationRows(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			}
 		})
 	})
-	sub := "系统 · 自动派单 / 催办 / 回读"
+	sub := "系统自动派单、催办并核对结果"
 	if st != nil {
 		switch {
 		case st.ap != nil:
 			if raw := strings.TrimSpace(st.ap.LastRunAt); raw != "" {
 				if t, err := time.Parse(time.RFC3339, raw); err == nil {
 					sub = "上次运行 " + t.In(time.Local).Format("15:04") +
-						fmt.Sprintf(" · 未闭环自动委托 %d", st.ap.OpenAutoDelegations)
+						fmt.Sprintf(" · 仍在处理的自动委托 %d", st.ap.OpenAutoDelegations)
 				} else {
-					sub = "上次运行 " + raw + fmt.Sprintf(" · 未闭环自动委托 %d", st.ap.OpenAutoDelegations)
+					sub = "上次运行 " + raw + fmt.Sprintf(" · 仍在处理的自动委托 %d", st.ap.OpenAutoDelegations)
 				}
 			} else {
-				sub = fmt.Sprintf("尚未运行 · 未闭环自动委托 %d", st.ap.OpenAutoDelegations)
+				sub = fmt.Sprintf("还没有运行过 · 仍在处理的自动委托 %d", st.ap.OpenAutoDelegations)
 			}
 		case st.apErr != "":
-			sub = "自动调度状态暂不可用"
+			sub = "暂时读不到自动安排的状态"
 		case !st.apDone:
-			sub = "自动调度状态读取中…"
+			sub = "正在读取自动安排的状态…"
 		}
 	}
 	ui.Column(c).FillWidth().Padding(4, 8, 3, 4).Children(func() {
-		ui.Text(c, "自动调度").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
+		ui.Text(c, "自动安排处理").FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).MaxLines(1)
 		ui.Text(c, sub).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 	})
 	if st == nil {
@@ -169,12 +169,12 @@ func (a *App) cosWBAutomationRows(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		return
 	}
 	if !st.rulesDone {
-		cosWBMutedLine(c, p, "自动化规则读取中…")
+		cosWBMutedLine(c, p, "正在读取自动运行的规则…")
 		return
 	}
 	rules := cosWBEnabledRules(st)
 	if len(rules) == 0 {
-		cosWBMutedLine(c, p, "暂无启用中的自动化规则")
+		cosWBMutedLine(c, p, "暂时没有开启自动运行的规则")
 		return
 	}
 	const limit = 5
@@ -193,6 +193,6 @@ func (a *App) cosWBAutomationRows(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		})
 	}
 	if len(rules) > limit {
-		cosWBMutedLine(c, p, fmt.Sprintf("还有 %d 条自动化规则，可在「自动化规则」页查看", len(rules)-limit))
+		cosWBMutedLine(c, p, fmt.Sprintf("还有 %d 条自动运行的规则，可在「自动化规则」页查看", len(rules)-limit))
 	}
 }

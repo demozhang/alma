@@ -59,7 +59,8 @@ var btnGuardAllow = map[string]bool{
 	// 沿用既有 COS 卡片/行样式，登记为非文本 ButtonBase。
 	"cos_workbench_chat_cards.go:cosWBCardDecision": true,
 	"cos_workbench_chat_cards.go:cosWBItemRow":      true,
-	"cos_workbench_right_tabs.go:cosWBRightHeader":  true,
+	// cosWBRightHeader：2027-01-01 Material 角色改造后，其浮层不再在函数体内直接写
+	// ButtonBase+Border，守卫按自身提示移除这条过期白名单（不是新增处罚）。
 	// COS（承诺 OS）界面为独立设计系统：卡片/行/胶囊/徽标走 cos 自有样式，
 	// 不套 mgBtn（上游守卫只约束上游控件；新增 COS 手写文本按钮仍会被本守卫点名）。
 	"cos_ai_assistants.go:cosAIChat":                   true,
@@ -148,10 +149,9 @@ var btnGuardAllow = map[string]bool{
 	"cos_vehicles.go:cosvehiclesContent":     true,
 	"cos_wb_alerts.go:cosWbAlertsSection":    true,
 	"cos_work_ledger_ui.go:cosWLListView":    true,
-	// 统一工作台：带头像/计数徽标的岗位列表行、带橙点的 Needs you 行，不是文本按钮。
-	"cos_unified_workbench.go:cosWorkbenchAgentRow":   true,
-	"cos_unified_workbench.go:cosWorkbenchNeedRow":    true,
-	"cos_unified_workbench.go:cosWorkbenchSidebarNav": true,
+	// 统一工作台：带橙点的 Needs you 行不是文本按钮；岗位列表行/侧栏行
+	// 2027-01-01 安静导航改造后已不再手写 p.Muted.Alpha 底色与 p.Border 描边，守卫按提示移除过期白名单。
+	"cos_unified_workbench.go:cosWorkbenchNeedRow": true,
 	// 右栏待办列表行（Orca ActivityInboxRow：类型块 + 单号/规则/客户两行 + 选中填充），不是文本按钮。
 	"cos_unified_workbench.go:cosWorkbenchRightRow": true,
 	"cos_workbench.go:cosWbBulkApproveBar":          true,
@@ -241,6 +241,13 @@ var btnGuardAllow = map[string]bool{
 	"ux18_search.go:psList":                         true,
 	"w5_resources.go:w5CardShell":                   true,
 	"w6_tooloutput.go:w6Result":                     true,
+
+	// LLM 网关（2026-12-31）：tab 胶囊与「高级选项」折叠头是自绘 tab/行，不是文本按钮；
+	// 写动作（生成默认密钥/签发/吊销/充值/保存/停用启用/初始化/手动新增/复制/关闭）走 ui.Button。
+	"cos_llm_gateway.go:cosLlmGatewayContent":               true,
+	"cos_llm_gateway.go:cosLlmGatewayKeysTab":               true,
+	"cos_llm_gateway_platform.go:cosPlatformLlmTab":         true,
+	"cos_llm_gateway_platform.go:cosPlatformLlmUpstreamTab": true,
 }
 
 // Every text button draws through mgBtn (settings_kit.go). The About

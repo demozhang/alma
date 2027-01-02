@@ -426,7 +426,7 @@ func cosVehicleDisplayInk(p *theme.Palette, label string) ui.Color {
 
 func (a *App) cosVehicleCard(c *ui.Context, s *cosPanel, p *theme.Palette, v cosVehicle) {
 	display := cosVehicleDisplayLabel(v)
-	ui.Column(c.Key("cos-vehicle-"+cosVehicleTitle(v))).FillWidth().Padding(9).Margin(0, 0, 6, 0).
+	ui.Column(c.Key("cos-vehicle-"+cosVehicleTitle(v))).FillWidth().Padding(cosCardPadY()).Margin(0, 0, cosCardGap(), 0).
 		Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, cosVehicleTitle(v)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).

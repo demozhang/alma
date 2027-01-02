@@ -40,6 +40,11 @@ type fakeBoardsServer struct {
 	patchCount int
 	patchLog   []string
 	postCard   []string
+	postBoards []map[string]any // POST /api/boards 的原始请求体（断言无 cwd 时不写空 cwd/agent）
+	// 交看板反馈测试用故障/阻塞开关（其它用例保持零值即可）。
+	boardPostHook func()
+	failBoardPost bool
+	failCardPost  bool
 }
 
 func (f *fakeBoardsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -51,12 +56,20 @@ func (f *fakeBoardsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{"boards": f.boards})
 		case http.MethodPost:
+			if f.failBoardPost {
+				http.Error(w, "boards unavailable", http.StatusInternalServerError)
+				return
+			}
 			var b map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&b)
+			if f.boardPostHook != nil {
+				f.boardPostHook()
+			}
 			f.nextID++
 			board := bdBoard{ID: "b_new_" + string(rune('0'+f.nextID)), Name: stringVal(b, "name"),
 				Cwd: stringVal(b, "cwd"), Agent: stringVal(b, "agent"), Workspace: stringVal(b, "workspace")}
 			f.boards = append(f.boards, board)
+			f.postBoards = append(f.postBoards, b)
 			_ = json.NewEncoder(w).Encode(map[string]any{"board": board})
 		}
 		return
@@ -64,6 +77,10 @@ func (f *fakeBoardsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	id := parts[0]
 	if len(parts) == 2 && parts[1] == "cards" && r.Method == http.MethodPost {
+		if f.failCardPost {
+			http.Error(w, "add card failed", http.StatusInternalServerError)
+			return
+		}
 		var req map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		cd := bdCard{ID: "c_new", BoardID: id, Title: stringVal(req, "title"), Body: stringVal(req, "body"), Column: stringVal(req, "column")}
@@ -295,16 +312,63 @@ func TestCosBoardEnsureTenantBoardKeepsExistingRunCtx(t *testing.T) {
 	}
 }
 
-func TestCosBoardEnsureTenantBoardErrorsWhenNoRunCtxResolvable(t *testing.T) {
+// 2027-01-01：Web/云端没有本地 cwd 时不再拒绝建板（创始人点「交看板」报「缺少运行位置」）。
+// 无运行位置时只建板本体/保留已有板，不 PATCH/POST 空 cwd 或空 agent。
+func TestCosBoardEnsureTenantBoardAllowsNoRunCtx(t *testing.T) {
 	stubCosBoardRunCtx(t, "", nil, "/tmp/home", func(string) bool { return false })
 	f := &fakeBoardsServer{cards: map[string][]bdCard{}}
 	f.boards = []bdBoard{{ID: "b_tenant", Name: "承诺 OS 跟进 · 盛包"}}
 	a, st := newFakeBoardState(t, f)
-	if _, err := a.cosBoardEnsureTenantBoard(st, "TEN-39A1D2B883C44122", "盛包"); err == nil {
-		t.Fatal("want error when no run context can be resolved")
+	b, err := a.cosBoardEnsureTenantBoard(st, "TEN-39A1D2B883C44122", "盛包")
+	if err != nil {
+		t.Fatalf("无本地运行位置应保留已有看板，不应报错：%v", err)
+	}
+	if b == nil || b.ID != "b_tenant" || b.Cwd != "" {
+		t.Fatalf("已有无用例看板应原样返回：%+v", b)
 	}
 	if f.patchCount != 0 || f.boards[0].Cwd != "" || f.boards[0].Agent != "" {
 		t.Fatalf("board must not be written with empty ctx: patchCount=%d board=%+v", f.patchCount, f.boards[0])
+	}
+}
+
+func TestCosBoardEnsureTenantBoardCreatesWithoutCwdOnWeb(t *testing.T) {
+	stubCosBoardRunCtx(t, "", nil, "/tmp/home", func(string) bool { return false })
+	f := &fakeBoardsServer{cards: map[string][]bdCard{}}
+	a, st := newFakeBoardState(t, f)
+	b, err := a.cosBoardEnsureTenantBoard(st, "TEN-2304A003CD164EDC", "无人车运营台账")
+	if err != nil {
+		t.Fatalf("无 cwd 应仍能创建租户看板：%v", err)
+	}
+	if b == nil || b.Name != "承诺 OS 跟进 · 无人车" || b.ID == "" {
+		t.Fatalf("created board = %+v", b)
+	}
+	if len(f.boards) != 1 || f.boards[0].Cwd != "" {
+		t.Fatalf("boards = %+v", f.boards)
+	}
+	if len(f.postBoards) != 1 {
+		t.Fatalf("POST /api/boards count = %d", len(f.postBoards))
+	}
+	if _, ok := f.postBoards[0]["cwd"]; ok {
+		t.Fatalf("无运行位置时不能 POST 空/伪造 cwd：%+v", f.postBoards[0])
+	}
+	if _, ok := f.postBoards[0]["agent"]; ok {
+		t.Fatalf("无运行位置时不应强制写 agent：%+v", f.postBoards[0])
+	}
+}
+
+func TestCosBoardEnsureTenantBoardStillPassesCwdWhenResolvable(t *testing.T) {
+	stubCosBoardRunCtx(t, "/tmp/alma", nil, "/tmp/home", func(string) bool { return true })
+	f := &fakeBoardsServer{cards: map[string][]bdCard{}}
+	a, st := newFakeBoardState(t, f)
+	b, err := a.cosBoardEnsureTenantBoard(st, "TEN-2304A003CD164EDC", "无人车运营台账")
+	if err != nil {
+		t.Fatalf("ensure err: %v", err)
+	}
+	if b == nil || b.Cwd != "/tmp/alma" || b.Agent != "pi" {
+		t.Fatalf("桌面端仍应自动带 cwd/agent：%+v", b)
+	}
+	if len(f.postBoards) != 1 || stringVal(f.postBoards[0], "cwd") != "/tmp/alma" || stringVal(f.postBoards[0], "agent") != "pi" {
+		t.Fatalf("POST body = %+v", f.postBoards)
 	}
 }
 

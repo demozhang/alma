@@ -1090,9 +1090,9 @@ func cosOCTaskStatusLabel(in cosBoardInstance) string {
 	case "todo":
 		return "待你处理"
 	case "agent":
-		return "Agent 跟进中"
+		return "跟进中"
 	case "closed":
-		return "已回读闭单"
+		return "已核对完成"
 	case "superseded":
 		return "已取代"
 	}
@@ -1186,7 +1186,7 @@ func (a *App) cosOrderCenterTaskCard(c *ui.Context, s *cosPanel, p *theme.Palett
 	subject := strings.TrimSpace(cosBoardSubject(in))
 	reason := ""
 	if in.BreakInfo != nil {
-		reason = strings.TrimSpace(cosHumanWorkbenchText(in.BreakInfo.Reason))
+		reason = strings.TrimSpace(cosPlainText(cosHumanWorkbenchText(in.BreakInfo.Reason)))
 	}
 	ui.Column(c).FillWidth().Shrink(0).Radius(radiusSm).Border(1, p.Border.Alpha(0.85)).
 		Background(p.Card).Margin(0, 0, 6, 0).Children(func() {
@@ -1239,23 +1239,23 @@ func (a *App) cosOrderCenterTaskCard(c *ui.Context, s *cosPanel, p *theme.Palett
 					params = append(params, cosIssueParam{Label: "账龄", Value: fmt.Sprintf("%d 天", age), Tone: "warn"})
 				}
 				cosIssueParamChips(c, p, params)
-				if step := strings.TrimSpace(cosHumanWorkbenchText(in.CurrentStepName)); step != "" {
+				if step := strings.TrimSpace(cosPlainText(cosHumanWorkbenchText(in.CurrentStepName))); step != "" {
 					ui.Text(c, "当前步骤："+step).FontSize(textXs).TextColor(p.MutedForeground).
 						Margin(3, 0, 0, 0).Wrap()
 				}
-				next := strings.TrimSpace(cosHumanWorkbenchText(cosboardNextStepName(in.Steps, in.CurrentStep)))
+				next := strings.TrimSpace(cosPlainText(cosHumanWorkbenchText(cosboardNextStepName(in.Steps, in.CurrentStep))))
 				switch {
 				case next != "":
 					ui.Text(c, "下一步："+next).FontSize(textXs).TextColor(p.Foreground).FontWeight(500).
 						Margin(2, 0, 0, 0).Wrap()
 				case cosOCTaskStatusKey(in) == "todo":
-					if lbl := strings.TrimSpace(cosHumanWorkbenchText(in.AdvanceLabel)); lbl != "" {
+					if lbl := strings.TrimSpace(cosPlainText(cosHumanWorkbenchText(in.AdvanceLabel))); lbl != "" {
 						ui.Text(c, "下一步：在流程看板人工确认「"+lbl+"」").FontSize(textXs).
 							TextColor(p.Foreground).FontWeight(500).Margin(2, 0, 0, 0).Wrap()
 					}
 				case cosOCTaskStatusKey(in) == "closed":
 					if cr := strings.TrimSpace(cosHumanWorkbenchText(in.CloseReasonLabel)); cr != "" {
-						ui.Text(c, "已回读闭单："+cr).FontSize(textXs).TextColor(p.MutedForeground).
+						ui.Text(c, "已核对完成："+cosPlainText(cr)).FontSize(textXs).TextColor(p.MutedForeground).
 							Margin(2, 0, 0, 0).Wrap()
 					}
 				}
@@ -1288,24 +1288,24 @@ func (a *App) cosOrderCenterTaskCard(c *ui.Context, s *cosPanel, p *theme.Palett
 					if sp.Key == in.CurrentStep {
 						mark = "▶"
 					}
-					line := fmt.Sprintf("%s %s（%s）", mark, cosHumanWorkbenchText(sp.Name),
-						orDash(cosHumanWorkbenchText(sp.Owner)))
-					if h := strings.TrimSpace(cosHumanWorkbenchText(sp.Hint)); h != "" {
+					line := fmt.Sprintf("%s %s（%s）", mark, cosPlainText(cosHumanWorkbenchText(sp.Name)),
+						orDash(cosPlainText(cosHumanWorkbenchText(sp.Owner))))
+					if h := strings.TrimSpace(cosPlainText(cosHumanWorkbenchText(sp.Hint))); h != "" {
 						line += " — " + h
 					}
 					ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).
 						MaxLines(3).Wrap()
 				}
 				if in.BreakInfo != nil && reason != "" && strings.TrimSpace(in.BreakInfo.Rule) != "" {
-					ui.Text(c, "断点（"+in.BreakInfo.Rule+"）："+reason).FontSize(textXs).
+					ui.Text(c, "卡点（"+in.BreakInfo.Rule+"）："+reason).FontSize(textXs).
 						TextColor(p.Destructive).Margin(3, 0, 0, 0).MaxLines(4).Wrap()
 				}
 				if cr := strings.TrimSpace(cosHumanWorkbenchText(in.CloseReasonLabel)); cr != "" {
-					ui.Text(c, "关闭条件："+cr).FontSize(textXs).TextColor(p.MutedForeground).
+					ui.Text(c, "结束原因："+cosPlainText(cr)).FontSize(textXs).TextColor(p.MutedForeground).
 						Margin(2, 0, 0, 0).Wrap()
 				}
 				if ag := strings.TrimSpace(cosHumanWorkbenchText(in.AgentStateLabel)); ag != "" {
-					ui.Text(c, "Agent："+ag).FontSize(textXs).TextColor(p.MutedForeground).
+					ui.Text(c, "当前进度："+cosPlainText(ag)).FontSize(textXs).TextColor(p.MutedForeground).
 						Margin(2, 0, 0, 0).Wrap()
 				}
 				if n := len(in.History); n > 0 {
@@ -1315,7 +1315,7 @@ func (a *App) cosOrderCenterTaskCard(c *ui.Context, s *cosPanel, p *theme.Palett
 					}
 					for _, h := range in.History[from:] {
 						ui.Text(c, fmt.Sprintf("%s %s", cosalertsTime(h.At),
-							orDash(cosHumanWorkbenchText(h.Note)))).FontSize(textXs).
+							orDash(cosPlainText(cosHumanWorkbenchText(h.Note))))).FontSize(textXs).
 							TextColor(p.MutedForeground).Margin(2, 0, 0, 0).MaxLines(2).Wrap()
 					}
 				}
@@ -1424,9 +1424,9 @@ func cosOCNodeInk(p *theme.Palette, state string) ui.Color {
 func (a *App) cosOrderCenterLifecycle(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosOrderCenterState, lc *cosOrderLifecycle) {
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(10, 0, 0, 0).Children(func() {
 		ui.Text(c, "生命周期").FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
-		ui.Text(c, "源端回读为准").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		ui.Text(c, "以平台核对结果为准").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 	})
-	cur := "当前：" + orDash(lc.CurrentNode)
+	cur := "当前：" + orDash(cosPlainText(lc.CurrentNode))
 	if stt := strings.TrimSpace(lc.CurrentStatus); stt != "" {
 		cur += "（" + cosFSLabel(stt) + "）"
 	}
@@ -1434,11 +1434,11 @@ func (a *App) cosOrderCenterLifecycle(c *ui.Context, s *cosPanel, p *theme.Palet
 		cur += " · " + path
 	}
 	if lc.SyncAbnormal {
-		cur += " · 同步异常（源端状态待核）"
+		cur += " · 同步异常（平台状态待核对）"
 	}
 	ui.Text(c, cur).FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 	if len(lc.Nodes) == 0 {
-		ui.Text(c, "暂无生命周期节点（接口未提供）").FontSize(textXs).
+		ui.Text(c, "暂时没有进度节点").FontSize(textXs).
 			TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 	} else {
 		ui.Row(c).FillWidth().Wrap().GapX(8).GapY(8).Margin(6, 0, 0, 0).Children(func() {
@@ -1451,6 +1451,7 @@ func (a *App) cosOrderCenterLifecycle(c *ui.Context, s *cosPanel, p *theme.Palet
 					if label == "" {
 						label = cosOMNodeLabel(n.Node)
 					}
+					label = cosPlainText(label)
 					ui.Text(c, orDash(label)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).
 						Margin(3, 0, 0, 0).MaxLines(1).Ellipsis("…")
 					detail := ""
@@ -1535,6 +1536,7 @@ func cosOCEvidenceLines(lc *cosOrderLifecycle) []string {
 			if label == "" {
 				label = cosOMNodeLabel(n.Node)
 			}
+			label = cosPlainText(label)
 			line := "  " + mark + " " + orDash(label)
 			stateLabel := cosOMNodeStateLabel(n.State)
 			if strings.EqualFold(strings.TrimSpace(n.State), "current") {
@@ -1553,9 +1555,9 @@ func cosOCEvidenceLines(lc *cosOrderLifecycle) []string {
 		}
 	}
 	lines = append(lines, "口径与边界",
-		"• 数据来自 order-progress / orders/order/{id}/lifecycle / workflows 只读接口；生命周期节点与时间以源端回读为准。",
-		"• 订单状态是同步快照非流水；源端无真实发货/签收时刻。",
-		"• 单笔金额/应收/单价取对象接口真实字段；缺失或当前角色被掩码时显示未提供，不使用汇总金额冒充。")
+		"• 订单进度和关键时间来自平台只读数据，以平台核对结果为准。",
+		"• 订单状态是最近一次同步的结果，不是连续流水；平台没有记录真实发货或签收时刻时会如实显示未提供。",
+		"• 单笔金额、应收和单价来自订单记录；缺失或当前账号无权查看时显示未提供，不用汇总金额代替。")
 	return lines
 }
 

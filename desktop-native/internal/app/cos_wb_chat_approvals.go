@@ -58,7 +58,7 @@ func (a *App) cosWBApprovalCards(c *ui.Context, s *cosPanel, p *theme.Palette, w
 			if pending {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 					if !canDecide {
-						ui.Text(c, "只读账号：等待有审批权限的人处理").FontSize(textXs).
+						ui.Text(c, "当前账号仅可查看：请有审批权限的人处理").FontSize(textXs).
 							TextColor(p.MutedForeground).Shrink(0).Wrap()
 						return
 					}

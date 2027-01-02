@@ -210,7 +210,7 @@ func cosWIActionLabel(act string) string {
 	case "nudge":
 		return "催一下"
 	case "open_agent":
-		return "查看研判"
+		return "查看建议"
 	}
 	return ""
 }
@@ -218,7 +218,7 @@ func cosWIActionLabel(act string) string {
 func cosWIItemMeta(it cosWorkInboxItem) string {
 	parts := make([]string, 0, 6)
 	if it.Kind == "card" {
-		parts = append(parts, "待确认卡")
+		parts = append(parts, "等你确认")
 	} else if it.Kind == "flow" {
 		parts = append(parts, "流程")
 	} else if it.Kind == "delegation" {
@@ -298,7 +298,7 @@ func (a *App) cosWIDo(s *cosPanel, it cosWorkInboxItem, act string) {
 			case it.Kind == "flow" && act == "advance":
 				// 人工推进只把 manual 步骤推进到下一步「等源端回读」，关单仍由 runner 回读决定。
 				st.note = "已处理：" + it.Title
-				st.notes[it.ID] = "已推进本步，等待源端回读"
+				st.notes[it.ID] = "已推进本步，等平台核对"
 			default:
 				st.note = "已处理：" + it.Title
 				st.notes[it.ID] = "已处理"

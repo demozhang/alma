@@ -453,7 +453,7 @@ func TestCosWorkbenchDocsViewTabs(t *testing.T) {
 	for _, want := range []string{
 		// Orca 列表页：标题带 + 分段 tabs + 既有真实文件内容（无一句话/建议/右侧元信息栏）
 		"资料", "当前页签：工作区文件 · 文件/画布 1 个",
-		"工作区文件", "规则口径",
+		"工作区文件", "规则说明",
 		"工作区文件与画布", "履约SOP.md", "拆批与补发口径", "查看全文",
 	} {
 		if !strings.Contains(texts, want) {
@@ -462,7 +462,7 @@ func TestCosWorkbenchDocsViewTabs(t *testing.T) {
 	}
 	for _, forbidden := range []string{
 		"＋新建文件", "＋新建画布",
-		"规则口径与资料供查阅、供 Agent 手册引用；规则启停与配置在右上角「设置」（管理员）。",
+		"规则说明与资料供查阅、供 Agent 手册引用；规则启停与配置在右上角「设置」（管理员）。",
 	} {
 		if strings.Contains(texts, forbidden) {
 			t.Errorf("资料新模板不应出现 %q\n%s", forbidden, texts)
@@ -492,9 +492,9 @@ func TestCosWorkbenchDocsViewTabs(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	// 切「规则口径」：真实规则内容 + 右侧规则元信息，仍是只读。
-	if err := tt.Click("规则口径"); err != nil {
-		t.Fatalf("click 规则口径: %v", err)
+	// 切「规则说明」：真实规则内容 + 右侧规则元信息，仍是只读。
+	if err := tt.Click("规则说明"); err != nil {
+		t.Fatalf("click 规则说明: %v", err)
 	}
 	tt.Frame()
 	tt.Frame()
@@ -503,21 +503,21 @@ func TestCosWorkbenchDocsViewTabs(t *testing.T) {
 	}
 	textsRules := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"当前页签：规则口径 · 共 1 条规则",
+		"当前页签：规则说明 · 共 1 条规则",
 		"R2", "已签收但应收为 0", "负责人 财务经理", "怎么处理",
 	} {
 		if !strings.Contains(textsRules, want) {
-			t.Errorf("规则口径 tab 缺 %q\n--- texts ---\n%s", want, textsRules)
+			t.Errorf("规则说明 tab 缺 %q\n--- texts ---\n%s", want, textsRules)
 		}
 	}
 	for _, gone := range []string{"工作区文件与画布", "履约SOP.md"} {
 		if strings.Contains(textsRules, gone) {
-			t.Errorf("规则口径 tab 不应保留文件内容 %q\n%s", gone, textsRules)
+			t.Errorf("规则说明 tab 不应保留文件内容 %q\n%s", gone, textsRules)
 		}
 	}
 	for _, forbidden := range []string{"提交修改审批", "保存修改", "启用规则", "停用规则", "新建规则"} {
 		if strings.Contains(textsRules, forbidden) {
-			t.Errorf("规则口径 tab 泄露管理写控件 %q\n%s", forbidden, textsRules)
+			t.Errorf("规则说明 tab 泄露管理写控件 %q\n%s", forbidden, textsRules)
 		}
 	}
 
@@ -571,14 +571,14 @@ func TestCosWorkbenchDocsViewEmptyAndError(t *testing.T) {
 			t.Errorf("资料空态缺 %q\n%s", want, texts)
 		}
 	}
-	if err := tt.Click("规则口径"); err != nil {
-		t.Fatalf("click 规则口径: %v", err)
+	if err := tt.Click("规则说明"); err != nil {
+		t.Fatalf("click 规则说明: %v", err)
 	}
 	tt.Frame()
 	tt.Frame()
 	textsRules := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"当前页签：规则口径 · 共 0 条规则", "当前没有可展示的规则口径",
+		"当前页签：规则说明 · 共 0 条规则", "当前没有可展示的业务规则",
 	} {
 		if !strings.Contains(textsRules, want) {
 			t.Errorf("规则空态缺 %q\n%s", want, textsRules)
@@ -591,7 +591,7 @@ func TestCosWorkbenchDocsViewEmptyAndError(t *testing.T) {
 	// 错误态：如实显示错误，不铺假数据。
 	cosIASt = nil
 	cosWorkspaceFilesSt = &cosWorkspaceFilesState{tenant: tenant, err: "工作区文件读取失败：测试"}
-	cosrulesSt = &cosrulesState{tenant: tenant, err: "规则口径读取失败：测试"}
+	cosrulesSt = &cosrulesState{tenant: tenant, err: "规则说明读取失败：测试"}
 	ttErr := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(1200).Height(800).Children(func() {
 			a.cosWorkbenchDocsView(c, panel, themeLightForTest())
@@ -606,20 +606,20 @@ func TestCosWorkbenchDocsViewEmptyAndError(t *testing.T) {
 			t.Errorf("资料文件错误态缺 %q\n%s", want, textsErr)
 		}
 	}
-	if err := ttErr.Click("规则口径"); err != nil {
-		t.Fatalf("click 规则口径 (error): %v", err)
+	if err := ttErr.Click("规则说明"); err != nil {
+		t.Fatalf("click 规则说明 (error): %v", err)
 	}
 	ttErr.Frame()
 	ttErr.Frame()
 	textsErrRules := strings.Join(ttErr.Texts(), "\n")
 	for _, want := range []string{
-		"规则口径读取失败：测试",
+		"规则说明读取失败：测试",
 	} {
 		if !strings.Contains(textsErrRules, want) {
 			t.Errorf("资料规则错误态缺 %q\n%s", want, textsErrRules)
 		}
 	}
-	for _, bad := range []string{"规则口径 · 共", "工作区共", "R2", "履约SOP"} {
+	for _, bad := range []string{"规则说明 · 共", "工作区共", "R2", "履约SOP"} {
 		if strings.Contains(textsErrRules, bad) {
 			t.Errorf("资料错误态不应出现假数据 %q\n%s", bad, textsErrRules)
 		}

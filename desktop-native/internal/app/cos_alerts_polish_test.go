@@ -108,7 +108,7 @@ func TestCosAlertsSamplesPolishRender(t *testing.T) {
 	}
 	tt.Frame()
 	opened := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"样本五", "样本六", "收起样例", longCustomer} {
+	for _, want := range []string{"样本五", "样本六", "收起内容", longCustomer} {
 		if !strings.Contains(opened, want) {
 			t.Errorf("展开后缺 %q", want)
 		}

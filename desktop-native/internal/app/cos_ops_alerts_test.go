@@ -238,7 +238,7 @@ func TestCosOpsAlertsBannerUnloadSectionRenderDegrade(t *testing.T) {
 			if !tt.HasText("无人车报警") || !tt.HasText("需关注") {
 				t.Fatalf("unload-only (warning) banner must show status 需关注, texts: %q", tt.Texts())
 			}
-			if !tt.HasText("数据日 2026-12-29 · 低电合计 0 台 · 只读平台数据") {
+			if !tt.HasText("截至 2026-12-29 · 车辆平台数据 · 低电共 0 台") {
 				t.Fatalf("banner meta mismatch, texts: %q", tt.Texts())
 			}
 			if !tt.HasText("待卸货（1 条 · 等待超 60 分钟标红）") {
@@ -252,12 +252,14 @@ func TestCosOpsAlertsBannerUnloadSectionRenderDegrade(t *testing.T) {
 			if tt.HasText("正常") {
 				t.Fatalf("unload-only day must not show all-clear, texts: %q", tt.Texts())
 			}
-			if err := tt.Click("确认卸货"); err != nil {
-				t.Fatalf("click 确认卸货: %v", err)
+			if err := tt.Click("确认已卸货"); err != nil {
+				t.Fatalf("click 确认已卸货: %v", err)
 			}
 			tt.Frame()
-			if !tt.HasText("再点确认") {
-				t.Fatalf("first click must arm (再点确认), texts: %q", tt.Texts())
+			for _, want := range []string{"确认这单已经卸完了吗？", "先不确认"} {
+				if !tt.HasText(want) {
+					t.Fatalf("first click must show confirm card %q, texts: %q", want, tt.Texts())
+				}
 			}
 		})
 	})
@@ -279,7 +281,7 @@ func TestCosOpsAlertsBannerUnloadSectionRenderDegrade(t *testing.T) {
 			}{Total: 0},
 		}
 		withAlerts(t, "ops", d, func(tt *ui.Tester, _ *App) {
-			if tt.HasText("确认卸货") || tt.HasText("待卸货（") {
+			if tt.HasText("确认已卸货") || tt.HasText("先不确认") || tt.HasText("待卸货（") {
 				t.Fatalf("old backend must not render unload detail/actions, texts: %q", tt.Texts())
 			}
 			if !tt.HasText("正常") || !tt.HasText("当前没有低电量车辆，也没有任务延误或待卸货") {
@@ -311,7 +313,7 @@ func TestCosOpsAlertsBannerUnloadSectionRenderDegrade(t *testing.T) {
 			if !tt.HasText("任务 T-302") || !tt.HasText("待卸货（1 条）") {
 				t.Fatalf("viewer still sees the unload detail, texts: %q", tt.Texts())
 			}
-			if tt.HasText("确认卸货") {
+			if tt.HasText("确认已卸货") || tt.HasText("先不确认") {
 				t.Fatalf("viewer must be read-only (no confirm button), texts: %q", tt.Texts())
 			}
 		})

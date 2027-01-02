@@ -128,17 +128,17 @@ func cosOrcaNotice(c *ui.Context, p *theme.Palette, text string) {
 	})
 }
 
-// cosOrcaListHead 统一表头行（与行同宽同 gutter）。
+// cosOrcaListHead 统一表头行（与行同宽同 gutter，表头高度跟随数据表密度：紧凑 32 / 标准 40）。
 func cosOrcaListHead(c *ui.Context, p *theme.Palette, body func()) {
-	ui.Row(c).FillWidth().Shrink(0).Height(30).Padding(0, 24).AlignItems(ui.Center).Gap(8).
+	ui.Row(c).FillWidth().Shrink(0).Height(cosTableHeadH()).Padding(0, 24).AlignItems(ui.Center).Gap(8).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.55)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(body)
 	})
 }
 
-// cosOrcaRow 统一列表行容器（整行可点，hover/选中用主题 token）。
+// cosOrcaRow 统一列表行容器（整行可点，hover/选中用主题 token；行高跟随数据表密度）。
 func cosOrcaRow(c *ui.Context, key string, p *theme.Palette, selected bool, label string, onClick func()) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).FillWidth().Shrink(0).MinHeight(44).Padding(6, 24).
+	b := ui.ButtonBase(c.Key(key)).FillWidth().Shrink(0).MinHeight(cosTableRowH()).Padding(cosTablePadY(), 24).
 		AlignItems(ui.Center).Label(label)
 	if selected {
 		b.Background(p.Muted.Alpha(0.55))

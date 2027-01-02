@@ -84,6 +84,19 @@ func TestCosWBRetryTargetRules(t *testing.T) {
 	if _, ok := cosWBRetryTarget(wb, role); ok {
 		t.Fatal("正常完成轮不应出现重试")
 	}
+	// 连续重试失败（user + 多条失败/停止 assistant）：仍能找到同一个原用户问题。
+	wb.chat[role] = []cosWorkChatMsg{
+		{Role: "user", Text: "连续失败的问题", Quote: &cosWBChatQuote{Kind: "notice", Text: "原引用"}},
+		{Role: "assistant", Text: "半截一", Failed: true, StartedAt: 1, WorkedSeconds: 1},
+		{Role: "assistant", Text: "半截二", Failed: true, StartedAt: 2, WorkedSeconds: 1, Retried: true},
+	}
+	if txt, ok := cosWBRetryTarget(wb, role); !ok || txt != "连续失败的问题" {
+		t.Fatalf("连续失败重试仍应命中同一条原问题: %q %v", txt, ok)
+	}
+	if text, uidx, quote, ok := cosWBRetryPlan(wb, role); !ok || text != "连续失败的问题" || uidx != 0 ||
+		quote == nil || quote.Text != "原引用" {
+		t.Fatalf("重试计划应保留原问题下标与引用: text=%q idx=%d quote=%+v ok=%v", text, uidx, quote, ok)
+	}
 }
 
 // TestCosWBChatQueueDrainsInOrder 覆盖：第一轮未完成时把两条输入排队；第一轮成功后按序自动发下一条，
@@ -178,7 +191,8 @@ func TestCosWBChatQueueDrainsInOrder(t *testing.T) {
 }
 
 // TestCosWBChatRetryFailedTextTurn 覆盖：第一轮流式半截后报错，最后一条是 Failed assistant；
-// 点「重试」清除失败轮并重发同一文本问题；第二次成功，不带重试按钮。
+// 点「重试」保留旧半截并标「已重试」，复用原问题追加新的助手尝试（不重复 user 气泡、不动输入区草稿）；
+// 第二次成功，页面不再有可点的「重试」按钮。
 func TestCosWBChatRetryFailedTextTurn(t *testing.T) {
 	var mu sync.Mutex
 	var questions []string
@@ -199,6 +213,11 @@ func TestCosWBChatRetryFailedTextTurn(t *testing.T) {
 			_, _ = io.WriteString(w, "data: {\"type\":\"status\",\"text\":\"正在分析…\"}\n\n")
 			_, _ = io.WriteString(w, "data: {\"type\":\"delta\",\"text\":\"半截回答\"}\n\n")
 			_, _ = io.WriteString(w, "data: {\"type\":\"error\",\"code\":\"CHAT_X\",\"title\":\"模拟失败\",\"detail\":\"上游中断\"}\n\n")
+			return
+		}
+		if n == 2 {
+			_, _ = io.WriteString(w, "data: {\"type\":\"delta\",\"text\":\"第二次半截\"}\n\n")
+			_, _ = io.WriteString(w, "data: {\"type\":\"error\",\"code\":\"CHAT_X\",\"title\":\"模拟失败\",\"detail\":\"上游又中断\"}\n\n")
 			return
 		}
 		_, _ = io.WriteString(w, "data: {\"type\":\"delta\",\"text\":\"完整答案\"}\n\n")
@@ -224,31 +243,209 @@ func TestCosWBChatRetryFailedTextTurn(t *testing.T) {
 	if !strings.Contains(texts, "重试") || !strings.Contains(texts, "半截回答") {
 		t.Fatalf("失败消息应显示重试按钮与半截内容\n%s", texts)
 	}
+	// 重试前输入区有草稿：重试只重发原问题，不消费也不清空草稿。
+	wb.input = "还没写完的草稿"
 	if err := tt.Click("重试"); err != nil {
 		t.Fatalf("点击重试失败: %v", err)
+	}
+	cosWBChatWait(t, "第一次重试仍失败且保留上一条半截", func() bool {
+		mu.Lock()
+		n := len(questions)
+		mu.Unlock()
+		after := wb.chat[roleKey]
+		return n >= 2 && !wb.busy && len(after) == 3 && after[1].Retried && after[2].Failed
+	})
+	if wb.input != "还没写完的草稿" {
+		t.Fatalf("重试不应清掉输入区草稿: %q", wb.input)
+	}
+	mid := wb.chat[roleKey]
+	if mid[0].Role != "user" || mid[0].Text != "同一个问题" || !mid[1].Retried ||
+		!strings.Contains(mid[1].Text, "半截回答") || !strings.Contains(mid[2].Text, "第二次半截") {
+		t.Fatalf("重试应保留旧半截并追加新的失败尝试: %+v", mid)
+	}
+	tt.Frame()
+	errTexts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(errTexts, "半截回答") || !strings.Contains(errTexts, "已重试") {
+		t.Fatalf("旧失败半截应保留并标注已重试\n%s", errTexts)
+	}
+	// 第二次重试仍能找回同一个原问题（连续失败链），最终成功。
+	if err := tt.Click("重试"); err != nil {
+		t.Fatalf("第二次点击重试失败: %v", err)
 	}
 	cosWBChatWait(t, "重试成功", func() bool {
 		mu.Lock()
 		n := len(questions)
 		mu.Unlock()
-		return n >= 2 && !wb.busy && len(wb.chat[roleKey]) == 2 && wb.chat[roleKey][1].Text == "完整答案"
+		after := wb.chat[roleKey]
+		return n >= 3 && !wb.busy && len(after) == 4 && after[3].Text == "完整答案" && !after[3].Failed
 	})
 	after := wb.chat[roleKey]
-	if after[0].Role != "user" || after[0].Text != "同一个问题" || after[1].Failed {
-		t.Fatalf("重试后应重发同一问题并得到成功回答: %+v", after)
+	if after[0].Role != "user" || after[0].Text != "同一个问题" {
+		t.Fatalf("重试应复用原用户问题（不重复 user 气泡）: %+v", after)
+	}
+	if !after[1].Retried || !strings.Contains(after[1].Text, "半截回答") ||
+		!after[2].Retried || !strings.Contains(after[2].Text, "第二次半截") {
+		t.Fatalf("旧失败半截应全部保留并标已重试: %+v", after)
+	}
+	if after[3].Role != "assistant" || after[3].Failed {
+		t.Fatalf("最终尝试应为成功助手消息: %+v", after[3])
+	}
+	if wb.input != "还没写完的草稿" {
+		t.Fatalf("重试成功后也不应清掉输入区草稿: %q", wb.input)
 	}
 	mu.Lock()
 	got := append([]string(nil), questions...)
 	mu.Unlock()
-	if len(got) != 2 || got[0] != "同一个问题" || got[1] != "同一个问题" {
-		t.Fatalf("重试应发同一问题: %v", got)
+	if len(got) != 3 || got[0] != "同一个问题" || got[1] != "同一个问题" || got[2] != "同一个问题" {
+		t.Fatalf("每次重试都应发同一问题: %v", got)
 	}
-	tt.Frame()
-	finalTexts := strings.Join(tt.Texts(), "\n")
-	if strings.Contains(finalTexts, "半截回答") {
-		t.Errorf("重试后不应残留旧失败半截\n%s", finalTexts)
+	// 终态正文若曾在流式帧里进入 markdown.Stream 的 reveal，Tester 时钟默认冻结，
+	// 只 Frame 不会推进淡入；有界 Advance+Frame 让 reveal 走完（真机时钟自然推进），
+	// 避免「完整答案」停在半截「完整」的竞态 flake。
+	finalTexts := ""
+	for i := 0; i < 80; i++ {
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
+		finalTexts = strings.Join(tt.Texts(), "\n")
+		if strings.Contains(finalTexts, "完整答案") {
+			break
+		}
 	}
-	if strings.Contains(finalTexts, "重试") {
-		t.Errorf("成功轮不应再显示重试\n%s", finalTexts)
+	if !strings.Contains(finalTexts, "半截回答") || !strings.Contains(finalTexts, "第二次半截") ||
+		!strings.Contains(finalTexts, "已重试") {
+		t.Errorf("重试成功后应保留旧失败半截并标注已重试\n%s", finalTexts)
+	}
+	if !strings.Contains(finalTexts, "完整答案") {
+		t.Errorf("重试成功后应显示完整答案\n%s", finalTexts)
+	}
+	for _, line := range strings.Split(finalTexts, "\n") {
+		if strings.TrimSpace(line) == "重试" {
+			t.Errorf("成功轮不应再显示重试按钮\n%s", finalTexts)
+		}
+	}
+}
+
+// 队列入队：空文本 / 同文重复（含首尾空白）/ 带图片 / 带附件都拒绝并给出中文提示，队列不变；
+// 正常纯文本仍可入队。
+func TestCosWBQueueEnqueueRejectsEmptyDuplicateAndAttachments(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wbqe-"}
+	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	a := &App{}
+	roleKey := "运营经理"
+
+	if a.cosWBQueueEnqueue(panel, roleKey, "   ") {
+		t.Fatal("空文本不应入队")
+	}
+	if len(wb.queue[roleKey]) != 0 || wb.attachErr == "" {
+		t.Fatalf("空文本拒绝后队列应不变且给出提示: queue=%v err=%q", wb.queue[roleKey], wb.attachErr)
+	}
+
+	if !a.cosWBQueueEnqueue(panel, roleKey, "重复提问") {
+		t.Fatalf("正常纯文本应入队: %q", wb.attachErr)
+	}
+	if a.cosWBQueueEnqueue(panel, roleKey, "  重复提问  ") {
+		t.Fatal("同文（trim 后）重复不应再次入队")
+	}
+	if q := wb.queue[roleKey]; len(q) != 1 || q[0] != "重复提问" {
+		t.Fatalf("重复拒绝后队列应保持 1 条: %v", q)
+	}
+	if !strings.Contains(wb.attachErr, "已在队列") {
+		t.Fatalf("同文重复应提示已在队列: %q", wb.attachErr)
+	}
+
+	wb.images = []string{"data:image/png;base64,AAA"}
+	if a.cosWBQueueEnqueue(panel, roleKey, "带图排队") {
+		t.Fatal("带待发图片不应入队")
+	}
+	if q := wb.queue[roleKey]; len(q) != 1 {
+		t.Fatalf("带图拒绝后队列应不变: %v", q)
+	}
+	if !strings.Contains(wb.attachErr, "纯文本") && !strings.Contains(wb.attachErr, "图片") {
+		t.Fatalf("带图应提示队列仅纯文本: %q", wb.attachErr)
+	}
+	wb.images = nil
+
+	wb.attachments = []cosWBPendingAttachment{{Name: "a.pdf", Bytes: 3, Base64: "eA=="}}
+	if a.cosWBQueueEnqueue(panel, roleKey, "带附件排队") {
+		t.Fatal("带待发附件不应入队")
+	}
+	if q := wb.queue[roleKey]; len(q) != 1 {
+		t.Fatalf("带附件拒绝后队列应不变: %v", q)
+	}
+	if !strings.Contains(wb.attachErr, "纯文本") && !strings.Contains(wb.attachErr, "附件") {
+		t.Fatalf("带附件应提示队列仅纯文本: %q", wb.attachErr)
+	}
+	wb.attachments = nil
+
+	if !a.cosWBQueueEnqueue(panel, roleKey, "第二条") {
+		t.Fatalf("移除图片/附件后正常纯文本应可入队: %q", wb.attachErr)
+	}
+	if q := wb.queue[roleKey]; len(q) != 2 || q[0] != "重复提问" || q[1] != "第二条" {
+		t.Fatalf("队列顺序不对: %v", q)
+	}
+}
+
+// 队列编辑同文去重：输入框草稿与排队项同一句时，编辑只把队列项移除，输入框保持原样，不产生重复。
+func TestCosWBQueueEditSameTextDedup(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wbqd-"}
+	_, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	a := &App{}
+	roleKey := "运营经理"
+	if !a.cosWBQueueEnqueue(panel, roleKey, "同一句") || !a.cosWBQueueEnqueue(panel, roleKey, "另一句") {
+		t.Fatal("预置队列入队失败")
+	}
+	wb.input = "  同一句  "
+	wb.attachErr = "旧提示"
+	if !a.cosWBQueueEdit(panel, roleKey, 0) {
+		t.Fatal("输入框与队列项同文时应只移除队列项")
+	}
+	if wb.input != "  同一句  " {
+		t.Fatalf("同文编辑应保持输入框原样: %q", wb.input)
+	}
+	if q := wb.queue[roleKey]; len(q) != 1 || q[0] != "另一句" {
+		t.Fatalf("同文编辑后只应移除该队列项、不产生重复: %v", q)
+	}
+	if wb.attachErr != "" || !wb.focusComposer {
+		t.Fatalf("同文编辑成功应清提示并聚焦输入框: err=%q focus=%v", wb.attachErr, wb.focusComposer)
+	}
+}
+
+// 忙碌时带待发图片/附件：输入框有字也不排队（按钮禁用且队列/输入不变），
+// 只有附件没字时发送键仍是「停止」不变成「排队」。
+func TestCosWBQueueBusyComposerRejectsAttachments(t *testing.T) {
+	c := &cosClient{tenant: "TEN-WI", role: "ops", roleLabel: "运营经理", userID: "USR-OPS"}
+	panel := &cosPanel{client: c, prefix: "wbqa-"}
+	wi, wb := cosWBTestGlobals(t, panel, cosWBTestData(1))
+	roleKey := wi.role
+	wb.busy = true
+	wb.input = "带图的问题"
+	wb.images = []string{"data:image/png;base64,AAA"}
+	a := &App{}
+	tt := cosWBRenderTester(t, a, panel)
+	if !tt.HasText("排队") {
+		t.Fatalf("忙碌且有文字时按钮文案应为排队: %v", tt.Texts())
+	}
+	_ = tt.Click("排队") // 禁用态点击不应产生副作用
+	for range 2 {
+		tt.Frame()
+	}
+	if q := wb.queue[roleKey]; len(q) != 0 {
+		t.Fatalf("带图时不应入队: %v", q)
+	}
+	if wb.input != "带图的问题" || len(wb.images) != 1 {
+		t.Fatalf("禁用排队后输入/图片应保持不变: input=%q images=%d", wb.input, len(wb.images))
+	}
+
+	wb.images = nil
+	wb.input = ""
+	wb.attachments = []cosWBPendingAttachment{{Name: "a.pdf", Bytes: 3, Base64: "eA=="}}
+	tt2 := cosWBRenderTester(t, a, panel)
+	if tt2.HasText("排队") {
+		t.Fatalf("只有附件没有文字时不应出现排队按钮（应保持停止）: %v", tt2.Texts())
+	}
+	if q := wb.queue[roleKey]; len(q) != 0 {
+		t.Fatalf("附件-only 不应入队: %v", q)
 	}
 }

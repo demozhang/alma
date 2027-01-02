@@ -210,7 +210,7 @@ func webPage(wasm, loader string, files map[string]string) string {
       html { -webkit-tap-highlight-color: transparent; }
       html, body { margin: 0; height: 100%%; overflow: hidden; overscroll-behavior: none; background: light-dark(#ffffff, #282c34); }
       body { display: flex; align-items: center; justify-content: center; color: #8e8e93;
-        font: 13px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+        font: 13px system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
       .spinner { width: 24px; height: 24px; animation: spin .8s steps(12) infinite; }
       .spinner line { stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
       @keyframes spin { to { transform: rotate(360deg); } }

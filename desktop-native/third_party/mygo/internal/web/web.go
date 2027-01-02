@@ -48,7 +48,7 @@ type Backend struct {
 	clipData transfer.Data
 	// source is the appearance the app asked for: "light", "dark" or
 	// "system".
-	source string
+	source     string
 	mac        bool
 	funcs      []js.Func
 	openSeq    int
@@ -366,6 +366,67 @@ func (c clipboard) ReadText() string {
 	return c.b.clip
 }
 
+// refreshClipboard reads the browser's system clipboard after a user gesture
+// (the right-click that opens the text input's context menu). The synchronous
+// ReadText below serves the app's own last copy; browsers expose the system
+// clipboard only to a paste event or to navigator.clipboard.readText/read.
+// Without this pre-read, the context menu's Paste inserts stale app text (or
+// nothing) while Cmd/Ctrl+V, which goes through the DOM paste event, works.
+//
+// The async read is done in one JS task so text and a PNG screenshot are
+// captured in a stable order and written to the internal clipboard once.
+func (b *Backend) refreshClipboard() {
+	defer func() {
+		// Browsers without the async clipboard API, or a denied permission,
+		// leave the app's own last copy in place.
+		_ = recover()
+	}()
+	read := js.Global().Get("Function").New("cb", `
+		(async function () {
+			let text = "", png = null;
+			try { text = await navigator.clipboard.readText(); } catch (e) {}
+			try {
+				const items = await navigator.clipboard.read();
+				for (const item of items) {
+					const types = Array.from(item.types || []);
+					if (!text && types.includes("text/plain")) {
+						try { text = await (await item.getType("text/plain")).text(); } catch (e) {}
+					}
+					if (!png && types.includes("image/png")) {
+						try { png = new Uint8Array(await (await item.getType("image/png")).arrayBuffer()); } catch (e) {}
+					}
+				}
+			} catch (e) {}
+			cb(text, png);
+		})();
+	`)
+	var cb js.Func
+	cb = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		defer cb.Release()
+		text := ""
+		var png []byte
+		if len(args) > 0 && args[0].Type() == js.TypeString {
+			text = args[0].String()
+		}
+		if len(args) > 1 && args[1].Type() == js.TypeObject && !args[1].IsNull() && !args[1].IsUndefined() {
+			png = make([]byte, args[1].Get("length").Int())
+			if len(png) > 0 {
+				js.CopyBytesToGo(png, args[1])
+			}
+		}
+		b.mu.Lock()
+		b.clip = text
+		if len(png) > 0 {
+			b.clipData = transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, png)))
+		} else {
+			b.clipData = transfer.TextData(text)
+		}
+		b.mu.Unlock()
+		return nil
+	})
+	read.Invoke(cb)
+}
+
 func (c clipboard) WriteText(text string) {
 	c.b.mu.Lock()
 	c.b.clip = text
@@ -451,10 +512,10 @@ func (c clipboard) Formats() []transfer.Format {
 	return c.b.clipData.Formats()
 }
 
-func (clipboard) Flush() error                 { return nil }
-func (clipboard) Close()                       {}
-func (clipboard) ReadHTML() string             { return "" }
-func (clipboard) WriteHTML(string)             {}
+func (clipboard) Flush() error     { return nil }
+func (clipboard) Close()           {}
+func (clipboard) ReadHTML() string { return "" }
+func (clipboard) WriteHTML(string) {}
 func (c clipboard) ReadImage() []byte {
 	c.b.mu.Lock()
 	d := c.b.clipData

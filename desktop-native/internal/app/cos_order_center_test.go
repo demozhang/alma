@@ -404,9 +404,9 @@ func TestCosOrderCenterRenderAndDetail(t *testing.T) {
 		"复制", "已签收", "热敏打印纸80X80无芯", "数量", "金额", "未提供", "父单号 2187949303009118",
 		"当前节点 已签收", "账龄 2 天", "计划发货 2026-10-20",
 		"这单的任务", "2 个 · 待处理 1", "缺客户名",
-		"待你处理", "已回读闭单", "当前步骤：运营核对客户归属",
+		"待你处理", "已核对完成", "当前步骤：运营核对客户归属",
 		"下一步：在流程看板人工确认「已核对并通知 IT」", "负责人 盛包数据运维", "看任务 ›",
-		"生命周期", "源端回读为准", "当前：已签收（已签收）", "下单", "拣配", "发货", "签收", "回读闭单",
+		"生命周期", "以平台核对结果为准", "当前：已签收（已签收）", "下单", "拣配", "发货", "签收", "核对后完成",
 		"查看过程与规则明细（节点 5 个 · 规则命中 1 条）", "照这单再下一单 ›",
 	} {
 		if !strings.Contains(texts, want) {
@@ -429,8 +429,8 @@ func TestCosOrderCenterRenderAndDetail(t *testing.T) {
 	for _, want := range []string{
 		"收起过程与规则明细", "原因：缺客户名：源端订单客户名为空",
 		"完整处理步骤：核对客户归属并通知数据运维在源端补名；回读后自动销项",
-		"规则命中", "R5 · 警告", "节点明细", "✓ 下单", "回读闭单 · 当前 · 规则 R5",
-		"口径与边界", "单笔金额/应收/单价取对象接口真实字段",
+		"规则命中", "R5 · 警告", "节点明细", "✓ 下单", "核对后完成 · 当前 · 规则 R5",
+		"口径与边界", "单笔金额、应收和单价来自订单记录",
 	} {
 		if !strings.Contains(opened, want) {
 			t.Fatalf("展开过程与规则明细缺 %q\n%s", want, opened)
@@ -444,9 +444,9 @@ func TestCosOrderCenterRenderAndDetail(t *testing.T) {
 	tt.Frame()
 	expanded := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"收起任务 ▴", "完整问题：缺客户名：源端订单客户名为空",
+		"收起任务 ▴", "完整问题：缺客户名：平台订单客户名为空",
 		"▶ 运营核对客户归属（运营履约） — 核对客户归属并通知数据运维",
-		"断点（R5）：缺客户名", "已通知数据运维补名", "去流程看板处理 ›",
+		"卡点（R5）：缺客户名", "已通知数据运维补名", "去流程看板处理 ›",
 	} {
 		if !strings.Contains(expanded, want) {
 			t.Fatalf("任务展开缺 %q\n%s", want, expanded)
@@ -831,7 +831,7 @@ func TestCosOrderCenterPureHelpers(t *testing.T) {
 	}
 	lc := lifecycleR10ForTest(t)
 	lines := strings.Join(cosOCEvidenceLines(lc), "\n")
-	for _, want := range []string{"原因：", "完整处理步骤：", "规则命中", "节点明细", "口径与边界", "单笔金额/应收/单价取对象接口真实字段"} {
+	for _, want := range []string{"原因：", "完整处理步骤：", "规则命中", "节点明细", "口径与边界", "单笔金额、应收和单价来自订单记录；缺失或当前账号无权查看时显示未提供，不用汇总金额代替。"} {
 		if !strings.Contains(lines, want) {
 			t.Fatalf("证据折叠缺 %q：\n%s", want, lines)
 		}

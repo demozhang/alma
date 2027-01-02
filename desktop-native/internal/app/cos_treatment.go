@@ -281,7 +281,7 @@ func (a *App) cosTreatLoadDetail(s *cosPanel, it cosWorkInboxItem) {
 					}
 				}
 				if cd == nil {
-					err = fmt.Errorf("待确认卡已不在待处理列表")
+					err = fmt.Errorf("这件事已经不在待处理列表了")
 				}
 			}
 		}
@@ -315,13 +315,13 @@ func cosTreatHasAction(acts []string, want string) bool {
 func cosTreatKindLabel(kind string) string {
 	switch strings.TrimSpace(kind) {
 	case "card":
-		return "待确认卡"
+		return "等你确认"
 	case "flow":
 		return "流程步骤"
 	case "delegation":
 		return "委托跟进"
 	case "agent_improvement":
-		return "Agent 改进"
+		return "问题整理"
 	}
 	return "待办"
 }
@@ -413,25 +413,25 @@ func cosTreatNextItem() (cosWorkInboxItem, bool) {
 
 func cosTreatGuide(it cosWorkInboxItem, st cosWBCardState, canOperate bool) string {
 	if st.Resolved {
-		return "这件事已经处理完（以源端回读为准）。可以继续处理下一件。"
+		return "这件事已经处理完（以平台核对结果为准）。可以继续处理下一件。"
 	}
 	if !canOperate {
-		return "当前账号是只读账号，不能执行写动作。请把这件事转给负责人或审批人处理；下面的依据可用于说明情况。"
+		return "当前账号仅可查看，不能直接处理。请把这件事转给负责人或审批人；下面的依据可以用来说明情况。"
 	}
 	switch it.Kind {
 	case "card":
-		return "先核对下面的摘要和依据：同意就点「批准」，系统会按既有流程执行并回读结果；不同意就点「驳回」并填写原因，驳回会记录原因并进入学习。"
+		return "先核对下面的摘要和依据：同意就点「批准」，系统会按现有流程办理并核对结果；不同意就点「驳回」并填写原因，驳回会记录原因并用于后续改进。"
 	case "flow":
-		return "先确认这一步已经完成，再点「标记本步完成」。系统会推进到下一步并回读源端；办完以回读结果为准。"
+		return "先确认这一步已经完成，再点「标记本步完成」。系统会推进到下一步并核对平台数据；是否完成以核对结果为准。"
 	case "delegation":
-		return "这是跟进任务。点「催一下」提醒负责人尽快处理；催办不代替回执，多次未回会按既有规则升维。"
+		return "这是跟进任务。点「催一下」提醒负责人尽快处理；催办不能代替实际处理，多次没有回音会按现有规则提醒上级。"
 	case "agent_improvement":
-		return "这是 Agent 自动巡检生成的改进队列（库存核账 / 源单补录）。点「查看研判」逐条看 AI 根因、证据与下一步；源端核对/补录后由 Agent 回读自动闭单，Agent 不直接改库存或来源单号。"
+		return "这是系统自动巡检后整理出的改进事项（库存核账 / 源单补录）。点「查看建议」逐条查看原因、证据和下一步；在平台核对或补录后，系统会重新检查，符合条件时自动完成。助手不会直接改库存或来源单号。"
 	}
 	if len(it.Actions) == 0 {
 		return "这条事项当前没有可执行动作。先核对下面的依据；如需继续处理，可以看订单或去全部任务。"
 	}
-	return "按下面的动作处理；每个动作都会调用既有接口，并以源端回读为准。"
+	return "按下面的动作处理；每个动作都会按现有权限办理，并以平台核对结果为准。"
 }
 
 func cosTreatSteps(it cosWorkInboxItem, st cosWBCardState, canOperate bool) []string {
@@ -445,13 +445,13 @@ func cosTreatSteps(it cosWorkInboxItem, st cosWBCardState, canOperate bool) []st
 	case "card":
 		return []string{"核对摘要与依据；不同意时可填写驳回原因。", "点「批准」或「驳回」。", "看处理结果，再处理下一件。"}
 	case "flow":
-		return []string{"核对当前步骤、负责人和最近动态。", "确认本步已完成，点「标记本步完成」。", "看回读结果，再处理下一件。"}
+		return []string{"核对当前步骤、负责人和最近动态。", "确认本步已完成，点「标记本步完成」。", "看核对结果，再处理下一件。"}
 	case "delegation":
-		return []string{"看目标、成功判据和当前卡点。", "点「催一下」提醒负责人。", "看催办反馈；未回执会按既有规则升维。"}
+		return []string{"看目标、成功条件和当前卡点。", "点「催一下」提醒负责人。", "看催办反馈；多次没有回音会按现有规则提醒上级。"}
 	case "agent_improvement":
-		return []string{"点「查看研判」进 Agent 改进队列，逐条看 AI 根因、证据与下一步。", "按建议在 WayLink 源端核对/补录；Agent 不改库存或来源单号。", "等下次巡检（或手动运行 Agent）回读，源端条件消失后自动闭单。"}
+		return []string{"点「查看建议」进入问题整理，逐条查看原因、证据和下一步。", "按建议到 WayLink 平台核对或补录；助手不会直接改库存或来源单号。", "等下次巡检（或手动运行巡检）核对；平台上问题消失后会自动完成。"}
 	}
-	return []string{"核对依据与上下文。", "按可用动作处理。", "以源端回读为准。"}
+	return []string{"核对依据与上下文。", "按可用动作处理。", "以平台核对结果为准。"}
 }
 
 // ---- 渲染 ----
@@ -587,7 +587,7 @@ func (a *App) cosTreatBody(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cos
 	status := cosTreatItemStatus(wi, it)
 	canOperate := s.client != nil && s.client.cosCanOperate()
 	busy := wi != nil && wi.busy[it.ID]
-	ui.Text(c, it.Title).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
+	ui.Text(c, cosPlainText(it.Title)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Wrap()
 	ctxParts := make([]string, 0, 4)
 	if v := strings.TrimSpace(it.Customer); v != "" {
 		ctxParts = append(ctxParts, "客户 "+v)
@@ -704,13 +704,13 @@ func (a *App) cosTreatBody(c *ui.Context, s *cosPanel, p *theme.Palette, wb *cos
 		ui.Text(c, "失败："+e).FontSize(textXs).TextColor(p.Destructive).Margin(6, 0, 0, 0).Wrap()
 	}
 	if !status.Resolved && wi.busy[it.ID] {
-		ui.Text(c, "正在处理中，结果以源端回读为准…").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
+		ui.Text(c, "正在处理中，结果以平台核对为准…").FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 	}
 	if n := wi.notes[it.ID]; n != "" {
 		ui.Text(c, "✓ "+n).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(6, 0, 0, 0).Wrap()
 	}
 	if status.Resolved {
-		ui.Text(c, "这件事已完成；源端回读后会自动销项。").FontSize(textXs).TextColor(cosIndGreen(p)).Margin(6, 0, 0, 0).Wrap()
+		ui.Text(c, "这件事已完成；平台核对后会自动更新状态。").FontSize(textXs).TextColor(cosIndGreen(p)).Margin(6, 0, 0, 0).Wrap()
 	}
 	// 依据与上下文（只读详情，帮用户核对后再决定）
 	a.cosTreatDetails(c, s, p, st, it)
@@ -874,18 +874,18 @@ func (a *App) cosTreatFlowDetail(c *ui.Context, p *theme.Palette, it cosWorkInbo
 
 func (a *App) cosTreatDelegationDetail(c *ui.Context, p *theme.Palette, it cosWorkInboxItem, d *cosDelegationDetailResp) {
 	if d == nil {
-		ui.Text(c, "未取到委托详情；上面的状态与动作仍来自真实收件箱。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+		ui.Text(c, "暂时没取到这件事的跟进详情；上面的状态与按钮仍来自真实待办。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		return
 	}
 	det := d.Delegation
 	if goal := strings.TrimSpace(det.Goal); goal != "" && goal != strings.TrimSpace(it.Title) {
-		cosTreatDetailLine(c, p, "目标", det.Goal)
+		cosTreatDetailLine(c, p, "目标", cosPlainText(det.Goal))
 	}
 	if strings.TrimSpace(det.SuccessCriteria) != "" {
-		cosTreatDetailLine(c, p, "成功判据", det.SuccessCriteria)
+		cosTreatDetailLine(c, p, "完成标准", cosPlainText(det.SuccessCriteria))
 	}
 	if strings.TrimSpace(det.WaitingReason) != "" {
-		cosTreatDetailLine(c, p, "当前卡点", det.WaitingReason)
+		cosTreatDetailLine(c, p, "当前卡点", cosPlainText(det.WaitingReason))
 	}
 	if det.NudgeCount > 0 || det.MaxNudge > 0 {
 		cosTreatDetailLine(c, p, "催办记录", fmt.Sprintf("已催 %d 次 / 上限 %d 次", det.NudgeCount, det.MaxNudge))
@@ -898,24 +898,24 @@ func (a *App) cosTreatDelegationDetail(c *ui.Context, p *theme.Palette, it cosWo
 		cosTreatDetailLine(c, p, "已升级到", txt)
 	}
 	if d.Receipt == nil {
-		cosTreatDetailLine(c, p, "回执", "尚未交回执（催办不代替回执）")
+		cosTreatDetailLine(c, p, "处理结果", "还没有交回处理结果（催办不代替结果）")
 		if strings.TrimSpace(det.ReadbackNote) != "" {
-			cosTreatDetailLine(c, p, "回读说明", det.ReadbackNote)
+			cosTreatDetailLine(c, p, "平台核对说明", cosPlainText(det.ReadbackNote))
 		}
 		return
 	}
 	rc := d.Receipt.Receipt
 	if strings.TrimSpace(rc.FinalState) != "" {
-		cosTreatDetailLine(c, p, "回执状态", rc.FinalState)
+		cosTreatDetailLine(c, p, "处理结果状态", cosPlainText(rc.FinalState))
 	}
 	if v, ok := rc.Result["conclusion"].(string); ok {
-		cosTreatDetailLine(c, p, "回执结论", v)
+		cosTreatDetailLine(c, p, "处理结论", cosPlainText(v))
 	}
 	if sa := cosDelegationStrings(rc.Result["suggested_actions"]); sa != "" && sa != "—" {
-		cosTreatDetailLine(c, p, "建议动作", sa)
+		cosTreatDetailLine(c, p, "建议", cosPlainText(sa))
 	}
 	if strings.TrimSpace(det.ReadbackNote) != "" {
-		cosTreatDetailLine(c, p, "回读说明", det.ReadbackNote)
+		cosTreatDetailLine(c, p, "平台核对说明", cosPlainText(det.ReadbackNote))
 	}
 }
 

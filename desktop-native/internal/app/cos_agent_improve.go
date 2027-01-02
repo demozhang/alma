@@ -462,7 +462,7 @@ func (c *cosClient) cosAgentImproveList(kind, status string, limit, offset int) 
 		if resp.StatusCode == 404 {
 			return nil, cosErrf(404, "当前租户没有库存数据源（盛包插件专属）")
 		}
-		return nil, cosErrf(resp.StatusCode, "Agent 改进清单拉取失败（HTTP %d）", resp.StatusCode)
+		return nil, cosErrf(resp.StatusCode, "问题整理清单读取失败（HTTP %d）", resp.StatusCode)
 	}
 	var out cosAgentImproveResp
 	if err := json.Unmarshal(b, &out); err != nil {
@@ -491,7 +491,7 @@ func (c *cosClient) cosAgentImproveRun() (*cosAgentImproveRunResp, error) {
 		return nil, err
 	}
 	if resp.StatusCode >= 400 {
-		return nil, cosErrf(resp.StatusCode, "Agent 巡检运行失败（HTTP %d）", resp.StatusCode)
+		return nil, cosErrf(resp.StatusCode, "自动巡检运行失败（HTTP %d）", resp.StatusCode)
 	}
 	var out cosAgentImproveRunResp
 	if err := json.Unmarshal(b, &out); err != nil {
@@ -523,7 +523,7 @@ func (c *cosClient) cosAgentImproveAnalyze(limit int) (*cosAgentImproveAnalyzeRe
 		return nil, err
 	}
 	if resp.StatusCode >= 400 {
-		return nil, cosErrf(resp.StatusCode, "AI 研判失败（HTTP %d）", resp.StatusCode)
+		return nil, cosErrf(resp.StatusCode, "系统分析失败（HTTP %d）", resp.StatusCode)
 	}
 	var out cosAgentImproveAnalyzeResp
 	if err := json.Unmarshal(b, &out); err != nil {
@@ -581,7 +581,7 @@ func (c *cosClient) cosAgentImproveFeedback(workItemID, decision, note string) (
 		return nil, err
 	}
 	if resp.StatusCode >= 400 {
-		return nil, cosErrf(resp.StatusCode, "AI 研判反馈失败（HTTP %d）", resp.StatusCode)
+		return nil, cosErrf(resp.StatusCode, "建议反馈提交失败（HTTP %d）", resp.StatusCode)
 	}
 	var out cosAgentImproveFeedbackResp
 	if err := json.Unmarshal(b, &out); err != nil {
@@ -749,7 +749,7 @@ func (a *App) cosAgentImproveAnalyzeAll(s *cosPanel) {
 				break
 			}
 			if resp == nil {
-				lastErr = "AI 研判返回为空"
+				lastErr = "系统分析没有返回结果"
 				break
 			}
 			res := resp.Analyze
@@ -977,9 +977,9 @@ func cosAgentImproveNoticeText(st *cosAgentImproveState) string {
 	sm := d.Summary
 	invCount := cosAgentImproveCountOfKind(sm.Tasks.ByKind, "inventory_reconcile")
 	srcCount := cosAgentImproveCountOfKind(sm.Tasks.ByKind, "source_doc_missing")
-	last := "上次 Agent 巡检 尚未运行"
+	last := "上次自动巡检 尚未运行"
 	if sm.LastRun != nil {
-		last = fmt.Sprintf("上次 Agent 巡检 %s（新建 %d · 更新 %d · 闭单 %d）",
+		last = fmt.Sprintf("上次自动巡检 %s（新建 %d · 更新 %d · 完成 %d）",
 			orDash(sm.LastRun.AtLabel), sm.LastRun.Opened, sm.LastRun.Updated, sm.LastRun.Closed)
 	}
 	parts := []string{
@@ -1005,18 +1005,18 @@ func cosAgentImproveNoticeText(st *cosAgentImproveState) string {
 		if open == 0 {
 			open = ai.Open
 		}
-		parts = append(parts, fmt.Sprintf("AI 分析中 %d / %d", covered, open))
+		parts = append(parts, fmt.Sprintf("正在分析 %d / %d", covered, open))
 		if ai.Model != "" {
-			parts = append(parts, "模型 "+ai.Model)
+			parts = append(parts, "分析模型 "+ai.Model)
 		}
 	case ai.Available:
-		parts = append(parts, fmt.Sprintf("AI 已研判 %d / 待处理 %d（高可信 %d · 候选单号 %d · 未过校验 %d）",
+		parts = append(parts, fmt.Sprintf("系统已分析 %d / 待处理 %d（高可信 %d · 候选单号 %d · 未过校验 %d）",
 			ai.Analyzed, ai.Open, ai.ByConfidence["high"], ai.CandidateFound, ai.Rejected))
 		if ai.Pending > 0 {
-			parts = append(parts, fmt.Sprintf("待 AI 研判 %d 项", ai.Pending))
+			parts = append(parts, fmt.Sprintf("待系统分析 %d 项", ai.Pending))
 		}
 		if ai.LastRun != nil && strings.TrimSpace(ai.LastRun.AtLabel) != "" {
-			parts = append(parts, fmt.Sprintf("上次 AI 研判 %s（分析 %d · 调整优先级 %d · 丢弃 %d）",
+			parts = append(parts, fmt.Sprintf("上次系统分析 %s（分析 %d · 调整优先级 %d · 丢弃 %d）",
 				ai.LastRun.AtLabel, ai.LastRun.Analyzed, ai.LastRun.PriorityChanged, ai.LastRun.Rejected))
 		}
 	case ai.Reason != "" || ai.Message != "":
@@ -1024,7 +1024,7 @@ func cosAgentImproveNoticeText(st *cosAgentImproveState) string {
 		if msg == "" {
 			msg = "未配置模型，仅显示规则清单"
 		}
-		parts = append(parts, "AI 不可用："+msg)
+		parts = append(parts, "智能分析暂不可用："+cosPlainText(msg))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -1083,9 +1083,9 @@ func (a *App) cosAgentImproveRootCauses(c *ui.Context, p *theme.Palette, ai cosA
 	ui.Column(c).FillWidth().Shrink(0).Margin(2, 24, 4, 24).Padding(6, 8).Radius(radiusSm).
 		Border(1, p.Border).Background(p.Muted.Alpha(0.18)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, fmt.Sprintf("AI 根因 Top %d · %s", len(top), label)).FontSize(textXs).FontWeight(600).
+			ui.Text(c, fmt.Sprintf("常见原因前 %d 项 · %s", len(top), label)).FontSize(textXs).FontWeight(600).
 				TextColor(p.Primary).Shrink(0)
-			ui.Text(c, fmt.Sprintf("已研判 %d / 待处理 %d", analyzed, open)).
+			ui.Text(c, fmt.Sprintf("已分析 %d / 待处理 %d", analyzed, open)).
 				FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
 		for _, cause := range top {
@@ -1100,7 +1100,7 @@ func (a *App) cosAgentImproveScorecard(c *ui.Context, s *cosPanel, p *theme.Pale
 	ui.Column(c).FillWidth().Shrink(0).Margin(2, 24, 4, 24).Padding(8, 10).Radius(radiusSm).
 		Border(1, p.Border).Background(p.Muted.Alpha(0.22)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, "AI 研判记分卡").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+			ui.Text(c, "建议采纳情况").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Text(c, "只统计真实人工反馈").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			if sc.FeedbackTotal > 0 && strings.TrimSpace(sc.LastFeedbackAt) != "" {
 				ui.Text(c, "最近反馈 "+cosalertsTime(sc.LastFeedbackAt)).FontSize(textXs).
@@ -1108,7 +1108,7 @@ func (a *App) cosAgentImproveScorecard(c *ui.Context, s *cosPanel, p *theme.Pale
 			}
 		})
 		if sc.FeedbackTotal == 0 {
-			ui.Text(c, "暂无人工反馈：采纳率不显示；在研判详情点「采纳 AI 研判 / 驳回」后自动进入学习案例。").
+			ui.Text(c, "暂时没有人工反馈，所以不显示采纳率；在详情里点「采纳建议」或「驳回」后，会记入学习案例。").
 				FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(2, 0, 0, 0)
 		} else {
 			rate := "—"
@@ -1118,10 +1118,10 @@ func (a *App) cosAgentImproveScorecard(c *ui.Context, s *cosPanel, p *theme.Pale
 			ui.Text(c, fmt.Sprintf("人工反馈 %d · 采纳 %d · 驳回 %d · 人工修改 %d · 人工采纳率 %s",
 				sc.FeedbackTotal, sc.Accepted, sc.Rejected, sc.Edited, rate)).
 				FontSize(textXs).TextColor(p.Foreground).Wrap().Margin(2, 0, 0, 0)
-			ui.Text(c, fmt.Sprintf("采纳后回读闭单 %d · 重开 %d · 进入学习案例 %d",
+			ui.Text(c, fmt.Sprintf("采纳后平台核对已完成 %d · 重开 %d · 进入学习案例 %d",
 				sc.AcceptedClosed, sc.Reopened, sc.LearnedCases)).
 				FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(1, 0, 0, 0)
-			ui.Text(c, "口径：每个工作项取最新一次人工反馈；采纳率=采纳÷全部反馈；无反馈不显示；采纳后回读闭单只表时间先后，不证明因果。").
+			ui.Text(c, "统计方式：每个事项取最新一次人工反馈；采纳率 = 采纳 ÷ 全部反馈，没有反馈时不显示；采纳后是否完成只说明时间先后，不证明因果关系。").
 				FontSize(textXs).TextColor(p.MutedForeground).Wrap().Margin(2, 0, 0, 0)
 		}
 		if s != nil {
@@ -1142,7 +1142,7 @@ func (a *App) cosAgentImproveScorecard(c *ui.Context, s *cosPanel, p *theme.Pale
 // 显示条数/上次整理摘要，可展开查看经验，owner/ops 可“整理学习记忆”或“撤销上次整理”。
 func (a *App) cosAgentImproveMemoryPanel(c *ui.Context, s *cosPanel, p *theme.Palette, mem cosAgentImproveMemory, canOperate bool) {
 	st := cosAgentImproveGet()
-	summary := fmt.Sprintf("Agent 学习记忆 %d 条", mem.ActiveCount)
+	summary := fmt.Sprintf("处理经验 %d 条", mem.ActiveCount)
 	if lr := mem.LastRun; lr != nil {
 		switch {
 		case strings.TrimSpace(lr.TidySummary) != "" && lr.Op == "memory.undo":
@@ -1159,9 +1159,9 @@ func (a *App) cosAgentImproveMemoryPanel(c *ui.Context, s *cosPanel, p *theme.Pa
 		ui.Text(c, summary).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).
 			MaxLines(2).Wrap()
 		if mem.ActiveCount > 0 {
-			label := "查看记忆"
+			label := "查看经验"
 			if st.memoryOpen {
-				label = "收起记忆"
+				label = "收起经验"
 			}
 			if mgBtn(c.Key(s.key("agent-memory-view")), p, btnOpt{
 				V: btnOutlineSm, Sm: true, Label: label,
@@ -1170,9 +1170,9 @@ func (a *App) cosAgentImproveMemoryPanel(c *ui.Context, s *cosPanel, p *theme.Pa
 			}
 		}
 		if canOperate && mem.Available {
-			label := "整理学习记忆"
+			label := "整理处理经验"
 			if st.memoryBusy {
-				label = "学习整理中…"
+				label = "正在整理…"
 			}
 			if mgBtn(c.Key(s.key("agent-memory-tidy")), p, btnOpt{
 				V: btnOutline, Sm: true, Label: label, Disabled: st.memoryBusy,
@@ -1191,7 +1191,7 @@ func (a *App) cosAgentImproveMemoryPanel(c *ui.Context, s *cosPanel, p *theme.Pa
 	if st.memoryOpen && len(mem.Lines) > 0 {
 		ui.Column(c).FillWidth().Shrink(0).Padding(4, 24, 6, 24).Gap(2).Children(func() {
 			for _, line := range mem.Lines {
-				txt := "· [" + orDash(line.TopicLabel) + "] " + line.Text
+				txt := "· [" + orDash(line.TopicLabel) + "] " + cosPlainText(line.Text)
 				if strings.TrimSpace(line.UpdatedLabel) != "" {
 					txt += "（" + line.UpdatedLabel + "）"
 				}
@@ -1201,7 +1201,7 @@ func (a *App) cosAgentImproveMemoryPanel(c *ui.Context, s *cosPanel, p *theme.Pa
 	}
 	if st.memoryOpen && len(mem.History) > 0 {
 		ui.Column(c).FillWidth().Shrink(0).Padding(4, 24, 6, 24).Gap(2).Children(func() {
-			ui.Text(c, "学习历史（最近 "+itoa(len(mem.History))+" 次整理/撤销）").
+			ui.Text(c, "经验整理记录（最近 "+itoa(len(mem.History))+" 次整理/撤销）").
 				FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).Wrap()
 			for i, h := range mem.History {
 				if i >= 5 {
@@ -1278,9 +1278,9 @@ func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palett
 			})
 			if canOperate {
 				if sm.AI.Available && sm.AI.Pending > 0 {
-					label := fmt.Sprintf("AI 分析（待 %d）", sm.AI.Pending)
+					label := fmt.Sprintf("系统分析（待 %d）", sm.AI.Pending)
 					if st.analyzing {
-						label = fmt.Sprintf("AI 分析中 %d/%d", st.aiCovered, st.aiOpen)
+						label = fmt.Sprintf("正在分析 %d/%d", st.aiCovered, st.aiOpen)
 					}
 					if mgBtn(c.Key(s.key("agent-improve-analyze")), p, btnOpt{
 						V: btnOutline, Sm: true, Label: label, Disabled: st.analyzing || st.running,
@@ -1288,11 +1288,11 @@ func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palett
 						a.cosAgentImproveAnalyzeAll(s)
 					}
 				} else if sm.AI.Available && sm.AI.Open > 0 && sm.AI.Pending == 0 {
-					ui.Text(c, "AI 已研判").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					ui.Text(c, "已完成分析").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 				}
-				label := "运行 Agent 巡检"
+				label := "运行自动巡检"
 				if st.running {
-					label = "Agent 巡检中…"
+					label = "自动巡检中…"
 				}
 				if mgBtn(c.Key(s.key("agent-improve-run")), p, btnOpt{
 					V: btnPrimary, Sm: true, Label: label, Disabled: st.running,
@@ -1300,7 +1300,7 @@ func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palett
 					a.cosAgentImproveRunNow(s)
 				}
 			} else {
-				ui.Text(c, "只读账号可查看；运行巡检需 owner/运营。").FontSize(textXs).
+				ui.Text(c, "当前账号仅可查看；运行巡检需要所有者或运营。").FontSize(textXs).
 					TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			}
 		})
@@ -1325,7 +1325,7 @@ func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palett
 				case len(st.rows) == 0:
 					ui.Column(c).Padding(16, 24).Children(func() {
 						if sm.Tasks.Total == 0 {
-							cosEmptyLine(c, p, "还没有 Agent 工作项；点「运行 Agent 巡检」或等 WayLink 同步后自动生成")
+							cosEmptyLine(c, p, "还没有待整理的问题；点「运行自动巡检」，或等 WayLink 同步后自动生成")
 						} else {
 							cosEmptyLine(c, p, "当前筛选下没有工作项")
 						}
@@ -1368,7 +1368,7 @@ func (a *App) cosAgentImproveContent(c *ui.Context, s *cosPanel, p *theme.Palett
 				if len(d.Caveats) > 0 {
 					ui.Column(c).FillWidth().Padding(8, 24, 12, 24).Gap(2).Children(func() {
 						for _, cv := range d.Caveats {
-							ui.Text(c, "· "+cv).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(2).Wrap()
+							ui.Text(c, "· "+cosPlainText(cv)).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(2).Wrap()
 						}
 					})
 				}
@@ -1391,11 +1391,11 @@ func (a *App) cosAgentImproveDetail(c *ui.Context, s *cosPanel, p *theme.Palette
 					orDash(r.RoleLabel), orDash(r.PriorityLabel), orDash(r.DueLabel))).
 					FontSize(textSm).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
 			})
-			nextText := strings.TrimSpace(r.NextAction)
+			nextText := cosPlainText(strings.TrimSpace(r.NextAction))
 			nextPrefix := "下一步："
 			if r.AI != nil && strings.TrimSpace(r.AI.NextStep) != "" {
-				nextText = strings.TrimSpace(r.AI.NextStep)
-				nextPrefix = "下一步（AI 建议）："
+				nextText = cosPlainText(strings.TrimSpace(r.AI.NextStep))
+				nextPrefix = "下一步（系统建议）："
 			}
 			if nextText != "" {
 				ui.Text(c, nextPrefix+nextText).FontSize(textSm).TextColor(p.Foreground).
@@ -1404,18 +1404,18 @@ func (a *App) cosAgentImproveDetail(c *ui.Context, s *cosPanel, p *theme.Palette
 			if ai := r.AI; ai != nil {
 				ui.Column(c).FillWidth().Margin(10, 0, 0, 0).Gap(3).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Text(c, "AI 研判").FontSize(textSm).FontWeight(600).TextColor(p.Primary).
+						ui.Text(c, "系统分析").FontSize(textSm).FontWeight(600).TextColor(p.Primary).
 							Shrink(0)
-						cosOrcaPill(c, p, "置信度 "+orDash(ai.ConfidenceLabel), "")
+						cosOrcaPill(c, p, "可信度 "+orDash(ai.ConfidenceLabel), "")
 						meta := ""
 						if ai.AnalyzedLabel != "" {
-							meta = "研判于 " + ai.AnalyzedLabel
+							meta = "分析于 " + ai.AnalyzedLabel
 						}
 						if ai.Model != "" {
 							if meta != "" {
 								meta += " · "
 							}
-							meta += "模型 " + ai.Model
+							meta += "分析模型 " + ai.Model
 						}
 						if meta != "" {
 							ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).
@@ -1423,23 +1423,23 @@ func (a *App) cosAgentImproveDetail(c *ui.Context, s *cosPanel, p *theme.Palette
 						}
 					})
 					if root := strings.TrimSpace(ai.RootCause); root != "" {
-						ui.Text(c, "根因："+root).FontSize(textSm).TextColor(p.Foreground).Wrap()
+						ui.Text(c, "原因："+cosPlainText(root)).FontSize(textSm).TextColor(p.Foreground).Wrap()
 					}
 					if diag := strings.TrimSpace(ai.Diagnosis); diag != "" {
-						ui.Text(c, "诊断："+diag).FontSize(textXs).TextColor(p.Foreground).Wrap()
+						ui.Text(c, "说明："+cosPlainText(diag)).FontSize(textXs).TextColor(p.Foreground).Wrap()
 					}
 					if len(ai.Evidence) > 0 {
-						ui.Text(c, "证据（均来自当前 COS 快照）：").FontSize(textXs).
+						ui.Text(c, "依据（均来自当前已有数据）：").FontSize(textXs).
 							TextColor(p.MutedForeground).Wrap()
 						for _, ev := range ai.Evidence {
 							if strings.TrimSpace(ev) == "" {
 								continue
 							}
-							ui.Text(c, "· "+ev).FontSize(textXs).TextColor(p.Foreground).Wrap()
+							ui.Text(c, "· "+cosPlainText(ev)).FontSize(textXs).TextColor(p.Foreground).Wrap()
 						}
 					}
 					if owner := strings.TrimSpace(ai.OwnerLabel); owner != "" {
-						ui.Text(c, "AI 建议负责人："+owner).FontSize(textXs).
+						ui.Text(c, "系统建议负责人："+owner).FontSize(textXs).
 							TextColor(p.MutedForeground).Wrap()
 					}
 					if cand := strings.TrimSpace(ai.CandidateSourceNo); cand != "" {
@@ -1468,22 +1468,22 @@ func (a *App) cosAgentImproveDetail(c *ui.Context, s *cosPanel, p *theme.Palette
 						}
 						ui.Text(c, line).FontSize(textXs).TextColor(p.Primary).Wrap()
 						if note := strings.TrimSpace(lr.Note); note != "" {
-							ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+							ui.Text(c, cosPlainText(note)).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 						}
 					}
 					note := strings.TrimSpace(ai.RiskNote)
 					if note == "" {
-						note = "AI 仅基于当前 COS 快照证据给出研判与建议；改库存/期初、回写来源单号/采购/批次仍需人工确认与审批。"
+						note = "系统只根据当前已有数据给出分析和建议；修改库存、期初，或回写来源单号、采购、批次，仍需人工确认和审批。"
 					}
-					ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+					ui.Text(c, cosPlainText(note)).FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 				})
 			}
 			canOperate := s != nil && s.client != nil && s.client.cosCanOperate()
 			if canOperate && r.Status == "open" && r.AI != nil {
 				st := cosAgentImproveGet()
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(10, 0, 0, 0).Children(func() {
-					ui.Text(c, "这条 AI 研判：").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-					label := "采纳 AI 研判"
+					ui.Text(c, "这条系统建议：").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					label := "采纳建议"
 					if st.feedbackBusy && st.feedbackFor == r.ID {
 						label = "提交中…"
 					}
@@ -1527,7 +1527,7 @@ func (a *App) cosAgentImproveDetail(c *ui.Context, s *cosPanel, p *theme.Palette
 								st.feedbackErr = ""
 							}
 						})
-						ui.Text(c, "人工修改会作为人工判断记入学习案例（不改 AI 原文、不改库存或来源单号）；后续仍按源端回读判断是否闭单。").
+						ui.Text(c, "人工修改会作为人工判断记入学习案例（不会改动系统原来的分析，也不会改库存或来源单号）；后续以平台核对结果判断是否完成。").
 							FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 					})
 				}
@@ -1544,9 +1544,9 @@ func (a *App) cosAgentImproveDetail(c *ui.Context, s *cosPanel, p *theme.Palette
 				ui.Text(c, r.LinkLabel).FontSize(textXs).TextColor(p.MutedForeground).
 					Margin(6, 0, 0, 0).Wrap()
 			}
-			timeText := "Agent 建单 " + orDash(r.OpenedLabel) + " · 最后巡检 " + orDash(r.LastSyncedLabel)
+			timeText := "系统建单 " + orDash(r.OpenedLabel) + " · 最后巡检 " + orDash(r.LastSyncedLabel)
 			if r.Status == "closed" {
-				timeText += " · 闭单 " + orDash(r.ClosedLabel)
+				timeText += " · 完成 " + orDash(r.ClosedLabel)
 			}
 			ui.Text(c, timeText).FontSize(textXs).TextColor(p.MutedForeground).
 				Margin(6, 0, 0, 0).Wrap()
@@ -1589,9 +1589,9 @@ func cosAgentImproveAILine(r cosAgentImproveRow) string {
 	if root == "" {
 		return ""
 	}
-	line := "AI 根因：" + root
+	line := "系统分析的原因：" + cosPlainText(root)
 	if c := strings.TrimSpace(r.AI.ConfidenceLabel); c != "" {
-		line += " · 置信度 " + c
+		line += " · 可信度 " + c
 	}
 	if cand := strings.TrimSpace(r.AI.CandidateSourceNo); cand != "" {
 		line += " · 候选单号 " + cand + "（待人工确认）"
@@ -1602,9 +1602,9 @@ func cosAgentImproveAILine(r cosAgentImproveRow) string {
 // cosAgentImproveNext AI 研判存在时下一步优先显示 AI 建议（带「AI：」前缀，便于与规则兜底区分）。
 func cosAgentImproveNext(r cosAgentImproveRow) string {
 	if r.AI != nil && strings.TrimSpace(r.AI.NextStep) != "" {
-		return "AI：" + strings.TrimSpace(r.AI.NextStep)
+		return "系统建议：" + cosPlainText(strings.TrimSpace(r.AI.NextStep))
 	}
-	return r.NextAction
+	return cosPlainText(r.NextAction)
 }
 
 type cosAgentImproveRowGroup struct {
@@ -1679,8 +1679,11 @@ func cosAgentImproveRowNext(r cosAgentImproveRow) string {
 	if next == "" {
 		return ""
 	}
-	if strings.HasPrefix(next, "AI：") || strings.HasPrefix(next, "下一步：") {
+	if strings.HasPrefix(next, "下一步：") {
 		return next
+	}
+	if strings.HasPrefix(next, "系统建议：") {
+		return "下一步（系统建议）：" + strings.TrimPrefix(next, "系统建议：")
 	}
 	return "下一步：" + next
 }

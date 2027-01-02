@@ -319,13 +319,13 @@ func cosWLStatusLabel(st string) string {
 	case "waiting":
 		return "等待中"
 	case "blocked":
-		return "阻塞"
+		return "待解决"
 	case "submitted":
 		return "已提交"
 	case "delivered":
-		return "已投递"
+		return "已交付"
 	case "accepted":
-		return "已验收"
+		return "已确认"
 	case "done", "completed", "closed":
 		return "已完成"
 	case "cancelled", "canceled":
@@ -357,7 +357,7 @@ func cosWLVerdictLabel(v string) string {
 	}
 	s := strings.TrimSpace(v)
 	if s == "" {
-		return "待验收"
+		return "待确认"
 	}
 	if t := cosHumanTerm(s); t != "" {
 		return t
@@ -365,7 +365,7 @@ func cosWLVerdictLabel(v string) string {
 	if cosHumanHasHan(s) {
 		return s
 	}
-	return "待验收"
+	return "待确认"
 }
 
 func cosWLWaitStatusLabel(st string) string {
@@ -401,7 +401,7 @@ func cosWLGateBlockerLines(g cosWLCloseGate) []string {
 	out := make([]string, 0, len(g.Blockers))
 	for _, b := range g.Blockers {
 		if line := cosWLBlockerLine(b); line != "" {
-			out = append(out, line)
+			out = append(out, cosPlainText(line))
 		}
 	}
 	return out
@@ -494,12 +494,12 @@ func cosWLBlockerReasonText(code, reason string) string {
 	if s := strings.TrimSpace(code); s != "" {
 		return cosHumanCode(s)
 	}
-	return "需要先处理阻塞事项"
+	return "还有前置事项要处理"
 }
 
 // cosWLWaitLine 等待条件一行中文（不露 WWC- 编号与 order_item/object_state 原文）。
 func cosWLWaitLine(w cosWLWait) string {
-	parts := []string{"等待条件"}
+	parts := []string{"等待事项"}
 	if obj := cosHumanObjectLabel(w.ObjectType, w.ObjectID); obj != "" {
 		parts = append(parts, obj)
 	}
@@ -524,13 +524,13 @@ func cosWLWaitLine(w cosWLWait) string {
 	if w.ExpiresAt != "" {
 		parts = append(parts, "到期 "+cosalertsTime(w.ExpiresAt))
 	}
-	return strings.Join(parts, " · ")
+	return cosPlainText(strings.Join(parts, " · "))
 }
 
 // cosWLContractLines 交付契约 → 结构化中文说明（不含原始 JSON 与英文 key）。
 func cosWLContractLines(contract map[string]any) []string {
 	if len(contract) == 0 {
-		return []string{"交付契约：尚未设置"}
+		return []string{"交付要求：还没设置"}
 	}
 	out := make([]string, 0, 16)
 	used := map[string]bool{}
@@ -552,10 +552,10 @@ func cosWLContractLines(contract map[string]any) []string {
 			}
 		}
 	}
-	addSection("c01_expected_artifacts", "期望产出物")
-	addSection("c02_acceptance_criteria", "验收标准")
-	addSection("c03_delivery_targets", "投递目标")
-	addSection("c04_delivery_channels", "投递渠道")
+	addSection("c01_expected_artifacts", "需要提交的材料")
+	addSection("c02_acceptance_criteria", "需要满足的条件")
+	addSection("c03_delivery_targets", "交给谁")
+	addSection("c04_delivery_channels", "在哪里交付")
 	if v, ok := contract["policy"]; ok {
 		used["policy"] = true
 		s := cosWLAnyStr(v)
@@ -613,7 +613,10 @@ func cosWLContractLines(contract map[string]any) []string {
 		out = append(out, "其他条款："+strings.Join(others, "；"))
 	}
 	if len(out) == 0 {
-		return []string{"交付契约：尚未设置"}
+		return []string{"交付要求：还没设置"}
+	}
+	for i := range out {
+		out[i] = cosPlainText(out[i])
 	}
 	return out
 }
@@ -866,7 +869,7 @@ func cosWLRemainingObligationsText(list []any) string {
 	if len(lines) == 0 {
 		return ""
 	}
-	return strings.Join(lines, "；")
+	return cosPlainText(strings.Join(lines, "；"))
 }
 
 func cosWLAnyItemLine(v any) string {
@@ -925,15 +928,24 @@ func cosWLCompact(v any) string {
 	return s
 }
 
+// cosWLFlowDisplayLabel 流程名展示：主文案只留业务名称，内部流程编号留在技术详情里。
+func cosWLFlowDisplayLabel(workflowID string) string {
+	s := cosHumanFlowLabel(workflowID)
+	if i := strings.LastIndex(s, "（"); i > 0 && strings.HasSuffix(s, "）") {
+		return strings.TrimSpace(s[:i])
+	}
+	return s
+}
+
 func cosWLGateText(g cosWLCloseGate) string {
 	if g.OK {
-		return "关单闸：可关单"
+		return "完成条件：可以结束"
 	}
 	lines := cosWLGateBlockerLines(g)
 	if len(lines) == 0 {
-		return "关单闸：存在未满足条件"
+		return "完成条件：还有要求没满足"
 	}
-	return "关单闸阻塞：" + strings.Join(lines, "；")
+	return "还不能结束：" + strings.Join(lines, "；")
 }
 
 // ---- 状态 ----
@@ -1192,32 +1204,32 @@ func (a *App) cosWLPost(s *cosPanel, action, path string, body map[string]any) {
 			case "create":
 				st.form = ""
 				st.cTitle, st.cObjID, st.cOwnerUser, st.cOwnerRole, st.cRuleID = "", "", "", "", ""
-				st.note = "已新建手工工作项（写审计）"
+				st.note = "已新建手工工作项（已记录操作）"
 			case "result":
 				st.form, st.resSummary = "", ""
-				st.note = "已提交结果（写审计）"
+				st.note = "已提交处理结果（已记录操作）"
 			case "accept":
 				st.form, st.accNotes = "", ""
-				st.note = "已记录验收（写审计）"
+				st.note = "已记录确认结果（已记录操作）"
 			case "deliver":
 				st.form, st.delChannelRef, st.delAcceptanceID = "", "", ""
-				st.note = "已记录投递（写审计）"
+				st.note = "已记录交付（已记录操作）"
 			case "wait":
 				st.form, st.waitObjID = "", ""
-				st.note = "已注册等待条件（写审计）"
+				st.note = "已登记等待事项（已记录操作）"
 			case "wait-cancel":
-				st.note, st.waitIDToCancel = "已取消等待条件（写审计）", ""
+				st.note, st.waitIDToCancel = "已取消等待事项（已记录操作）", ""
 			case "handoff":
 				st.form, st.hoReason = "", ""
-				st.note = "已交接工作项（写审计）"
+				st.note = "已交接工作项（已记录操作）"
 			case "waive":
 				st.form, st.waiveReason = "", ""
-				st.note = "已豁免未履行责任（owner-only，写审计）"
+				st.note = "已免除剩余要求（仅所有者，已记录操作）"
 			case "contract":
 				st.form, st.ctReason = "", ""
-				st.note = "已修订交付契约（owner-only，写审计）"
+				st.note = "已调整完成要求（仅所有者，已记录操作）"
 			case "close":
-				st.note = "已关单（写审计）"
+				st.note = "已完成并结束（已记录操作）"
 			}
 		})
 		a.update(func() {
@@ -1230,7 +1242,7 @@ func (a *App) cosWLPost(s *cosPanel, action, path string, body map[string]any) {
 }
 
 func cosWLWriteErrorText(action string, err error) string {
-	p := map[string]string{"create": "新建失败：", "result": "提交结果失败：", "accept": "验收失败：", "deliver": "投递失败：", "wait": "注册等待失败：", "wait-cancel": "取消失败：", "handoff": "交接失败：", "waive": "豁免失败：", "close": "关单失败：", "contract": "契约修订失败："}[action]
+	p := map[string]string{"create": "新建失败：", "result": "提交处理结果失败：", "accept": "确认失败：", "deliver": "记录交付失败：", "wait": "登记等待失败：", "wait-cancel": "取消失败：", "handoff": "交接失败：", "waive": "免除要求失败：", "close": "完成失败：", "contract": "调整要求失败："}[action]
 	if p == "" {
 		p = "操作失败："
 	}
@@ -1277,7 +1289,7 @@ func (a *App) cosWLDetailActionSubmit(s *cosPanel, action string) {
 	case "result":
 		sm := strings.TrimSpace(st.resSummary)
 		if sm == "" || len([]rune(sm)) > 1000 {
-			st.actErr, st.note = "提交结果失败：处理结果摘要必填，且不超过 1000 字", ""
+			st.actErr, st.note = "提交处理结果失败：处理结果摘要必填，且不超过 1000 字", ""
 			return
 		}
 		a.cosWLPost(s, "result", base+"/results", map[string]any{"summary": sm})
@@ -1287,19 +1299,19 @@ func (a *App) cosWLDetailActionSubmit(s *cosPanel, action string) {
 			v = "accepted"
 		}
 		if v != "accepted" && v != "rejected" {
-			st.actErr, st.note = "验收失败：验收结论只能选择「通过」或「驳回」", ""
+			st.actErr, st.note = "确认失败：结论只能选择「通过」或「驳回」", ""
 			return
 		}
 		note := strings.TrimSpace(st.accNotes)
 		if len([]rune(note)) > 1000 {
-			st.actErr, st.note = "验收失败：备注不超过 1000 字", ""
+			st.actErr, st.note = "确认失败：备注不超过 1000 字", ""
 			return
 		}
 		a.cosWLPost(s, "accept", base+"/acceptances", map[string]any{"verdict": v, "result_id": strings.TrimSpace(st.accResultID), "notes": note})
 	case "deliver":
 		ch := strings.TrimSpace(st.delChannel)
 		if ch == "" {
-			st.actErr, st.note = "投递失败：投递渠道必填", ""
+			st.actErr, st.note = "记录交付失败：请选择交付方式", ""
 			return
 		}
 		a.cosWLPost(s, "deliver", base+"/deliveries", map[string]any{"channel": ch, "channel_ref": strings.TrimSpace(st.delChannelRef), "acceptance_id": strings.TrimSpace(st.delAcceptanceID)})
@@ -1338,27 +1350,27 @@ func (a *App) cosWLDetailActionSubmit(s *cosPanel, action string) {
 	case "contract":
 		reason := strings.TrimSpace(st.ctReason)
 		if reason == "" || len([]rune(reason)) > 300 {
-			st.actErr, st.note = "契约修订失败：修订原因必填，且不超过 300 字", ""
+			st.actErr, st.note = "调整要求失败：修订原因必填，且不超过 300 字", ""
 			return
 		}
 		c01, err := cosWLParseContractList(st.ctC01, "c01_expected_artifacts")
 		if err != nil {
-			st.actErr, st.note = "契约修订失败："+err.Error(), ""
+			st.actErr, st.note = "调整要求失败："+err.Error(), ""
 			return
 		}
 		c02, err := cosWLParseContractList(st.ctC02, "c02_acceptance_criteria")
 		if err != nil {
-			st.actErr, st.note = "契约修订失败："+err.Error(), ""
+			st.actErr, st.note = "调整要求失败："+err.Error(), ""
 			return
 		}
 		c03, err := cosWLParseContractList(st.ctC03, "c03_delivery_targets")
 		if err != nil {
-			st.actErr, st.note = "契约修订失败："+err.Error(), ""
+			st.actErr, st.note = "调整要求失败："+err.Error(), ""
 			return
 		}
 		c04, err := cosWLParseContractList(st.ctC04, "c04_delivery_channels")
 		if err != nil {
-			st.actErr, st.note = "契约修订失败："+err.Error(), ""
+			st.actErr, st.note = "调整要求失败："+err.Error(), ""
 			return
 		}
 		a.cosWLPost(s, "contract", base+"/contracts", map[string]any{

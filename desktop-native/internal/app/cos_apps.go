@@ -694,6 +694,7 @@ func (a *App) cosAppsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, fmt.Sprintf("应用市场 · %d 个（内置应用只读展示；自定义应用所有者或运营可管理）", st.apps.Count)).
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
+			a.cosAdminGuideLinkButton(c, s, p, "apps-guide")
 			ui.Button(c, "刷新").Key(s.key("apps-refresh")).Shrink(0).OnClick(func() { a.cosAppsFetch(s) })
 			if canWrite {
 				ui.Button(c, "＋添加应用").Key(s.key("apps-new")).Shrink(0).OnClick(func() {
@@ -713,6 +714,13 @@ func (a *App) cosAppsContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {
+				if len(st.apps.Items) == 0 {
+					if s.client.platform {
+						cosEmptyLine(c, p, "应用市场暂无应用。可点右上角「查看使用指南」了解应用上架与权限范围。")
+					} else {
+						cosEmptyLine(c, p, "应用市场暂无应用。")
+					}
+				}
 				if st.apps.WorkspaceURL != "" {
 					ui.Text(c, "工作区入口："+st.apps.WorkspaceURL).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 4).Wrap()
 				}

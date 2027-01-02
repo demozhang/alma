@@ -56,7 +56,7 @@ func TestCosApprovalPolicyDataForDecodesFullSettings(t *testing.T) {
 	if !cfg.Actions[0].RequireApproval || !cfg.Actions[0].LockedRequired || cfg.Actions[1].LockedRequired {
 		t.Fatalf("action flags: %+v", cfg.Actions)
 	}
-	if got := cosApprovalDefaultApproversText(cfg); got != "角色：所有者、运营 · 指定成员：盛包、盛包财务" {
+	if got := cosApprovalDefaultApproversText(cfg); got != "按岗位：所有者、运营 · 指定人员：盛包、盛包财务" {
 		t.Fatalf("default approvers = %q", got)
 	}
 	asgs := cosApprovalAssignmentsFor(cfg.Settings.ActionAssignments, "shengbao.business_action.receivable_adjust")
@@ -109,19 +109,19 @@ func TestCosApprovalPolicyViewerAndErrors(t *testing.T) {
 }
 
 func TestCosApprovalPolicyFormatters(t *testing.T) {
-	if got := cosApprovalRequireText(cosApprovalPolicyAction{RequireApproval: true, LockedRequired: true}); got != "必审（锁定）" {
+	if got := cosApprovalRequireText(cosApprovalPolicyAction{RequireApproval: true, LockedRequired: true}); got != "必须审批" {
 		t.Errorf("locked require = %q", got)
 	}
-	if got := cosApprovalRequireText(cosApprovalPolicyAction{RequireApproval: true}); got != "需人工审批" {
+	if got := cosApprovalRequireText(cosApprovalPolicyAction{RequireApproval: true}); got != "需要审批" {
 		t.Errorf("require = %q", got)
 	}
 	if got := cosApprovalRequireText(cosApprovalPolicyAction{}); got != "无需审批" {
 		t.Errorf("not require = %q", got)
 	}
-	if got := cosApprovalExecutionText(cosApprovalPolicyAction{ExecutionLabel: "批准后回读"}); got != "批准后回读" {
+	if got := cosApprovalExecutionText(cosApprovalPolicyAction{ExecutionLabel: "批准后核对"}); got != "批准后核对" {
 		t.Errorf("execution label = %q", got)
 	}
-	if got := cosApprovalExecutionText(cosApprovalPolicyAction{ExecutionMode: "manual_receipt"}); got != "批准后只记人工执行回执" {
+	if got := cosApprovalExecutionText(cosApprovalPolicyAction{ExecutionMode: "manual_receipt"}); got != "只记录人工处理结果" {
 		t.Errorf("execution mode = %q", got)
 	}
 	if got := cosApprovalExecutionText(cosApprovalPolicyAction{}); got != "—" {
@@ -138,7 +138,7 @@ func TestCosApprovalPolicyFormatters(t *testing.T) {
 			ApproverUserIDs: []string{"U1", "U2"},
 		},
 	}
-	if got := cosApprovalDefaultApproversText(cfg); got != "角色：运营、未知角色 · 指定成员：张三、U2" {
+	if got := cosApprovalDefaultApproversText(cfg); got != "按岗位：运营、未知角色 · 指定人员：张三、U2" {
 		t.Errorf("fallback approvers = %q", got)
 	}
 }

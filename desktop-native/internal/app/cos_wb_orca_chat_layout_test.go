@@ -163,7 +163,7 @@ func TestCosWBComposerOrcaLayoutAndImages(t *testing.T) {
 	tt := cosWBRenderTester(t, a, panel)
 	// 底部操作条：左 +（添加图片）与右圆形发送都在；模型只显示真实值（这里还没回答 → 岗位 Agent）。
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, label := range []string{"添加图片", "发送", "运营经理 Agent"} {
+	for _, label := range []string{"添加图片", "发送", "运营经理助手"} {
 		if !strings.Contains(texts, label) {
 			t.Fatalf("composer 缺 %q：\n%s", label, texts)
 		}
