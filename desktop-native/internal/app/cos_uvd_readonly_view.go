@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -293,6 +294,9 @@ func (a *App) cosUVDReadonlyPendingRow(c *ui.Context, s *cosPanel, p *theme.Pale
 		if x.PlateNo != "" {
 			route = "车牌 " + x.PlateNo + " · " + route
 		}
+		if x.PlannedDepartAt != "" {
+			route += " · 计划发车 " + cosOpsAlertTime(x.PlannedDepartAt)
+		}
 		if x.ArrivedAt != "" {
 			route += " · 到站 " + cosUVDTimeText(x.ArrivedAt)
 		}
@@ -414,12 +418,18 @@ func (a *App) cosUVDReadonlyTaskRow(c *ui.Context, s *cosPanel, p *theme.Palette
 		})
 		line := orDash(t.Origin) + " → " + orDash(t.Dest)
 		if t.PlannedDepartAt != "" {
-			line += " · 计划发车 " + cosUVDTimeText(t.PlannedDepartAt)
+			line += " · 计划发车 " + cosOpsAlertTime(t.PlannedDepartAt)
+		} else {
+			line += " · 计划发车 源端未提供"
 		}
 		if t.EstimatedFare != nil {
 			line += fmt.Sprintf(" · 估价 ¥%.2f", *t.EstimatedFare)
 		}
 		ui.Text(c, line).FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(5, 0, 0, 0).Wrap()
+		chain := cosDepartChainLine(cosDepartClock{
+			PlannedAt: t.PlannedDepartAt, DispatchedAt: t.DispatchedAt, ArrivedAt: t.ArrivedAt, Status: st,
+		}, time.Now())
+		ui.Text(c, chain).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Margin(6, 0, 0, 0).Children(func() {
 			if t.TaskID > 0 {
 				if mgBtn(c.Key(s.key("uvd-ro-task-detail-"+rowKey)), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "详情"}).Shrink(0).Clicked() {
@@ -589,6 +599,14 @@ func (a *App) cosUVDReadonlyDetailBody(c *ui.Context, s *cosPanel, p *theme.Pale
 		siteLine += " · 经停 " + strings.Join(si.ViaSiteCodes, "→")
 	}
 	ui.Text(c, siteLine).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+	departClk := cosDepartClock{
+		PlannedAt: t.PlannedDepartAt, DispatchedAt: t.DispatchedAt, ArrivedAt: t.ArrivedAt,
+		Status: strings.TrimSpace(t.EffectiveStatus),
+	}
+	ui.Text(c, cosDepartDetailLine(departClk, time.Now())).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
+	if note := cosDepartETAGapNote(departClk); note != "" {
+		ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+	}
 	bl := d.Billing
 	billTxt := fmt.Sprintf("计费 billing=%d", bl.Billing)
 	if bl.Billing == 0 {

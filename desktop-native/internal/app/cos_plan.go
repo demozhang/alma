@@ -18,6 +18,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -66,6 +67,8 @@ type cosPlanTaskRow struct {
 	RequiredCabin        string  `json:"required_cabin"`
 	RequiredCabinDisplay string  `json:"required_cabin_display"`
 	PlannedDepartAt      string  `json:"planned_depart_at"`
+	DispatchedAt         string  `json:"dispatched_at"`
+	ArrivedAt            string  `json:"arrived_at"`
 	Status               string  `json:"status"`
 	Changed              bool    `json:"changed"`
 	RouteChanged         bool    `json:"route_changed"`
@@ -623,6 +626,11 @@ func (a *App) cosPlanRowCard(c *ui.Context, s *cosPanel, p *theme.Palette, r cos
 			meta = append(meta, fmt.Sprintf("批次 %d", r.BatchID))
 		}
 		ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		chain := cosDepartChainLine(cosDepartClock{
+			PlannedAt: r.PlannedDepartAt, DispatchedAt: r.DispatchedAt, ArrivedAt: r.ArrivedAt,
+			Status: strings.TrimSpace(r.Status),
+		}, time.Now())
+		ui.Text(c, chain).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		if s := strings.TrimSpace(r.SurfaceStatusLabel); s != "" && strings.TrimSpace(r.Status) != "" && s != cosUVDTaskStatusLabel(r.Status) {
 			ui.Text(c, "平台汇总视图："+s).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		}

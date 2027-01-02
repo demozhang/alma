@@ -40,6 +40,8 @@ type cosOpsPlanRow struct {
 	OriginName           string `json:"origin_name"`
 	DestName             string `json:"dest_name"`
 	PlannedDepartAt      string `json:"planned_depart_at"`
+	DispatchedAt         string `json:"dispatched_at"`
+	ArrivedAt            string `json:"arrived_at"`
 	Status               string `json:"status"`
 	SurfaceStatus        string `json:"surface_status"`
 	SurfaceStatusLabel   string `json:"surface_status_label"`
@@ -1226,6 +1228,11 @@ func (a *App) cosOpsGroupBlock(c *ui.Context, s *cosPanel, p *theme.Palette, g c
 					} else {
 						ui.Text(c, line+" → "+dest).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 					}
+					chain := cosDepartChainLine(cosDepartClock{
+						PlannedAt: r.PlannedDepartAt, DispatchedAt: r.DispatchedAt, ArrivedAt: r.ArrivedAt,
+						Status: strings.TrimSpace(r.Status),
+					}, time.Now())
+					ui.Text(c, chain).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 				})
 				lbl := "派车"
 				if strings.TrimSpace(r.VehicleCode) != "" {
