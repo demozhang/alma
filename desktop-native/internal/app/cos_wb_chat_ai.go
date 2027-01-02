@@ -89,6 +89,11 @@ func cosAIApprovalsFromResp(resp *cosAIChatResp) []cosAIApproval {
 	out := make([]cosAIApproval, 0, len(resp.PendingApprovals))
 	seen := map[string]bool{}
 	for _, ap := range resp.PendingApprovals {
+		// 2027-01-02：卸货确认卡只由图片自动确认流程按到站/已完成任务处理；
+		// 旧 trip.unload 审批即使还在库里，也不能渲染成通用“待你批准”卡。
+		if strings.EqualFold(strings.TrimSpace(ap.Action), "trip.unload") {
+			continue
+		}
 		id := strings.TrimSpace(ap.ID)
 		if id == "" || seen[id] {
 			continue
