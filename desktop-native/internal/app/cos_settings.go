@@ -53,6 +53,7 @@ func cosSettingsGroups() []cosSettingsGroup {
 			{cosSecSysExtra, "系统扩展", "每日应收定时、AI 模型、数据驻留、用户同步令牌"},
 			{cosSecSsoGroups, "SSO 与用户组", "用户组管理、单点登录配置与测试"},
 			{cosSecOpsIntel, "运维与智能", "可观测案例、主动智能体、健康度与模型用量"},
+			{cosSecLlmGateway, "LLM 网关", "虚拟密钥、钱包与用量账单"},
 		}},
 		{Key: "team-account", Title: "团队与账号", Items: []cosSettingsItem{
 			{cosSecMembers, "成员与角色", "成员、邀请、角色与权限矩阵、工作区设置"},
