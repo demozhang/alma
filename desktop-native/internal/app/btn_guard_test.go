@@ -240,10 +240,9 @@ var btnGuardAllow = map[string]bool{
 
 	// LLM 网关（2026-12-31）：tab 胶囊与「高级选项」折叠头是自绘 tab/行，不是文本按钮；
 	// 写动作（生成默认密钥/签发/吊销/充值/保存/停用启用/初始化/手动新增/复制/关闭）走 ui.Button。
-	"cos_llm_gateway.go:cosLlmGatewayContent":               true,
-	"cos_llm_gateway.go:cosLlmGatewayKeysTab":               true,
-	"cos_llm_gateway_platform.go:cosPlatformLlmTab":         true,
-	"cos_llm_gateway_platform.go:cosPlatformLlmUpstreamTab": true,
+	"cos_llm_gateway.go:cosLlmGatewayContent":       true,
+	"cos_llm_gateway.go:cosLlmGatewayKeysTab":       true,
+	"cos_llm_gateway_platform.go:cosPlatformLlmTab": true,
 }
 
 // Every text button draws through mgBtn (settings_kit.go). The About
