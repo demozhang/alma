@@ -443,7 +443,7 @@ func (a *App) cosplanContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			head += fmt.Sprintf(" · %d 台车", len(d.ByVehicle))
 		}
 		cosOrcaHeader(c, s, p, "plan", "排布表", head, "", nil, nil, "", nil, nil)
-		ui.Text(c, "排布表只读展示（平台 plan-tune/tasks 代理）；整组换车在页底原生办理（预览 → 提交待审批，批准后调平台 by-car 写口并回读）。").
+		ui.Text(c, "只读排布表（平台 plan-tune/tasks 代理）；整组换车在页底办理：预览 → 提交待审批 → 批准后回读。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		// 上传 Excel 预览入口（owner/ops；viewer 只读提示；只调固定 apply=false 的只读预览）。
 		a.cosPlanImportEntry(c, s, p)
@@ -528,21 +528,21 @@ func (a *App) cosplanContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 
 func (a *App) cosPlanSummaryCard(c *ui.Context, p *theme.Palette, d *cosPlanTasksResp) {
 	cnt := d.Counts
-	ui.Column(c.Key("cos-plan-summary")).FillWidth().Padding(10).Margin(0, 0, 8, 0).
-		Radius(radiusSm).Border(1, p.Border).Children(func() {
+	ui.Column(c.Key("cos-plan-summary")).FillWidth().Margin(0, 0, 8, 0).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, "排布风险汇总").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1)
 			if strings.TrimSpace(d.Source) != "" {
 				ui.Text(c, "数据源 "+strings.TrimSpace(d.Source)).FontSize(textXs).TextColor(p.MutedForeground)
 			}
 		})
-		ui.Text(c, fmt.Sprintf("总任务 %d · 已变更 %d · 冲突 %d · 计费告警 %d · 无坐标 %d · 未匹配实时 %d",
-			cnt.Total, cnt.Changed, cnt.Conflict, cnt.BillingWarn, cnt.NoCoords, cnt.UnassignedLive)).
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-		ui.Text(c, fmt.Sprintf("DP 任务 %d · 调度任务 %d · 导入重复组 %d · 同车重复组 %d · 取消空单 %d",
-			cnt.DpAll, cnt.DispatchAll, cnt.ImportDupGroups, cnt.DupMoveGroups, cnt.CancelledEmpty)).
-			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-		batch := fmt.Sprintf("最新批次 %d（DP %d 单）", cnt.LatestBatchID, cnt.LatestDpCount)
+		// 数字用指标卡，明细用两列表格（UVD-OS-02：长文字行改卡片 + 表格）。
+		a.cosMetricStrip(c, p, []cosMetric{
+			{Label: "总任务", Value: fmt.Sprintf("%d", cnt.Total)},
+			{Label: "已变更", Value: fmt.Sprintf("%d", cnt.Changed)},
+			{Label: "冲突", Value: fmt.Sprintf("%d", cnt.Conflict)},
+			{Label: "计费告警", Value: fmt.Sprintf("%d", cnt.BillingWarn)},
+		})
+		batch := fmt.Sprintf("%d（DP %d 单）", cnt.LatestBatchID, cnt.LatestDpCount)
 		if cnt.StaleDpCount > 0 {
 			batch += fmt.Sprintf(" · 旧批次 DP %d 单", cnt.StaleDpCount)
 		}
@@ -551,17 +551,38 @@ func (a *App) cosPlanSummaryCard(c *ui.Context, p *theme.Palette, d *cosPlanTask
 			for _, id := range cnt.StaleBatchIDs {
 				ids = append(ids, fmt.Sprintf("%d", id))
 			}
-			batch += "（旧批次 ID：" + strings.Join(ids, "、") + "）"
+			batch += " · 旧批次 ID：" + strings.Join(ids, "、")
 		}
-		ui.Text(c, batch).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		rows := [][2]string{
+			{"无坐标", fmt.Sprintf("%d", cnt.NoCoords)},
+			{"未匹配实时", fmt.Sprintf("%d", cnt.UnassignedLive)},
+			{"DP 任务", fmt.Sprintf("%d", cnt.DpAll)},
+			{"调度任务", fmt.Sprintf("%d", cnt.DispatchAll)},
+			{"导入重复组", fmt.Sprintf("%d", cnt.ImportDupGroups)},
+			{"同车重复组", fmt.Sprintf("%d", cnt.DupMoveGroups)},
+			{"取消空单", fmt.Sprintf("%d", cnt.CancelledEmpty)},
+			{"最新批次", batch},
+		}
 		if len(cnt.ChangedSrc) > 0 {
 			parts := make([]string, 0, len(cnt.ChangedSrc))
 			for k, v := range cnt.ChangedSrc {
 				parts = append(parts, fmt.Sprintf("%s %d", k, v))
 			}
-			ui.Text(c, "变更来源："+strings.Join(parts, " · ")).FontSize(textXs).
-				TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			rows = append(rows, [2]string{"变更来源", strings.Join(parts, " · ")})
 		}
+		ui.Column(c).FillWidth().Margin(8, 0, 0, 0).Radius(radiusSm).
+			Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
+			for i, r := range rows {
+				r := r
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(5, 10).Children(func() {
+					ui.Text(c, r[0]).FontSize(textXs).TextColor(p.MutedForeground).Width(88).Shrink(0)
+					ui.Text(c, r[1]).FontSize(textXs).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+				})
+				if i < len(rows)-1 {
+					ui.Box(c).FillWidth().Height(1).Background(p.Border.Alpha(0.45))
+				}
+			}
+		})
 	})
 }
 

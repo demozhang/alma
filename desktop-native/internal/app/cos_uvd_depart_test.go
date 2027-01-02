@@ -214,3 +214,44 @@ func TestCosDepartChainRenderedInPlanCardAndOpsGroup(t *testing.T) {
 		t.Fatalf("排车分组任务行缺发车时间链\n%s", got)
 	}
 }
+
+// UVD-OS-02 时序图示：五步横排，已有时间绿点+时间，第一个缺时间「待完成」，其余「—」。
+func TestCosUVDDepartStepsRender(t *testing.T) {
+	p := themeLightForTest()
+	clk := cosDepartClock{
+		PlannedAt: "2027-01-01T15:00:00", DispatchedAt: "2027-01-01T15:08:00",
+		ArrivedAt: "2027-01-01T15:40:00", Status: "arrived",
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(520).Children(func() { cosUVDDepartSteps(c, p, clk) })
+	}, 540, 200)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"计划发车", "2027-01-01 15:00", "实际发车", "2027-01-01 15:08",
+		"到站", "2027-01-01 15:40", "卸货", "待完成", "完成",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("时序图示缺 %q\n%s", want, texts)
+		}
+	}
+	if n := strings.Count(texts, "待完成"); n != 1 {
+		t.Errorf("应只有一个当前待完成节点，实际 %d 个\n%s", n, texts)
+	}
+
+	// 全部完成：无「待完成」，五步都有时间。
+	clk.UnloadedAt, clk.CompletedAt = "2027-01-01T15:55:00", "2027-01-01T16:00:00"
+	tt2 := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(520).Children(func() { cosUVDDepartSteps(c, p, clk) })
+	}, 540, 200)
+	tt2.Frame()
+	got := strings.Join(tt2.Texts(), "\n")
+	if strings.Contains(got, "待完成") {
+		t.Errorf("全部完成不应有「待完成」\n%s", got)
+	}
+	for _, want := range []string{"2027-01-01 15:55", "2027-01-01 16:00"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("全部完成缺 %q\n%s", want, got)
+		}
+	}
+}

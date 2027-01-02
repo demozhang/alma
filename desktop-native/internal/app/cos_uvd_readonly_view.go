@@ -154,7 +154,7 @@ func (a *App) cosUVDReadonlyCard(c *ui.Context, s *cosPanel, p *theme.Palette) {
 				st.open = !st.open
 			}
 		})
-		ui.Text(c, "只读查询（不改状态、不触发确认卸货）：跨日待卸默认今天+前 2 天、分页不截断；查单支持单号/任务号/车牌/状态；详情含源状态、时间线、证据与报警基础。").
+		ui.Text(c, "只读查询：跨日待卸 / 查单 / 详情（不改状态、不触发确认卸货）。").
 			FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(8, 0, 0, 0).Wrap()
 		cosUVDReadonlyShowNote(c, p)
 		if !st.open {
@@ -363,7 +363,7 @@ func (a *App) cosUVDReadonlySearchTab(c *ui.Context, s *cosPanel, p *theme.Palet
 	}
 	d := st.searchData
 	if d == nil {
-		ui.Text(c, "输入单号/任务号/车牌/起终点或选状态后点「查单」；不填关键词列出窗口内最近任务（只读）。").
+		ui.Text(c, "按单号/车牌/状态查单；不填则列窗口内最近任务（只读）。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(6, 0, 0, 0).Wrap()
 		return
 	}
@@ -600,9 +600,11 @@ func (a *App) cosUVDReadonlyDetailBody(c *ui.Context, s *cosPanel, p *theme.Pale
 	}
 	ui.Text(c, siteLine).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
 	departClk := cosDepartClock{
-		PlannedAt: t.PlannedDepartAt, DispatchedAt: t.DispatchedAt, ArrivedAt: t.ArrivedAt,
+		PlannedAt: t.PlannedDepartAt, DispatchedAt: t.DispatchedAt, EnrouteAt: t.EnrouteAt,
+		ArrivedAt: t.ArrivedAt, UnloadedAt: t.UnloadedAt, CompletedAt: t.CompletedAt,
 		Status: strings.TrimSpace(t.EffectiveStatus),
 	}
+	cosUVDDepartSteps(c, p, departClk)
 	ui.Text(c, cosDepartDetailLine(departClk, time.Now())).FontSize(textXs).TextColor(p.Foreground).Margin(2, 0, 0, 0).Wrap()
 	if note := cosDepartETAGapNote(departClk); note != "" {
 		ui.Text(c, note).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()

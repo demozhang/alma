@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // 发车时间链（UVD-OS-01）：计划发车 → 实际发车 → 预计到达（ETA），并标偏差。
@@ -15,7 +19,10 @@ import (
 type cosDepartClock struct {
 	PlannedAt    string
 	DispatchedAt string
+	EnrouteAt    string
 	ArrivedAt    string
+	UnloadedAt   string
+	CompletedAt  string
 	Status       string
 }
 
@@ -148,4 +155,58 @@ func cosDepartETAGapNote(clk cosDepartClock) string {
 		return ""
 	}
 	return "预计到达（ETA）：源端未提供（平台任务行无 ETA 字段，只有到站实际时间 arrived_at）"
+}
+
+// cosDepartStep 时序图示的一步：标签 + 源端时间（空=未到/源端未提供，只画空心点不编时间）。
+type cosDepartStep struct {
+	Label string
+	At    string
+}
+
+// cosDepartSteps 一趟任务的五步时序：计划发车 → 实际发车 → 到站 → 卸货 → 完成。
+func cosDepartSteps(clk cosDepartClock) []cosDepartStep {
+	return []cosDepartStep{
+		{"计划发车", clk.PlannedAt},
+		{"实际发车", clk.DispatchedAt},
+		{"到站", clk.ArrivedAt},
+		{"卸货", clk.UnloadedAt},
+		{"完成", clk.CompletedAt},
+	}
+}
+
+// cosUVDDepartSteps 详情页时序图示（UVD-OS-02 图示替代长文字）：五步节点横排，
+// 已有时间的实心绿点 + 时间；第一个缺时间的当前节点琥珀色空心点「待完成」；其余灰空心点「—」。
+func cosUVDDepartSteps(c *ui.Context, p *theme.Palette, clk cosDepartClock) {
+	steps := cosDepartSteps(clk)
+	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+		firstPending := true
+		for i, st := range steps {
+			st := st
+			if i > 0 {
+				ui.Text(c, "→").FontSize(textXs).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+			}
+			done := strings.TrimSpace(st.At) != ""
+			ink, atTxt := p.MutedForeground, "—"
+			dotBg := p.MutedForeground.Alpha(0.35)
+			switch {
+			case done:
+				dotBg = cosIndGreen(p)
+				ink = p.Foreground
+				atTxt = cosOpsAlertTime(st.At)
+			case firstPending:
+				dotBg = cvIndAmber(p)
+				atTxt = "待完成"
+			}
+			if !done {
+				firstPending = false
+			}
+			ui.Column(c).Shrink(0).Gap(1).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+					ui.Box(c).Width(8).Height(8).Radius(4).Shrink(0).Background(dotBg)
+					ui.Text(c, st.Label).FontSize(textXs).FontWeight(600).TextColor(ink).Shrink(0)
+				})
+				ui.Text(c, atTxt).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			})
+		}
+	})
 }

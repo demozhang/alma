@@ -940,7 +940,7 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 				g2Badge(c, fmt.Sprintf("到站待卸 %d 条 · 待确认", unloadN), cvIndAmber(p), ui.Color{}, p.Border)
 			})
 		}
-		sub := "排车：今日排班按车分组，待派任务选车派车 · 换车：单任务改车 / 整组换车走审批 · 装卸：到站确认卸货 + 实时单装货确认。写入前都会请你确认。"
+		sub := "按车分组排班；派车 / 改车 / 整组换车 / 确认卸货都要二次确认。"
 		if unloadN > 0 && canWrite {
 			sub = fmt.Sprintf("有 %d 单已到站或已完成，但还没确认卸货；核对后点下方「确认已卸货」，写入前会请你再确认一次。", unloadN)
 		} else if unloadN > 0 {

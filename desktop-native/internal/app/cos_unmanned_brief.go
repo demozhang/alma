@@ -489,7 +489,7 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 				if q == "" && !(t.Total == 0 && len(t.Items) == 0) {
 					ui.Text(c, fmt.Sprintf("进行中与待发任务 · %d 条（今日共 %d）", len(act), t.Total)).
 						FontSize(textBody).FontWeight(600).TextColor(p.Foreground)
-					ui.Text(c, "含待发车/已发车/在途/已到站/已卸货/异常；已完成、已取消、已结算可在搜索里查看。").
+					ui.Text(c, "含待发车/已发车/在途/已到站/已卸货/异常；已完成、已取消、已结算请搜索。").
 						FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 				}
 				// 本地搜索（后端没有关键词参数 → 仅当日已加载任务本地过滤）
