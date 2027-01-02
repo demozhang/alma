@@ -380,3 +380,135 @@ func readBody(r *http.Request) ([]byte, error) {
 	}
 	return []byte(buf.String()), nil
 }
+
+// ---- 编辑资料（改名 + 改归属租户；PATCH /auth/users/{id}） ----
+
+func TestCosPlatformUserProfileBody(t *testing.T) {
+	if _, err := cosPlatformUserProfileBody("", "TEN-1"); err == nil {
+		t.Error("empty name must fail")
+	}
+	if _, err := cosPlatformUserProfileBody(strings.Repeat("名", 81), ""); err == nil {
+		t.Error("name over 80 runes must fail")
+	}
+	body, err := cosPlatformUserProfileBody(" 李四 ", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body["display_name"] != "李四" {
+		t.Errorf("display_name = %v", body["display_name"])
+	}
+	if v, ok := body["tenant_id"]; !ok || v != "" {
+		t.Errorf("empty tenant must send empty string to unbind: %v", body)
+	}
+	body2, err := cosPlatformUserProfileBody("李四", "TEN-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body2["tenant_id"] != "TEN-1" {
+		t.Errorf("tenant_id = %v", body2["tenant_id"])
+	}
+}
+
+func TestCosPlatformUserProfileEditFlow(t *testing.T) {
+	cosResetPlatformAdminState(t)
+	var mu sync.Mutex
+	var calls []cosPlatformCall
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := readBody(r)
+		mu.Lock()
+		calls = append(calls, cosPlatformCall{r.Method, r.URL.RequestURI(), string(raw), ""})
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants":
+			fmt.Fprint(w, `[{"id":"TEN-1","name":"盛包","status":"active"},{"id":"TEN-2","name":"无人车试点","status":"active"}]`)
+		case r.Method == http.MethodGet && r.URL.Path == "/auth/users":
+			fmt.Fprint(w, `{"users":[{"id":"USR-2","email":"a@b.com","display_name":"李四","role":"viewer","tenant_id":"TEN-1","status":"active"}]}`)
+		case r.Method == http.MethodPatch && r.URL.Path == "/auth/users/USR-2":
+			fmt.Fprint(w, `{"user":{"id":"USR-2","email":"a@b.com","display_name":"李四改","role":"viewer","tenant_id":"TEN-2","status":"active"}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"detail":"not found"}`)
+		}
+	}))
+	defer srv.Close()
+
+	a := &App{}
+	panel := &cosPanel{client: &cosClient{base: srv.URL, hc: srv.Client(), platform: true, role: "owner"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1000).Children(func() { a.cosPlatformAdminContent(c, panel, themeLightForTest()) })
+	}, 1020, 1300)
+	tt.Frame()
+	cosWaitFor(t, "tenants loaded", func() bool {
+		st := cosPlatformAdminSt
+		return st != nil && st.loaded && !st.loading
+	})
+	if err := tt.Click("账号与角色"); err != nil {
+		t.Fatalf("click users tab: %v", err)
+	}
+	tt.Frame()
+	cosWaitFor(t, "users loaded", func() bool {
+		st := cosPlatformAdminSt
+		return st != nil && st.usersLoaded && !st.usersLoading
+	})
+	tt.Frame()
+
+	// 打开编辑资料表单：第一击只展开，不发请求。
+	if err := tt.Click("编辑资料"); err != nil {
+		t.Fatalf("click 编辑资料: %v", err)
+	}
+	tt.Frame()
+	if cosPlatformAdminSt.editFor != "USR-2" || cosPlatformAdminSt.editName != "李四" || cosPlatformAdminSt.editTenant != "TEN-1" {
+		t.Fatalf("edit draft = %q %q %q", cosPlatformAdminSt.editFor, cosPlatformAdminSt.editName, cosPlatformAdminSt.editTenant)
+	}
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "编辑资料（姓名 1–80 字") || !strings.Contains(texts, "保存资料") {
+		t.Fatalf("edit form missing: %q", texts)
+	}
+	mu.Lock()
+	for _, call := range calls {
+		if call.method != http.MethodGet {
+			t.Fatalf("opening edit form must not write: %+v", call)
+		}
+	}
+	mu.Unlock()
+
+	// 改成新姓名 + 换租户 → 保存资料（只进确认条）→ 确认保存资料才发 PATCH。
+	cosPlatformAdminSt.editName = "李四改"
+	cosPlatformAdminSt.editTenant = "TEN-2"
+	tt.Frame()
+	if err := tt.Click("保存资料"); err != nil {
+		t.Fatalf("click 保存资料: %v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "确认修改「李四」资料") || !strings.Contains(texts, "李四改") || !strings.Contains(texts, "无人车试点") || !strings.Contains(texts, "写审计") {
+		t.Fatalf("profile confirm bar missing: %q", texts)
+	}
+	mu.Lock()
+	writes := 0
+	for _, call := range calls {
+		if call.method != http.MethodGet {
+			writes++
+		}
+	}
+	mu.Unlock()
+	if writes != 0 {
+		t.Fatal("first click on 保存资料 must not send writes")
+	}
+	if err := tt.Click("确认保存资料"); err != nil {
+		t.Fatalf("click 确认保存资料: %v", err)
+	}
+	cosWaitFor(t, "PATCH profile", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, call := range calls {
+			if call.method == http.MethodPatch && call.uri == "/auth/users/USR-2" {
+				var body map[string]any
+				_ = json.Unmarshal([]byte(call.body), &body)
+				return body["display_name"] == "李四改" && body["tenant_id"] == "TEN-2"
+			}
+		}
+		return false
+	})
+}
