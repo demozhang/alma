@@ -248,6 +248,10 @@ var btnGuardAllow = map[string]bool{
 	"w5_resources.go:w5CardShell":                   true,
 	"w6_tooloutput.go:w6Result":                     true,
 
+	// 对话转任务（2027-01-02）：导出包会话行是可选中的列表行（两行 + 已选/未选 pill），
+	// 不是文本按钮；行内写动作仍全部走 mgBtn。
+	"cos_chat_import_ui.go:cosChatImportPackageBlock": true,
+
 	// LLM 网关（2026-12-31）：tab 胶囊与「高级选项」折叠头是自绘 tab/行，不是文本按钮；
 	// 写动作（生成默认密钥/签发/吊销/充值/保存/停用启用/初始化/手动新增/复制/关闭）走 ui.Button。
 	"cos_llm_gateway.go:cosLlmGatewayContent":       true,

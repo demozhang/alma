@@ -148,6 +148,8 @@ func (a *App) cosUVDWorkbenchSidebarNav(c *ui.Context, s *cosPanel, p *theme.Pal
 			if boardRow.Clicked() {
 				a.cosEnterSection(s, cosSecKanban)
 			}
+			// 对话转任务：最小工具入口（聊天/会议记录 → 候选任务）。
+			a.cosChatImportWorkbenchToolRows(c, s, p)
 		})
 	})
 }

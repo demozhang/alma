@@ -68,6 +68,7 @@ const (
 	cosCapKeyFinanceTabs       = "finance_tabs"
 	cosCapKeyVehicles          = "vehicles"
 	cosCapKeyLLMGateway        = "llm_gateway"
+	cosCapKeyChatImport        = "chat_imports"
 )
 
 const (
@@ -237,6 +238,7 @@ var cosTenantCapSectionKey = map[string]string{
 	cosSecApprovals:      cosCapKeyApprovals,
 	cosSecSettings:       cosCapKeySettings,
 	cosSecMembers:        cosCapKeyMembers,
+	cosSecChatImport:     cosCapKeyChatImport,
 }
 
 // cosTenantCapSectionAllowed 分区是否允许显示：
