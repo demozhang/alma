@@ -905,6 +905,12 @@ func (a *App) cosRefresh(s *cosPanel) {
 
 // cosFetchInto 拉待批列表写进状态（调用方已置 loading，在主线程回调里清）。
 func (a *App) cosFetchInto(s *cosPanel) {
+	if cosConsoleMode(s) {
+		// 控制台模式不拉租户待批/审批设置：平台管理员没有租户上下文，读租户接口会被
+		// 后端按 TENANT_FORBIDDEN 拒绝（页面上也不展示租户审批）。
+		a.cosMutateState(s, func() { s.loading = false })
+		return
+	}
 	want, _ := s.client.tenantInfo() // 租户守卫：切走后旧结果不回写
 	s.client.fetchApprovalSettings()
 	list, err := s.client.pending()
