@@ -463,10 +463,10 @@ func (a *App) cosmembersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			}
 			ui.Text(c, head).FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
-		ui.Text(c, "原生管理：成员/邀请/角色权限在本页办理；写操作按角色门槛（成员/系统角色/权限矩阵=owner，邀请/2FA/工作区设置=owner/ops）并写审计。").
+		ui.Text(c, "成员、邀请和角色权限都在本页设置。只有所有者能改成员和角色；所有者或运营能发邀请、重置 2FA 宽限、改工作区设置。修改会记入操作记录。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 6).Wrap()
 		if !admin {
-			cosEmptyLine(c, p, "当前角色只读：成员与自定义角色清单仅 owner/ops 可见；下方显示基础权限矩阵。")
+			cosEmptyLine(c, p, "当前角色只读：成员与自定义角色清单仅所有者/运营可见；下方显示基础权限矩阵。")
 		} else {
 			a.cosMembersTabs(c, s, p, true)
 			if ws.note != "" && !ws.addOpen {
@@ -527,11 +527,11 @@ func (a *App) cosmembersContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 								ws.addOpen = !ws.addOpen
 								ws.note = ""
 							})
-							ui.Text(c, "只有所有者可新增/改成员；ops 只读成员清单。").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+							ui.Text(c, "只有所有者可新增/改成员；运营只读成员清单。").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 						})
 						a.cosMemberAddForm(c, s, p, assignable)
 					} else {
-						ui.Text(c, "当前角色为 ops：成员清单只读；邀请成员可用（切到「邀请」页）；改角色/停用/重置密码需所有者。").
+						ui.Text(c, "当前角色为运营：成员清单只读；邀请成员可用（切到「邀请」页）；改角色/停用/重置密码需所有者。").
 							FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 0).Wrap()
 					}
 					// 成员筛选（后端没有筛选参数 → 仅当前页本地过滤并如实标注）

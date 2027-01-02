@@ -1029,24 +1029,10 @@ func (a *App) cosSystemContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			ui.Text(c, "系统与安全 · 安全策略/审计 · 设备 · 留存导出 · 数据防泄漏（仅所有者/运营）").
 				FontSize(textSm).TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1)
 		})
-		ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Margin(0, 12, 2, 6).Children(func() {
-			for _, tb := range []struct{ id, label string }{{"security", "安全与审计"}, {"devices", "设备会话"}, {"retention", "留存与导出"}, {"dlp", "数据防泄漏"}} {
-				active := st.tab == tb.id
-				b := ui.ButtonBase(c.Key(s.key("sys-tab-"+tb.id))).Shrink(0).Radius(999).Padding(3.25, 9.75).AlignItems(ui.Center).Label(tb.label)
-				if active {
-					b.Background(p.Primary.Alpha(0.12))
-				}
-				b.Children(func() {
-					ink := p.MutedForeground
-					if active {
-						ink = p.Primary
-					}
-					ui.Text(c, tb.label).FontSize(textXs).TextColor(ink).MaxLines(1)
-				})
-				if b.Clicked() {
-					st.tab = tb.id
-				}
-			}
+		ui.Column(c).FillWidth().Shrink(0).Margin(0, 12, 4, 6).Children(func() {
+			cosOrcaSegTabs(c, s, p, "sys", []cosIATab{
+				{"security", "安全与审计"}, {"devices", "设备会话"}, {"retention", "留存与导出"}, {"dlp", "数据防泄漏"},
+			}, st.tab, func(id string) { st.tab = id })
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(12).Children(func() {

@@ -442,7 +442,7 @@ func (a *App) cosWorkspaceRolesSave(s *cosPanel) {
 				}
 				ws.roleOverrides = cosWorkspaceRoleOverridesFrom(st.data.Matrix.Roles)
 			}
-			ws.roleErr, ws.roleNote = "", "已保存权限矩阵（owner-only，写审计）。"
+			ws.roleErr, ws.roleNote = "", "已保存权限矩阵（仅所有者，写审计）。"
 		})
 	}()
 }
@@ -511,7 +511,7 @@ func (a *App) cosRolesPermissionTab(c *ui.Context, s *cosPanel, p *theme.Palette
 	if owner {
 		ui.Column(c.Key("cos-console-role-add")).FillWidth().Padding(8).Margin(0, 0, 8, 0).
 			Radius(radiusSm).Border(1, p.Border).Children(func() {
-			ui.Text(c, "新增自定义角色（owner-only）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
+			ui.Text(c, "新增自定义角色（仅所有者可操作）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground)
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 				ui.TextInput(c.Key(s.key("role-add-label")), &ws.roleLabel).Grow(1).MinWidth(0).Placeholder("角色名称（1–40 字，如：财务经理）")
 				baseLabel := cosRoleBaseLabel(ws.roleBase)
@@ -629,7 +629,7 @@ func (a *App) cosRolesPermissionTab(c *ui.Context, s *cosPanel, p *theme.Palette
 		})
 	}
 	// 工作区权限矩阵
-	ui.Text(c, "工作区权限矩阵（owner-only 可改；owner 固定；guest 仅 view/comment）").FontSize(textXs).
+	ui.Text(c, "工作区权限矩阵（仅所有者可改；所有者固定；外部访客只能查看/评论）").FontSize(textXs).
 		TextColor(p.MutedForeground).Margin(10, 0, 2, 0)
 	if d.Matrix == nil {
 		ui.Text(c, "权限矩阵尚未加载。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
@@ -738,7 +738,7 @@ func (a *App) cosWorkspaceSettingsTab(c *ui.Context, s *cosPanel, p *theme.Palet
 	}
 	ed := ws.settingsEdit
 	ui.Column(c.Key("cos-workspace-settings")).FillWidth().Children(func() {
-		ui.Text(c, "工作区设置（owner/ops 可保存；写审计）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+		ui.Text(c, "工作区设置（所有者/运营可保存；写审计）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 		row := func(label string, fn func()) {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 				ui.Text(c, label).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(96)
@@ -779,14 +779,14 @@ func (a *App) cosWorkspaceSettingsTab(c *ui.Context, s *cosPanel, p *theme.Palet
 		row("模板授权", func() {
 			l := "所有成员可使用模板"
 			if ed.TemplateAuthorization == "admins_only" {
-				l = "仅 owner/ops 可使用模板"
+				l = "仅所有者/运营可使用模板"
 			}
 			ui.PopoverMenuButton(c, l, func(m *ui.Menu) {
 				it := m.Item("所有成员可使用模板").Checked(ed.TemplateAuthorization != "admins_only")
 				if it.Chosen() {
 					ed.TemplateAuthorization = "everyone"
 				}
-				it2 := m.Item("仅 owner/ops 可使用模板").Checked(ed.TemplateAuthorization == "admins_only")
+				it2 := m.Item("仅所有者/运营可使用模板").Checked(ed.TemplateAuthorization == "admins_only")
 				if it2.Chosen() {
 					ed.TemplateAuthorization = "admins_only"
 				}

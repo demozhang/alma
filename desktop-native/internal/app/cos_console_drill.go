@@ -125,9 +125,18 @@ func cosConsoleDrillListErrText() string {
 func (a *App) cosConsoleDrillBar(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	a.cosPlatformAdminEnsure(s)
 	plat := cosPlatformAdminGetState()
+	cosPlatformConsoleRestoreURL(s, plat)
+	a.cosConsoleSyncHash(s, plat)
 	drill := cosConsoleDrillGetState()
 	ui.Column(c.Key(s.key("cos-drill"))).FillWidth().Shrink(0).Padding(12, 10, 4, 2).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			if cosConsoleMode(s) {
+				ui.Button(c, "← 系统管理").Key(s.key("cos-drill-back")).Shrink(0).OnClick(func() {
+					plat.tab = "tenants"
+					plat.confirm, plat.actErr, plat.note = "", "", ""
+					a.cosEnterSection(s, cosSecPlatformAdmin)
+				})
+			}
 			ui.Text(c, "目标租户").FontSize(textXs).FontWeight(600).TextColor(p.MutedForeground).Shrink(0)
 			label := "请选择目标租户"
 			if strings.TrimSpace(drill.tenantID) != "" {
@@ -161,8 +170,8 @@ func (a *App) cosConsoleDrillBar(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			})
 		})
 		if strings.TrimSpace(drill.tenantID) != "" {
-			ui.Text(c, "本页查看与写操作均以目标租户 "+cosConsoleDrillTenantLabel(drill.tenantID, drill.tenantName)+
-				" 为上下文；只影响控制台这 7 个租户级页面，不切换登录租户。").FontSize(textXs).
+			ui.Text(c, "只读预览：以目标租户 "+cosConsoleDrillTenantLabel(drill.tenantID, drill.tenantName)+
+				" 为上下文查看，不会改动数据；写入请由该租户所有者或运营操作。").FontSize(textXs).
 				TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
 		if plat.err != "" {

@@ -136,7 +136,7 @@ func TestCosAdminGuideStructureAndContent(t *testing.T) {
 	// 关键内容存在（不编造；按客户 IT 接入指南/标准与当前前端真实按钮文案）。
 	must := []string{
 		// ① 一页总流程
-		"一页总流程", "平台管理员", "租户 owner / ops", "viewer", "客户 IT", "对接准备", "应用上架", "数据对齐六步", "规则对齐", "验收与运维",
+		"一页总流程", "平台管理员", "租户所有者/运营", "租户只读账号", "客户 IT", "对接准备", "应用上架", "数据对齐六步", "规则对齐", "验收与运维",
 		// ② 应用上架
 		"应用上架怎么用", "＋添加应用", "app_id", "scopes", "action_scopes", "ACTION_SCOPE_REQUIRED", "治理申请", "APP_REQUEST_EXISTS",
 		"安装 scope 勾选 UI 未闭环", "config_patch", "平台应用清单 catalog", "Manifest v1", "PLUGIN_MAPPING_CONFLICT", "APP_INSTALL_APPROVAL_REQUIRED",
@@ -201,8 +201,8 @@ func TestCosAdminGuideSourceGuards(t *testing.T) {
 	}
 	// 双向入口接线：相关页面必须调用 helper；控制台侧栏/系统管理必须挂使用指南。
 	pages := map[string][]string{
-		"cos_console.go":              {"Label: \"使用指南\"", "Tab: \"guide\""},
-		"cos_platform_admin.go":       {"cosAdminGuideLinkButton(c, s, p, \"plat-guide\")", "cosPlatformAdminGuideTab(c, s, p, st)", "{\"guide\", \"使用指南\"}"},
+		"cos_console.go":              {"Group: \"系统管理\"", "cosPlatformTabs()"},
+		"cos_platform_admin.go":       {"cosAdminGuideLinkButton(c, s, p, \"plat-guide\")", "cosPlatformAdminGuideTab(c, s, p, st)", "{id: \"guide\", label: \"使用指南\"}"},
 		"cos_apps.go":                 {"cosAdminGuideLinkButton(c, s, p, \"apps-guide\")"},
 		"cos_sources.go":              {"cosAdminGuideLinkButton(c, s, p, \"sources-guide\")", "查看使用指南"},
 		"cos_config_center.go":        {"cosAdminGuideLinkButton(c, s, p, \"cfg-guide\")"},

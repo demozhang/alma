@@ -653,10 +653,10 @@ func TestCosPlatformAdminBatch2HumanizedRender(t *testing.T) {
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
 		cosBatch2Want(t, "platform tenants", texts, []string{
-			"租户管理 · 共 2 个", "后端暂未提供改名/归档接口", "启用", "已归档",
+			"租户共 2 个 · 筛选后 2 个", "改名/归档暂未开放", "启用", "已归档",
 			"租户 ID", "创建时间", "TEN-1",
 			"租户列表拉取失败：仅租户管理员可操作", "创建租户失败：仅租户管理员可操作",
-			"当前仅支持查看列表与新建租户",
+			"支持查看列表与新建租户",
 		})
 		cosBatch2NoLeak(t, "platform tenants", texts, []string{
 			"active", "archived", "HTTP 403", "TENANT_ADMIN_ONLY", "GET/POST", "{", "}",

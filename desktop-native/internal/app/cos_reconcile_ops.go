@@ -856,7 +856,7 @@ func (a *App) cosReconOpsSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 }
 
 func (a *App) cosReconOpsDispositionTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosReconOpsState) {
-	canWrite := cosRoleCanManageConsole(s)
+	canWrite := cosRoleCanManageConsole(s) && !cosConsoleMode(s)
 	ui.Text(c, "人工审核对账差异（缺漏单）：放弃 / 认可补单（待补录）/ 待核实 / 恢复待核；只追加审计记录，不删除原差异。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 	if canWrite {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
@@ -933,7 +933,7 @@ func (a *App) cosReconOpsDispositionTab(c *ui.Context, s *cosPanel, p *theme.Pal
 }
 
 func (a *App) cosReconOpsClaimsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosReconOpsState) {
-	canWrite := cosRoleCanManageConsole(s)
+	canWrite := cosRoleCanManageConsole(s) && !cosConsoleMode(s)
 	if st.claimsErr != "" {
 		cosHumanErrorBlock(c, p, "recon-claims-load-err", st.claimsErr)
 	}

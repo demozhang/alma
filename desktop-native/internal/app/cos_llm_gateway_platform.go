@@ -324,6 +324,9 @@ type cosPlatformLlmState struct {
 	ovLoaded  bool
 	ovLoading bool
 	ovErr     string
+	// tabPicked 用户手动切过子页签后为 true；首次加载完成若网关尚未启用且无上游密钥，
+	// 默认落到「上游密钥」（首次配置主 CTA）而不是概览。
+	tabPicked bool
 
 	models        []cosPlatformLlmModel
 	modelsLoaded  bool
@@ -919,33 +922,25 @@ func (a *App) cosPlatformLlmTab(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if st.tab == "" {
 		st.tab = "overview"
 	}
+	// 首次配置：网关尚未启用且没有任何上游密钥时，默认落到「上游密钥」（加第一把密钥是唯一主 CTA）。
+	if !st.tabPicked && st.tab == "overview" && st.ovLoaded && st.overview != nil &&
+		!st.overview.GatewayEnabled && st.overview.UpstreamKeys.Total == 0 {
+		st.tab = "upstream"
+	}
 	ui.Text(c, "LLM 网关（仅平台管理员）· 成本价仅平台可见 · 写操作二次确认并写审计 · 详解见顶部「查看使用指南」").
 		FontSize(cosTextMeta).TextColor(p.MutedForeground).Wrap()
-	ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(6).Margin(4, 0, 2, 6).Children(func() {
-		for _, tb := range []struct{ id, label string }{
+	ui.Column(c).FillWidth().Shrink(0).Margin(4, 0, 4, 6).Children(func() {
+		cosOrcaSegTabs(c, s, p, "pllm", []cosIATab{
 			{"overview", "概览"}, {"models", "模型目录"}, {"routes", "路由别名"}, {"upstream", "上游密钥"}, {"tenants", "租户概览"},
-		} {
-			active := st.tab == tb.id
-			b := ui.ButtonBase(c.Key(s.key("pllm-tab-"+tb.id))).Shrink(0).Radius(999).Padding(3.25, 9.75).AlignItems(ui.Center).Label(tb.label)
-			if active {
-				b.Background(p.Primary.Alpha(0.12))
+		}, st.tab, func(id string) {
+			st.tabPicked = true
+			if st.tab != id {
+				st.detailTenantID, st.detailTenantName = "", ""
+				cosPlatformLlmDetailReset(st)
 			}
-			b.Children(func() {
-				ink := p.MutedForeground
-				if active {
-					ink = p.Primary
-				}
-				ui.Text(c, tb.label).FontSize(textXs).TextColor(ink).MaxLines(1)
-			})
-			if b.Clicked() {
-				if st.tab != tb.id {
-					st.detailTenantID, st.detailTenantName = "", ""
-					cosPlatformLlmDetailReset(st)
-				}
-				st.tab = tb.id
-				st.confirm, st.actErr, st.note = "", "", ""
-			}
-		}
+			st.tab = id
+			st.confirm, st.actErr, st.note = "", "", ""
+		})
 	})
 	if st.actErr != "" {
 		cosHumanErrorBlock(c, p, "pllm-act-err", st.actErr)
@@ -990,13 +985,19 @@ func (a *App) cosPlatformLlmOverviewTab(c *ui.Context, s *cosPanel, p *theme.Pal
 	if !ov.GatewayEnabled {
 		gatewayValue = "未启用"
 	}
+	// 没有任何租户开通钱包时不要画 ¥0.00（没数据不等于 0 元）。
+	walletValue, walletDelta := "暂无钱包", "0 个租户开通钱包"
+	if ov.Tenants.WithWallet > 0 {
+		walletValue = cosMoneyCentsText(ov.Tenants.BalanceCentsTotal)
+		walletDelta = "预留 " + cosMoneyCentsText(ov.Tenants.ReservedCentsTotal)
+	}
 	a.cosMetricStrip(c, p, []cosMetric{
 		{Label: "网关状态", Value: gatewayValue, Delta: "只读概览"},
 		{Label: "上游密钥", Value: fmt.Sprintf("%d / %d", ov.UpstreamKeys.Active, ov.UpstreamKeys.Total), Delta: fmt.Sprintf("启用 %d · 停用 %d", ov.UpstreamKeys.Active, ov.UpstreamKeys.Disabled)},
 		{Label: "模型", Value: fmt.Sprintf("%d / %d", ov.Models.Active, ov.Models.Total), Delta: "已启用 / 全部"},
 		{Label: "路由别名", Value: itoa(ov.Routes.Total), Delta: strings.Join(ov.Routes.Aliases, "、")},
 		{Label: "租户", Value: itoa(ov.Tenants.Total), Delta: fmt.Sprintf("有钱包 %d · 计费开启 %d", ov.Tenants.WithWallet, ov.Tenants.BillingEnabled)},
-		{Label: "钱包余额合计", Value: cosMoneyCentsText(ov.Tenants.BalanceCentsTotal), Delta: "预留 " + cosMoneyCentsText(ov.Tenants.ReservedCentsTotal)},
+		{Label: "钱包余额合计", Value: walletValue, Delta: walletDelta},
 	})
 	ui.Column(c.Key(s.key("pllm-overview"))).FillWidth().Padding(10, 12).Margin(4, 12, 8, 0).Radius(radiusMd).
 		Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {

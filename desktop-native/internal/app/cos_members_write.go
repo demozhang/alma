@@ -808,11 +808,11 @@ func (a *App) cosMemberRowWrite(c *ui.Context, s *cosPanel, p *theme.Palette, u 
 						label = "停用"
 					}
 					ui.PopoverMenuButton(c, label, func(m *ui.Menu) {
-						it := m.Item("启用（active）").Checked(ws.userStatus == "active")
+						it := m.Item("启用").Checked(ws.userStatus == "active")
 						if it.Chosen() {
 							ws.userStatus = "active"
 						}
-						it2 := m.Item("停用（disabled）").Checked(ws.userStatus == "disabled")
+						it2 := m.Item("停用").Checked(ws.userStatus == "disabled")
 						if it2.Chosen() {
 							ws.userStatus = "disabled"
 						}
@@ -829,7 +829,7 @@ func (a *App) cosMemberRowWrite(c *ui.Context, s *cosPanel, p *theme.Palette, u 
 				})
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
 					ui.Text(c, "重置密码").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(64)
-					ui.TextInput(c.Key(s.key("member-pwd-"+u.ID)), &ws.userPwd).Grow(1).MinWidth(0).Placeholder("新密码（10–200 位）")
+					ui.TextInput(c.Key(s.key("member-pwd-"+u.ID)), &ws.userPwd).Password().Grow(1).MinWidth(0).Placeholder("新密码（10–200 位）")
 					ui.Button(c, "重置").Key(s.key("member-pwd-btn-" + u.ID)).Shrink(0).OnClick(func() {
 						a.cosMemberResetPassword(s, u)
 					})
@@ -909,7 +909,7 @@ func (a *App) cosInvitationTab(c *ui.Context, s *cosPanel, p *theme.Palette, d *
 	ui.Column(c.Key("cos-invites")).FillWidth().Children(func() {
 		ui.Column(c.Key("cos-invite-create")).FillWidth().Padding(10).Margin(0, 0, 8, 0).
 			Radius(radiusSm).Border(1, p.Border).Children(func() {
-			ui.Text(c, "邀请成员（owner/ops；生成一次性邀请链接，token 只显示一次）").FontSize(textXs).
+			ui.Text(c, "邀请成员（所有者/运营可用；生成一次性邀请链接，链接只显示一次）").FontSize(textXs).
 				FontWeight(600).TextColor(p.Foreground).Wrap()
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 				ui.Text(c, "邮箱/手机号").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(76)
@@ -948,7 +948,7 @@ func (a *App) cosInvitationTab(c *ui.Context, s *cosPanel, p *theme.Palette, d *
 			})
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 				ui.Text(c, "可访问频道").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(76)
-				ui.TextInput(c.Key(s.key("invite-channels")), &ws.invChannels).Grow(1).MinWidth(0).Placeholder("可选，逗号分隔（仅 guest 需要）")
+				ui.TextInput(c.Key(s.key("invite-channels")), &ws.invChannels).Grow(1).MinWidth(0).Placeholder("可选，逗号分隔（仅外部访客需要）")
 			})
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 				ui.Text(c, "有效期(小时)").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Width(76)

@@ -133,10 +133,8 @@ var btnGuardAllow = map[string]bool{
 	"cos_settings.go:cosSettingsBreadcrumb":            true,
 	"cos_settings.go:cosSettingsContent":               true,
 	"cos_settings.go:cosTopGhostButton":                true,
-	"cos_sso_groups.go:cosSsoGroupsContent":            true,
 	"cos_suggest.go:cosSuggestForm":                    true,
 	"cos_system_extra.go:cosSystemExtraContent":        true,
-	"cos_system_security.go:cosSystemContent":          true,
 	"cos_system_security.go:cosSystemSecurityTab":      true,
 	"cos_tasks_center.go:cosTasksDetail":               true,
 	"cos_tasks_center.go:cosTasksMentionBox":           true,
@@ -250,9 +248,7 @@ var btnGuardAllow = map[string]bool{
 
 	// LLM 网关（2026-12-31）：tab 胶囊与「高级选项」折叠头是自绘 tab/行，不是文本按钮；
 	// 写动作（生成默认密钥/签发/吊销/充值/保存/停用启用/初始化/手动新增/复制/关闭）走 ui.Button。
-	"cos_llm_gateway.go:cosLlmGatewayContent":       true,
-	"cos_llm_gateway.go:cosLlmGatewayKeysTab":       true,
-	"cos_llm_gateway_platform.go:cosPlatformLlmTab": true,
+	"cos_llm_gateway.go:cosLlmGatewayKeysTab": true,
 }
 
 // Every text button draws through mgBtn (settings_kit.go). The About

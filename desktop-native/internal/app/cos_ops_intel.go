@@ -372,7 +372,7 @@ func (a *App) cosOpsIntelContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 		st.tab = "observability"
 	}
 	a.cosOpsIntelLoadTab(s, st.tab)
-	canWrite := cosRoleCanManageConsole(s)
+	canWrite := cosRoleCanManageConsole(s) && !cosConsoleMode(s)
 	ui.Column(c.Key("cos-ops-intel")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Padding(12, 12, 4, 6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "运维与智能 · 可观测案例 / 主动智能体（仅无人车）/ 健康度与模型用量").

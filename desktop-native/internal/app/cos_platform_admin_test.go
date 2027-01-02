@@ -225,10 +225,10 @@ func TestCosPlatformAdminClients(t *testing.T) {
 	if err := c.cosPlatformRevokeAppFor("TEN-X", "ai"); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
-	if err := c.cosPlatformDecideRequestFor("TEN-X", "APRQ-1", true); err != nil {
+	if err := c.cosPlatformDecideRequestFor("TEN-X", "APRQ-1", true, ""); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	if err := c.cosPlatformDecideRequestFor("TEN-X", "APRQ-1", false); err != nil {
+	if err := c.cosPlatformDecideRequestFor("TEN-X", "APRQ-1", false, "超出最小权限"); err != nil {
 		t.Fatalf("reject: %v", err)
 	}
 
@@ -273,8 +273,13 @@ func TestCosPlatformAdminClients(t *testing.T) {
 	if len(scopes) != 2 || scopes[0] != "workspace:read" || scopes[1] != "chat:write" {
 		t.Errorf("install body = %v", installBody)
 	}
-	if strings.TrimSpace(calls[7].body) != "{}" || strings.TrimSpace(calls[8].body) != "{}" || strings.TrimSpace(calls[9].body) != "{}" {
-		t.Errorf("revoke/approve/reject body = %q %q %q", calls[7].body, calls[8].body, calls[9].body)
+	if strings.TrimSpace(calls[7].body) != "{}" || strings.TrimSpace(calls[8].body) != "{}" {
+		t.Errorf("revoke/approve body = %q %q", calls[7].body, calls[8].body)
+	}
+	var rejectBody map[string]any
+	_ = json.Unmarshal([]byte(calls[9].body), &rejectBody)
+	if rejectBody["reason"] != "超出最小权限" {
+		t.Errorf("reject body = %v", rejectBody)
 	}
 }
 
@@ -409,12 +414,12 @@ func TestCosPlatformAdminGateAndNav(t *testing.T) {
 	})
 	plTT.Frame()
 	texts = strings.Join(plTT.Texts(), "\n")
-	for _, want := range []string{"系统管理", "租户管理", "平台治理（应用）", "新建租户", "盛包", "TEN-1", "租户 ID", "创建时间", "进入该租户", "后端暂未提供改名/归档接口"} {
+	for _, want := range []string{"系统管理", "租户管理", "平台治理", "新建租户", "盛包", "TEN-1", "租户 ID", "创建时间", "进入该租户", "改名/归档暂未开放"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("platform render missing %q; texts=%q", want, texts)
 		}
 	}
-	if err := plTT.Click("平台治理（应用）"); err != nil {
+	if err := plTT.Click("平台治理"); err != nil {
 		t.Fatalf("click governance tab: %v", err)
 	}
 	plTT.Frame()
@@ -560,7 +565,7 @@ func TestCosPlatformAdminGovernanceDoubleConfirm(t *testing.T) {
 	}, 1120, 2400)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"平台治理（按租户）", "AI 助手", "待审批治理申请（2）", "APRQ-1", "APRQ-2", "安装需审批：是", "申请需原因：否"} {
+	for _, want := range []string{"平台治理（按租户）", "AI 助手", "待审批（2）", "APRQ-1", "APRQ-2", "安装需审批：是", "申请需原因：否"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("governance render missing %q; texts=%q", want, texts)
 		}
@@ -672,16 +677,31 @@ func TestCosPlatformAdminGovernanceDoubleConfirm(t *testing.T) {
 	if len(callsNow()) != base {
 		t.Fatalf("reject first click sent requests: %+v", callsNow()[base:])
 	}
+	// 驳回原因必填（后端同口径 422 APP_REJECT_REASON_REQUIRED）：空白原因不发送。
 	if err := tt.Click("确认驳回"); err != nil {
 		t.Fatalf("click 确认驳回: %v", err)
+	}
+	tt.Frame()
+	if len(callsNow()) != base || !strings.Contains(strings.Join(tt.Texts(), "\n"), "请填写驳回原因") {
+		t.Fatalf("empty reject reason must not send; calls=%+v texts=%q", callsNow()[base:], strings.Join(tt.Texts(), "\n"))
+	}
+	cosPlatformAdminSt.rejectReason = "超出最小权限"
+	tt.Frame()
+	if err := tt.Click("确认驳回"); err != nil {
+		t.Fatalf("click 确认驳回 with reason: %v", err)
 	}
 	cosWaitFor(t, "reject request + reload", func() bool {
 		st := cosPlatformAdminSt
 		return st != nil && st.busy == "" && !st.govLoading && strings.Contains(st.note, "驳回治理申请 APRQ-2")
 	})
 	calls = callsNow()
-	if calls[base].method != "POST" || calls[base].uri != "/v1/tenants/TEN-X/slack/app-governance/requests/APRQ-2/reject" || strings.TrimSpace(calls[base].body) != "{}" {
+	if calls[base].method != "POST" || calls[base].uri != "/v1/tenants/TEN-X/slack/app-governance/requests/APRQ-2/reject" {
 		t.Fatalf("reject call = %+v", calls[base])
+	}
+	var rejectReq map[string]any
+	_ = json.Unmarshal([]byte(calls[base].body), &rejectReq)
+	if rejectReq["reason"] != "超出最小权限" {
+		t.Fatalf("reject body = %v", rejectReq)
 	}
 	tt.Frame()
 

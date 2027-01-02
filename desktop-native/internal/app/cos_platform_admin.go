@@ -33,6 +33,159 @@ import (
 
 const cosSecPlatformAdmin = "platform-admin"
 
+// cosPlatformAccountChoice 新建账号「归属」菜单里「平台账号」的显式选项值：
+// 空值表示还没选归属（提交会被拦截），不默认创建跨租户平台账号。
+const cosPlatformAccountChoice = "__platform__"
+
+// cosPlatformTabs 系统管理 5 个页签（单一真源：页头分段页签与控制台侧栏导航共用，同名同序）。
+func cosPlatformTabs() []cosIATab {
+	return []cosIATab{
+		{id: "tenants", label: "租户管理"},
+		{id: "governance", label: "平台治理"},
+		{id: "users", label: "账号与角色"},
+		{id: "llm", label: "LLM 网关"},
+		{id: "guide", label: "使用指南"},
+	}
+}
+
+// cosPlatformURLPrefix 控制台状态在地址栏 hash 里的前缀（#/system/<tab>?tenant=<id>）。
+const cosPlatformURLPrefix = "#/system/"
+
+// cosPlatformURLHash 生成控制台状态 hash（只 replaceState，不触发页面跳转）。
+func cosPlatformURLHash(tab, tenant string) string {
+	if strings.TrimSpace(tab) == "" {
+		tab = "tenants"
+	}
+	h := cosPlatformURLPrefix + tab
+	if t := strings.TrimSpace(tenant); t != "" {
+		h += "?tenant=" + url.QueryEscape(t)
+	}
+	return h
+}
+
+// cosPlatformParseURLHash 解析控制台状态 hash；非 #/system/ 或未知页签返回 ok=false。
+func cosPlatformParseURLHash(hash string) (tab, tenant string, ok bool) {
+	h := strings.TrimSpace(hash)
+	if !strings.HasPrefix(h, cosPlatformURLPrefix) {
+		return "", "", false
+	}
+	rest := strings.TrimPrefix(h, cosPlatformURLPrefix)
+	if i := strings.Index(rest, "?"); i >= 0 {
+		q := rest[i+1:]
+		rest = rest[:i]
+		if vals, err := url.ParseQuery(q); err == nil {
+			tenant = strings.TrimSpace(vals.Get("tenant"))
+		}
+	}
+	tab = strings.TrimSpace(rest)
+	if tab == "" {
+		tab = "tenants"
+	}
+	for _, t := range cosPlatformTabs() {
+		if t.id == tab {
+			return tab, tenant, true
+		}
+	}
+	switch tab {
+	case "capabilities", "apps", "sources", "config-center", "ops-intel", "reconcile":
+		return tab, tenant, true
+	}
+	return "", "", false
+}
+
+// cosPlatformCreateTarget 解析新建账号「归属」选择：返回租户 id 与是否平台账号。
+func cosPlatformCreateTarget(choice string) (tenantID string, platform bool) {
+	c := strings.TrimSpace(choice)
+	if c == cosPlatformAccountChoice {
+		return "", true
+	}
+	return c, false
+}
+
+// cosPlatformValidateNewUserTarget 新建账号归属必选：未选择时拦截（不默认平台账号）。
+func cosPlatformValidateNewUserTarget(choice string) error {
+	if strings.TrimSpace(choice) == "" {
+		return fmt.Errorf("请选择归属租户，或选择「平台账号」（跨租户管理权限）")
+	}
+	return nil
+}
+
+// cosConsoleSectionURLKey 租户级 drill 分区在地址栏里的短名（控制台上下文持久化用）。
+func cosConsoleSectionURLKey(sec string) string {
+	switch sec {
+	case cosSecCapabilities:
+		return "capabilities"
+	case cosSecApps:
+		return "apps"
+	case cosSecSources:
+		return "sources"
+	case cosSecConfigCenter:
+		return "config-center"
+	case cosSecOpsIntel:
+		return "ops-intel"
+	case cosSecReconcile:
+		return "reconcile"
+	}
+	return ""
+}
+
+// cosPlatformConsoleRestoreURL 控制台模式下从 #/system/<tab>?tenant=<id> 恢复页签/目标租户（只恢复一次）。
+func cosPlatformConsoleRestoreURL(s *cosPanel, st *cosPlatformAdminState) {
+	if s == nil || st == nil || !cosConsoleMode(s) {
+		return
+	}
+	tab, tenant, ok := cosPlatformParseURLHash(cosWebURLHash())
+	if s.section == cosSecPlatformAdmin && !st.urlRestored {
+		st.urlRestored = true
+		if ok {
+			st.tab = tab
+			if tab == "governance" && tenant != "" {
+				st.govTenant = tenant
+			}
+		}
+	}
+	if cosConsoleTenantSection(s.section) && !st.urlDrillRestored {
+		st.urlDrillRestored = true
+		wantKey := cosConsoleSectionURLKey(s.section)
+		if wantKey == "" {
+			wantKey = "llm"
+		}
+		if ok && tab == wantKey && strings.TrimSpace(tenant) != "" {
+			cosConsoleDrillSelect(cosPlatformTenant{ID: tenant})
+		}
+	}
+}
+
+// cosConsoleSyncHash 把当前控制台页签/目标租户写进地址栏 hash（只 replaceState，不刷新）；
+// 仅当 hash 为空或已是 #/system/ 时写入，不覆盖 runtime 深链（#/work-item/... 等）。
+func (a *App) cosConsoleSyncHash(s *cosPanel, st *cosPlatformAdminState) {
+	if s == nil || st == nil || !cosConsoleMode(s) {
+		return
+	}
+	if s.section != cosSecPlatformAdmin && !cosConsoleTenantSection(s.section) {
+		return
+	}
+	cur := strings.TrimSpace(cosWebURLHash())
+	if cur != "" && !strings.HasPrefix(cur, cosPlatformURLPrefix) {
+		return
+	}
+	tab, tenant := st.tab, ""
+	if cosConsoleTenantSection(s.section) {
+		if key := cosConsoleSectionURLKey(s.section); key != "" {
+			tab = key
+		} else {
+			tab = "llm"
+		}
+		tenant = cosConsoleDrillGetState().tenantID
+	} else if st.tab == "governance" {
+		tenant = st.govTenant
+	}
+	want := cosPlatformURLHash(tab, tenant)
+	if cur != want {
+		cosWebReplaceHash(want)
+	}
+}
+
 type cosPlatformTenant struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -64,6 +217,11 @@ type cosPlatformAdminState struct {
 	polApproval bool // 策略草稿（保存前不影响已加载 policy）
 	polReason   bool
 	requests    []cosAppRequest
+	// 治理申请视图与操作草稿：全部状态一次拉回，界面按 reqView 分段（待审批/已处理）
+	reqView      string // pending（默认）| processed
+	reqQ         string // 申请搜索（编号/应用/申请人/原因）
+	rejectFor    string // 正在填驳回原因的申请 id
+	rejectReason string
 
 	// 账号与角色（全系统 /auth/users；owner 写操作二次确认 + 审计）
 	users        []cosMember
@@ -75,7 +233,19 @@ type cosPlatformAdminState struct {
 	nuName       string
 	nuPassword   string
 	nuRole       string // owner/ops/viewer（默认 ops）
-	nuTenant     string // 归属租户 id（空 = 平台账号，不绑租户）
+	nuTenant     string // 归属选择：租户 id | 空=未选择 | cosPlatformAccountChoice=显式选平台账号
+	// 列表搜索/筛选（本地过滤，不额外请求）
+	tenantQ     string
+	userQ       string
+	userStatusF string // ""|active|disabled
+	userRoleF   string // ""|owner|ops|viewer|custom
+	// 新建/重置成功后的临时密码：仅会话内存保留，界面只给「复制」按钮，不显示明文
+	oneTimePassFor    string
+	oneTimePass       string
+	oneTimePassCopied bool
+	// 控制台 URL 状态恢复（#/system/<tab>?tenant=<id>）：只恢复一次
+	urlRestored      bool
+	urlDrillRestored bool
 	// 逐用户改角色草稿（userID → 角色 id：内置 owner/ops/viewer 或租户自定义 role_id；只发变更）
 	roleDraft map[string]string
 	// 租户自定义角色清单（GET /v1/tenants/{tid}/console-roles，按租户 id 懒加载）
@@ -303,12 +473,16 @@ func (c *cosClient) cosPlatformSetPolicyFor(tenant string, p cosAppPolicy) error
 	return err
 }
 
-func (c *cosClient) cosPlatformPendingRequestsFor(tenant string) ([]cosAppRequest, error) {
+func (c *cosClient) cosPlatformRequestsFor(tenant, status string) ([]cosAppRequest, error) {
 	tenant = strings.TrimSpace(tenant)
 	if tenant == "" {
 		return nil, fmt.Errorf("未选择租户")
 	}
-	b, err := c.cosPlatformRequest("GET", cosPlatformTenantPath(tenant, "/slack/app-governance/requests?status=pending"), nil)
+	path := cosPlatformTenantPath(tenant, "/slack/app-governance/requests")
+	if s := strings.TrimSpace(status); s != "" {
+		path += "?status=" + url.QueryEscape(s)
+	}
+	b, err := c.cosPlatformRequest("GET", path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -319,6 +493,10 @@ func (c *cosClient) cosPlatformPendingRequestsFor(tenant string) ([]cosAppReques
 		return nil, err
 	}
 	return r.Items, nil
+}
+
+func (c *cosClient) cosPlatformPendingRequestsFor(tenant string) ([]cosAppRequest, error) {
+	return c.cosPlatformRequestsFor(tenant, "pending")
 }
 
 func (c *cosClient) cosPlatformInstallAppFor(tenant, appID string, scopes []string) error {
@@ -348,7 +526,7 @@ func (c *cosClient) cosPlatformRevokeAppFor(tenant, appID string) error {
 	return err
 }
 
-func (c *cosClient) cosPlatformDecideRequestFor(tenant, reqID string, approve bool) error {
+func (c *cosClient) cosPlatformDecideRequestFor(tenant, reqID string, approve bool, reason string) error {
 	tenant, reqID = strings.TrimSpace(tenant), strings.TrimSpace(reqID)
 	if tenant == "" {
 		return fmt.Errorf("未选择租户")
@@ -357,10 +535,12 @@ func (c *cosClient) cosPlatformDecideRequestFor(tenant, reqID string, approve bo
 		return fmt.Errorf("缺少申请 id")
 	}
 	verb := "reject"
+	body := map[string]any{"reason": strings.TrimSpace(reason)}
 	if approve {
 		verb = "approve"
+		body = map[string]any{}
 	}
-	_, err := c.cosPlatformRequest("POST", cosPlatformTenantPath(tenant, "/slack/app-governance/requests/"+url.PathEscape(reqID)+"/"+verb), map[string]any{})
+	_, err := c.cosPlatformRequest("POST", cosPlatformTenantPath(tenant, "/slack/app-governance/requests/"+url.PathEscape(reqID)+"/"+verb), body)
 	return err
 }
 
@@ -447,6 +627,112 @@ func cosPlatformValidateTenantName(name string) error {
 		return fmt.Errorf("名称不超过 120 字")
 	}
 	return nil
+}
+
+// cosPlatformFilterTenants 租户列表本地筛选：多词 AND 命中名称/ID/状态中文；空查询=全部。
+func cosPlatformFilterTenants(tenants []cosPlatformTenant, q string) []cosPlatformTenant {
+	if strings.TrimSpace(q) == "" {
+		return tenants
+	}
+	out := make([]cosPlatformTenant, 0, len(tenants))
+	for _, t := range tenants {
+		if cosMatchText(q, t.Name, t.ID, cosPlatformTenantStatusLabel(t.Status)) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// cosPlatformTenantName 按租户 id 在已加载列表里找名称（找不到返回空）。
+func cosPlatformTenantName(st *cosPlatformAdminState, id string) string {
+	id = strings.TrimSpace(id)
+	if st == nil || id == "" {
+		return ""
+	}
+	for _, t := range st.tenants {
+		if t.ID == id && strings.TrimSpace(t.Name) != "" {
+			return strings.TrimSpace(t.Name)
+		}
+	}
+	return ""
+}
+
+// cosPlatformTenantLabel 租户展示标签：名称 · 尾4（找不到名称回退原 id；空 id=平台账号）。
+func cosPlatformTenantLabel(st *cosPlatformAdminState, id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return "平台账号"
+	}
+	return cosConsoleDrillTenantLabel(id, cosPlatformTenantName(st, id))
+}
+
+// cosPlatformSplitRequests 把治理申请按状态分成待审批/已处理两组。
+func cosPlatformSplitRequests(reqs []cosAppRequest) (pending, processed []cosAppRequest) {
+	pending, processed = []cosAppRequest{}, []cosAppRequest{}
+	for _, rq := range reqs {
+		if strings.TrimSpace(rq.Status) == "pending" {
+			pending = append(pending, rq)
+		} else {
+			processed = append(processed, rq)
+		}
+	}
+	return pending, processed
+}
+
+// cosPlatformFilterRequests 治理申请本地搜索：编号/应用/申请人/原因/处理说明。
+func cosPlatformFilterRequests(reqs []cosAppRequest, q string) []cosAppRequest {
+	if strings.TrimSpace(q) == "" {
+		return reqs
+	}
+	out := make([]cosAppRequest, 0, len(reqs))
+	for _, rq := range reqs {
+		if cosMatchText(q, rq.ID, rq.AppID, cosHumanAppName(rq.AppID, ""), rq.CreatedBy, rq.Reason, rq.DecisionReason) {
+			out = append(out, rq)
+		}
+	}
+	return out
+}
+
+// cosPlatformUserMatchesRole 角色筛选：owner/ops/viewer 按基础权限档；custom = 绑定了自定义角色。
+func cosPlatformUserMatchesRole(u cosMember, roleF string) bool {
+	roleF = strings.TrimSpace(roleF)
+	if roleF == "" {
+		return true
+	}
+	if roleF == "custom" {
+		return strings.TrimSpace(u.RoleID) != ""
+	}
+	return strings.EqualFold(strings.TrimSpace(u.Role), roleF)
+}
+
+// cosPlatformFilterUsers 账号列表本地筛选：搜索（姓名/登录账号/ID/租户名）+ 状态/角色。
+func cosPlatformFilterUsers(users []cosMember, st *cosPlatformAdminState) []cosMember {
+	if st == nil {
+		return users
+	}
+	out := make([]cosMember, 0, len(users))
+	for _, u := range users {
+		statusOn := strings.EqualFold(strings.TrimSpace(u.Status), "active") || strings.TrimSpace(u.Status) == ""
+		switch strings.TrimSpace(st.userStatusF) {
+		case "active":
+			if !statusOn {
+				continue
+			}
+		case "disabled":
+			if statusOn {
+				continue
+			}
+		}
+		if !cosPlatformUserMatchesRole(u, st.userRoleF) {
+			continue
+		}
+		tenantLabel := cosPlatformUserTenantLabel(st, u.TenantID)
+		if !cosMatchText(st.userQ, u.DisplayName, u.Email, u.ID, tenantLabel, u.TenantID) {
+			continue
+		}
+		out = append(out, u)
+	}
+	return out
 }
 
 func cosPlatformBoolLabel(b bool) string {
@@ -758,6 +1044,22 @@ func cosPlatformUserRoleDraft(st *cosPlatformAdminState, u cosMember) string {
 	return cosPlatformUserRoleID(u)
 }
 
+// cosPlatformRoleDraftPick 角色菜单选中即进入二次确认（去掉「保存角色」中间一步）；
+// 选回当前角色则清掉草稿并收起确认条。
+func cosPlatformRoleDraftPick(st *cosPlatformAdminState, uid, rid, roleNow string) {
+	if st == nil {
+		return
+	}
+	if strings.TrimSpace(rid) == strings.TrimSpace(roleNow) {
+		delete(st.roleDraft, uid)
+		st.confirm = ""
+		return
+	}
+	st.roleDraft[uid] = strings.TrimSpace(rid)
+	st.confirm = "user-role:" + uid
+	st.actErr, st.note = "", ""
+}
+
 // cosPlatformUserNewBody 新建账号请求体（identifier 含 @ 走 email 否则 phone，
 // 复用租户成员同一口径；归属租户空=平台账号不传 tenant_id）。
 // roleID 为所选角色（内置或该租户自定义）：租户账号发 role=基础权限 + role_id；
@@ -798,6 +1100,9 @@ func cosPlatformUserNewBody(identifier, name, password, roleID, tenantID string,
 	}
 	if tid != "" {
 		body["tenant_id"] = tid
+	} else {
+		// 不绑租户的 owner/ops 是跨租户平台管理员：必须显式声明，不能靠「留空」默认创建。
+		body["platform_account"] = true
 	}
 	return body, nil
 }
@@ -929,6 +1234,7 @@ func (a *App) cosPlatformAdminLoadGov(s *cosPanel, tenantID string) {
 		st.govTenant = tenantID
 		st.apps, st.policy, st.requests = nil, nil, nil
 		st.govLoaded = false
+		st.rejectFor, st.rejectReason = "", ""
 	}
 	st.govLoading, st.govErr = true, ""
 	go func() {
@@ -939,7 +1245,8 @@ func (a *App) cosPlatformAdminLoadGov(s *cosPanel, tenantID string) {
 			pol, err = s.client.cosPlatformGovPolicyFor(tenantID)
 		}
 		if err == nil {
-			reqs, err = s.client.cosPlatformPendingRequestsFor(tenantID)
+			// 一次拉全部状态（待审批 + 已处理），界面分段展示；失败保留旧数据并给重试。
+			reqs, err = s.client.cosPlatformRequestsFor(tenantID, "")
 		}
 		if err != nil && a.cosAuthGone(s, err) {
 			a.cosMutateState(s, func() {
@@ -975,6 +1282,11 @@ func (a *App) cosPlatformAdminLoadGov(s *cosPanel, tenantID string) {
 
 // cosPlatformAdminRun 统一写操作执行器：busy 互斥、401 自愈、错误透传、成功后按租户重载。
 func (a *App) cosPlatformAdminRun(s *cosPanel, key, tenantID string, fn func() error, action string) {
+	a.cosPlatformAdminRunDone(s, key, tenantID, fn, action, nil)
+}
+
+// cosPlatformAdminRunDone 同 cosPlatformAdminRun，额外在成功时执行 onOK（用于只在成功后清表单/存一次性回执）。
+func (a *App) cosPlatformAdminRunDone(s *cosPanel, key, tenantID string, fn func() error, action string, onOK func()) {
 	if s == nil || s.client == nil || !s.client.platform {
 		return
 	}
@@ -996,6 +1308,9 @@ func (a *App) cosPlatformAdminRun(s *cosPanel, key, tenantID string, fn func() e
 				return
 			}
 			st.note = action + " 成功（写审计）"
+			if onOK != nil {
+				onOK()
+			}
 			// 账号与角色写操作：重载账号列表（不拖租户列表）。
 			if strings.HasPrefix(key, "user") {
 				st.usersLoaded = false
@@ -1051,13 +1366,23 @@ func (a *App) cosPlatformAdminRequestAction(s *cosPanel, req cosAppRequest, appr
 		return
 	}
 	tid := st.govTenant
+	reason := strings.TrimSpace(st.rejectReason)
+	if !approve {
+		// 驳回必须填写原因（后端同口径 422 APP_REJECT_REASON_REQUIRED）。
+		if st.rejectFor != req.ID || reason == "" {
+			st.actErr, st.note = "请填写驳回原因（必填，会记入审计并展示给申请人）", ""
+			return
+		}
+	}
 	verb, action := "reject", "驳回治理申请 "+req.ID
 	if approve {
 		verb, action = "approve", "批准治理申请 "+req.ID
 	}
-	a.cosPlatformAdminRun(s, "req-"+verb+":"+req.ID, tid, func() error {
-		return s.client.cosPlatformDecideRequestFor(tid, req.ID, approve)
-	}, action)
+	a.cosPlatformAdminRunDone(s, "req-"+verb+":"+req.ID, tid, func() error {
+		return s.client.cosPlatformDecideRequestFor(tid, req.ID, approve, reason)
+	}, action, func() {
+		st.rejectFor, st.rejectReason = "", ""
+	})
 }
 
 // ---- 账号与角色：拉取与写动作 ----
@@ -1150,7 +1475,12 @@ func (a *App) cosPlatformUsersCreate(s *cosPanel) {
 	if s == nil || s.client == nil || !s.client.platform || st.busy != "" {
 		return
 	}
-	tid := strings.TrimSpace(st.nuTenant)
+	choice := strings.TrimSpace(st.nuTenant)
+	if err := cosPlatformValidateNewUserTarget(choice); err != nil {
+		st.actErr, st.note = "新建账号失败："+err.Error(), ""
+		return
+	}
+	tid, _ := cosPlatformCreateTarget(choice)
 	roles := st.rolesByTenant[tid]
 	role := strings.TrimSpace(st.nuRole)
 	if role == "" {
@@ -1168,11 +1498,15 @@ func (a *App) cosPlatformUsersCreate(s *cosPanel) {
 		st.actErr, st.note = "新建账号失败："+err.Error(), ""
 		return
 	}
-	a.cosPlatformAdminRun(s, "user-create", "", func() error {
+	ident, pass := strings.TrimSpace(st.nuIdentifier), st.nuPassword
+	a.cosPlatformAdminRunDone(s, "user-create", "", func() error {
 		_, err := s.client.cosPlatformCreateUser(body)
 		return err
-	}, "新建账号")
-	st.nuIdentifier, st.nuName, st.nuPassword, st.nuRole, st.nuTenant = "", "", "", "", ""
+	}, "新建账号", func() {
+		// 成功才清空表单；失败保留已填内容，避免重填密码。
+		st.nuIdentifier, st.nuName, st.nuPassword, st.nuRole, st.nuTenant = "", "", "", "", ""
+		st.oneTimePassFor, st.oneTimePass, st.oneTimePassCopied = ident, pass, false
+	})
 }
 
 func (a *App) cosPlatformUsersSetRole(s *cosPanel, u cosMember) {
@@ -1207,11 +1541,12 @@ func (a *App) cosPlatformUsersSetRole(s *cosPanel, u cosMember) {
 		body["role_id"] = r.ID
 	}
 	label := cosPlatformUserRoleMenuLabel(u, draft, opts)
-	a.cosPlatformAdminRun(s, "user-role:"+uid, "", func() error {
+	a.cosPlatformAdminRunDone(s, "user-role:"+uid, "", func() error {
 		_, err := s.client.cosPlatformUpdateUser(uid, body)
 		return err
-	}, "修改账号角色（"+cosPlatformUserDisplay(u)+" → "+label+"）")
-	delete(st.roleDraft, uid)
+	}, "修改账号角色（"+cosPlatformUserDisplay(u)+" → "+label+"）", func() {
+		delete(st.roleDraft, uid)
+	})
 }
 
 func (a *App) cosPlatformUsersSetProfile(s *cosPanel, u cosMember) {
@@ -1231,11 +1566,12 @@ func (a *App) cosPlatformUsersSetProfile(s *cosPanel, u cosMember) {
 	if newTenant != cosPlatformUserTenantLabel(st, u.TenantID) {
 		newName += " → 归属 " + newTenant
 	}
-	st.editFor, st.editName, st.editTenant = "", "", ""
-	a.cosPlatformAdminRun(s, "user-profile:"+uid, "", func() error {
+	a.cosPlatformAdminRunDone(s, "user-profile:"+uid, "", func() error {
 		_, err := s.client.cosPlatformUpdateUser(uid, body)
 		return err
-	}, "修改账号资料（"+oldName+" → "+newName+"）")
+	}, "修改账号资料（"+oldName+" → "+newName+"）", func() {
+		st.editFor, st.editName, st.editTenant = "", "", ""
+	})
 }
 
 func (a *App) cosPlatformUsersSetStatus(s *cosPanel, u cosMember, enable bool) {
@@ -1244,14 +1580,15 @@ func (a *App) cosPlatformUsersSetStatus(s *cosPanel, u cosMember, enable bool) {
 		return
 	}
 	status := "disabled"
+	verb := "停用账号 "
 	if enable {
-		status = "active"
+		status, verb = "active", "启用账号 "
 	}
 	uid := u.ID
 	a.cosPlatformAdminRun(s, "user-status:"+uid, "", func() error {
 		_, err := s.client.cosPlatformUpdateUser(uid, map[string]any{"status": status})
 		return err
-	}, "启用账号 "+cosPlatformUserDisplay(u))
+	}, verb+cosPlatformUserDisplay(u))
 }
 
 func (a *App) cosPlatformUsersResetPass(s *cosPanel, u cosMember) {
@@ -1261,10 +1598,13 @@ func (a *App) cosPlatformUsersResetPass(s *cosPanel, u cosMember) {
 	}
 	uid := u.ID
 	pass := st.passValue
-	st.passFor, st.passValue = "", ""
-	a.cosPlatformAdminRun(s, "user-pass:"+uid, "", func() error {
+	display := cosPlatformUserDisplay(u)
+	a.cosPlatformAdminRunDone(s, "user-pass:"+uid, "", func() error {
 		return s.client.cosPlatformResetUserPassword(uid, pass)
-	}, "重置账号密码（"+cosPlatformUserDisplay(u)+"）")
+	}, "重置账号密码（"+display+"）", func() {
+		st.passFor, st.passValue, st.confirm = "", "", ""
+		st.oneTimePassFor, st.oneTimePass, st.oneTimePassCopied = display, pass, false
+	})
 }
 
 // ---- 视图 ----
@@ -1277,6 +1617,7 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 		return
 	}
 	st := cosPlatformAdminGetState()
+	cosPlatformConsoleRestoreURL(s, st)
 	if st.tab == "" {
 		st.tab = "tenants"
 	}
@@ -1284,13 +1625,7 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 	if st.tab == "users" {
 		a.cosPlatformUsersEnsure(s) // 账号与角色 tab 首次进入拉全系统账号
 	}
-	platTabs := []cosIATab{
-		{"tenants", "租户管理"},
-		{"governance", "平台治理（应用）"},
-		{"users", "账号与角色"},
-		{"llm", "LLM 网关"},
-		{"guide", "使用指南"},
-	}
+	platTabs := cosPlatformTabs()
 	ui.Column(c.Key("cos-platform-admin")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		cosOrcaHeader(c, s, p, "plat", "系统管理", "仅平台管理员 · 写操作均二次确认并写审计", "", nil,
 			platTabs, st.tab, func(id string) {
@@ -1300,10 +1635,18 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 				if st.tab != "guide" {
 					a.cosAdminGuideLinkButton(c, s, p, "plat-guide")
 				}
-				if mgBtn(c.Key(s.key("plat-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
-					a.cosPlatformAdminRefresh(s)
+			})
+		// 共享租户列表拉取失败：所有页签顶部可见 + 内联重试（不再只在租户页显示，避免治理页
+		// 把故障画成「（暂无租户）」、账号页误以为只能建平台账号）。
+		if st.err != "" {
+			cosHumanErrorBlock(c, p, "plat-tenants-err", st.err)
+			ui.Row(c).FillWidth().Margin(4, 12, 0, 0).Children(func() {
+				if mgBtn(c.Key(s.key("plat-tenants-retry")), p, btnOpt{V: btnOutline, Sm: true, Label: "重试拉取租户"}).Shrink(0).Clicked() {
+					st.loaded, st.err = false, ""
+					a.cosPlatformAdminFetch(s)
 				}
 			})
+		}
 		if st.actErr != "" {
 			cosHumanErrorBlock(c, p, "plat-act-err", st.actErr)
 		}
@@ -1326,15 +1669,25 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 				}
 			})
 		})
+		a.cosConsoleSyncHash(s, st)
 	})
 }
 
 func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPlatformAdminState) {
-	if st.err != "" {
-		cosErrLine(c, p, st.err)
-	}
-	ui.Text(c, fmt.Sprintf("租户管理 · 共 %d 个（当前仅支持查看列表与新建租户；后端暂未提供改名/归档接口）", len(st.tenants))).
+	// 文案去掉开发缺口；搜索/筛选（C12）+ 数量行。
+	filtered := cosPlatformFilterTenants(st.tenants, st.tenantQ)
+	ui.Text(c, fmt.Sprintf("租户共 %d 个 · 筛选后 %d 个（支持查看列表与新建租户；改名/归档暂未开放）", len(st.tenants), len(filtered))).
 		FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+	if len(st.tenants) > 0 {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(5, 0, 4, 0).Children(func() {
+			cosListSearchInput(c, p, s.key("plat-tenant-q"), "", "搜索租户名或 ID", &st.tenantQ, nil)
+			if strings.TrimSpace(st.tenantQ) != "" {
+				if mgBtn(c.Key(s.key("plat-tenant-q-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清空筛选"}).Shrink(0).Clicked() {
+					st.tenantQ = ""
+				}
+			}
+		})
+	}
 	if st.loading && !st.loaded {
 		cosLoadingLine(c, p)
 		return
@@ -1370,7 +1723,7 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 			}
 		})
 	})
-	for _, t := range st.tenants {
+	for _, t := range filtered {
 		t := t
 		ui.Column(c.Key("plat-tenant-"+t.ID)).FillWidth().Padding(9).Margin(0, 0, 6, 0).Radius(radiusMd).
 			Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
@@ -1409,6 +1762,8 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 	}
 	if len(st.tenants) == 0 && st.loaded {
 		ui.Text(c, "暂无租户。").FontSize(textXs).TextColor(p.MutedForeground)
+	} else if len(filtered) == 0 && len(st.tenants) > 0 {
+		ui.Text(c, "没有符合筛选的租户。").FontSize(textXs).TextColor(p.MutedForeground)
 	}
 	if len(st.tenants) > 0 {
 		cosHumanTechFold(c, p, "plat-tenants", cosHumanJSON(st.tenants))
@@ -1416,20 +1771,28 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 }
 
 func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPlatformAdminState) {
-	ui.Text(c, "平台治理（按租户）：内置应用安装/撤销、应用治理策略、待审批安装申请（仅平台管理员；写操作均二次确认并写审计）").
+	ui.Text(c, "平台治理（按租户）：内置应用安装/撤销、应用治理策略、应用安装申请审批与已处理记录（仅平台管理员；写操作均二次确认并写审计）").
 		FontSize(textXs).TextColor(p.MutedForeground).Wrap()
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 4, 0).Children(func() {
+	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 4, 0).Children(func() {
 		label := "选择租户"
 		if st.govTenant != "" {
-			label = "租户：" + st.govTenant
+			label = "租户：" + cosPlatformTenantLabel(st, st.govTenant)
 		}
 		ui.PopoverMenuButton(c, label, func(m *ui.Menu) {
+			if st.err != "" && len(st.tenants) == 0 {
+				m.Item("（租户列表加载失败，请先重试）").Disabled(true)
+				return
+			}
+			if st.loading && !st.loaded {
+				m.Item("租户列表加载中…").Disabled(true)
+				return
+			}
 			if len(st.tenants) == 0 {
 				m.Item("（暂无租户）").Disabled(true)
 				return
 			}
 			for _, t := range st.tenants {
-				if m.Item(t.Name + " · " + t.ID).Checked(st.govTenant == t.ID).Chosen() {
+				if m.Item(cosConsoleDrillTenantLabel(t.ID, t.Name)).Checked(st.govTenant == t.ID).Chosen() {
 					st.confirm, st.actErr, st.note = "", "", ""
 					a.cosPlatformAdminLoadGov(s, t.ID)
 				}
@@ -1447,6 +1810,12 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 	})
 	if st.govErr != "" {
 		cosErrLine(c, p, st.govErr)
+		if st.govTenant != "" {
+			if mgBtn(c.Key(s.key("plat-gov-retry")), p, btnOpt{V: btnOutline, Sm: true, Label: "重试拉取治理数据"}).Shrink(0).Clicked() {
+				st.govErr = ""
+				a.cosPlatformAdminLoadGov(s, st.govTenant)
+			}
+		}
 		if len(st.apps) == 0 && st.policy == nil && len(st.requests) == 0 {
 			return
 		}
@@ -1454,8 +1823,8 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 	if st.govTenant == "" {
 		if st.loading && !st.loaded {
 			cosLoadingLine(c, p)
-		} else {
-			ui.Text(c, "请选择租户查看内置应用、治理策略与待审批申请。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+		} else if st.err == "" {
+			ui.Text(c, "请选择租户查看内置应用、治理策略与安装申请。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 		}
 		return
 	}
@@ -1593,15 +1962,40 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 		cosHumanTechFold(c, p, "plat-apps", cosHumanJSON(st.apps))
 	}
 
-	// 待审批申请
-	ui.Text(c, fmt.Sprintf("待审批治理申请（%d）", len(st.requests))).
-		FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Margin(10, 0, 4, 0)
-	if len(st.requests) == 0 {
-		ui.Text(c, "暂无待审批治理申请。").FontSize(textXs).TextColor(p.MutedForeground)
+	// 治理申请：待审批 / 已处理 两段（一次拉全量状态，界面本地分段 + 搜索）
+	pendingReqs, processedReqs := cosPlatformSplitRequests(st.requests)
+	view := strings.TrimSpace(st.reqView)
+	if view != "processed" {
+		view = "pending"
+	}
+	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(10, 0, 4, 0).Children(func() {
+		if cosPresetChip(c, p, s.key("plat-rq-view-pending"), fmt.Sprintf("待审批（%d）", len(pendingReqs)), view == "pending") {
+			st.reqView = "pending"
+			st.confirm, st.rejectFor, st.rejectReason = "", "", ""
+		}
+		if cosPresetChip(c, p, s.key("plat-rq-view-processed"), fmt.Sprintf("已处理（%d）", len(processedReqs)), view == "processed") {
+			st.reqView = "processed"
+			st.confirm, st.rejectFor, st.rejectReason = "", "", ""
+		}
+	})
+	if len(st.requests) > 0 {
+		cosListSearchInput(c, p, s.key("plat-rq-q"), "", "搜索申请编号、应用或申请人", &st.reqQ, nil)
+	}
+	shownReqs := pendingReqs
+	if view == "processed" {
+		shownReqs = processedReqs
+	}
+	shownReqs = cosPlatformFilterRequests(shownReqs, st.reqQ)
+	if len(shownReqs) == 0 {
+		if view == "processed" {
+			ui.Text(c, "暂无已处理的治理申请。").FontSize(textXs).TextColor(p.MutedForeground)
+		} else {
+			ui.Text(c, "暂无待审批治理申请。").FontSize(textXs).TextColor(p.MutedForeground)
+		}
 	} else {
 		cosHumanTechFold(c, p, "plat-requests", cosHumanJSON(st.requests))
 	}
-	for _, rq := range st.requests {
+	for _, rq := range shownReqs {
 		rq := rq
 		ui.Column(c.Key("plat-rq-"+rq.ID)).FillWidth().Padding(8).Margin(0, 0, 5, 0).Radius(radiusSm).
 			Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
@@ -1625,6 +2019,9 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 				meta += " · " + cosalertsTime(rq.CreatedAt)
 			}
 			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			if strings.TrimSpace(rq.DecisionReason) != "" {
+				ui.Text(c, "驳回/处理说明："+rq.DecisionReason).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			}
 			if rq.Status != "pending" {
 				return
 			}
@@ -1644,13 +2041,23 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 					}
 				})
 			case st.confirm == actReject:
+				if st.rejectFor == rq.ID {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+						ui.TextInput(c.Key(s.key("plat-rq-reason-"+rq.ID)), &st.rejectReason).Grow(1).MinWidth(0).
+							Placeholder("驳回原因（必填，会记入审计并展示给申请人）")
+					})
+				}
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "确认驳回申请 "+rq.ID+"（"+rqAppName+"）？（写审计）").
+					ui.Text(c, "确认驳回申请 "+rq.ID+"（"+rqAppName+"）？（需填写驳回原因；写审计）").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 					if mgBtn(c.Key(s.key("plat-rq-cancel-"+rq.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
-						st.confirm = ""
+						st.confirm, st.rejectFor, st.rejectReason = "", "", ""
 					}
 					if mgBtn(c.Key(s.key("plat-rq-ok-"+rq.ID)), p, btnOpt{V: btnDanger, Sm: true, Label: "确认驳回"}).Shrink(0).Clicked() {
+						if strings.TrimSpace(st.rejectReason) == "" {
+							st.actErr, st.note = "请填写驳回原因（必填，会记入审计并展示给申请人）", ""
+							return
+						}
 						a.cosPlatformAdminRequestAction(s, rq, false)
 					}
 				})
@@ -1659,10 +2066,12 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 					ui.Box(c).Grow(1)
 					if mgBtn(c.Key(s.key("plat-rq-btn-"+rq.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "批准"}).Shrink(0).Clicked() {
 						st.confirm = actApprove
+						st.rejectFor, st.rejectReason = "", ""
 						st.actErr, st.note = "", ""
 					}
 					if mgBtn(c.Key(s.key("plat-rq-rej-"+rq.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "驳回"}).Shrink(0).Clicked() {
 						st.confirm = actReject
+						st.rejectFor, st.rejectReason = rq.ID, ""
 						st.actErr, st.note = "", ""
 					}
 				})
@@ -1674,11 +2083,34 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 // ---- 账号与角色 tab（全系统 /auth/users；唯一新增面，2026-12-29 方案 B） ----
 
 func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPlatformAdminState) {
-	ui.Text(c, "账号与角色（全系统）· 写操作限所有者账号，二次确认并写审计 · 支持改角色（含租户自定义角色）/ 启停用 / 重置密码 / 编辑资料").
+	ui.Text(c, "账号与角色（全系统）· 写操作限所有者账号，二次确认并写审计 · 支持改角色（含租户自定义角色）/ 启停用 / 重置密码 / 编辑资料；租户内成员与角色请在对应租户的「设置 → 成员与角色」管理。").
 		FontSize(cosTextMeta).TextColor(p.MutedForeground).Wrap()
 	if st.usersErr != "" {
 		cosHumanErrorBlock(c, p, "plat-users-err", st.usersErr)
+		ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
+			if mgBtn(c.Key(s.key("plat-users-retry")), p, btnOpt{V: btnOutline, Sm: true, Label: "重试拉取账号"}).Shrink(0).Clicked() {
+				st.usersErr, st.usersLoaded = "", false
+				a.cosPlatformUsersFetch(s)
+			}
+		})
 		cosHumanTechFold(c, p, "plat-users-err-raw", st.usersErr)
+	}
+	// 临时密码一次性回执：只在会话内存保留，界面只给复制按钮，不渲染明文。
+	if st.oneTimePassFor != "" && st.oneTimePass != "" {
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+			note := "临时密码已设置：" + st.oneTimePassFor + "（仅保留在本页会话内存，离开或刷新后不再显示；请立即复制并安全转交）"
+			if st.oneTimePassCopied {
+				note += " · 已复制"
+			}
+			ui.Text(c, note).FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+			if mgBtn(c.Key(s.key("plat-otp-copy")), p, btnOpt{V: btnOutline, Sm: true, Label: "复制临时密码"}).Shrink(0).Clicked() {
+				c.WriteClipboard(st.oneTimePass)
+				st.oneTimePassCopied = true
+			}
+			if mgBtn(c.Key(s.key("plat-otp-close")), p, btnOpt{V: btnGhost, Sm: true, Label: "我已保存，关闭"}).Shrink(0).Clicked() {
+				st.oneTimePassFor, st.oneTimePass, st.oneTimePassCopied = "", "", false
+			}
+		})
 	}
 	if st.usersLoading && !st.usersLoaded {
 		cosLoadingLine(c, p)
@@ -1698,8 +2130,9 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		}
 	}
 
-	// 新建账号（写操作：二次确认 + 审计提示）
-	createTID := strings.TrimSpace(st.nuTenant)
+	// 新建账号（写操作：二次确认 + 审计提示；归属必选，不默认平台账号）
+	createChoice := strings.TrimSpace(st.nuTenant)
+	createTID, createPlatform := cosPlatformCreateTarget(createChoice)
 	createOpts := cosPlatformRoleOptions(createTID, st.rolesByTenant[createTID])
 	role := strings.TrimSpace(st.nuRole)
 	if role == "" {
@@ -1709,12 +2142,12 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		role = "ops" // 切换归属后旧角色不在新清单里：显示与提交都回默认运营，避免发出无效角色
 	}
 	ui.Column(c.Key("plat-user-create")).FillWidth().Padding(9).Margin(6, 0, 8, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Text(c, "新建账号（登录账号手机号/邮箱二选一；初始密码至少 10 位；归属租户留空 = 平台账号；创建会写入审计）").
+		ui.Text(c, "新建账号（登录账号手机号/邮箱二选一；初始密码至少 10 位；归属必选：选一个租户，或显式选择「平台账号」获得跨租户管理权限；创建会写入审计）").
 			FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
 		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
 			ui.TextInput(c.Key(s.key("plat-user-ident")), &st.nuIdentifier).Grow(1).MinWidth(0).Placeholder("手机号或邮箱（二选一）")
 			ui.TextInput(c.Key(s.key("plat-user-name")), &st.nuName).Shrink(0).Width(110).Placeholder("姓名（可空）")
-			ui.TextInput(c.Key(s.key("plat-user-pwd")), &st.nuPassword).Shrink(0).Width(140).Placeholder("初始密码（≥10 位）")
+			ui.TextInput(c.Key(s.key("plat-user-pwd")), &st.nuPassword).Password().Shrink(0).Width(140).Placeholder("初始密码（≥10 位）")
 			ui.PopoverMenuButton(c, "角色："+cosPlatformRoleLabel(role, createOpts), func(m *ui.Menu) {
 				if createTID != "" && !st.rolesLoadedFor[createTID] {
 					hint := "自定义角色加载中…"
@@ -1730,20 +2163,25 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					}
 				}
 			})
-			tLabel := "平台账号"
-			if t := strings.TrimSpace(st.nuTenant); t != "" {
-				tLabel = cosPlatformUserTenantLabel(st, t)
+			tLabel := "请选择归属"
+			if createPlatform {
+				tLabel = "平台账号（跨租户管理）"
+			} else if createTID != "" {
+				tLabel = cosPlatformUserTenantLabel(st, createTID)
 			}
 			ui.PopoverMenuButton(c, "归属："+tLabel, func(m *ui.Menu) {
-				if m.Item("平台账号（不绑租户）").Checked(strings.TrimSpace(st.nuTenant) == "").Chosen() {
-					st.nuTenant = ""
-					if _, ok := cosFindConsoleRole(cosPlatformRoleOptions("", nil), cosPlatformOrDefault(strings.TrimSpace(st.nuRole), "ops")); !ok {
-						st.nuRole = "ops"
+				if len(st.tenants) == 0 {
+					switch {
+					case st.err != "":
+						m.Item("租户列表加载失败，请先重试").Disabled(true)
+					case st.loading && !st.loaded:
+						m.Item("租户列表加载中…").Disabled(true)
+					default:
+						m.Item("（暂无租户）").Disabled(true)
 					}
-					st.confirm = ""
 				}
 				for _, t := range st.tenants {
-					if m.Item(t.Name).Checked(st.nuTenant == t.ID).Chosen() {
+					if m.Item(cosConsoleDrillTenantLabel(t.ID, t.Name)).Checked(createTID == t.ID && !createPlatform).Chosen() {
 						st.nuTenant = t.ID
 						if _, ok := cosFindConsoleRole(cosPlatformRoleOptions(t.ID, st.rolesByTenant[t.ID]), cosPlatformOrDefault(strings.TrimSpace(st.nuRole), "ops")); !ok {
 							st.nuRole = "ops"
@@ -1752,14 +2190,28 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 						st.confirm = ""
 					}
 				}
+				if st.err == "" {
+					// 平台账号是显式次级选项（带警示），绝不作为默认值。
+					if m.Item("平台账号（跨租户管理权限，不绑租户）").Checked(createPlatform).Chosen() {
+						st.nuTenant = cosPlatformAccountChoice
+						if _, ok := cosFindConsoleRole(cosPlatformRoleOptions("", nil), cosPlatformOrDefault(strings.TrimSpace(st.nuRole), "ops")); !ok {
+							st.nuRole = "ops"
+						}
+						st.confirm = ""
+					}
+				}
 			})
 		})
+		if createPlatform {
+			ui.Text(c, "已选择平台账号：该账号不绑定任何租户，可跨租户管理全部租户与账号，请确认确需创建。").
+				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
+		}
 		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
 			switch {
 			case st.busy == "user-create":
 				ui.Text(c, "创建中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			case st.confirm == "user-create":
-				ui.Text(c, "确认新建账号「"+strings.TrimSpace(st.nuIdentifier)+"」（"+cosPlatformRoleLabel(role, createOpts)+"）？创建会写入审计。").
+				ui.Text(c, cosPlatformUserCreateConfirmText(strings.TrimSpace(st.nuIdentifier), cosPlatformRoleLabel(role, createOpts), st, createTID, createPlatform)).
 					FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				if mgBtn(c.Key(s.key("plat-user-create-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
 					st.confirm = ""
@@ -1769,6 +2221,10 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				}
 			default:
 				if mgBtn(c.Key(s.key("plat-user-create-save")), p, btnOpt{V: btnPrimary, Sm: true, Label: "新建账号"}).Shrink(0).Clicked() {
+					if err := cosPlatformValidateNewUserTarget(st.nuTenant); err != nil {
+						st.actErr, st.note, st.confirm = "新建账号失败："+err.Error(), "", ""
+						return
+					}
 					if err := cosPlatformValidateNewUserRole(st.nuIdentifier, st.nuPassword, role, createTID, st.rolesByTenant[createTID]); err != nil {
 						st.actErr, st.note, st.confirm = "新建账号失败："+err.Error(), "", ""
 						return
@@ -1779,10 +2235,40 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		})
 	})
 
+	// 列表：数量 + 搜索 + 状态/角色筛选（本地过滤，不额外请求）
+	filtered := cosPlatformFilterUsers(st.users, st)
+	if len(st.users) > 0 {
+		ui.Text(c, fmt.Sprintf("账号共 %d 个 · 筛选后 %d 个", len(st.users), len(filtered))).
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 3, 0)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			cosListSearchInput(c, p, s.key("plat-user-q"), "", "搜索姓名、登录账号、ID 或租户", &st.userQ, nil)
+		})
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(4).Margin(4, 0, 5, 0).Children(func() {
+			for _, f := range []struct{ id, label string }{{"", "全部状态"}, {"active", "启用"}, {"disabled", "停用"}} {
+				f := f
+				if cosPresetChip(c, p, s.key("plat-user-st-"+f.id), f.label, st.userStatusF == f.id) {
+					st.userStatusF = f.id
+				}
+			}
+			for _, f := range []struct{ id, label string }{{"", "全部角色"}, {"owner", "所有者"}, {"ops", "运营"}, {"viewer", "只读"}, {"custom", "自定义角色"}} {
+				f := f
+				if cosPresetChip(c, p, s.key("plat-user-rolef-"+f.id), f.label, st.userRoleF == f.id) {
+					st.userRoleF = f.id
+				}
+			}
+			if strings.TrimSpace(st.userQ) != "" || st.userStatusF != "" || st.userRoleF != "" {
+				if mgBtn(c.Key(s.key("plat-user-filter-clear")), p, btnOpt{V: btnGhost, Sm: true, Label: "清空筛选"}).Shrink(0).Clicked() {
+					st.userQ, st.userStatusF, st.userRoleF = "", "", ""
+				}
+			}
+		})
+	}
 	if len(st.users) == 0 && st.usersLoaded {
 		ui.Text(c, "暂无账号。").FontSize(textXs).TextColor(p.MutedForeground)
+	} else if len(filtered) == 0 && len(st.users) > 0 {
+		ui.Text(c, "没有符合筛选的账号。").FontSize(textXs).TextColor(p.MutedForeground)
 	}
-	for _, u := range st.users {
+	for _, u := range filtered {
 		u := u
 		ui.Column(c.Key("plat-user-"+u.ID)).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).Radius(radiusSm).
 			Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
@@ -1801,7 +2287,9 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				g2Badge(c, cosPlatformUserStatusLabel(u.Status), statusOnMute(statusOn, p), ui.Color{}, p.Border)
 				g2Badge(c, cosPlatformUserTenantLabel(st, u.TenantID), p.MutedForeground, ui.Color{}, p.Border)
 			})
-			// 操作行：改角色（草稿）/ 启停用 / 重置密码 / 编辑资料——全部二次确认
+			ui.Text(c, "最近登录："+cosMemberLastLoginText(u.LastLoginAt)).
+				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			// 操作行：改角色（选完即确认）/ 启停用 / 重置密码 / 编辑资料——全部二次确认
 			roleAct := "user-role:" + u.ID
 			statusAct := "user-status:" + u.ID
 			passAct := "user-pass:" + u.ID
@@ -1818,12 +2306,8 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					}
 					for _, r := range opts {
 						if m.Item(cosPlatformRoleOptionLabel(r)).Checked(r.ID == draft).Chosen() {
-							if r.ID == roleNow {
-								delete(st.roleDraft, u.ID)
-							} else {
-								st.roleDraft[u.ID] = r.ID
-							}
-							st.confirm, st.actErr = "", ""
+							// 选新角色即进入二次确认（去掉「保存角色」中间一步）。
+							cosPlatformRoleDraftPick(st, u.ID, r.ID, roleNow)
 						}
 					}
 				})
@@ -1861,21 +2345,21 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			if st.editFor == u.ID {
 				ui.Column(c.Key("plat-user-editform-"+u.ID)).FillWidth().Padding(8, 10).Margin(5, 0, 0, 0).
 					Radius(radiusSm).Border(1, p.Border).Background(p.Muted.Alpha(0.35)).Children(func() {
-					ui.Text(c, "编辑资料（姓名 1–80 字；归属租户可改为其他租户或平台账号；保存写入审计）").
+					ui.Text(c, "编辑资料（姓名 1–80 字；归属可改为其他租户或平台账号——改为平台账号会获得跨租户管理权限；保存写入审计）").
 						FontSize(textXs).TextColor(p.MutedForeground).Wrap()
 					ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
 						ui.TextInput(c.Key(s.key("plat-user-editname-"+u.ID)), &st.editName).Grow(1).MinWidth(120).Placeholder("姓名（必填）")
 						tLabel := cosPlatformUserTenantLabel(st, st.editTenant)
 						ui.PopoverMenuButton(c, "归属租户："+tLabel, func(m *ui.Menu) {
-							if m.Item("平台账号（不绑租户）").Checked(strings.TrimSpace(st.editTenant) == "").Chosen() {
-								st.editTenant = ""
-								st.confirm = ""
-							}
 							for _, ct := range st.tenants {
-								if m.Item(ct.Name).Checked(st.editTenant == ct.ID).Chosen() {
+								if m.Item(cosConsoleDrillTenantLabel(ct.ID, ct.Name)).Checked(st.editTenant == ct.ID).Chosen() {
 									st.editTenant = ct.ID
 									st.confirm = ""
 								}
+							}
+							if m.Item("平台账号（跨租户管理权限，不绑租户）").Checked(strings.TrimSpace(st.editTenant) == "").Chosen() {
+								st.editTenant = ""
+								st.confirm = ""
 							}
 						})
 						if mgBtn(c.Key(s.key("plat-user-editsave-"+u.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "保存资料"}).Shrink(0).Clicked() {
@@ -1891,15 +2375,12 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					})
 				})
 			}
-			// 密码输入（点「重置密码」展开；这里的第一击＝展开输入，确认条才是第二击）
+			// 密码输入（点「重置密码」展开；遮蔽输入，达到 10 位自动出确认条——去掉中间「确认重置」点击）
 			if st.passFor == u.ID {
 				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-					ui.TextInput(c.Key(s.key("plat-user-passin-"+u.ID)), &st.passValue).Grow(1).MinWidth(0).Placeholder("新密码（至少 10 位；重置会写入审计）")
-					if mgBtn(c.Key(s.key("plat-user-passarm-"+u.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认重置"}).Shrink(0).Clicked() {
-						if len([]rune(strings.TrimSpace(st.passValue))) < 10 {
-							st.actErr, st.confirm = "重置账号密码失败：新密码至少 10 位", ""
-							return
-						}
+					ui.TextInput(c.Key(s.key("plat-user-passin-"+u.ID)), &st.passValue).Password().Grow(1).MinWidth(0).
+						Placeholder("新密码（至少 10 位；重置会写入审计）")
+					if st.confirm != passAct && len([]rune(strings.TrimSpace(st.passValue))) >= 10 {
 						st.confirm, st.actErr = passAct, ""
 					}
 					if mgBtn(c.Key(s.key("plat-user-passhide-"+u.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "收起"}).Shrink(0).Clicked() {
@@ -1913,29 +2394,34 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				confirmRow(c, s, p, "确认把「"+cosPlatformUserDisplay(u)+"」的角色改为「"+cosPlatformUserRoleMenuLabel(u, draft, opts)+"」？（写审计）",
 					s.key("plat-user-role-cancel-"+u.ID), s.key("plat-user-role-ok-"+u.ID), "取消", "确认修改", func() {
 						st.confirm = ""
+						delete(st.roleDraft, u.ID) // 取消即放弃这次角色选择
 					}, func() { a.cosPlatformUsersSetRole(s, u) })
 			case st.confirm == statusAct && st.busy != statusAct:
-				verb := "停用"
+				verb := "启用"
 				if statusOn {
 					verb = "停用"
-				} else {
-					verb = "启用"
 				}
 				confirmRow(c, s, p, "确认"+verb+"账号「"+cosPlatformUserDisplay(u)+"」？（写审计；停用后该账号立即无法登录）",
 					s.key("plat-user-status-cancel-"+u.ID), s.key("plat-user-status-ok-"+u.ID), "取消", "确认"+verb, func() {
 						st.confirm = ""
 					}, func() { a.cosPlatformUsersSetStatus(s, u, !statusOn) })
-			case st.confirm == passAct:
-				confirmRow(c, s, p, "确认为「"+cosPlatformUserDisplay(u)+"」重置密码？原密码立即失效（写审计）",
+			case st.confirm == passAct && len([]rune(strings.TrimSpace(st.passValue))) >= 10:
+				confirmRow(c, s, p, "确认为「"+cosPlatformUserDisplay(u)+"」重置密码？原密码立即失效，旧会话会被撤销（写审计）",
 					s.key("plat-user-pass-cancel-"+u.ID), s.key("plat-user-pass-ok-"+u.ID), "取消", "确认重置密码", func() {
-						st.confirm = ""
+						st.passFor, st.passValue, st.confirm = "", "", ""
 					}, func() { a.cosPlatformUsersResetPass(s, u) })
 			case st.confirm == profileAct:
 				change := "姓名改为「" + strings.TrimSpace(st.editName) + "」"
+				impact := ""
 				if strings.TrimSpace(st.editTenant) != strings.TrimSpace(u.TenantID) {
 					change += "，归属改为「" + cosPlatformUserTenantLabel(st, st.editTenant) + "」"
+					if strings.TrimSpace(st.editTenant) == "" {
+						impact = "；改为平台账号后将获得跨租户管理权限"
+					} else {
+						impact = "；改后该账号只能访问新归属租户"
+					}
 				}
-				confirmRow(c, s, p, "确认修改「"+cosPlatformUserDisplay(u)+"」资料："+change+"？（写审计）",
+				confirmRow(c, s, p, "确认修改「"+cosPlatformUserDisplay(u)+"」资料："+change+impact+"？（写审计）",
 					s.key("plat-user-profile-cancel-"+u.ID), s.key("plat-user-profile-ok-"+u.ID), "取消", "确认保存资料", func() {
 						st.confirm = ""
 					}, func() { a.cosPlatformUsersSetProfile(s, u) })
@@ -1956,6 +2442,14 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	if len(st.users) > 0 {
 		cosHumanTechFold(c, p, "plat-users", cosHumanJSON(st.users))
 	}
+}
+
+// cosPlatformUserCreateConfirmText 新建账号二次确认条固定写出「账号 · 角色 · 归属」与后果。
+func cosPlatformUserCreateConfirmText(ident, roleLabel string, st *cosPlatformAdminState, tenantID string, platform bool) string {
+	if platform {
+		return "确认新建账号「" + ident + "」？账号：" + ident + " · 角色：" + roleLabel + " · 归属：平台账号（跨租户管理权限） · 创建后可管理全部租户；创建会写入审计。"
+	}
+	return "确认新建账号「" + ident + "」？账号：" + ident + " · 角色：" + roleLabel + " · 归属：" + cosPlatformTenantLabel(st, tenantID) + " · 创建后该账号可登录该租户；创建会写入审计。"
 }
 
 // confirmRow 二次确认条（标签 + 取消/确认；与其它 tab 的确认样式一致）。
