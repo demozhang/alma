@@ -93,7 +93,6 @@ var btnGuardAllow = map[string]bool{
 	"cos_list_filters.go:cosPresetChip":                true,
 	"cos_members.go:cosmembersContent":                 true,
 	"cos_members_write.go:cosMembersTabs":              true,
-	"cos_members_write2.go:cosRolesPermissionTab":      true,
 	"cos_mywork.go:cosMyWorkDiffSection":               true,
 	"cos_mywork.go:cosMyWorkPlanSection":               true,
 	"cos_mywork.go:cosMyWorkUnmanned":                  true,

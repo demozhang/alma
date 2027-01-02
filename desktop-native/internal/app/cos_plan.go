@@ -443,7 +443,7 @@ func (a *App) cosplanContent(c *ui.Context, s *cosPanel, p *theme.Palette) {
 			head += fmt.Sprintf(" · %d 台车", len(d.ByVehicle))
 		}
 		cosOrcaHeader(c, s, p, "plan", "排布表", head, "", nil, nil, "", nil, nil)
-		ui.Text(c, "只读排布表（平台 plan-tune/tasks 代理）；整组换车在页底办理：预览 → 提交待审批 → 批准后回读。").
+		ui.Text(c, "排布表（平台 plan-tune/tasks 代理）；逐项风险处置在任务卡「处置」内：预览 → 提交待审批 → 另一人批准后服务端校验并回读；整组换车在页底。").
 			FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 4, 8).Wrap()
 		// 上传 Excel 预览入口（owner/ops；viewer 只读提示；只调固定 apply=false 的只读预览）。
 		a.cosPlanImportEntry(c, s, p)
@@ -542,6 +542,12 @@ func (a *App) cosPlanSummaryCard(c *ui.Context, p *theme.Palette, d *cosPlanTask
 			{Label: "冲突", Value: fmt.Sprintf("%d", cnt.Conflict)},
 			{Label: "计费告警", Value: fmt.Sprintf("%d", cnt.BillingWarn)},
 		})
+		unmatchedLive := 0
+		for _, r := range d.Rows {
+			if !r.Matched {
+				unmatchedLive++
+			}
+		}
 		batch := fmt.Sprintf("%d（DP %d 单）", cnt.LatestBatchID, cnt.LatestDpCount)
 		if cnt.StaleDpCount > 0 {
 			batch += fmt.Sprintf(" · 旧批次 DP %d 单", cnt.StaleDpCount)
@@ -555,7 +561,8 @@ func (a *App) cosPlanSummaryCard(c *ui.Context, p *theme.Palette, d *cosPlanTask
 		}
 		rows := [][2]string{
 			{"无坐标", fmt.Sprintf("%d", cnt.NoCoords)},
-			{"未匹配实时", fmt.Sprintf("%d", cnt.UnassignedLive)},
+			{"未匹配（实时）", fmt.Sprintf("%d", unmatchedLive)},
+			{"未派车", fmt.Sprintf("%d", cnt.UnassignedLive)},
 			{"DP 任务", fmt.Sprintf("%d", cnt.DpAll)},
 			{"调度任务", fmt.Sprintf("%d", cnt.DispatchAll)},
 			{"导入重复组", fmt.Sprintf("%d", cnt.ImportDupGroups)},
@@ -657,6 +664,27 @@ func (a *App) cosPlanRowCard(c *ui.Context, s *cosPanel, p *theme.Palette, r cos
 		}
 		if r.ChangedSrcLabel != "" {
 			ui.Text(c, "变更来源 "+r.ChangedSrcLabel).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		}
+		if cosPlanRiskHasAny(r) {
+			rst := cosPlanRiskGet()
+			label := "处置"
+			if rst.openTask == r.TaskNo {
+				label = "收起处置"
+			}
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+				if mgBtn(c.Key(s.key("plan-risk-open-"+r.TaskNo)), p, btnOpt{V: btnOutline, Sm: true, Label: label}).Shrink(0).Clicked() {
+					if rst.openTask == r.TaskNo {
+						rst.openTask, rst.action, rst.preview, rst.previewErr, rst.confirm = "", "", nil, "", false
+						rst.submitErr, rst.note, rst.approvalID = "", "", ""
+					} else {
+						rst.openTask, rst.action, rst.preview, rst.previewErr, rst.confirm = r.TaskNo, "", nil, "", false
+						rst.submitErr, rst.note, rst.approvalID = "", "", ""
+					}
+				}
+				ui.Text(c, "预览只读 → 另一人批准 → 服务端校验并回读；未接写口的风险只说明口径").
+					FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
+			})
+			a.cosPlanRiskPanel(c, s, p, r, cosPlanRiskDay(st.data))
 		}
 		if txt := cosPlanConflictText(r.ConflictWith); txt != "" {
 			ui.Text(c, "冲突对象："+txt).FontSize(textXs).TextColor(p.Destructive).Margin(2, 0, 0, 0).Wrap()

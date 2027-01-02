@@ -197,7 +197,7 @@ func TestCosPlatformUsersPasswordMasked(t *testing.T) {
 	st.passFor = "USR-2"
 	st.passValue = secret
 	cosPlatformAdminSt = st
-	panel := &cosPanel{client: &cosClient{platform: true, base: "http://127.0.0.1:1"}, prefix: "audit-"}
+	panel := &cosPanel{client: &cosClient{platform: true, role: "owner", base: "http://127.0.0.1:1"}, prefix: "audit-"}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(1000).Children(func() { (&App{}).cosPlatformAdminContent(c, panel, themeLightForTest()) })
 	}, 1020, 1600)

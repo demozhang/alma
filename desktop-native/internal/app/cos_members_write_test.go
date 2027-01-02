@@ -134,12 +134,14 @@ func TestCosWorkspaceHelpers(t *testing.T) {
 		t.Fatalf("settings payload: %v", err)
 	}
 	if body["channel_prefix"] != "sb-1" || body["display_name_rule"] != "email_prefix" ||
-		body["template_authorization"] != "admins_only" || body["guest_write"] != "channels" ||
+		body["guest_write"] != "channels" ||
 		len(body["default_channels"].([]string)) != 2 || body["allowed_email_domains"].([]string)[0] != "a.com" {
 		t.Fatalf("settings body = %v", body)
 	}
-	if _, ok := body["role_overrides"]; ok {
-		t.Fatal("settings PATCH must not carry role_overrides")
+	for _, gone := range []string{"role_overrides", "template_authorization", "allow_public_files"} {
+		if _, ok := body[gone]; ok {
+			t.Fatalf("settings PATCH must not carry unwired field %q: %v", gone, body)
+		}
 	}
 	// 空名称合法（旧 console 与后端都允许 name 为空；不能因此挡住 ai_enabled/guest_write 等保存）
 	emptyName := cosWorkspaceSettingsEditFrom(cosWorkspaceSettings{Name: "", DisplayNameRule: "display_name", TemplateAuthorization: "everyone", GuestWrite: "off"})
@@ -152,7 +154,6 @@ func TestCosWorkspaceHelpers(t *testing.T) {
 		func(e *cosWorkspaceSettingsEdit) { e.ChannelPrefix = "BAD PREFIX" },
 		func(e *cosWorkspaceSettingsEdit) { e.WelcomeMessage = strings.Repeat("长", 501) },
 		func(e *cosWorkspaceSettingsEdit) { e.DisplayNameRule = "bad" },
-		func(e *cosWorkspaceSettingsEdit) { e.TemplateAuthorization = "bad" },
 		func(e *cosWorkspaceSettingsEdit) { e.GuestWrite = "bad" },
 	} {
 		e := cosWorkspaceSettingsEditFrom(cosWorkspaceSettings{Name: "盛包", DisplayNameRule: "display_name", TemplateAuthorization: "everyone", GuestWrite: "off"})

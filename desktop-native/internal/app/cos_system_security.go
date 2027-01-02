@@ -25,13 +25,14 @@ import (
 const cosSecSystem = "system-security"
 
 type cosSysAuditItem struct {
-	ID        string `json:"id"`
-	CreatedAt string `json:"created_at"`
-	Actor     string `json:"actor"`
-	Source    string `json:"source"`
-	Entity    string `json:"entity"`
-	EntityID  string `json:"entity_id"`
-	Op        string `json:"op"`
+	ID        string         `json:"id"`
+	CreatedAt string         `json:"created_at"`
+	Actor     string         `json:"actor"`
+	Source    string         `json:"source"`
+	Entity    string         `json:"entity"`
+	EntityID  string         `json:"entity_id"`
+	Op        string         `json:"op"`
+	Detail    map[string]any `json:"detail"`
 }
 
 type cosSysDevice struct {
@@ -1175,6 +1176,16 @@ func (a *App) cosSystemSecurityTab(c *ui.Context, s *cosPanel, p *theme.Palette,
 			parts = append(parts, "来源 "+src)
 		}
 		ui.Text(c, "· "+strings.Join(parts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+		if len(it.Detail) > 0 {
+			raw := cosHumanJSON(it.Detail)
+			summary, fold := cosHumanDetailSummary(raw)
+			if summary != "" {
+				ui.Text(c, "  变更："+summary).FontSize(textXs).TextColor(p.Foreground).Margin(1, 0, 0, 0).Wrap()
+			}
+			if fold || summary != raw {
+				cosHumanTechFold(c, p, "sys-audit-detail-"+cosHumanKeyHash(it.ID+raw), raw)
+			}
+		}
 	}
 	// 加载更多（cursor 续拉）
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {

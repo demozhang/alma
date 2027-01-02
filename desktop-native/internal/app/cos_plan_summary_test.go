@@ -18,6 +18,7 @@ func TestCosPlanSummaryCardsAndTable(t *testing.T) {
 			LatestBatchID: 1649, LatestDpCount: 27, StaleBatchIDs: []int{1647, 1645},
 			ChangedSrc: map[string]int{"plan_tune_rebalance": 4, "import": 1},
 		},
+		Rows: []cosPlanTaskRow{{TaskNo: "DP-261229-001", Matched: false}},
 	}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(720).Children(func() {
@@ -29,7 +30,7 @@ func TestCosPlanSummaryCardsAndTable(t *testing.T) {
 	for _, want := range []string{
 		"排布风险汇总", "数据源 prod-plan-tasks",
 		"总任务", "42", "已变更", "5", "冲突", "2", "计费告警", "3",
-		"无坐标", "未匹配实时", "6", "DP 任务", "38", "调度任务", "4",
+		"无坐标", "未匹配（实时）", "1", "未派车", "6", "DP 任务", "38", "调度任务", "4",
 		"导入重复组", "同车重复组", "取消空单",
 		"1649（DP 27 单） · 旧批次 DP 3 单 · 旧批次 ID：1647、1645",
 		"变更来源", "plan_tune_rebalance 4", "import 1",

@@ -111,13 +111,6 @@ func cosWorkspaceSettingsPayload(ed *cosWorkspaceSettingsEdit) (map[string]any, 
 	if dnRule != "display_name" && dnRule != "email_prefix" {
 		return nil, fmt.Errorf("显示名规则只能是 display_name 或 email_prefix")
 	}
-	tplAuth := strings.TrimSpace(ed.TemplateAuthorization)
-	if tplAuth == "" {
-		tplAuth = "everyone"
-	}
-	if tplAuth != "everyone" && tplAuth != "admins_only" {
-		return nil, fmt.Errorf("模板授权只能是 everyone 或 admins_only")
-	}
 	guestWrite := strings.TrimSpace(ed.GuestWrite)
 	if guestWrite == "" {
 		guestWrite = "off"
@@ -130,17 +123,15 @@ func cosWorkspaceSettingsPayload(ed *cosWorkspaceSettingsEdit) (map[string]any, 
 		domains = append(domains, d)
 	}
 	return map[string]any{
-		"name":                   name,
-		"icon":                   icon,
-		"default_channels":       cosSplitCSV(ed.DefaultChannels),
-		"channel_prefix":         prefix,
-		"ai_enabled":             ed.AIEnabled,
-		"allow_public_files":     ed.AllowPublicFiles,
-		"display_name_rule":      dnRule,
-		"welcome_message":        welcome,
-		"template_authorization": tplAuth,
-		"allowed_email_domains":  domains,
-		"guest_write":            guestWrite,
+		"name":                  name,
+		"icon":                  icon,
+		"default_channels":      cosSplitCSV(ed.DefaultChannels),
+		"channel_prefix":        prefix,
+		"ai_enabled":            ed.AIEnabled,
+		"display_name_rule":     dnRule,
+		"welcome_message":       welcome,
+		"allowed_email_domains": domains,
+		"guest_write":           guestWrite,
 	}, nil
 }
 
@@ -301,7 +292,7 @@ func (a *App) cosConsoleRoleCreate(s *cosPanel) {
 		base = "ops"
 	}
 	cur, _ := s.client.tenantInfo()
-	ws.roleErr, ws.roleNote = "", ""
+	ws.roleErr, ws.roleNote, ws.roleAddConfirm = "", "", false
 	go func() {
 		r, err := s.client.cosCreateConsoleRoleFor(cur, label, base)
 		if err != nil && a.cosAuthGone(s, err) {
@@ -347,7 +338,7 @@ func (a *App) cosConsoleRoleUpdate(s *cosPanel, r cosConsoleRole) {
 		return
 	}
 	cur, _ := s.client.tenantInfo()
-	ws.roleErr, ws.roleNote = "", ""
+	ws.roleErr, ws.roleNote, ws.roleEditConfirm = "", "", ""
 	go func() {
 		updated, err := s.client.cosUpdateConsoleRoleFor(cur, r.ID, body)
 		if err != nil && a.cosAuthGone(s, err) {
@@ -533,10 +524,31 @@ func (a *App) cosRolesPermissionTab(c *ui.Context, s *cosPanel, p *theme.Palette
 						}
 					}
 				})
-				ui.Button(c, "新增角色").Key(s.key("role-add-btn")).Shrink(0).OnClick(func() {
-					a.cosConsoleRoleCreate(s)
-				})
+				if ws.roleAddConfirm {
+					ui.Button(c, "取消").Key(s.key("role-add-cancel")).Shrink(0).OnClick(func() {
+						ws.roleAddConfirm = false
+					})
+					ui.Button(c, "确认新增").Key(s.key("role-add-ok")).Shrink(0).OnClick(func() {
+						a.cosConsoleRoleCreate(s)
+					})
+				} else {
+					ui.Button(c, "新增角色").Key(s.key("role-add-btn")).Shrink(0).OnClick(func() {
+						if strings.TrimSpace(ws.roleLabel) == "" || len([]rune(strings.TrimSpace(ws.roleLabel))) > 40 {
+							ws.roleErr, ws.roleNote, ws.roleAddConfirm = "角色名称必填且不超过 40 字", "", false
+							return
+						}
+						ws.roleErr, ws.roleNote, ws.roleAddConfirm = "", "", true
+					})
+				}
 			})
+			if ws.roleAddConfirm {
+				baseLabel := cosRoleBaseLabel(ws.roleBase)
+				if baseLabel == "" {
+					baseLabel = "运营"
+				}
+				ui.Text(c, "确认新增角色「"+strings.TrimSpace(ws.roleLabel)+"」（基础权限："+baseLabel+"；写审计）？").
+					FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
+			}
 		})
 	}
 	for _, r := range roles {
@@ -600,11 +612,25 @@ func (a *App) cosRolesPermissionTab(c *ui.Context, s *cosPanel, p *theme.Palette
 						})
 					})
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
-						ui.Button(c, "保存角色").Key(s.key("role-edit-save-" + r.ID)).Shrink(0).OnClick(func() {
-							a.cosConsoleRoleUpdate(s, r)
-						})
+						if ws.roleEditConfirm == r.ID {
+							ui.Button(c, "确认保存角色").Key(s.key("role-edit-save-ok-" + r.ID)).Shrink(0).OnClick(func() {
+								a.cosConsoleRoleUpdate(s, r)
+							})
+							ui.Button(c, "取消保存").Key(s.key("role-edit-save-cancel-" + r.ID)).Shrink(0).OnClick(func() {
+								ws.roleEditConfirm = ""
+							})
+						} else {
+							ui.Button(c, "保存角色").Key(s.key("role-edit-save-" + r.ID)).Shrink(0).OnClick(func() {
+								if strings.TrimSpace(ws.roleEditLabel) == "" || len([]rune(strings.TrimSpace(ws.roleEditLabel))) > 40 {
+									ws.roleErr, ws.roleNote, ws.roleEditConfirm = "角色名称必填且不超过 40 字", "", ""
+									return
+								}
+								ws.roleErr, ws.roleNote, ws.roleEditConfirm = "", "", r.ID
+							})
+						}
 						ui.Button(c, "取消").Key(s.key("role-edit-cancel-" + r.ID)).Shrink(0).OnClick(func() {
 							ws.roleEditID = ""
+							ws.roleEditConfirm = ""
 							ws.roleErr, ws.roleNote = "", ""
 						})
 						if ws.roleDelConfirm == r.ID {
@@ -624,20 +650,20 @@ func (a *App) cosRolesPermissionTab(c *ui.Context, s *cosPanel, p *theme.Palette
 						ui.Text(c, "确认删除角色 "+r.Label+"？有成员绑定时后端会拒绝；删除前需先把成员改到其他角色。").
 							FontSize(textXs).TextColor(cvIndAmber(p)).Margin(3, 0, 0, 0).Wrap()
 					}
+					if ws.roleEditConfirm == r.ID {
+						ui.Text(c, "确认保存角色「"+r.Label+"」为「"+strings.TrimSpace(ws.roleEditLabel)+"」（基础权限："+cosRoleBaseLabel(ws.roleEditBase)+"；改基础权限会同步改变绑定到该角色的 "+fmt.Sprintf("%d", r.MemberCount)+" 位成员权限，若会导致租户没有所有者后端会拒绝；写审计）？").
+							FontSize(textXs).TextColor(cvIndAmber(p)).Margin(3, 0, 0, 0).Wrap()
+					}
 				})
 			}
 		})
 	}
-	// 工作区权限矩阵
-	ui.Text(c, "工作区权限矩阵（仅所有者可改；所有者固定；外部访客只能查看/评论）").FontSize(textXs).
+	// 工作区权限矩阵（只读展示当前生效的内置角色权限；自定义覆盖尚未接入鉴权）
+	ui.Text(c, "工作区权限矩阵（当前生效的内置角色权限；自定义权限覆盖尚未接入鉴权，编辑已暂时下线）").FontSize(textXs).
 		TextColor(p.MutedForeground).Margin(10, 0, 2, 0)
 	if d.Matrix == nil {
 		ui.Text(c, "权限矩阵尚未加载。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		return
-	}
-	allowed := cosWorkspaceAllowedActions(d.Matrix.Roles)
-	if owner && ws.roleOverrides == nil {
-		ws.roleOverrides = cosWorkspaceRoleOverridesFrom(d.Matrix.Roles)
 	}
 	for _, m := range d.Matrix.Roles {
 		m := m
@@ -651,66 +677,8 @@ func (a *App) cosRolesPermissionTab(c *ui.Context, s *cosPanel, p *theme.Palette
 					g2Badge(c, "固定", p.MutedForeground, ui.Color{}, p.Border)
 				}
 			})
-			if !owner || role == "owner" {
-				ui.Text(c, "权限："+cosRoleActionsText(m.Actions)).FontSize(textXs).
-					TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
-				return
-			}
-			cur := ws.roleOverrides[role]
-			if cur == nil {
-				cur = m.Actions
-			}
-			ui.Row(c).FillWidth().Wrap().Gap(6).Margin(3, 0, 0, 0).Children(func() {
-				for _, act := range allowed {
-					act := act
-					if role == "guest" && act != "view" && act != "comment" {
-						continue
-					}
-					on := cosWorkspaceHasAction(cur, act)
-					label := cosWorkspaceActionLabel(act)
-					b := ui.ButtonBase(c.Key(s.key("matrix-"+role+"-"+act))).Shrink(0).Radius(999).
-						Padding(3.25, 9.75).AlignItems(ui.Center).Label(label)
-					if on {
-						b.Background(p.Primary.Alpha(0.12))
-					}
-					b.Children(func() {
-						ink := p.MutedForeground
-						if on {
-							ink = p.Primary
-						}
-						ui.Text(c, map[bool]string{true: "✓ " + label, false: label}[on]).FontSize(textXs).TextColor(ink).MaxLines(1)
-					})
-					if b.Clicked() {
-						if on {
-							if len(cur) > 1 || role != "guest" {
-								next := make([]string, 0, len(cur))
-								for _, x := range cur {
-									if strings.TrimSpace(x) != act {
-										next = append(next, x)
-									}
-								}
-								ws.roleOverrides[role] = next
-								ws.roleErr, ws.roleNote = "", ""
-							}
-						} else {
-							ws.roleOverrides[role] = append(append([]string(nil), cur...), act)
-							ws.roleErr, ws.roleNote = "", ""
-						}
-					}
-				}
-			})
-		})
-	}
-	if owner {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(4, 0, 0, 0).Children(func() {
-			ui.Text(c, "矩阵保存当前生效；可点重置回到已生效配置。").FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
-			ui.Button(c, "重置").Key(s.key("matrix-reset")).Shrink(0).OnClick(func() {
-				ws.roleOverrides = cosWorkspaceRoleOverridesFrom(d.Matrix.Roles)
-				ws.roleErr, ws.roleNote = "", ""
-			})
-			ui.Button(c, "保存权限矩阵").Key(s.key("matrix-save")).Shrink(0).OnClick(func() {
-				a.cosWorkspaceRolesSave(s)
-			})
+			ui.Text(c, "权限："+cosRoleActionsText(m.Actions)).FontSize(textXs).
+				TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 		})
 	}
 	if ws.roleErr != "" {
@@ -776,22 +744,6 @@ func (a *App) cosWorkspaceSettingsTab(c *ui.Context, s *cosPanel, p *theme.Palet
 		row("欢迎消息", func() {
 			ui.TextInput(c.Key(s.key("ws-welcome")), &ed.WelcomeMessage).Grow(1).MinWidth(0).Placeholder("≤500 字（可空）")
 		})
-		row("模板授权", func() {
-			l := "所有成员可使用模板"
-			if ed.TemplateAuthorization == "admins_only" {
-				l = "仅所有者/运营可使用模板"
-			}
-			ui.PopoverMenuButton(c, l, func(m *ui.Menu) {
-				it := m.Item("所有成员可使用模板").Checked(ed.TemplateAuthorization != "admins_only")
-				if it.Chosen() {
-					ed.TemplateAuthorization = "everyone"
-				}
-				it2 := m.Item("仅所有者/运营可使用模板").Checked(ed.TemplateAuthorization == "admins_only")
-				if it2.Chosen() {
-					ed.TemplateAuthorization = "admins_only"
-				}
-			})
-		})
 		row("外部访客发言", func() {
 			l := "禁止（默认，guest 只读）"
 			if ed.GuestWrite == "channels" {
@@ -815,10 +767,9 @@ func (a *App) cosWorkspaceSettingsTab(c *ui.Context, s *cosPanel, p *theme.Palet
 			if sCheckbox(c.Key(s.key("ws-ai")), p, "启用 AI 聊天/工具入口", ed.AIEnabled, false) {
 				ed.AIEnabled = !ed.AIEnabled
 			}
-			if sCheckbox(c.Key(s.key("ws-public-files")), p, "允许成员共享公开文件", ed.AllowPublicFiles, false) {
-				ed.AllowPublicFiles = !ed.AllowPublicFiles
-			}
 		})
+		ui.Text(c, "「模板授权」「允许成员共享公开文件」「自定义权限矩阵」尚未接入鉴权，配置不会生效，已暂时下线入口。允许邮箱域名会限制邀请与新建账号可用的邮箱域名。").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		ui.Row(c).FillWidth().Margin(8, 0, 0, 0).AlignItems(ui.Center).Gap(8).Children(func() {
 			if ed.Saving {
 				ui.Text(c, "保存中…").FontSize(textXs).TextColor(p.MutedForeground).Grow(1)

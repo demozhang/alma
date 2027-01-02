@@ -62,8 +62,8 @@ func TestCosConsoleMode(t *testing.T) {
 
 func TestCosConsoleNavTable(t *testing.T) {
 	nav := cosConsoleNav()
-	if len(nav) != 11 {
-		t.Fatalf("console nav entries = %d, want 11 (系统管理 5 页签 + 6 个 drill 页)", len(nav))
+	if len(nav) != 12 {
+		t.Fatalf("console nav entries = %d, want 12 (系统管理 6 页签 + 6 个 drill 页)", len(nav))
 	}
 	seen := map[string]bool{}
 	for _, e := range nav {
@@ -82,7 +82,7 @@ func TestCosConsoleNavTable(t *testing.T) {
 			tabs[e.Tab] = true
 		}
 	}
-	for _, want := range []string{"tenants", "governance", "users", "llm", "guide"} {
+	for _, want := range []string{"tenants", "governance", "users", "llm", "audit", "guide"} {
 		if !tabs[want] {
 			t.Errorf("console nav missing platform-admin tab %q", want)
 		}

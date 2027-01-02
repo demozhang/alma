@@ -37,13 +37,14 @@ const cosSecPlatformAdmin = "platform-admin"
 // 空值表示还没选归属（提交会被拦截），不默认创建跨租户平台账号。
 const cosPlatformAccountChoice = "__platform__"
 
-// cosPlatformTabs 系统管理 5 个页签（单一真源：页头分段页签与控制台侧栏导航共用，同名同序）。
+// cosPlatformTabs 系统管理 6 个页签（单一真源：页头分段页签与控制台侧栏导航共用，同名同序）。
 func cosPlatformTabs() []cosIATab {
 	return []cosIATab{
 		{id: "tenants", label: "租户管理"},
 		{id: "governance", label: "平台治理"},
 		{id: "users", label: "账号与角色"},
 		{id: "llm", label: "LLM 网关"},
+		{id: "audit", label: "平台审计"},
 		{id: "guide", label: "使用指南"},
 	}
 }
@@ -217,6 +218,17 @@ type cosPlatformAdminState struct {
 	polApproval bool // 策略草稿（保存前不影响已加载 policy）
 	polReason   bool
 	requests    []cosAppRequest
+	// 内置应用安装：勾选授予的 scopes（默认全选，可取消，至少保留 1 项）
+	installApp    string
+	installScopes []string
+	// 平台审计（只读，GET /v1/platform/audit-log；分页追加）
+	auditItems   []cosPlatformAuditItem
+	auditLoaded  bool
+	auditLoading bool
+	auditErr     string
+	auditQ       string
+	auditTotal   int
+	auditMore    bool
 	// 治理申请视图与操作草稿：全部状态一次拉回，界面按 reqView 分段（待审批/已处理）
 	reqView      string // pending（默认）| processed
 	reqQ         string // 申请搜索（编号/应用/申请人/原因）
@@ -263,6 +275,11 @@ type cosPlatformAdminState struct {
 }
 
 var cosPlatformAdminSt *cosPlatformAdminState
+
+// cosPlatformCanWriteAccounts 账号与角色写操作后端仅 owner：平台 ops/只读账号只读展示。
+func cosPlatformCanWriteAccounts(s *cosPanel) bool {
+	return s != nil && s.client != nil && s.client.platform && strings.EqualFold(strings.TrimSpace(s.client.role), "owner")
+}
 
 func cosPlatformAdminGetState() *cosPlatformAdminState {
 	if cosPlatformAdminSt == nil {
@@ -561,6 +578,60 @@ func (c *cosClient) cosPlatformUsers() ([]cosMember, error) {
 }
 
 // cosPlatformTenantConsoleRoles 拉某租户可分配角色（内置四类 + 该租户自定义角色）。
+type cosPlatformAuditItem struct {
+	ID             string `json:"id"`
+	ActorID        string `json:"actor_id"`
+	ActorRole      string `json:"actor_role"`
+	TargetTenantID string `json:"target_tenant_id"`
+	Method         string `json:"method"`
+	Path           string `json:"path"`
+	Action         string `json:"action"`
+	CreatedAt      string `json:"created_at"`
+}
+
+type cosPlatformAuditResp struct {
+	Items  []cosPlatformAuditItem `json:"items"`
+	Count  int                    `json:"count"`
+	Total  int                    `json:"total"`
+	Limit  int                    `json:"limit"`
+	Offset int                    `json:"offset"`
+}
+
+// cosPlatformAuditFor 平台审计只读列表（仅平台管理员；offset/limit 分页）。
+func (c *cosClient) cosPlatformAuditFor(offset, limit int) (*cosPlatformAuditResp, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	path := fmt.Sprintf("/v1/platform/audit-log?limit=%d&offset=%d", limit, offset)
+	b, err := c.cosPlatformRequest("GET", path, nil)
+	if err != nil {
+		return nil, err
+	}
+	var out cosPlatformAuditResp
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func cosPlatformFilterAudit(items []cosPlatformAuditItem, q string) []cosPlatformAuditItem {
+	q = strings.ToLower(strings.TrimSpace(q))
+	if q == "" {
+		return items
+	}
+	out := make([]cosPlatformAuditItem, 0, len(items))
+	for _, it := range items {
+		hay := strings.ToLower(strings.Join([]string{it.Action, it.Path, it.Method, it.ActorID, it.ActorRole, it.TargetTenantID, it.ID}, " "))
+		if strings.Contains(hay, q) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 func (c *cosClient) cosPlatformTenantConsoleRoles(tenant string) ([]cosConsoleRole, error) {
 	tenant = strings.TrimSpace(tenant)
 	if tenant == "" {
@@ -1341,7 +1412,7 @@ func (a *App) cosPlatformAdminSavePolicy(s *cosPanel) {
 	}, "保存应用治理策略")
 }
 
-func (a *App) cosPlatformAdminAppAction(s *cosPanel, app cosAppItem, install bool) {
+func (a *App) cosPlatformAdminAppAction(s *cosPanel, app cosAppItem, install bool, scopes []string) {
 	st := cosPlatformAdminGetState()
 	if s == nil || s.client == nil || !s.client.platform || st.govTenant == "" {
 		return
@@ -1349,12 +1420,18 @@ func (a *App) cosPlatformAdminAppAction(s *cosPanel, app cosAppItem, install boo
 	tid := st.govTenant
 	appName := cosHumanAppName(app.AppID, app.Name)
 	if install {
-		scopes := append([]string(nil), app.AvailableScopes...)
+		asked := append([]string(nil), scopes...)
+		if len(asked) == 0 {
+			st.actErr = "安装失败：至少保留 1 项权限"
+			return
+		}
 		a.cosPlatformAdminRun(s, "install:"+app.AppID, tid, func() error {
-			return s.client.cosPlatformInstallAppFor(tid, app.AppID, scopes)
+			return s.client.cosPlatformInstallAppFor(tid, app.AppID, asked)
 		}, "安装内置应用 "+appName)
+		st.installApp, st.installScopes = "", nil
 		return
 	}
+	st.installApp, st.installScopes = "", nil
 	a.cosPlatformAdminRun(s, "revoke:"+app.AppID, tid, func() error {
 		return s.client.cosPlatformRevokeAppFor(tid, app.AppID)
 	}, "撤销内置应用 "+appName)
@@ -1468,6 +1545,137 @@ func (a *App) cosPlatformUsersEnsure(s *cosPanel) {
 		return
 	}
 	a.cosPlatformUsersFetch(s)
+}
+
+// cosPlatformAuditFetch 拉平台审计（offset 从当前已加载条数续拉；reload=true 从 0 重拉）。
+func (a *App) cosPlatformAuditFetch(s *cosPanel, reload bool) {
+	if s == nil || s.client == nil || !s.client.platform {
+		return
+	}
+	st := cosPlatformAdminGetState()
+	if st.auditLoading {
+		return
+	}
+	offset := 0
+	if !reload {
+		offset = len(st.auditItems)
+	}
+	st.auditLoading = true
+	if reload {
+		st.auditErr = ""
+	}
+	go func() {
+		res, err := s.client.cosPlatformAuditFor(offset, 50)
+		if err != nil && a.cosAuthGone(s, err) {
+			a.cosMutateState(s, func() { st.auditLoading = false })
+			return
+		}
+		a.cosMutateState(s, func() {
+			st.auditLoading = false
+			st.auditLoaded = true
+			if err != nil {
+				st.auditErr = "平台审计拉取失败：" + err.Error()
+				return
+			}
+			st.auditErr = ""
+			if reload || offset == 0 {
+				st.auditItems = append([]cosPlatformAuditItem(nil), res.Items...)
+			} else {
+				st.auditItems = append(st.auditItems, res.Items...)
+			}
+			st.auditTotal = res.Total
+			st.auditMore = len(st.auditItems) < res.Total && len(res.Items) > 0
+		})
+	}()
+}
+
+func (a *App) cosPlatformAuditEnsure(s *cosPanel) {
+	st := cosPlatformAdminGetState()
+	if st.auditLoaded || st.auditLoading {
+		return
+	}
+	a.cosPlatformAuditFetch(s, true)
+}
+
+func (a *App) cosPlatformAuditTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPlatformAdminState) {
+	ui.Text(c, "平台审计（只读）：平台管理员在控制台做过的租户/账号/平台写操作都会记入这里；支持搜索已加载记录与分页加载。").
+		FontSize(cosTextMeta).TextColor(p.MutedForeground).Wrap()
+	if st.auditErr != "" {
+		cosHumanErrorBlock(c, p, "plat-audit-err", st.auditErr)
+		ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
+			if mgBtn(c.Key(s.key("plat-audit-retry")), p, btnOpt{V: btnOutline, Sm: true, Label: "重试拉取平台审计"}).Shrink(0).Clicked() {
+				a.cosPlatformAuditFetch(s, true)
+			}
+		})
+		cosHumanTechFold(c, p, "plat-audit-err-raw", st.auditErr)
+	}
+	if st.auditLoading && !st.auditLoaded {
+		cosLoadingLine(c, p)
+		return
+	}
+	filtered := cosPlatformFilterAudit(st.auditItems, st.auditQ)
+	ui.Text(c, fmt.Sprintf("平台审计共 %d 条 · 已加载 %d 条 · 筛选后 %d 条", st.auditTotal, len(st.auditItems), len(filtered))).
+		FontSize(textXs).TextColor(p.MutedForeground).Margin(5, 0, 3, 0)
+	if len(st.auditItems) > 0 {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			cosListSearchInput(c, p, s.key("plat-audit-q"), "", "搜索动作、路径、操作人或租户 ID（仅当前已加载记录）", &st.auditQ, nil)
+			if mgBtn(c.Key(s.key("plat-audit-refresh")), p, btnOpt{V: btnGhost, Sm: true, Label: "刷新"}).Shrink(0).Clicked() {
+				a.cosPlatformAuditFetch(s, true)
+			}
+		})
+		ui.Text(c, "搜索仅当前已加载记录（按后端分页）。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).Wrap()
+	}
+	if len(st.auditItems) == 0 && st.auditLoaded {
+		ui.Text(c, "暂无平台审计记录。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+	} else if len(filtered) == 0 && len(st.auditItems) > 0 {
+		ui.Text(c, "没有符合搜索条件的记录。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+	}
+	for _, it := range filtered {
+		it := it
+		ui.Column(c.Key("plat-audit-"+it.ID)).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).Radius(radiusSm).
+			Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
+			action := strings.TrimSpace(it.Action)
+			if action == "" {
+				action = strings.TrimSpace(it.Method + " " + it.Path)
+			}
+			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, action).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).Wrap()
+				ui.Text(c, cosHumanTimeOrText(it.CreatedAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+			})
+			meta := []string{}
+			if a := strings.TrimSpace(it.ActorID); a != "" {
+				line := "操作人 " + a
+				if r := strings.TrimSpace(it.ActorRole); r != "" {
+					line += "（" + cosRoleLabel(r, false) + "）"
+				}
+				meta = append(meta, line)
+			}
+			if t := strings.TrimSpace(it.TargetTenantID); t != "" {
+				meta = append(meta, "目标租户 "+cosPlatformTenantLabel(st, t))
+			}
+			if it.Method != "" || it.Path != "" {
+				meta = append(meta, "请求 "+strings.TrimSpace(it.Method+" "+it.Path))
+			}
+			if len(meta) > 0 {
+				ui.Text(c, strings.Join(meta, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			}
+			ui.Text(c, "编号 "+it.ID).FontSize(textXs).TextColor(p.MutedForeground).Margin(1, 0, 0, 0).Wrap()
+		})
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+		if st.auditLoading {
+			ui.Text(c, "加载中…").FontSize(textXs).TextColor(p.MutedForeground)
+		} else if st.auditMore {
+			if mgBtn(c.Key(s.key("plat-audit-more")), p, btnOpt{V: btnOutline, Sm: true, Label: "加载更多"}).Shrink(0).Clicked() {
+				a.cosPlatformAuditFetch(s, false)
+			}
+		} else if len(st.auditItems) > 0 {
+			ui.Text(c, "已加载全部平台审计记录").FontSize(textXs).TextColor(p.MutedForeground)
+		}
+	})
+	if len(st.auditItems) > 0 {
+		cosHumanTechFold(c, p, "plat-audit", cosHumanJSON(st.auditItems))
+	}
 }
 
 func (a *App) cosPlatformUsersCreate(s *cosPanel) {
@@ -1625,6 +1833,9 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 	if st.tab == "users" {
 		a.cosPlatformUsersEnsure(s) // 账号与角色 tab 首次进入拉全系统账号
 	}
+	if st.tab == "audit" {
+		a.cosPlatformAuditEnsure(s) // 平台审计 tab 首次进入拉只读审计
+	}
 	platTabs := cosPlatformTabs()
 	ui.Column(c.Key("cos-platform-admin")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		cosOrcaHeader(c, s, p, "plat", "系统管理", "仅平台管理员 · 写操作均二次确认并写审计", "", nil,
@@ -1662,6 +1873,8 @@ func (a *App) cosPlatformAdminContent(c *ui.Context, s *cosPanel, p *theme.Palet
 					a.cosPlatformUsersTab(c, s, p, st)
 				case "llm":
 					a.cosPlatformLlmTab(c, s, p)
+				case "audit":
+					a.cosPlatformAuditTab(c, s, p, st)
 				case "guide":
 					a.cosPlatformAdminGuideTab(c, s, p, st)
 				default:
@@ -1920,6 +2133,12 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 					if mgBtn(c.Key(s.key("plat-app-btn-"+app.AppID)), p, btnOpt{V: variant, Sm: true, Label: label}).Shrink(0).Clicked() {
 						st.confirm = act
 						st.actErr, st.note = "", ""
+						if !app.Installed {
+							st.installApp = app.AppID
+							st.installScopes = append([]string(nil), app.AvailableScopes...)
+						} else {
+							st.installApp, st.installScopes = "", nil
+						}
 					}
 				}
 			})
@@ -1932,14 +2151,44 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 			}
 			ui.Text(c, scopesLine).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 			if st.confirm == "install:"+app.AppID {
+				if st.installApp != app.AppID || st.installScopes == nil {
+					st.installApp = app.AppID
+					st.installScopes = append([]string(nil), app.AvailableScopes...)
+				}
+				ui.Text(c, "勾选授予权限（默认全选，至少保留 1 项）：").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+					for _, sc := range app.AvailableScopes {
+						sc := sc
+						on := cosWorkspaceHasAction(st.installScopes, sc)
+						if cosPresetChip(c, p, s.key("plat-app-scope-"+app.AppID+"-"+sc), cosPlatformScopeLabel(sc), on) {
+							if on {
+								if len(st.installScopes) <= 1 {
+									st.actErr = "安装失败：至少保留 1 项权限"
+								} else {
+									next := make([]string, 0, len(st.installScopes))
+									for _, x := range st.installScopes {
+										if x != sc {
+											next = append(next, x)
+										}
+									}
+									st.installScopes = next
+									st.actErr = ""
+								}
+							} else {
+								st.installScopes = append(append([]string(nil), st.installScopes...), sc)
+								st.actErr = ""
+							}
+						}
+					}
+				})
 				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "确认安装「"+appName+"」？将授予权限："+cosPlatformScopesText(app.AvailableScopes)+"（写审计）").
+					ui.Text(c, "确认安装「"+appName+"」？将授予权限："+cosPlatformScopesText(st.installScopes)+"（写审计）").
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 					if mgBtn(c.Key(s.key("plat-app-cancel-"+app.AppID)), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
-						st.confirm = ""
+						st.confirm, st.installApp, st.installScopes = "", "", nil
 					}
 					if mgBtn(c.Key(s.key("plat-app-ok-"+app.AppID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认安装"}).Shrink(0).Clicked() {
-						a.cosPlatformAdminAppAction(s, app, true)
+						a.cosPlatformAdminAppAction(s, app, true, st.installScopes)
 					}
 				})
 			} else if st.confirm == "revoke:"+app.AppID {
@@ -1950,7 +2199,7 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 						st.confirm = ""
 					}
 					if mgBtn(c.Key(s.key("plat-app-ok-"+app.AppID)), p, btnOpt{V: btnDanger, Sm: true, Label: "确认撤销"}).Shrink(0).Clicked() {
-						a.cosPlatformAdminAppAction(s, app, false)
+						a.cosPlatformAdminAppAction(s, app, false, nil)
 					}
 				})
 			}
@@ -2130,6 +2379,11 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		}
 	}
 
+	canWriteAccounts := cosPlatformCanWriteAccounts(s)
+	if !canWriteAccounts {
+		ui.Text(c, "当前平台账号不是所有者：账号新增、改角色、启停用、重置密码、编辑资料仅所有者可写；此处只读展示。").
+			FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
+	}
 	// 新建账号（写操作：二次确认 + 审计提示；归属必选，不默认平台账号）
 	createChoice := strings.TrimSpace(st.nuTenant)
 	createTID, createPlatform := cosPlatformCreateTarget(createChoice)
@@ -2141,99 +2395,101 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 	if _, ok := cosFindConsoleRole(createOpts, role); !ok {
 		role = "ops" // 切换归属后旧角色不在新清单里：显示与提交都回默认运营，避免发出无效角色
 	}
-	ui.Column(c.Key("plat-user-create")).FillWidth().Padding(9).Margin(6, 0, 8, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
-		ui.Text(c, "新建账号（登录账号手机号/邮箱二选一；初始密码至少 10 位；归属必选：选一个租户，或显式选择「平台账号」获得跨租户管理权限；创建会写入审计）").
-			FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
-		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
-			ui.TextInput(c.Key(s.key("plat-user-ident")), &st.nuIdentifier).Grow(1).MinWidth(0).Placeholder("手机号或邮箱（二选一）")
-			ui.TextInput(c.Key(s.key("plat-user-name")), &st.nuName).Shrink(0).Width(110).Placeholder("姓名（可空）")
-			ui.TextInput(c.Key(s.key("plat-user-pwd")), &st.nuPassword).Password().Shrink(0).Width(140).Placeholder("初始密码（≥10 位）")
-			ui.PopoverMenuButton(c, "角色："+cosPlatformRoleLabel(role, createOpts), func(m *ui.Menu) {
-				if createTID != "" && !st.rolesLoadedFor[createTID] {
-					hint := "自定义角色加载中…"
-					if strings.TrimSpace(st.rolesErrByTenant[createTID]) != "" {
-						hint = "自定义角色拉取失败（见上方重试）"
+	if canWriteAccounts {
+		ui.Column(c.Key("plat-user-create")).FillWidth().Padding(9).Margin(6, 0, 8, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
+			ui.Text(c, "新建账号（登录账号手机号/邮箱二选一；初始密码至少 10 位；归属必选：选一个租户，或显式选择「平台账号」获得跨租户管理权限；创建会写入审计）").
+				FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
+				ui.TextInput(c.Key(s.key("plat-user-ident")), &st.nuIdentifier).Grow(1).MinWidth(0).Placeholder("手机号或邮箱（二选一）")
+				ui.TextInput(c.Key(s.key("plat-user-name")), &st.nuName).Shrink(0).Width(110).Placeholder("姓名（可空）")
+				ui.TextInput(c.Key(s.key("plat-user-pwd")), &st.nuPassword).Password().Shrink(0).Width(140).Placeholder("初始密码（≥10 位）")
+				ui.PopoverMenuButton(c, "角色："+cosPlatformRoleLabel(role, createOpts), func(m *ui.Menu) {
+					if createTID != "" && !st.rolesLoadedFor[createTID] {
+						hint := "自定义角色加载中…"
+						if strings.TrimSpace(st.rolesErrByTenant[createTID]) != "" {
+							hint = "自定义角色拉取失败（见上方重试）"
+						}
+						m.Item(hint).Disabled(true)
 					}
-					m.Item(hint).Disabled(true)
-				}
-				for _, r := range createOpts {
-					if m.Item(cosPlatformRoleOptionLabel(r)).Checked(r.ID == role).Chosen() {
-						st.nuRole = r.ID
-						st.confirm = ""
+					for _, r := range createOpts {
+						if m.Item(cosPlatformRoleOptionLabel(r)).Checked(r.ID == role).Chosen() {
+							st.nuRole = r.ID
+							st.confirm = ""
+						}
 					}
+				})
+				tLabel := "请选择归属"
+				if createPlatform {
+					tLabel = "平台账号（跨租户管理）"
+				} else if createTID != "" {
+					tLabel = cosPlatformUserTenantLabel(st, createTID)
 				}
+				ui.PopoverMenuButton(c, "归属："+tLabel, func(m *ui.Menu) {
+					if len(st.tenants) == 0 {
+						switch {
+						case st.err != "":
+							m.Item("租户列表加载失败，请先重试").Disabled(true)
+						case st.loading && !st.loaded:
+							m.Item("租户列表加载中…").Disabled(true)
+						default:
+							m.Item("（暂无租户）").Disabled(true)
+						}
+					}
+					for _, t := range st.tenants {
+						if m.Item(cosConsoleDrillTenantLabel(t.ID, t.Name)).Checked(createTID == t.ID && !createPlatform).Chosen() {
+							st.nuTenant = t.ID
+							if _, ok := cosFindConsoleRole(cosPlatformRoleOptions(t.ID, st.rolesByTenant[t.ID]), cosPlatformOrDefault(strings.TrimSpace(st.nuRole), "ops")); !ok {
+								st.nuRole = "ops"
+							}
+							a.cosPlatformTenantRolesFetch(s, t.ID)
+							st.confirm = ""
+						}
+					}
+					if st.err == "" {
+						// 平台账号是显式次级选项（带警示），绝不作为默认值。
+						if m.Item("平台账号（跨租户管理权限，不绑租户）").Checked(createPlatform).Chosen() {
+							st.nuTenant = cosPlatformAccountChoice
+							if _, ok := cosFindConsoleRole(cosPlatformRoleOptions("", nil), cosPlatformOrDefault(strings.TrimSpace(st.nuRole), "ops")); !ok {
+								st.nuRole = "ops"
+							}
+							st.confirm = ""
+						}
+					}
+				})
 			})
-			tLabel := "请选择归属"
 			if createPlatform {
-				tLabel = "平台账号（跨租户管理）"
-			} else if createTID != "" {
-				tLabel = cosPlatformUserTenantLabel(st, createTID)
+				ui.Text(c, "已选择平台账号：该账号不绑定任何租户，可跨租户管理全部租户与账号，请确认确需创建。").
+					FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
 			}
-			ui.PopoverMenuButton(c, "归属："+tLabel, func(m *ui.Menu) {
-				if len(st.tenants) == 0 {
-					switch {
-					case st.err != "":
-						m.Item("租户列表加载失败，请先重试").Disabled(true)
-					case st.loading && !st.loaded:
-						m.Item("租户列表加载中…").Disabled(true)
-					default:
-						m.Item("（暂无租户）").Disabled(true)
-					}
-				}
-				for _, t := range st.tenants {
-					if m.Item(cosConsoleDrillTenantLabel(t.ID, t.Name)).Checked(createTID == t.ID && !createPlatform).Chosen() {
-						st.nuTenant = t.ID
-						if _, ok := cosFindConsoleRole(cosPlatformRoleOptions(t.ID, st.rolesByTenant[t.ID]), cosPlatformOrDefault(strings.TrimSpace(st.nuRole), "ops")); !ok {
-							st.nuRole = "ops"
-						}
-						a.cosPlatformTenantRolesFetch(s, t.ID)
+			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
+				switch {
+				case st.busy == "user-create":
+					ui.Text(c, "创建中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+				case st.confirm == "user-create":
+					ui.Text(c, cosPlatformUserCreateConfirmText(strings.TrimSpace(st.nuIdentifier), cosPlatformRoleLabel(role, createOpts), st, createTID, createPlatform)).
+						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+					if mgBtn(c.Key(s.key("plat-user-create-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
 						st.confirm = ""
 					}
-				}
-				if st.err == "" {
-					// 平台账号是显式次级选项（带警示），绝不作为默认值。
-					if m.Item("平台账号（跨租户管理权限，不绑租户）").Checked(createPlatform).Chosen() {
-						st.nuTenant = cosPlatformAccountChoice
-						if _, ok := cosFindConsoleRole(cosPlatformRoleOptions("", nil), cosPlatformOrDefault(strings.TrimSpace(st.nuRole), "ops")); !ok {
-							st.nuRole = "ops"
+					if mgBtn(c.Key(s.key("plat-user-create-ok")), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认新建"}).Shrink(0).Clicked() {
+						a.cosPlatformUsersCreate(s)
+					}
+				default:
+					if mgBtn(c.Key(s.key("plat-user-create-save")), p, btnOpt{V: btnPrimary, Sm: true, Label: "新建账号"}).Shrink(0).Clicked() {
+						if err := cosPlatformValidateNewUserTarget(st.nuTenant); err != nil {
+							st.actErr, st.note, st.confirm = "新建账号失败："+err.Error(), "", ""
+							return
 						}
-						st.confirm = ""
+						if err := cosPlatformValidateNewUserRole(st.nuIdentifier, st.nuPassword, role, createTID, st.rolesByTenant[createTID]); err != nil {
+							st.actErr, st.note, st.confirm = "新建账号失败："+err.Error(), "", ""
+							return
+						}
+						st.confirm, st.actErr, st.note = "user-create", "", ""
 					}
 				}
 			})
 		})
-		if createPlatform {
-			ui.Text(c, "已选择平台账号：该账号不绑定任何租户，可跨租户管理全部租户与账号，请确认确需创建。").
-				FontSize(textXs).TextColor(cvIndAmber(p)).Margin(4, 0, 0, 0).Wrap()
-		}
-		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
-			switch {
-			case st.busy == "user-create":
-				ui.Text(c, "创建中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
-			case st.confirm == "user-create":
-				ui.Text(c, cosPlatformUserCreateConfirmText(strings.TrimSpace(st.nuIdentifier), cosPlatformRoleLabel(role, createOpts), st, createTID, createPlatform)).
-					FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
-				if mgBtn(c.Key(s.key("plat-user-create-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
-					st.confirm = ""
-				}
-				if mgBtn(c.Key(s.key("plat-user-create-ok")), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认新建"}).Shrink(0).Clicked() {
-					a.cosPlatformUsersCreate(s)
-				}
-			default:
-				if mgBtn(c.Key(s.key("plat-user-create-save")), p, btnOpt{V: btnPrimary, Sm: true, Label: "新建账号"}).Shrink(0).Clicked() {
-					if err := cosPlatformValidateNewUserTarget(st.nuTenant); err != nil {
-						st.actErr, st.note, st.confirm = "新建账号失败："+err.Error(), "", ""
-						return
-					}
-					if err := cosPlatformValidateNewUserRole(st.nuIdentifier, st.nuPassword, role, createTID, st.rolesByTenant[createTID]); err != nil {
-						st.actErr, st.note, st.confirm = "新建账号失败："+err.Error(), "", ""
-						return
-					}
-					st.confirm, st.actErr, st.note = "user-create", "", ""
-				}
-			}
-		})
-	})
+	}
 
 	// 列表：数量 + 搜索 + 状态/角色筛选（本地过滤，不额外请求）
 	filtered := cosPlatformFilterUsers(st.users, st)
@@ -2289,6 +2545,9 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			})
 			ui.Text(c, "最近登录："+cosMemberLastLoginText(u.LastLoginAt)).
 				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			if !canWriteAccounts {
+				return
+			}
 			// 操作行：改角色（选完即确认）/ 启停用 / 重置密码 / 编辑资料——全部二次确认
 			roleAct := "user-role:" + u.ID
 			statusAct := "user-status:" + u.ID

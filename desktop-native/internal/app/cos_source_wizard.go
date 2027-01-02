@@ -267,11 +267,12 @@ func cosWizardRowsFromSuggest(res *cosDiscoverFieldsResp) []cosMappingRow {
 // cosWizardMappingConfig 按映射行组出注册用的 config（objects 富声明 + 只读声明）。
 // 行校验与「映射与权限」页同尺（cosMappingBuildFieldMap）：空行跳过、成对必填、
 // 重复报错、数值标准字段必填单位、至少一行。
-func cosWizardMappingConfig(objType, idField string, rows []cosMappingRow) (map[string]any, error) {
+func cosWizardMappingConfig(objType, sourcePath, idField string, rows []cosMappingRow) (map[string]any, error) {
 	objType = strings.TrimSpace(objType)
 	if objType == "" {
 		objType = "order"
 	}
+	sourcePath = strings.TrimSpace(sourcePath)
 	ok := false
 	for _, t := range cosMappingObjectTypes {
 		if t == objType {
@@ -294,8 +295,12 @@ func cosWizardMappingConfig(objType, idField string, rows []cosMappingRow) (map[
 	if err != nil {
 		return nil, err
 	}
+	obj := map[string]any{"type": objType, "id_field": idField, "field_map": fm}
+	if sourcePath != "" {
+		obj["source_path"] = sourcePath
+	}
 	return map[string]any{
-		"objects": []any{map[string]any{"type": objType, "id_field": idField, "field_map": fm}},
+		"objects": []any{obj},
 	}, nil
 }
 
@@ -439,7 +444,7 @@ func cosWizardAdvance(st *cosSourceWizardState) (cosWizardStep, error) {
 		}
 		st.step = cosWizStepMapping
 	case cosWizStepMapping:
-		if _, err := cosWizardMappingConfig(st.objType, st.idField, st.mapRows); err != nil {
+		if _, err := cosWizardMappingConfig(st.objType, st.sourcePath, st.idField, st.mapRows); err != nil {
 			return st.step, fmt.Errorf("字段映射有误：%s", err.Error())
 		}
 		st.step = cosWizStepRegister
@@ -715,7 +720,7 @@ func (a *App) cosWizardRegister(s *cosPanel) {
 		st.regConfirm = false
 		return
 	}
-	config, err := cosWizardMappingConfig(st.objType, st.idField, st.mapRows)
+	config, err := cosWizardMappingConfig(st.objType, st.sourcePath, st.idField, st.mapRows)
 	if err != nil {
 		st.regErr = "保存注册失败：" + err.Error()
 		st.regConfirm = false
@@ -1134,7 +1139,7 @@ func (a *App) cosWizardMappingView(c *ui.Context, s *cosPanel, p *theme.Palette,
 }
 
 func (a *App) cosWizardRegisterView(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosSourceWizardState) {
-	cfg, cfgErr := cosWizardMappingConfig(st.objType, st.idField, st.mapRows)
+	cfg, cfgErr := cosWizardMappingConfig(st.objType, st.sourcePath, st.idField, st.mapRows)
 	rowCount := 0
 	if cfgErr == nil {
 		if objs, ok := cfg["objects"].([]any); ok && len(objs) > 0 {

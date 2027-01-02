@@ -314,15 +314,17 @@ type cosmembersWriteState struct {
 	tab  string // members / invites / roles / workspace
 	note string
 	// 系统角色 / 权限矩阵
-	roleLabel      string
-	roleBase       string
-	roleEditID     string
-	roleEditLabel  string
-	roleEditBase   string
-	roleDelConfirm string
-	roleErr        string
-	roleNote       string
-	roleOverrides  map[string][]string
+	roleLabel       string
+	roleBase        string
+	roleAddConfirm  bool
+	roleEditID      string
+	roleEditLabel   string
+	roleEditBase    string
+	roleEditConfirm string
+	roleDelConfirm  string
+	roleErr         string
+	roleNote        string
+	roleOverrides   map[string][]string
 	// 工作区设置
 	settingsEdit *cosWorkspaceSettingsEdit
 	settingsErr  string
