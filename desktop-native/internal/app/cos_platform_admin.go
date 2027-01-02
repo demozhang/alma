@@ -76,8 +76,13 @@ type cosPlatformAdminState struct {
 	nuPassword   string
 	nuRole       string // owner/ops/viewer（默认 ops）
 	nuTenant     string // 归属租户 id（空 = 平台账号，不绑租户）
-	// 逐用户改角色草稿（userID → role；只发变更）
+	// 逐用户改角色草稿（userID → 角色 id：内置 owner/ops/viewer 或租户自定义 role_id；只发变更）
 	roleDraft map[string]string
+	// 租户自定义角色清单（GET /v1/tenants/{tid}/console-roles，按租户 id 懒加载）
+	rolesByTenant    map[string][]cosConsoleRole
+	rolesLoadedFor   map[string]bool
+	rolesLoadingFor  map[string]bool
+	rolesErrByTenant map[string]string
 	// 重置密码：passFor=正在填新密码的用户 id
 	passFor   string
 	passValue string
@@ -95,6 +100,18 @@ func cosPlatformAdminGetState() *cosPlatformAdminState {
 	}
 	if cosPlatformAdminSt.roleDraft == nil {
 		cosPlatformAdminSt.roleDraft = map[string]string{}
+	}
+	if cosPlatformAdminSt.rolesByTenant == nil {
+		cosPlatformAdminSt.rolesByTenant = map[string][]cosConsoleRole{}
+	}
+	if cosPlatformAdminSt.rolesLoadedFor == nil {
+		cosPlatformAdminSt.rolesLoadedFor = map[string]bool{}
+	}
+	if cosPlatformAdminSt.rolesLoadingFor == nil {
+		cosPlatformAdminSt.rolesLoadingFor = map[string]bool{}
+	}
+	if cosPlatformAdminSt.rolesErrByTenant == nil {
+		cosPlatformAdminSt.rolesErrByTenant = map[string]string{}
 	}
 	return cosPlatformAdminSt
 }
@@ -363,6 +380,23 @@ func (c *cosClient) cosPlatformUsers() ([]cosMember, error) {
 	return r.Users, nil
 }
 
+// cosPlatformTenantConsoleRoles 拉某租户可分配角色（内置四类 + 该租户自定义角色）。
+func (c *cosClient) cosPlatformTenantConsoleRoles(tenant string) ([]cosConsoleRole, error) {
+	tenant = strings.TrimSpace(tenant)
+	if tenant == "" {
+		return nil, fmt.Errorf("未选择租户")
+	}
+	b, err := c.cosPlatformRequest("GET", cosPlatformTenantPath(tenant, "/console-roles"), nil)
+	if err != nil {
+		return nil, err
+	}
+	var r cosConsoleRolesResp
+	if err := json.Unmarshal(b, &r); err != nil {
+		return nil, err
+	}
+	return r.Roles, nil
+}
+
 func (c *cosClient) cosPlatformCreateUser(body map[string]any) (*cosMember, error) {
 	var out struct {
 		User cosMember `json:"user"`
@@ -536,6 +570,120 @@ func cosPlatformValidateNewUser(identifier, password, role string) error {
 	return fmt.Errorf("角色只能是所有者/运营/只读")
 }
 
+// cosPlatformRoleOptions 某归属下可分配角色：平台账号只有内置 owner/ops/viewer；
+// 租户账号 = 内置三项 + 该租户 console-roles 里的自定义角色（排除 guest 基础角色，与成员页同口径）。
+func cosPlatformRoleOptions(tenantID string, tenantRoles []cosConsoleRole) []cosConsoleRole {
+	out := make([]cosConsoleRole, 0, len(cosPlatformUserRoles)+len(tenantRoles))
+	for _, r := range cosPlatformUserRoles {
+		out = append(out, cosConsoleRole{ID: r, Label: cosHumanRole(r), BaseRole: r, BaseLabel: cosHumanRole(r), Builtin: true})
+	}
+	if strings.TrimSpace(tenantID) == "" {
+		return out
+	}
+	for _, r := range tenantRoles {
+		if r.Builtin {
+			continue // 内置已按固定三项列出，避免重复
+		}
+		switch strings.TrimSpace(r.BaseRole) {
+		case "owner", "ops", "viewer":
+		default:
+			continue
+		}
+		if _, dup := cosFindConsoleRole(out, r.ID); dup {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// cosPlatformRoleOptionLabel 角色选项中文：自定义角色带基础权限（「调度主管（基础：运营）」），内置只显示名称。
+func cosPlatformRoleOptionLabel(r cosConsoleRole) string {
+	label := strings.TrimSpace(r.Label)
+	if label == "" {
+		label = strings.TrimSpace(r.ID)
+	}
+	base := strings.TrimSpace(r.BaseLabel)
+	if base == "" {
+		base = cosHumanRole(r.BaseRole)
+	}
+	if base != "" && base != label {
+		return label + "（基础：" + base + "）"
+	}
+	return label
+}
+
+// cosPlatformRoleLabel role id → 中文标签；未知 id 不裸露。
+func cosPlatformRoleLabel(roleID string, opts []cosConsoleRole) string {
+	rid := strings.TrimSpace(roleID)
+	if rid == "" {
+		rid = "ops"
+	}
+	if r, ok := cosFindConsoleRole(opts, rid); ok {
+		return cosPlatformRoleOptionLabel(r)
+	}
+	for _, base := range cosPlatformUserRoles {
+		if rid == base {
+			return cosHumanRole(base)
+		}
+	}
+	return "未知角色"
+}
+
+// cosPlatformUserRoleID 账号当前角色 id：自定义 role_id 优先，否则基础角色。
+func cosPlatformUserRoleID(u cosMember) string {
+	if rid := strings.TrimSpace(u.RoleID); rid != "" {
+		return rid
+	}
+	return strings.TrimSpace(u.Role)
+}
+
+// cosPlatformUserRoleLabel 账号角色短标签（徽章用）：自定义角色名；角色清单未到/缺失时回退基础权限中文。
+func cosPlatformUserRoleLabel(u cosMember, roles []cosConsoleRole) string {
+	if rid := strings.TrimSpace(u.RoleID); rid != "" {
+		if r, ok := cosFindConsoleRole(cosMemberRolesForAssign(roles), rid); ok && strings.TrimSpace(r.Label) != "" {
+			return strings.TrimSpace(r.Label)
+		}
+		if base := strings.TrimSpace(u.Role); base != "" {
+			return cosHumanRole(base)
+		}
+		return "自定义角色"
+	}
+	if base := strings.TrimSpace(u.Role); base != "" {
+		return cosHumanRole(base)
+	}
+	return "未设置"
+}
+
+// cosPlatformUserRoleMenuLabel 角色选择/草稿/确认条用的完整标签（自定义带基础权限说明）。
+func cosPlatformUserRoleMenuLabel(u cosMember, roleID string, opts []cosConsoleRole) string {
+	if r, ok := cosFindConsoleRole(opts, roleID); ok {
+		return cosPlatformRoleOptionLabel(r)
+	}
+	if strings.TrimSpace(roleID) == cosPlatformUserRoleID(u) && strings.TrimSpace(u.Role) != "" {
+		return cosHumanRole(strings.TrimSpace(u.Role))
+	}
+	return "未知角色"
+}
+
+// cosPlatformValidateNewUserRole 带租户自定义角色的新建校验（角色必须在该归属的可分配清单里）。
+func cosPlatformValidateNewUserRole(identifier, password, roleID, tenantID string, tenantRoles []cosConsoleRole) error {
+	if err := cosPlatformValidateNewUser(identifier, password, "ops"); err != nil {
+		return err
+	}
+	rid := strings.TrimSpace(roleID)
+	if rid == "" {
+		rid = "ops"
+	}
+	if _, ok := cosFindConsoleRole(cosPlatformRoleOptions(tenantID, tenantRoles), rid); !ok {
+		if strings.TrimSpace(tenantID) == "" {
+			return fmt.Errorf("平台账号的角色只能是所有者/运营/只读")
+		}
+		return fmt.Errorf("角色不存在：%s", rid)
+	}
+	return nil
+}
+
 // cosPlatformUserStatusLabel 账号状态（active/disabled）→ 中文；未知值中文兕底。
 func cosPlatformUserStatusLabel(st string) string {
 	s := strings.TrimSpace(st)
@@ -600,26 +748,47 @@ func cosPlatformUserProfileBody(name, tenantID string) (map[string]any, error) {
 	}, nil
 }
 
-// cosPlatformUserRoleDraft 该用户待保存的角色草稿（无草稿回当前角色）。
+// cosPlatformUserRoleDraft 该用户待保存的角色草稿（无草稿回当前角色 id）。
 func cosPlatformUserRoleDraft(st *cosPlatformAdminState, u cosMember) string {
 	if st != nil {
 		if r := strings.TrimSpace(st.roleDraft[u.ID]); r != "" {
 			return r
 		}
 	}
-	return strings.TrimSpace(u.Role)
+	return cosPlatformUserRoleID(u)
 }
 
 // cosPlatformUserNewBody 新建账号请求体（identifier 含 @ 走 email 否则 phone，
 // 复用租户成员同一口径；归属租户空=平台账号不传 tenant_id）。
-func cosPlatformUserNewBody(identifier, name, password, role, tenantID string) (map[string]any, error) {
+// roleID 为所选角色（内置或该租户自定义）：租户账号发 role=基础权限 + role_id；
+// 平台账号只发 role（后端不接受平台账号的 role_id）。
+func cosPlatformUserNewBody(identifier, name, password, roleID, tenantID string, tenantRoles []cosConsoleRole) (map[string]any, error) {
 	idPayload, err := cosMemberIdentifierPayload(identifier)
 	if err != nil {
 		return nil, err
 	}
+	tid := strings.TrimSpace(tenantID)
+	rid := strings.TrimSpace(roleID)
+	if rid == "" {
+		rid = "ops"
+	}
+	r, ok := cosFindConsoleRole(cosPlatformRoleOptions(tid, tenantRoles), rid)
+	if !ok {
+		if tid == "" {
+			return nil, fmt.Errorf("平台账号的角色只能是所有者/运营/只读")
+		}
+		return nil, fmt.Errorf("角色不存在：%s", rid)
+	}
+	base := strings.TrimSpace(r.BaseRole)
+	if base == "" {
+		base = rid
+	}
 	body := map[string]any{
 		"password": strings.TrimSpace(password),
-		"role":     role,
+		"role":     base,
+	}
+	if tid != "" {
+		body["role_id"] = r.ID
 	}
 	for k, v := range idPayload {
 		body[k] = v
@@ -627,8 +796,8 @@ func cosPlatformUserNewBody(identifier, name, password, role, tenantID string) (
 	if n := strings.TrimSpace(name); n != "" {
 		body["display_name"] = n
 	}
-	if t := strings.TrimSpace(tenantID); t != "" {
-		body["tenant_id"] = t
+	if tid != "" {
+		body["tenant_id"] = tid
 	}
 	return body, nil
 }
@@ -686,6 +855,9 @@ func (a *App) cosPlatformAdminRefresh(s *cosPanel) {
 	if st.tab == "users" {
 		st.usersLoaded = false
 		a.cosPlatformUsersFetch(s)
+		if tid := strings.TrimSpace(st.nuTenant); tid != "" {
+			a.cosPlatformTenantRolesFetch(s, tid)
+		}
 		return
 	}
 	if st.tab == "llm" {
@@ -916,6 +1088,50 @@ func (a *App) cosPlatformUsersFetch(s *cosPanel) {
 			st.usersErr = ""
 			st.users = users
 		})
+		if err != nil {
+			return
+		}
+		// 账号归属的各租户：拉自定义角色清单（改角色/新建下拉才有自定义项）。
+		seen := map[string]bool{}
+		for _, u := range users {
+			tid := strings.TrimSpace(u.TenantID)
+			if tid == "" || seen[tid] {
+				continue
+			}
+			seen[tid] = true
+			a.cosPlatformTenantRolesFetch(s, tid)
+		}
+	}()
+}
+
+// cosPlatformTenantRolesFetch 拉某租户自定义角色清单（幂等：同租户 loading 中不重入；
+// 成功后覆盖缓存，失败保留旧缓存并记错误供 UI 重试）。
+func (a *App) cosPlatformTenantRolesFetch(s *cosPanel, tenant string) {
+	tenant = strings.TrimSpace(tenant)
+	if s == nil || s.client == nil || !s.client.platform || tenant == "" {
+		return
+	}
+	st := cosPlatformAdminGetState()
+	if st.rolesLoadingFor[tenant] {
+		return
+	}
+	st.rolesLoadingFor[tenant] = true
+	go func() {
+		roles, err := s.client.cosPlatformTenantConsoleRoles(tenant)
+		if err != nil && a.cosAuthGone(s, err) {
+			a.cosMutateState(s, func() { st.rolesLoadingFor[tenant] = false })
+			return
+		}
+		a.cosMutateState(s, func() {
+			st.rolesLoadingFor[tenant] = false
+			if err != nil {
+				st.rolesErrByTenant[tenant] = err.Error()
+				return
+			}
+			st.rolesErrByTenant[tenant] = ""
+			st.rolesLoadedFor[tenant] = true
+			st.rolesByTenant[tenant] = roles
+		})
 	}()
 }
 
@@ -934,15 +1150,20 @@ func (a *App) cosPlatformUsersCreate(s *cosPanel) {
 	if s == nil || s.client == nil || !s.client.platform || st.busy != "" {
 		return
 	}
+	tid := strings.TrimSpace(st.nuTenant)
+	roles := st.rolesByTenant[tid]
 	role := strings.TrimSpace(st.nuRole)
 	if role == "" {
 		role = "ops"
 	}
-	if err := cosPlatformValidateNewUser(st.nuIdentifier, st.nuPassword, role); err != nil {
+	if _, ok := cosFindConsoleRole(cosPlatformRoleOptions(tid, roles), role); !ok {
+		role = "ops"
+	}
+	if err := cosPlatformValidateNewUserRole(st.nuIdentifier, st.nuPassword, role, tid, roles); err != nil {
 		st.actErr, st.note = "新建账号失败："+err.Error(), ""
 		return
 	}
-	body, err := cosPlatformUserNewBody(st.nuIdentifier, st.nuName, st.nuPassword, role, st.nuTenant)
+	body, err := cosPlatformUserNewBody(st.nuIdentifier, st.nuName, st.nuPassword, role, tid, roles)
 	if err != nil {
 		st.actErr, st.note = "新建账号失败："+err.Error(), ""
 		return
@@ -959,15 +1180,37 @@ func (a *App) cosPlatformUsersSetRole(s *cosPanel, u cosMember) {
 	if s == nil || s.client == nil || !s.client.platform || st.busy != "" {
 		return
 	}
-	role := strings.TrimSpace(st.roleDraft[u.ID])
-	if role == "" || role == strings.TrimSpace(u.Role) {
+	draft := strings.TrimSpace(st.roleDraft[u.ID])
+	curID := cosPlatformUserRoleID(u)
+	if draft == "" || draft == curID {
+		return
+	}
+	tid := strings.TrimSpace(u.TenantID)
+	opts := cosPlatformRoleOptions(tid, st.rolesByTenant[tid])
+	r, ok := cosFindConsoleRole(opts, draft)
+	if !ok {
+		delete(st.roleDraft, u.ID)
+		st.actErr, st.note = "修改账号角色失败：角色不存在或不属于该账号租户", ""
 		return
 	}
 	uid := u.ID
+	body := map[string]any{}
+	if tid == "" {
+		body["role"] = r.ID
+	} else {
+		base := strings.TrimSpace(r.BaseRole)
+		if base == "" {
+			base = r.ID
+		}
+		// 后端 role_id 优先并按角色表取基础权限；同时带 role 兼容旧版本并保留审计含义。
+		body["role"] = base
+		body["role_id"] = r.ID
+	}
+	label := cosPlatformUserRoleMenuLabel(u, draft, opts)
 	a.cosPlatformAdminRun(s, "user-role:"+uid, "", func() error {
-		_, err := s.client.cosPlatformUpdateUser(uid, map[string]any{"role": role})
+		_, err := s.client.cosPlatformUpdateUser(uid, body)
 		return err
-	}, "修改账号角色（"+cosPlatformUserDisplay(u)+" → "+cosHumanRole(role)+"）")
+	}, "修改账号角色（"+cosPlatformUserDisplay(u)+" → "+label+"）")
 	delete(st.roleDraft, uid)
 }
 
@@ -1134,7 +1377,14 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Text(c, t.Name).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 				if t.Status != "" {
-					g2Badge(c, cosPlatformTenantStatusLabel(t.Status), p.MutedForeground, ui.Color{}, p.Border)
+					tone := "default"
+					switch strings.ToLower(strings.TrimSpace(t.Status)) {
+					case "active", "enabled":
+						tone = "green"
+					case "pending", "trial":
+						tone = "amber"
+					}
+					cosOrcaPill(c, p, cosPlatformTenantStatusLabel(t.Status), tone)
 				}
 				if mgBtn(c.Key(s.key("plat-enter-"+t.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "进入该租户"}).Shrink(0).Clicked() {
 					if cosWebMode() {
@@ -1145,11 +1395,16 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 					a.cosSetTenant(s, cosTenant{ID: t.ID, Name: t.Name})
 				}
 			})
-			meta := "ID：" + t.ID
-			if t.CreatedAt != "" {
-				meta += " · 创建于 " + cosalertsTime(t.CreatedAt)
-			}
-			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(12).
+				BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.35)).Padding(6, 0, 0, 0).
+				Children(func() {
+					ui.Text(c, "租户 ID").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					ui.Text(c, t.ID).FontSize(textSm).TextColor(p.Foreground).Shrink(0).MaxLines(1).Ellipsis("…")
+					if t.CreatedAt != "" {
+						ui.Text(c, "创建时间").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Margin(8, 0, 0, 0)
+						ui.Text(c, cosalertsTime(t.CreatedAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+					}
+				})
 		})
 	}
 	if len(st.tenants) == 0 && st.loaded {
@@ -1419,7 +1674,7 @@ func (a *App) cosPlatformGovTab(c *ui.Context, s *cosPanel, p *theme.Palette, st
 // ---- 账号与角色 tab（全系统 /auth/users；唯一新增面，2026-12-29 方案 B） ----
 
 func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPlatformAdminState) {
-	ui.Text(c, "账号与角色（全系统）· 写操作限所有者账号，二次确认并写审计 · 支持改角色 / 启停用 / 重置密码 / 编辑资料").
+	ui.Text(c, "账号与角色（全系统）· 写操作限所有者账号，二次确认并写审计 · 支持改角色（含租户自定义角色）/ 启停用 / 重置密码 / 编辑资料").
 		FontSize(cosTextMeta).TextColor(p.MutedForeground).Wrap()
 	if st.usersErr != "" {
 		cosHumanErrorBlock(c, p, "plat-users-err", st.usersErr)
@@ -1429,8 +1684,30 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		cosLoadingLine(c, p)
 		return
 	}
+	// 租户自定义角色拉取失败：逐租户如实报错 + 重试（内置角色仍可选，不阻塞）。
+	for _, t := range st.tenants {
+		tid := t.ID
+		if errText := strings.TrimSpace(st.rolesErrByTenant[tid]); errText != "" {
+			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
+				ui.Text(c, "「"+t.Name+"」自定义角色拉取失败："+cosHumanErrorText(errText)).
+					FontSize(textXs).TextColor(p.Destructive).Grow(1).MinWidth(0).Wrap()
+				if mgBtn(c.Key(s.key("plat-roles-retry-"+tid)), p, btnOpt{V: btnGhost, Sm: true, Label: "重试拉取角色"}).Shrink(0).Clicked() {
+					a.cosPlatformTenantRolesFetch(s, tid)
+				}
+			})
+		}
+	}
 
 	// 新建账号（写操作：二次确认 + 审计提示）
+	createTID := strings.TrimSpace(st.nuTenant)
+	createOpts := cosPlatformRoleOptions(createTID, st.rolesByTenant[createTID])
+	role := strings.TrimSpace(st.nuRole)
+	if role == "" {
+		role = "ops"
+	}
+	if _, ok := cosFindConsoleRole(createOpts, role); !ok {
+		role = "ops" // 切换归属后旧角色不在新清单里：显示与提交都回默认运营，避免发出无效角色
+	}
 	ui.Column(c.Key("plat-user-create")).FillWidth().Padding(9).Margin(6, 0, 8, 0).Radius(radiusSm).Border(1, p.Border).Children(func() {
 		ui.Text(c, "新建账号（登录账号手机号/邮箱二选一；初始密码至少 10 位；归属租户留空 = 平台账号；创建会写入审计）").
 			FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
@@ -1438,14 +1715,17 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			ui.TextInput(c.Key(s.key("plat-user-ident")), &st.nuIdentifier).Grow(1).MinWidth(0).Placeholder("手机号或邮箱（二选一）")
 			ui.TextInput(c.Key(s.key("plat-user-name")), &st.nuName).Shrink(0).Width(110).Placeholder("姓名（可空）")
 			ui.TextInput(c.Key(s.key("plat-user-pwd")), &st.nuPassword).Shrink(0).Width(140).Placeholder("初始密码（≥10 位）")
-			role := strings.TrimSpace(st.nuRole)
-			if role == "" {
-				role = "ops"
-			}
-			ui.PopoverMenuButton(c, "角色："+cosHumanRole(role), func(m *ui.Menu) {
-				for _, r := range cosPlatformUserRoleOptions() {
-					if m.Item(r.Label).Checked(r.Value == role).Chosen() {
-						st.nuRole = r.Value
+			ui.PopoverMenuButton(c, "角色："+cosPlatformRoleLabel(role, createOpts), func(m *ui.Menu) {
+				if createTID != "" && !st.rolesLoadedFor[createTID] {
+					hint := "自定义角色加载中…"
+					if strings.TrimSpace(st.rolesErrByTenant[createTID]) != "" {
+						hint = "自定义角色拉取失败（见上方重试）"
+					}
+					m.Item(hint).Disabled(true)
+				}
+				for _, r := range createOpts {
+					if m.Item(cosPlatformRoleOptionLabel(r)).Checked(r.ID == role).Chosen() {
+						st.nuRole = r.ID
 						st.confirm = ""
 					}
 				}
@@ -1457,11 +1737,18 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			ui.PopoverMenuButton(c, "归属："+tLabel, func(m *ui.Menu) {
 				if m.Item("平台账号（不绑租户）").Checked(strings.TrimSpace(st.nuTenant) == "").Chosen() {
 					st.nuTenant = ""
+					if _, ok := cosFindConsoleRole(cosPlatformRoleOptions("", nil), cosPlatformOrDefault(strings.TrimSpace(st.nuRole), "ops")); !ok {
+						st.nuRole = "ops"
+					}
 					st.confirm = ""
 				}
 				for _, t := range st.tenants {
 					if m.Item(t.Name).Checked(st.nuTenant == t.ID).Chosen() {
 						st.nuTenant = t.ID
+						if _, ok := cosFindConsoleRole(cosPlatformRoleOptions(t.ID, st.rolesByTenant[t.ID]), cosPlatformOrDefault(strings.TrimSpace(st.nuRole), "ops")); !ok {
+							st.nuRole = "ops"
+						}
+						a.cosPlatformTenantRolesFetch(s, t.ID)
 						st.confirm = ""
 					}
 				}
@@ -1472,7 +1759,7 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			case st.busy == "user-create":
 				ui.Text(c, "创建中…").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			case st.confirm == "user-create":
-				ui.Text(c, "确认新建账号「"+strings.TrimSpace(st.nuIdentifier)+"」（"+cosHumanRole(cosPlatformOrDefault(strings.TrimSpace(st.nuRole), "ops"))+"）？创建会写入审计。").
+				ui.Text(c, "确认新建账号「"+strings.TrimSpace(st.nuIdentifier)+"」（"+cosPlatformRoleLabel(role, createOpts)+"）？创建会写入审计。").
 					FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 				if mgBtn(c.Key(s.key("plat-user-create-cancel")), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
 					st.confirm = ""
@@ -1482,8 +1769,7 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				}
 			default:
 				if mgBtn(c.Key(s.key("plat-user-create-save")), p, btnOpt{V: btnPrimary, Sm: true, Label: "新建账号"}).Shrink(0).Clicked() {
-					role := cosPlatformOrDefault(strings.TrimSpace(st.nuRole), "ops")
-					if err := cosPlatformValidateNewUser(st.nuIdentifier, st.nuPassword, role); err != nil {
+					if err := cosPlatformValidateNewUserRole(st.nuIdentifier, st.nuPassword, role, createTID, st.rolesByTenant[createTID]); err != nil {
 						st.actErr, st.note, st.confirm = "新建账号失败："+err.Error(), "", ""
 						return
 					}
@@ -1500,7 +1786,10 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 		u := u
 		ui.Column(c.Key("plat-user-"+u.ID)).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).Radius(radiusSm).
 			Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
-			roleNow := strings.TrimSpace(u.Role)
+			tenantID := strings.TrimSpace(u.TenantID)
+			roles := st.rolesByTenant[tenantID]
+			opts := cosPlatformRoleOptions(tenantID, roles)
+			roleNow := cosPlatformUserRoleID(u)
 			draft := cosPlatformUserRoleDraft(st, u)
 			statusOn := strings.EqualFold(strings.TrimSpace(u.Status), "active") || strings.TrimSpace(u.Status) == ""
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
@@ -1508,7 +1797,7 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 				if id := strings.TrimSpace(u.Email); id != "" && id != cosPlatformUserDisplay(u) {
 					ui.Text(c, id).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 				}
-				g2Badge(c, cosHumanRole(roleNow), p.MutedForeground, ui.Color{}, p.Border)
+				g2Badge(c, cosPlatformUserRoleLabel(u, roles), p.MutedForeground, ui.Color{}, p.Border)
 				g2Badge(c, cosPlatformUserStatusLabel(u.Status), statusOnMute(statusOn, p), ui.Color{}, p.Border)
 				g2Badge(c, cosPlatformUserTenantLabel(st, u.TenantID), p.MutedForeground, ui.Color{}, p.Border)
 			})
@@ -1519,13 +1808,20 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			profileAct := "user-profile:" + u.ID
 			roleChanged := draft != roleNow
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
-				ui.PopoverMenuButton(c, "角色："+cosHumanRole(draft), func(m *ui.Menu) {
-					for _, r := range cosPlatformUserRoleOptions() {
-						if m.Item(r.Label).Checked(r.Value == draft).Chosen() {
-							if r.Value == roleNow {
+				ui.PopoverMenuButton(c, "角色："+cosPlatformUserRoleMenuLabel(u, draft, opts), func(m *ui.Menu) {
+					if tenantID != "" && !st.rolesLoadedFor[tenantID] {
+						hint := "自定义角色加载中…"
+						if strings.TrimSpace(st.rolesErrByTenant[tenantID]) != "" {
+							hint = "自定义角色拉取失败（见上方重试）"
+						}
+						m.Item(hint).Disabled(true)
+					}
+					for _, r := range opts {
+						if m.Item(cosPlatformRoleOptionLabel(r)).Checked(r.ID == draft).Chosen() {
+							if r.ID == roleNow {
 								delete(st.roleDraft, u.ID)
 							} else {
-								st.roleDraft[u.ID] = r.Value
+								st.roleDraft[u.ID] = r.ID
 							}
 							st.confirm, st.actErr = "", ""
 						}
@@ -1614,7 +1910,7 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			// 二次确认条（角色/状态/密码共用一槽：st.confirm）
 			switch {
 			case st.confirm == roleAct:
-				confirmRow(c, s, p, "确认把「"+cosPlatformUserDisplay(u)+"」的角色改为「"+cosHumanRole(draft)+"」？（写审计）",
+				confirmRow(c, s, p, "确认把「"+cosPlatformUserDisplay(u)+"」的角色改为「"+cosPlatformUserRoleMenuLabel(u, draft, opts)+"」？（写审计）",
 					s.key("plat-user-role-cancel-"+u.ID), s.key("plat-user-role-ok-"+u.ID), "取消", "确认修改", func() {
 						st.confirm = ""
 					}, func() { a.cosPlatformUsersSetRole(s, u) })
@@ -1645,7 +1941,7 @@ func (a *App) cosPlatformUsersTab(c *ui.Context, s *cosPanel, p *theme.Palette, 
 					}, func() { a.cosPlatformUsersSetProfile(s, u) })
 			case roleChanged:
 				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(4, 0, 0, 0).Children(func() {
-					ui.Text(c, "角色待保存："+cosHumanRole(roleNow)+" → "+cosHumanRole(draft)).
+					ui.Text(c, "角色待保存："+cosPlatformUserRoleMenuLabel(u, roleNow, opts)+" → "+cosPlatformUserRoleMenuLabel(u, draft, opts)).
 						FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
 					if mgBtn(c.Key(s.key("plat-user-roledrop-"+u.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "放弃"}).Shrink(0).Clicked() {
 						delete(st.roleDraft, u.ID)

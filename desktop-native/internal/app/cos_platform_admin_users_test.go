@@ -83,7 +83,7 @@ func TestCosPlatformUserPureHelpers(t *testing.T) {
 	}
 
 	// 请求体：含 @ 走 email，否则 phone；tenant 空不传；姓名可空
-	body, err := cosPlatformUserNewBody("a@b.com", "张三", "password123", "owner", "")
+	body, err := cosPlatformUserNewBody("a@b.com", "张三", "password123", "owner", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,18 +93,59 @@ func TestCosPlatformUserPureHelpers(t *testing.T) {
 	if _, ok := body["tenant_id"]; ok {
 		t.Error("empty tenant must be omitted")
 	}
+	if _, ok := body["role_id"]; ok {
+		t.Errorf("platform account must not send role_id: %v", body)
+	}
 	if body["display_name"] != "张三" || body["role"] != "owner" || body["password"] != "password123" {
 		t.Errorf("body = %v", body)
 	}
-	body2, err := cosPlatformUserNewBody("13800000000", "", "password123", "ops", "TEN-1")
+	body2, err := cosPlatformUserNewBody("13800000000", "", "password123", "ops", "TEN-1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if body2["phone"] != "13800000000" || body2["tenant_id"] != "TEN-1" {
 		t.Errorf("phone payload = %v", body2)
 	}
+	if body2["role_id"] != "ops" || body2["role"] != "ops" {
+		t.Errorf("tenant builtin role must send role+role_id: %v", body2)
+	}
 	if _, ok := body2["display_name"]; ok {
 		t.Error("empty name must be omitted")
+	}
+
+	// 自定义角色：租户账号发 role=基础权限 + role_id；平台账号不能绑自定义角色
+	custom := []cosConsoleRole{{ID: "ROLE-DISP", Label: "调度主管", BaseRole: "ops", BaseLabel: "运营", Builtin: false}}
+	if err := cosPlatformValidateNewUserRole("a@b.com", "password123", "ROLE-DISP", "", custom); err == nil {
+		t.Error("platform account must reject custom role")
+	}
+	if err := cosPlatformValidateNewUserRole("a@b.com", "password123", "ROLE-DISP", "TEN-1", custom); err != nil {
+		t.Errorf("tenant custom role must pass: %v", err)
+	}
+	if err := cosPlatformValidateNewUserRole("a@b.com", "password123", "ROLE-NOPE", "TEN-1", custom); err == nil {
+		t.Error("unknown role must fail")
+	}
+	body3, err := cosPlatformUserNewBody("a@b.com", "", "password123", "ROLE-DISP", "TEN-1", custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body3["role"] != "ops" || body3["role_id"] != "ROLE-DISP" || body3["tenant_id"] != "TEN-1" {
+		t.Errorf("custom role payload = %v", body3)
+	}
+	// 标签：自定义带基础权限；徽章短标签；角色清单未到时回退基础权限中文
+	if got := cosPlatformRoleOptionLabel(custom[0]); got != "调度主管（基础：运营）" {
+		t.Errorf("custom option label = %q", got)
+	}
+	if got := cosPlatformUserRoleLabel(cosMember{Role: "ops", RoleID: "ROLE-DISP"}, custom); got != "调度主管" {
+		t.Errorf("custom badge label = %q", got)
+	}
+	if got := cosPlatformUserRoleLabel(cosMember{Role: "ops", RoleID: "ROLE-DISP"}, nil); got != "运营" {
+		t.Errorf("fallback badge label = %q", got)
+	}
+	if got := cosPlatformRoleLabel("ROLE-DISP", cosPlatformRoleOptions("TEN-1", custom)); got != "调度主管（基础：运营）" {
+		t.Errorf("role label = %q", got)
+	}
+	if got := cosPlatformRoleLabel("viewer", cosPlatformRoleOptions("", nil)); got != "只读" {
+		t.Errorf("builtin role label = %q", got)
 	}
 
 	// 角色选项中文（主文案不露 owner/ops/viewer 裸 code）
@@ -116,6 +157,12 @@ func TestCosPlatformUserPureHelpers(t *testing.T) {
 		if !containsHan(r.Label) {
 			t.Errorf("role label %q not Chinese", r.Label)
 		}
+	}
+	if got := cosPlatformRoleOptions("", nil); len(got) != 3 {
+		t.Errorf("platform account options = %d", len(got))
+	}
+	if got := cosPlatformRoleOptions("TEN-1", custom); len(got) != 4 {
+		t.Errorf("tenant options = %d", len(got))
 	}
 }
 
@@ -222,6 +269,8 @@ func TestCosPlatformUsersTabRenderAndConfirmFlow(t *testing.T) {
 			fmt.Fprint(w, `[{"id":"TEN-1","name":"盛包","status":"active"}]`)
 		case r.Method == http.MethodGet && r.URL.Path == "/auth/users":
 			fmt.Fprint(w, `{"users":[{"id":"USR-1","email":"13800000000","display_name":"张雷","role":"owner","tenant_id":null,"status":"active"},{"id":"USR-2","email":"a@b.com","display_name":"李四","role":"viewer","tenant_id":"TEN-1","status":"disabled"}]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants/TEN-1/console-roles":
+			fmt.Fprint(w, `{"roles":[{"id":"owner","label":"所有者","base_role":"owner","base_label":"所有者","builtin":true,"member_count":0},{"id":"ops","label":"运营","base_role":"ops","base_label":"运营","builtin":true,"member_count":0},{"id":"viewer","label":"只读","base_role":"viewer","base_label":"只读","builtin":true,"member_count":1}]}`)
 		case r.Method == http.MethodPatch && r.URL.Path == "/auth/users/USR-2":
 			fmt.Fprint(w, `{"user":{"id":"USR-2","email":"a@b.com","display_name":"李四","role":"viewer","tenant_id":"TEN-1","status":"active"}}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/auth/users/USR-2/password":
@@ -511,4 +560,237 @@ func TestCosPlatformUserProfileEditFlow(t *testing.T) {
 		}
 		return false
 	})
+}
+
+// ---- 自定义角色 role_id 接线（B11）：租户角色清单 → 新建/改角色发 role_id ----
+
+const cosTestConsoleRolesJSON = `{"roles":[
+	{"id":"owner","label":"所有者","base_role":"owner","base_label":"所有者","builtin":true,"member_count":0},
+	{"id":"ops","label":"运营","base_role":"ops","base_label":"运营","builtin":true,"member_count":1},
+	{"id":"viewer","label":"只读","base_role":"viewer","base_label":"只读","builtin":true,"member_count":1},
+	{"id":"ROLE-DISP","label":"调度主管","base_role":"ops","base_label":"运营","builtin":false,"member_count":1}
+]}`
+
+func TestCosPlatformUsersCustomRoleCreateAndPatch(t *testing.T) {
+	cosResetPlatformAdminState(t)
+	var mu sync.Mutex
+	var calls []cosPlatformCall
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := readBody(r)
+		mu.Lock()
+		calls = append(calls, cosPlatformCall{r.Method, r.URL.RequestURI(), string(raw), ""})
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants":
+			fmt.Fprint(w, `[{"id":"TEN-1","name":"盛包","status":"active"}]`)
+		case r.Method == http.MethodGet && r.URL.Path == "/auth/users":
+			fmt.Fprint(w, `{"users":[
+				{"id":"USR-1","email":"boss@a.com","display_name":"老板","role":"owner","role_id":null,"tenant_id":null,"status":"active"},
+				{"id":"USR-2","email":"a@b.com","display_name":"李四","role":"viewer","role_id":null,"tenant_id":"TEN-1","status":"active"},
+				{"id":"USR-3","email":"c@d.com","display_name":"王五","role":"ops","role_id":"ROLE-DISP","tenant_id":"TEN-1","status":"active"}
+			]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants/TEN-1/console-roles":
+			fmt.Fprint(w, cosTestConsoleRolesJSON)
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/users":
+			fmt.Fprint(w, `{"user":{"id":"USR-4","email":"new@a.com","display_name":"","role":"ops","role_id":"ROLE-DISP","tenant_id":"TEN-1","status":"active"}}`)
+		case r.Method == http.MethodPatch && r.URL.Path == "/auth/users/USR-2":
+			fmt.Fprint(w, `{"user":{"id":"USR-2","email":"a@b.com","display_name":"李四","role":"ops","role_id":"ROLE-DISP","tenant_id":"TEN-1","status":"active"}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"detail":"not found"}`)
+		}
+	}))
+	defer srv.Close()
+
+	a := &App{}
+	panel := &cosPanel{client: &cosClient{base: srv.URL, hc: srv.Client(), platform: true, role: "owner"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1000).Children(func() { a.cosPlatformAdminContent(c, panel, themeLightForTest()) })
+	}, 1020, 1500)
+	tt.Frame()
+	cosWaitFor(t, "tenants loaded", func() bool {
+		st := cosPlatformAdminSt
+		return st != nil && st.loaded && !st.loading
+	})
+	if err := tt.Click("账号与角色"); err != nil {
+		t.Fatalf("click users tab: %v", err)
+	}
+	tt.Frame()
+	cosWaitFor(t, "users loaded", func() bool {
+		st := cosPlatformAdminSt
+		return st != nil && st.usersLoaded && !st.usersLoading
+	})
+	cosWaitFor(t, "tenant roles loaded", func() bool {
+		st := cosPlatformAdminSt
+		return st != nil && st.rolesLoadedFor["TEN-1"] && len(st.rolesByTenant["TEN-1"]) >= 4 && !st.rolesLoadingFor["TEN-1"]
+	})
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"调度主管", "调度主管（基础：运营）", "含租户自定义角色"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("users tab missing %q\n%s", want, texts)
+		}
+	}
+	// 平台账号（USR-1）仍只有内置角色：不得出现自定义角色菜单标签。
+	if strings.Contains(texts, "平台账号（不绑租户）") {
+		t.Errorf("unexpected raw menu label in texts")
+	}
+
+	// 新建租户账号 + 自定义角色：第一击只进确认条，确认条显示自定义角色标签，第二击 POST 带 role_id + 基础 role。
+	cosPlatformAdminSt.nuIdentifier = "new@a.com"
+	cosPlatformAdminSt.nuPassword = "password123"
+	cosPlatformAdminSt.nuTenant = "TEN-1"
+	cosPlatformAdminSt.nuRole = "ROLE-DISP"
+	tt.Frame()
+	if err := tt.Click("新建账号"); err != nil {
+		t.Fatalf("click 新建账号: %v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "确认新建账号「new@a.com」（调度主管（基础：运营））") {
+		t.Fatalf("create confirm bar missing custom role label: %s", texts)
+	}
+	mu.Lock()
+	writes := 0
+	for _, call := range calls {
+		if call.method != http.MethodGet {
+			writes++
+		}
+	}
+	mu.Unlock()
+	if writes != 0 {
+		t.Fatal("first click on 新建账号 must not send writes")
+	}
+	if err := tt.Click("确认新建"); err != nil {
+		t.Fatalf("click 确认新建: %v", err)
+	}
+	cosWaitFor(t, "POST custom role user", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, call := range calls {
+			if call.method == http.MethodPost && call.uri == "/auth/users" {
+				var body map[string]any
+				_ = json.Unmarshal([]byte(call.body), &body)
+				return body["role"] == "ops" && body["role_id"] == "ROLE-DISP" && body["tenant_id"] == "TEN-1"
+			}
+		}
+		return false
+	})
+	cosWaitFor(t, "users reloaded after create", func() bool {
+		st := cosPlatformAdminSt
+		return st != nil && st.note != "" && st.busy == "" && st.usersLoaded && !st.usersLoading
+	})
+
+	// 改角色为自定义角色：草稿条/确认条用自定义标签；PATCH 发 role_id + 基础 role。
+	cosPlatformAdminSt.roleDraft["USR-2"] = "ROLE-DISP"
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "角色待保存：只读 → 调度主管（基础：运营）") {
+		t.Fatalf("role draft bar missing custom label: %s", texts)
+	}
+	if err := tt.Click("保存角色"); err != nil {
+		t.Fatalf("click 保存角色: %v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "确认把「李四」的角色改为「调度主管（基础：运营）」") {
+		t.Fatalf("role confirm bar missing custom label: %s", texts)
+	}
+	if err := tt.Click("确认修改"); err != nil {
+		t.Fatalf("click 确认修改: %v", err)
+	}
+	cosWaitFor(t, "PATCH custom role", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, call := range calls {
+			if call.method == http.MethodPatch && call.uri == "/auth/users/USR-2" {
+				var body map[string]any
+				_ = json.Unmarshal([]byte(call.body), &body)
+				return body["role_id"] == "ROLE-DISP" && body["role"] == "ops"
+			}
+		}
+		return false
+	})
+}
+
+func TestCosPlatformTenantRolesFetchErrorAndRetry(t *testing.T) {
+	cosResetPlatformAdminState(t)
+	var mu sync.Mutex
+	roleCalls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants":
+			fmt.Fprint(w, `[{"id":"TEN-1","name":"盛包","status":"active"}]`)
+		case r.Method == http.MethodGet && r.URL.Path == "/auth/users":
+			fmt.Fprint(w, `{"users":[{"id":"USR-3","email":"c@d.com","display_name":"王五","role":"ops","role_id":"ROLE-DISP","tenant_id":"TEN-1","status":"active"}]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tenants/TEN-1/console-roles":
+			mu.Lock()
+			roleCalls++
+			n := roleCalls
+			mu.Unlock()
+			if n == 1 {
+				w.WriteHeader(http.StatusForbidden)
+				fmt.Fprint(w, `{"code":"ROLE_REQUIRED","title":"Not allowed","detail":"只有 owner 能改人。"}`)
+				return
+			}
+			fmt.Fprint(w, cosTestConsoleRolesJSON)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"detail":"not found"}`)
+		}
+	}))
+	defer srv.Close()
+
+	a := &App{}
+	panel := &cosPanel{client: &cosClient{base: srv.URL, hc: srv.Client(), platform: true, role: "owner"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(1000).Children(func() { a.cosPlatformAdminContent(c, panel, themeLightForTest()) })
+	}, 1020, 1400)
+	tt.Frame()
+	cosWaitFor(t, "tenants loaded", func() bool {
+		st := cosPlatformAdminSt
+		return st != nil && st.loaded && !st.loading
+	})
+	if err := tt.Click("账号与角色"); err != nil {
+		t.Fatalf("click users tab: %v", err)
+	}
+	tt.Frame()
+	cosWaitFor(t, "roles fetch failed", func() bool {
+		st := cosPlatformAdminSt
+		return st != nil && st.usersLoaded && !st.usersLoading &&
+			strings.TrimSpace(st.rolesErrByTenant["TEN-1"]) != "" && !st.rolesLoadingFor["TEN-1"]
+	})
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "「盛包」自定义角色拉取失败") || !strings.Contains(texts, "重试拉取角色") {
+		t.Fatalf("roles error block missing: %s", texts)
+	}
+	if strings.Contains(texts, "ROLE-DISP") {
+		t.Errorf("raw custom role id must not leak before roles load: %s", texts)
+	}
+	if err := tt.Click("重试拉取角色"); err != nil {
+		t.Fatalf("click 重试拉取角色: %v", err)
+	}
+	cosWaitFor(t, "roles fetched after retry", func() bool {
+		st := cosPlatformAdminSt
+		return st != nil && st.rolesLoadedFor["TEN-1"] && st.rolesErrByTenant["TEN-1"] == "" && !st.rolesLoadingFor["TEN-1"]
+	})
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "自定义角色拉取失败") {
+		t.Errorf("roles error must clear after retry: %s", texts)
+	}
+	if !strings.Contains(texts, "调度主管（基础：运营）") {
+		t.Errorf("custom role label missing after retry: %s", texts)
+	}
+	if _, ok := cosFindConsoleRole(cosPlatformAdminSt.rolesByTenant["TEN-1"], "ROLE-DISP"); !ok {
+		t.Errorf("roles cache missing ROLE-DISP: %+v", cosPlatformAdminSt.rolesByTenant["TEN-1"])
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if roleCalls < 2 {
+		t.Errorf("console-roles must be requested again after retry, calls=%d", roleCalls)
+	}
 }

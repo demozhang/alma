@@ -37,6 +37,9 @@ type cosPlatformTask struct {
 	Status             string `json:"status"`
 	EffectiveStatus    string `json:"effective_status"`
 	PlannedDepartAt    string `json:"planned_depart_at"`
+	DispatchedAt       string `json:"dispatched_at"`
+	EnrouteAt          string `json:"enroute_at"`
+	CancelledAt        string `json:"cancelled_at"`
 	CompletedAt        string `json:"completed_at"`
 	PlateNo            string `json:"plate_no"`
 	VehicleCode        string `json:"vehicle_code"`
@@ -486,7 +489,7 @@ func (a *App) cosUnmannedBriefContent(c *ui.Context, s *cosPanel, p *theme.Palet
 				if q == "" && !(t.Total == 0 && len(t.Items) == 0) {
 					ui.Text(c, fmt.Sprintf("进行中与待发任务 · %d 条（今日共 %d）", len(act), t.Total)).
 						FontSize(textBody).FontWeight(600).TextColor(p.Foreground)
-					ui.Text(c, "含待发车/已发车/在途/已到站/已卸货/异常；已完成、已取消、已结算可在搜索里查看。").
+					ui.Text(c, "含待发车/已发车/在途/已到站/已卸货/异常；已完成、已取消、已结算请搜索。").
 						FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(3, 0, 0, 0).Wrap()
 				}
 				// 本地搜索（后端没有关键词参数 → 仅当日已加载任务本地过滤）
@@ -629,6 +632,10 @@ func (a *App) cosUnmannedBriefTaskRow(c *ui.Context, s *cosPanel, p *theme.Palet
 		if len(meta) > 0 {
 			ui.Text(c, strings.Join(meta, " · ")).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		}
+		chain := cosDepartChainLine(cosDepartClock{
+			PlannedAt: tk.PlannedDepartAt, DispatchedAt: tk.DispatchedAt, ArrivedAt: tk.ArrivedAt, Status: stt,
+		}, time.Now())
+		ui.Text(c, chain).FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
 		if diag := cosUVDTaskStatusDiagLine(tk); diag != "" {
 			ui.Text(c, diag).Selectable().FontSize(cosTextMeta).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).MaxLines(2).Wrap()
 		}

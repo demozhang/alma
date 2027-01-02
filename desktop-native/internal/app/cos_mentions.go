@@ -43,6 +43,9 @@ type cosMention struct {
 	// Digest 可选顶层字段（2026-12-30 财务日报契约）：财务对账助手每日应收底稿。
 	// 缺省=普通提及（工作台照旧按消息长文折叠显示）；结构见 cos_finance_digest.go。
 	Digest *cosFinanceDigest `json:"digest"`
+	// NotificationID 通知投递账里的通知 id（commitment-os 迁移 0102）：后端 slack_mentions
+	// 只为已有投递账的提及带上；有它才显示「投递记录」折叠（查 GET .../notifications/{id}/deliveries）。
+	NotificationID string `json:"notification_id"`
 }
 
 type cosMentionsResp struct {
@@ -389,6 +392,8 @@ func (a *App) cosMentionCard(c *ui.Context, s *cosPanel, p *theme.Palette, it co
 				}
 			})
 		}
+		// 通知投递账 P0：投递记录折叠（只读；有 notification_id 才显示）。
+		a.cosMentionDeliveriesBlock(c, s, p, "mention-deliv-"+it.ID, it.NotificationID)
 	})
 }
 

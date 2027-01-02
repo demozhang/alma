@@ -1250,7 +1250,7 @@ func TestCosLlmGatewayTenantHidesProviderCost(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"调用 3", "输入 100 tokens", "输出 50 tokens", "平台费 ¥0.00",
-		"deepseek-flash · deepseek/confirmed · 调用 3 · 平台费 ¥0.00",
+		"deepseek-flash", "已确认", "输入 100 · 输出 50",
 		"仅记账，不向租户收费",
 	} {
 		if !strings.Contains(texts, want) {
@@ -1287,8 +1287,9 @@ func TestCosLlmGatewayTenantHidesProviderCost(t *testing.T) {
 	})
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "平台费 ¥0.00") || !strings.Contains(texts, "输入 100 · 输出 50 · 平台费 ¥0.00") {
-		t.Errorf("tenant ledger missing platform fee line: %q", texts)
+	if !strings.Contains(texts, "平台费") || !strings.Contains(texts, "¥0.00") ||
+		!strings.Contains(texts, "输入 100 · 输出 50") || !strings.Contains(texts, "别名 chat-fast") {
+		t.Errorf("tenant ledger missing platform fee / token table cells: %q", texts)
 	}
 	if strings.Contains(texts, "成本") {
 		t.Errorf("tenant ledger must not expose provider cost: %q", texts)
@@ -1405,7 +1406,7 @@ func TestCosPlatformLlmTenantCostStillShown(t *testing.T) {
 	})
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"近30天调用 2", "成本 ¥12.34", "仅记账，不向租户收费"} {
+	for _, want := range []string{"近30天", "调用 2", "成本 ¥12.34", "仅记账，不向租户收费"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("platform tenants tab missing %q: %q", want, texts)
 		}

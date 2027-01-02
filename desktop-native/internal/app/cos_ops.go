@@ -6,6 +6,7 @@ package app
 //   GET  /v1/tenants/{t}/platform/plan-tasks?day=              今日排班（rows + by_vehicle）
 //   GET  /v1/tenants/{t}/platform/tasks/{id}/candidates?task_no= 候选车（平台 match-candidates）
 //   POST /v1/tenants/{t}/platform/tasks/{id}/set-vehicle       派车/改车（409 HOLD_… → 填理由再确认）
+//   POST /v1/tenants/{t}/platform/tasks/{id}/dispatch          立即发车（仅 source 平台 status=planned 且已配车）
 //   POST /v1/tenants/{t}/platform/tasks/{id}/confirm-unload    卸货确认（走服务端代理，代点由后端判）
 //   POST /v1/tenants/{t}/agent-intents/preview|                整组换车：只读预览 → 提交待审批
 //   GET  /v1/tenants/{t}/platform/vehicles                     换车新车候选（只读）
@@ -40,6 +41,8 @@ type cosOpsPlanRow struct {
 	OriginName           string `json:"origin_name"`
 	DestName             string `json:"dest_name"`
 	PlannedDepartAt      string `json:"planned_depart_at"`
+	DispatchedAt         string `json:"dispatched_at"`
+	ArrivedAt            string `json:"arrived_at"`
 	Status               string `json:"status"`
 	SurfaceStatus        string `json:"surface_status"`
 	SurfaceStatusLabel   string `json:"surface_status_label"`
@@ -222,6 +225,12 @@ func (c *cosClient) platformSetVehicle(taskID int, taskNo, vehicleCode, bypassRe
 		body["bypass_reason"] = strings.TrimSpace(bypassReason)
 	}
 	return c.opsPost(fmt.Sprintf("/platform/tasks/%d/set-vehicle", taskID), body, nil)
+}
+
+// platformDispatchTask 立即发车：POST /platform/tasks/{id}/dispatch {immediate:true}。
+// 服务端只允许 owner/ops（require_card_writer + 写审计）；平台状态机校验保留，不绕过。
+func (c *cosClient) platformDispatchTask(taskID int, immediate bool) error {
+	return c.opsPost(fmt.Sprintf("/platform/tasks/%d/dispatch", taskID), map[string]any{"immediate": immediate}, nil)
 }
 
 func (c *cosClient) platformConfirmUnloadTask(taskID int) error {
@@ -448,6 +457,18 @@ func cosOpsUnloadConfirmTarget(t cosPlatformTask) (taskID int, proxy bool) {
 	return t.TaskID, false
 }
 
+// cosOpsCanDispatchTask 立即发车只对源平台「待发车（planned）」且已配车的任务开放；
+// 其它状态不渲染写入口（平台状态机会拒，不先给可点入口再靠报错兜底）。
+func cosOpsCanDispatchTask(status, vehicleCode, vehiclePlate string, taskID int) bool {
+	if taskID <= 0 {
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(status), "planned") {
+		return false
+	}
+	return strings.TrimSpace(vehicleCode) != "" || strings.TrimSpace(vehiclePlate) != ""
+}
+
 // cosOpsShouldAutoOpenCard 有待卸任务且用户从没手动收起过时，卡片默认展开让「确认卸货」一眼可见。
 func cosOpsShouldAutoOpenCard(openSet, open bool, unloadN int) bool {
 	return !openSet && !open && unloadN > 0
@@ -597,6 +618,12 @@ type cosOpsState struct {
 	// 到站卸货确认（两击确认）
 	unloadConfirmID int
 	unloadBusy      int
+
+	// 立即发车（两击确认）：source=board（排班任务行）| suggest（换车建议卡）
+	dispatchConfirmID int
+	dispatchTaskNo    string
+	dispatchSource    string
+	dispatchBusy      int
 
 	// 实时单装货确认
 	rtOrders    []cosOpsRealtimeOrder
@@ -773,6 +800,37 @@ func (a *App) cosOpsConfirmUnload(s *cosPanel, tk cosPlatformTask) {
 	}()
 }
 
+func (a *App) cosOpsConfirmDispatch(s *cosPanel, taskID int, taskNo string) {
+	st := cosOpsGet()
+	if st.dispatchBusy != 0 || s.client == nil {
+		return
+	}
+	if taskID <= 0 {
+		st.msg = "没能发车：缺少任务编号，请刷新后再试。"
+		return
+	}
+	st.dispatchBusy = taskID
+	c := s.client
+	cur, _ := c.tenantInfo()
+	go func() {
+		err := c.platformDispatchTask(taskID, true)
+		a.cosMutateState(s, func() {
+			if cur2, _ := c.tenantInfo(); cur2 != cur {
+				return
+			}
+			st.dispatchBusy = 0
+			st.dispatchConfirmID, st.dispatchTaskNo, st.dispatchSource = 0, "", ""
+			if err != nil {
+				st.msg = "没能发车：" + cosHumanError(err)
+				return
+			}
+			st.msg = "已下发发车：" + taskNo
+			a.cosUnmannedReload(s)
+			a.cosOpsReload(s)
+		})
+	}()
+}
+
 func (a *App) cosOpsConfirmLoad(s *cosPanel, orderID int, orderNo string) {
 	st := cosOpsGet()
 	if st.rtBusy != 0 || s.client == nil {
@@ -938,7 +996,7 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 				g2Badge(c, fmt.Sprintf("到站待卸 %d 条 · 待确认", unloadN), cvIndAmber(p), ui.Color{}, p.Border)
 			})
 		}
-		sub := "排车：今日排班按车分组，待派任务选车派车 · 换车：单任务改车 / 整组换车走审批 · 装卸：到站确认卸货 + 实时单装货确认。写入前都会请你确认。"
+		sub := "按车分组排班；派车 / 改车 / 整组换车 / 确认卸货都要二次确认。"
 		if unloadN > 0 && canWrite {
 			sub = fmt.Sprintf("有 %d 单已到站或已完成，但还没确认卸货；核对后点下方「确认已卸货」，写入前会请你再确认一次。", unloadN)
 		} else if unloadN > 0 {
@@ -953,6 +1011,7 @@ func (a *App) cosOpsCard(c *ui.Context, s *cosPanel, p *theme.Palette, t *cosPla
 			ui.Text(c, st.msg).FontSize(cosTextMeta).TextColor(cosIndGreen(p)).Margin(8, 0, 0, 0).Wrap()
 		}
 		a.cosOpsUnloadSection(c, s, p, t)
+		a.cosOpsReplaceSection(c, s, p)
 		a.cosOpsBoardSection(c, s, p)
 		if st.swapOldCode != "" {
 			a.cosOpsSwapSection(c, s, p)
@@ -1122,6 +1181,10 @@ func (a *App) cosOpsBoardSection(c *ui.Context, s *cosPanel, p *theme.Palette) {
 	if st.day == "" && bd.Day != "" {
 		st.day = bd.Day
 	}
+	if !cosRoleCanWriteCard(s) {
+		ui.Text(c, "只读账号：只能查看今日排班；派车、改车、发车需负责人或运营处理。").
+			FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 4, 0).Wrap()
+	}
 	if st.pickTaskID != 0 {
 		a.cosOpsPickerBlock(c, s, p)
 	}
@@ -1184,7 +1247,7 @@ func (a *App) cosOpsGroupBlock(c *ui.Context, s *cosPanel, p *theme.Palette, g c
 				g2Badge(c, cosVehiclePlatformStatusText(g.VehicleStatus), p.MutedForeground, ui.Color{}, p.Border)
 			}
 			ui.Box(c).Grow(1)
-			if !unassigned && g.VehicleCode != "" {
+			if cosRoleCanWriteCard(s) && !unassigned && g.VehicleCode != "" {
 				sb := ui.ButtonBase(c.Key(s.key("ops-swap-start-"+g.VehicleCode))).Shrink(0).Height(26).Radius(6).
 					Padding(0, 9).Border(1, p.Border.Alpha(0.7)).Label("整组换车")
 				if sb.Hovered() {
@@ -1226,31 +1289,80 @@ func (a *App) cosOpsGroupBlock(c *ui.Context, s *cosPanel, p *theme.Palette, g c
 					} else {
 						ui.Text(c, line+" → "+dest).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 					}
+					chain := cosDepartChainLine(cosDepartClock{
+						PlannedAt: r.PlannedDepartAt, DispatchedAt: r.DispatchedAt, ArrivedAt: r.ArrivedAt,
+						Status: strings.TrimSpace(r.Status),
+					}, time.Now())
+					ui.Text(c, chain).FontSize(cosTextMeta).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 				})
-				lbl := "派车"
-				if strings.TrimSpace(r.VehicleCode) != "" {
-					lbl = "改车"
-				}
-				pb := ui.ButtonBase(c.Key(s.key(fmt.Sprintf("ops-pick-%d", r.TaskID)))).Shrink(0).Height(26).Radius(6).
-					Padding(0, 9).Border(1, p.Border.Alpha(0.7)).Label(lbl)
-				if pb.Hovered() {
-					pb.Background(rowHover(p))
-				}
-				pb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
-				if pb.Clicked() {
-					st := cosOpsGet()
-					if st.pickTaskID == r.TaskID {
-						st.pickTaskID, st.pickTaskNo, st.pickCand, st.cands = 0, "", nil, nil
-					} else {
-						curPlate := r.VehiclePlate
-						if curPlate == "" {
-							curPlate = r.VehicleCode
+				if cosRoleCanWriteCard(s) {
+					if cosOpsCanDispatchTask(r.Status, r.VehicleCode, r.VehiclePlate, r.TaskID) {
+						if mgBtn(c.Key(s.key(fmt.Sprintf("ops-dispatch-%d", r.TaskID))), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "立即发车"}).Shrink(0).Clicked() {
+							st := cosOpsGet()
+							st.msg = ""
+							st.dispatchConfirmID, st.dispatchTaskNo, st.dispatchSource = r.TaskID, r.TaskNo, "board"
 						}
-						a.cosOpsOpenPicker(s, r.TaskID, r.TaskNo, curPlate)
+					}
+					lbl := "派车"
+					if strings.TrimSpace(r.VehicleCode) != "" {
+						lbl = "改车"
+					}
+					pb := ui.ButtonBase(c.Key(s.key(fmt.Sprintf("ops-pick-%d", r.TaskID)))).Shrink(0).Height(26).Radius(6).
+						Padding(0, 9).Border(1, p.Border.Alpha(0.7)).Label(lbl)
+					if pb.Hovered() {
+						pb.Background(rowHover(p))
+					}
+					pb.Children(func() { ui.Text(c, lbl).FontSize(textXs).TextColor(p.Primary).MaxLines(1) })
+					if pb.Clicked() {
+						st := cosOpsGet()
+						if st.pickTaskID == r.TaskID {
+							st.pickTaskID, st.pickTaskNo, st.pickCand, st.cands = 0, "", nil, nil
+						} else {
+							curPlate := r.VehiclePlate
+							if curPlate == "" {
+								curPlate = r.VehicleCode
+							}
+							a.cosOpsOpenPicker(s, r.TaskID, r.TaskNo, curPlate)
+						}
 					}
 				}
 			})
+			a.cosOpsDispatchConfirmBlock(c, s, p, "board", r.TaskID, r.TaskNo)
 		}
+	})
+}
+
+// cosOpsDispatchConfirmBlock 立即发车的两击确认块：第一次点只展开说明，第二次点「确认发车」才写平台。
+// source 区分排班任务行（board）与换车建议卡（suggest），避免两处同时展开同一个确认块。
+func (a *App) cosOpsDispatchConfirmBlock(c *ui.Context, s *cosPanel, p *theme.Palette, source string, taskID int, taskNo string) {
+	st := cosOpsGet()
+	if taskID <= 0 || !cosRoleCanWriteCard(s) {
+		return
+	}
+	if st.dispatchSource != source || st.dispatchConfirmID != taskID {
+		return
+	}
+	if st.dispatchBusy == taskID {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(6, 0, 0, 0).Children(func() {
+			ui.Spinner(c).FontSize(textXs)
+			ui.Text(c, "正在向车辆平台下发发车…").FontSize(textXs).TextColor(p.MutedForeground)
+		})
+		return
+	}
+	ui.Column(c).FillWidth().Padding(10, 12).Margin(6, 0, 0, 0).Radius(radiusMd).
+		Border(1, p.Primary.Alpha(0.35)).Background(p.Primary.Alpha(0.06)).Gap(4).Children(func() {
+		ui.Text(c, fmt.Sprintf("确认现在让 %s 发车吗？", orDash(taskNo))).FontSize(textBody).FontWeight(600).TextColor(p.Foreground).Wrap()
+		ui.Text(c, "确认后会立刻向车辆平台下发发车指令，并记下你的名字；平台状态机校验不通过会如实返回，不会假装已发车。").
+			FontSize(cosTextMeta).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Margin(2, 0, 0, 0).Children(func() {
+			if mgBtn(c.Key(s.key(fmt.Sprintf("ops-dispatch-%s-ok-%d", source, taskID))), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认发车"}).Shrink(0).Clicked() {
+				a.cosOpsConfirmDispatch(s, taskID, taskNo)
+			}
+			if mgBtn(c.Key(s.key(fmt.Sprintf("ops-dispatch-%s-no-%d", source, taskID))), p, btnOpt{V: btnGhost, Sm: true, Label: "先不发车"}).Shrink(0).Clicked() {
+				st.dispatchConfirmID, st.dispatchTaskNo, st.dispatchSource = 0, "", ""
+				st.msg = ""
+			}
+		})
 	})
 }
 

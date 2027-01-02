@@ -121,13 +121,13 @@ func TestCosPatrolContentRendersRunEvidenceDraftsAndSummary(t *testing.T) {
 	texts, tt := cosPatrolTestRender(t, "owner", st)
 	for _, want := range []string{
 		"最近一次巡检", "成功",
-		"时间 ", "业务日 2026-12-31", "耗时 1.2 秒", "触发 人工触发",
+		"时间", "业务日", "2026-12-31", "耗时", "1.2 秒", "触发", "人工触发",
 		"发现告警", "新草稿", "已有草稿", "冷却 1 · 跳过 3",
 		"扫描步骤", "步骤 1", "扫描平台排布并生成草稿", "回读草稿状态", "记录回执", "查看步骤详情",
 		"需人工看告警（1）", "任务 T1 车不一致",
 		"待确认草稿（1）", "鲁B20130T → 鲁B20109T", "原因 低电量 · 涉及任务 3 条", "待批",
 		"未生成草稿的候选（1）", "旧车 V3 · 没有可用车队候选",
-		"AI 摘要（只读，1）", "最近一次 AI 摘要", "证据步骤 1",
+		"AI 摘要（只读，1）", "最近一次 AI 摘要", "证据步骤", "1 步",
 		"建议先核对待卸确认，再处理低电车辆。", "查看只读工具轨迹",
 	} {
 		if !strings.Contains(texts, want) {
@@ -211,7 +211,7 @@ func TestCosPatrolContentFailedAndUnverifiedNotFakeZero(t *testing.T) {
 	st := &cosPatrolState{tenant: "TEN-UVD", loaded: true, runs: []cosProactiveRun{failed}}
 	texts, tt := cosPatrolTestRender(t, "owner", st)
 	for _, want := range []string{
-		"最近一次巡检", "失败", "触发 定时触发",
+		"最近一次巡检", "失败", "定时触发",
 		"失败原因：平台不可用：HTTP 502", "未核实：本轮巡检未成功", "不能当作 0 异常",
 		"步骤 1", "扫描平台排布并生成草稿", "收起步骤详情",
 		"本轮未生成待确认草稿",
@@ -622,7 +622,7 @@ func TestCosPatrolTenantChangeResetsViewState(t *testing.T) {
 	srv := cosPatrolTestServer(t, log)
 	st := &cosPatrolState{
 		tenant: "OLD-TENANT", showAllDrafts: true, showStepDetails: true, hideStepDetails: true,
-		showPlanSteps: true, showAllHistory: true,
+		showPlanSteps: true, showAllHistory: true, planOpen: map[string]bool{"OLD|item|1": true},
 	}
 	cosPatrolResetState(t, st)
 	c := &cosClient{base: srv.URL, hc: srv.Client(), tenant: "TEN-U", tenantName: "无人车运营台账", role: "owner"}
@@ -633,7 +633,7 @@ func TestCosPatrolTenantChangeResetsViewState(t *testing.T) {
 	if st.tenant != "TEN-U" {
 		t.Fatalf("tenant = %q, want TEN-U", st.tenant)
 	}
-	if st.showAllDrafts || st.showStepDetails || st.hideStepDetails || st.showPlanSteps || st.showAllHistory {
+	if st.showAllDrafts || st.showStepDetails || st.hideStepDetails || st.showPlanSteps || st.showAllHistory || len(st.planOpen) != 0 {
 		t.Errorf("切租户后视图状态未重置：%+v", st)
 	}
 }
