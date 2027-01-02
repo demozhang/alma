@@ -165,7 +165,7 @@ var (
 func cosSectionIcon(sec string) *ui.SVG {
 	switch sec {
 	case cosSecWorkbench:
-		return cosINavWorkbench
+		return luMessageSquare
 	case cosSecWork:
 		return cosINavWork
 	case cosSecFollow:
@@ -179,9 +179,9 @@ func cosSectionIcon(sec string) *ui.SVG {
 	case cosSecAlerts:
 		return cosINavAlerts
 	case cosSecOpsAlerts:
-		return cosINavAlerts
+		return cosIconSiren
 	case cosSecNotify:
-		return cosIDuty
+		return hdsIBell
 	case cosSecOrders:
 		return cosINavOrders
 	case cosSecCustomers:
@@ -191,15 +191,15 @@ func cosSectionIcon(sec string) *ui.SVG {
 	case cosSecKPI:
 		return cosINavKPI
 	case cosSecAnalysis:
-		// 新 IA「分析」单入口（内部 tabs 复用 KPI/账本/学习/决策/专有）沿用 KPI 图标。
-		return cosINavKPI
+		// 新 IA「分析」单入口（内部 tabs 复用 KPI/账本/学习/决策/专有）。
+		return cosIconChartPie
 	case cosSecBoard:
 		return cosINavBoard
 	case cosSecMentions:
 		return cosINavMentions
 	case cosSecWorkspaceFiles:
-		// 新 IA「资料与规则」沿用今日运营的文档/看板类图标（不新增资源）。
-		return cosINavBrief
+		// 工作区文件与今日运营分开（C-04）：文件夹图标。
+		return piFolderOpen
 	case cosSecSettings:
 		return cosISettings
 	// 设置成员页图标：此前全部落到默认盾牌，所有设置卡长得一样；按语义分配。
@@ -232,7 +232,7 @@ func cosSectionIcon(sec string) *ui.SVG {
 	case cosSecSysExtra:
 		return smartISettings
 	case cosSecSsoGroups:
-		return lgIUsers
+		return cosIconUserCog
 	case cosSecOpsIntel:
 		return siChatSparkles
 	case cosSecLlmGateway:
@@ -241,6 +241,37 @@ func cosSectionIcon(sec string) *ui.SVG {
 		return siTeamUserRoundCheck
 	case cosSecMy2FA:
 		return piMonitorSmartphone
+	// ---- 补齐剩余 15 个此前落默认盾牌的分区（C-04）----
+	case cosSecReconcile:
+		return cosIconReceiptText
+	case cosSecVehicles:
+		return cosIconTruck
+	case cosSecPlan:
+		return cosIconMap
+	case cosSecBilling:
+		return cosIconCalculator
+	case cosSecVehicleOps:
+		return cosIconRoute
+	case cosSecWorkLedger:
+		return cosIconBookOpenTxt
+	case cosSecKanban:
+		return luFolderKanban
+	case cosSecPlatformAdmin:
+		return cosIShield
+	case cosSecInbox:
+		return cosIRuntimeInbox
+	case cosSecTodo:
+		return cosIconListTodo
+	case cosSecApprovals:
+		return cosIconClipboardList
+	case cosSecOrderMonitor:
+		return cosIconChartColumn
+	case cosSecLearning:
+		return sbIBookOpen
+	case cosSecLedger:
+		return cosWBIconFinance
+	case cosSecProprietary:
+		return cosIconGem
 	}
 	return cosIShield
 }

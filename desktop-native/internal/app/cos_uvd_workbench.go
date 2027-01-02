@@ -357,7 +357,9 @@ func (a *App) cosUVDStarterCard(c *ui.Context, s *cosPanel, p *theme.Palette) {
 // 下面渲染当前模块的真实内容（复用既有页面实现），左缘拖动调宽。
 func (a *App) cosUVDRightPanel(c *ui.Context, s *cosPanel, p *theme.Palette, rs *cosUVDRightState) {
 	tab := cosUVDRightActiveTab(s)
-	ui.Column(c).Width(a.cosUVDRightEffectiveWidth(c, rs)).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
+	pw := a.cosUVDRightEffectiveWidth(c, rs)
+	defer cosSetHeaderFrameW(pw - 20)()
+	ui.Column(c).Width(pw).Shrink(0).FillHeight().Padding(0, 10, 8, 10).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.7)).Children(func() {
 		a.cosUVDRightHeader(c, s, p, rs, tab)
 		ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
@@ -548,6 +550,7 @@ func (a *App) cosUVDDrawerOverlay(c *ui.Context, s *cosPanel, p *theme.Palette, 
 			rs.menuOpen = false
 			return
 		}
+		defer cosSetHeaderFrameW(w - 20)()
 		panel.Children(func() {
 			ui.Row(c).FillWidth().Shrink(0).Padding(8, 12, 2, 12).AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Text(c, "模块 · "+label).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).

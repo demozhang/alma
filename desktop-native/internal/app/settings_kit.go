@@ -134,6 +134,12 @@ func btnColors(p *theme.Palette, v btnVariant, hovered bool) (bg, fg ui.Color) {
 	return bg, fg
 }
 
+// mgBtnTouchH / mgBtnAfterClick：仅 C-03 紧凑菜单渲染期间设置的临时旋钮（默认 0/nil，不改变正常按钮）。
+var (
+	mgBtnTouchH     float32
+	mgBtnAfterClick func()
+)
+
 // mgBtn is THE text button: Magpie's .text — 27 high (26 small), radius
 // 6, 12.5px/500 label, fills with no edge or shadow, scale(.96) while
 // pressed, ui.density and the retro themes applied, disabled at half
@@ -143,8 +149,17 @@ func mgBtn(c *ui.Context, p *theme.Palette, o btnOpt) ui.Element {
 	if o.Sm || o.V == btnOutlineSm {
 		h, px = 26, sgButtonSmX
 	}
+	if mgBtnTouchH > 0 { // C-03 紧凑菜单：行高/触控 ≥44（调用点用 defer 复位，平时为 0 不改变视觉）
+		h = mgBtnTouchH
+		if !o.IconOnly {
+			px = sgButtonX
+		}
+	}
 	b := ui.ButtonBase(c).Height(h).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
 		Label(o.Label).Disabled(o.Disabled).FocusRing(true)
+	if mgBtnAfterClick != nil {
+		b = b.OnClick(mgBtnAfterClick)
+	}
 	if o.IconOnly {
 		b.Width(h).Tooltip(o.Label)
 	} else {

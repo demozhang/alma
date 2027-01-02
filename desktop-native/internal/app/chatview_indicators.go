@@ -135,9 +135,9 @@ func (a *App) cvIndAbove(c *ui.Context, p *theme.Palette, ts *threadState) {
 		}
 		a.cvRecipeBanner(c, p, id, t)
 		a.cvSuggestionBanner(c, p, id, t)
-		a.ssBanner(c, p, id)   // ss_scheduled_send.go: Sends “继续” at 15:00 · Send now
-		a.ux28Banner(c, p, id) // ux28_snooze.go: Snoozed until … · Wake now
-		a.ux38Banner(c, p, id) // ux38_archive.go: Archived · Unarchive
+		a.ssBanner(c, p, id)    // ss_scheduled_send.go: Sends “继续” at 15:00 · Send now
+		a.ux28Banner(c, p, id)  // ux28_snooze.go: Snoozed until … · Wake now
+		a.ux38Banner(c, p, id)  // ux38_archive.go: Archived · Unarchive
 		a.bgRunBanner(c, p, id) // ux_bg_runs.go: Background session · Keep in sidebar
 	})
 }
@@ -482,19 +482,10 @@ func (a *App) cvIndFetchPlan(id string, force bool) {
 	}()
 }
 
-func cvIndAmber(p *theme.Palette) ui.Color {
-	if p.Dark {
-		return ui.Hex("#d3bb93")
-	}
-	return ui.Hex("#cba887")
-}
+// cvIndAmber / cvIndRed 读统一语义色（C-02）：不再各自持有一套 hex/alpha 值。
+func cvIndAmber(p *theme.Palette) ui.Color { return cosSemantic(p).Warning }
 
-func cvIndRed(p *theme.Palette) ui.Color {
-	if p.Dark {
-		return ui.Hex("#c28e8b").Alpha(0.7)
-	}
-	return ui.Hex("#b37c77").Alpha(0.8)
-}
+func cvIndRed(p *theme.Palette) ui.Color { return cosSemantic(p).Danger }
 
 func (a *App) cvPlanWeave(c *ui.Context, p *theme.Palette, t *cvIndT, generating bool) {
 	pl := t.plan
@@ -554,12 +545,9 @@ func (a *App) cvPlanWeave(c *ui.Context, p *theme.Palette, t *cvIndT, generating
 			})
 		})
 		if fb := pl.OpenFeedback; fb != nil {
-			fg := ui.Hex("#b28a71")
-			if p.Dark {
-				fg = ui.Hex("#d3bb93").Alpha(0.9)
-			}
+			fg := cvIndAmber(p)
 			ui.Row(c).AlignItems(ui.Center).Gap(6.5).Padding(4.875, 13).BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.3)).
-				Background(ui.Hex("#cba887").Alpha(0.1)).Children(func() {
+				Background(cosSemantic(p).WarningBg).Children(func() {
 				ui.Icon(c, cviiTriangleAlert).Size(11.375, 11.375).TextColor(fg).Shrink(0)
 				cvIndText(c, i18n.T("chat.plan.feedbackOpen", "Rework requested by review {{ref}}", "ref", fb.SourceRef), textXs, 13, fg).
 					MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
@@ -611,7 +599,7 @@ func (a *App) cvPlanTask(c *ui.Context, p *theme.Palette, task *api.CVIndPlanTas
 			case "done":
 				dot.Background(p.Primary)
 			case "in_progress":
-				dot.Background(ui.Hex("#cba887").Alpha(0.8))
+				dot.Background(cvIndAmber(p))
 				cvIndPulse(c, dot)
 			case "ready":
 				dot.Background(p.MutedForeground.Alpha(0.6))
@@ -645,11 +633,7 @@ func (a *App) cvPlanBlock(c *ui.Context, p *theme.Palette, bl *api.CVIndPlanBloc
 		switch bl.Status {
 		case "done":
 			if bl.Outcome == "max_cycles" {
-				col := ui.Hex("#cba887").Alpha(0.8)
-				if p.Dark {
-					col = ui.Hex("#d3bb93").Alpha(0.7)
-				}
-				icon(cviiTriangleAlert, col)
+				icon(cviiTriangleAlert, cvIndAmber(p))
 			} else {
 				icon(cviiCircleCheck, p.Primary)
 			}

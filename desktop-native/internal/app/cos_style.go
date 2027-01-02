@@ -17,20 +17,34 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// cosIndGreen 语义绿（成功/一致/达标）：同 cvIndAmber 路数，深浅色各自常量。
-func cosIndGreen(p *theme.Palette) ui.Color {
-	if p.Dark {
-		return ui.Hex("#9ec7a8")
+// cosSemantic 状态/链接语义色的唯一入口（C-02：值在 theme.Palette.Semantic，
+// 页面与共享组件不再散写 hex；对比度由 TestCosSemanticContrastAA 守住）。
+func cosSemantic(p *theme.Palette) theme.Semantic {
+	if p == nil {
+		p = theme.Light()
 	}
-	return ui.Hex("#4e8f63")
+	return p.Semantic()
 }
+
+// cosIndGreen 语义绿（成功/一致/达标）。
+func cosIndGreen(p *theme.Palette) ui.Color { return cosSemantic(p).Success }
+
+// cosWarnInk 语义琥珀文字（警告/待改善/过期）。
+func cosWarnInk(p *theme.Palette) ui.Color { return cosSemantic(p).Warning }
+
+// cosDangerInk 语义红文字（错误/失败/冲突/危险）。
+func cosDangerInk(p *theme.Palette) ui.Color { return cosSemantic(p).Danger }
+
+// cosPrimaryInk 品牌主色「作文字/图标」时的可读版本（深色 #5aa2ff；
+// 实心按钮底仍用 p.Primary + p.PrimaryForeground，保证白字对比度）。
+func cosPrimaryInk(p *theme.Palette) ui.Color { return cosSemantic(p).Link }
 
 // cosRiskColor 风险/状态级语义色：高/error=红（错误/异议）、中/warn=橙（警告）、
 // 低=绿（一致）。未知级灰（不猜）。
 func cosRiskColor(p *theme.Palette, r string) ui.Color {
 	switch r {
 	case "high", "error":
-		return p.Destructive
+		return cosDangerInk(p)
 	case "medium", "warn":
 		return cvIndAmber(p)
 	case "low":
