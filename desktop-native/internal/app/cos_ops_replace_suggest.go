@@ -27,6 +27,7 @@ type cosReplaceSuggestion struct {
 	VehiclePlate string
 	TaskID       int
 	TaskNo       string
+	CanDispatch  bool // 延误任务已配车（plate/code 非空），可直接立即发车
 }
 
 // cosReplaceSuggestions 纯函数：从报警数据 +（可选）排班板算出换车/接替建议。
@@ -116,7 +117,7 @@ func cosReplaceSuggestions(d *cosOpsAlerts, board *cosOpsPlanBoard) []cosReplace
 			Title: "接替建议：任务还未发车", Who: who,
 			Reason: fmt.Sprintf("已过计划发车 %d 分钟仍未发车", x.LateMinutes), Impact: impact,
 			ActionLabel: "改车接替", VehicleCode: x.VehicleCode, VehiclePlate: x.PlateNo,
-			TaskID: tid, TaskNo: no,
+			TaskID: tid, TaskNo: no, CanDispatch: plate != "",
 		})
 	}
 	return out
@@ -189,12 +190,21 @@ func (a *App) cosOpsReplaceSection(c *ui.Context, s *cosPanel, p *theme.Palette)
 								}
 								a.cosOpsOpenPicker(s, x.TaskID, x.TaskNo, cur)
 							}
+							if x.CanDispatch {
+								if mgBtn(c.Key(s.key("ops-replace-dispatch-"+x.Key)), p, btnOpt{V: btnOutlineSm, Sm: true, Label: "立即发车"}).Shrink(0).Clicked() {
+									st.msg = ""
+									st.dispatchConfirmID, st.dispatchTaskNo, st.dispatchSource = x.TaskID, x.TaskNo, "suggest"
+								}
+							}
 						}
 					}
 				})
 				ui.Text(c, "换："+x.Who).FontSize(textXs).TextColor(p.Foreground).Margin(3, 0, 0, 0).Wrap()
 				ui.Text(c, "原因："+x.Reason).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 				ui.Text(c, "影响："+x.Impact).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+				if x.CanDispatch {
+					a.cosOpsDispatchConfirmBlock(c, s, p, "suggest", x.TaskID, x.TaskNo)
+				}
 			})
 		}
 		if len(sg) > limit {
