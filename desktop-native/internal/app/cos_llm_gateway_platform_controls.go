@@ -474,143 +474,105 @@ func (a *App) cosPlatformLlmBillingCard(c *ui.Context, s *cosPanel, p *theme.Pal
 }
 
 func (a *App) cosPlatformLlmDetailUsageCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPlatformLlmState, u *cosPlatformLlmTenantCostUsage) {
-	ui.Column(c.Key(s.key("pllm-detail-usage"))).FillWidth().Padding(9).Margin(0, 0, 8, 0).Radius(radiusMd).
-		Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
-		ui.Text(c, "近 7 天成本与用量（平台视图）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+	days := 7
+	if u != nil && u.Days > 0 {
+		days = u.Days
+	}
+	cosLlmTableShell(c, s, p, "pllm-detail-usage", "近 7 天成本与用量（平台视图）", fmt.Sprintf("近 %d 天", days), func() {
 		if st.detailUsageErr != "" {
-			cosErrLine(c, p, st.detailUsageErr)
-			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
-				if mgBtn(c.Key(s.key("pllm-detail-usage-retry")), p, btnOpt{V: btnOutline, Sm: true, Label: "重试成本用量"}).Shrink(0).Clicked() {
-					st.detailUsage, st.detailUsageLoaded, st.detailUsageLoading, st.detailUsageErr = nil, false, false, ""
-				}
+			ui.Column(c).FillWidth().Padding(8, 12).Children(func() {
+				cosErrLine(c, p, st.detailUsageErr)
+				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
+					if mgBtn(c.Key(s.key("pllm-detail-usage-retry")), p, btnOpt{V: btnOutline, Sm: true, Label: "重试成本用量"}).Shrink(0).Clicked() {
+						st.detailUsage, st.detailUsageLoaded, st.detailUsageLoading, st.detailUsageErr = nil, false, false, ""
+					}
+				})
 			})
 			return
 		}
 		if st.detailUsageLoading && !st.detailUsageLoaded {
-			cosLoadingLine(c, p)
+			ui.Column(c).FillWidth().Padding(8, 12).Children(func() { cosLoadingLine(c, p) })
 			return
 		}
 		if u == nil {
 			if st.detailUsageLoaded {
-				cosEmptyLine(c, p, "暂无成本用量数据。")
+				ui.Column(c).FillWidth().Padding(8, 12).Children(func() { cosEmptyLine(c, p, "暂无成本用量数据。") })
 			}
 			return
 		}
-		days := u.Days
-		if days <= 0 {
-			days = 7
-		}
 		if strings.TrimSpace(u.Since) != "" && strings.TrimSpace(u.Until) != "" {
-			ui.Text(c, fmt.Sprintf("统计周期：%s 至 %s（近 %d 天）", cosalertsTime(u.Since), cosalertsTime(u.Until), days)).
-				FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Column(c).FillWidth().Padding(2, 12).Children(func() {
+				ui.Text(c, fmt.Sprintf("统计周期：%s 至 %s（近 %d 天）", cosalertsTime(u.Since), cosalertsTime(u.Until), days)).
+					FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			})
 		}
 		t := u.Totals
-		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(5, 0, 0, 0).Children(func() {
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Padding(5, 12).Children(func() {
 			ui.Text(c, "调用 "+cosLlmGatewayCountText(t.Calls)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Text(c, "输入 "+cosLlmGatewayCountText(t.InputTokens)+" tokens").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			ui.Text(c, "输出 "+cosLlmGatewayCountText(t.OutputTokens)+" tokens").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 			ui.Text(c, "缓存读 "+cosLlmGatewayCountText(t.CacheReadTokens)+" / 缓存写 "+cosLlmGatewayCountText(t.CacheWriteTokens)+" tokens").
 				FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
 		})
-		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(10).Margin(4, 0, 0, 0).Children(func() {
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(10).Padding(4, 12).Children(func() {
 			ui.Text(c, "供应商成本 "+cosMoneyCentsText(t.ProviderCostCents)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Text(c, "平台收费 "+cosMoneyCentsText(t.PlatformChargeCents)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 		})
 		if u.Wallet != nil {
 			w := u.Wallet
-			ui.Text(c, "钱包 余额 "+cosMoneyCentsText(w.BalanceCents)+" · 可用 "+cosMoneyCentsText(w.AvailableCents)+" · 预留 "+cosMoneyCentsText(w.ReservedCents)).
-				FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
-			if w.BillingEnabled {
-				ui.Text(c, cosPlatformLlmBillingStatusText(true, w.BillingMode)).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0).Wrap()
-			} else {
-				ui.Text(c, cosLlmGatewayBillingNote()).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
-			}
+			ui.Column(c).FillWidth().Padding(4, 12).Children(func() {
+				ui.Text(c, "钱包 余额 "+cosMoneyCentsText(w.BalanceCents)+" · 可用 "+cosMoneyCentsText(w.AvailableCents)+" · 预留 "+cosMoneyCentsText(w.ReservedCents)).
+					FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+				if w.BillingEnabled {
+					ui.Text(c, cosPlatformLlmBillingStatusText(true, w.BillingMode)).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0).Wrap()
+				} else {
+					ui.Text(c, cosLlmGatewayBillingNote()).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
+				}
+			})
 		} else {
-			ui.Text(c, "尚未创建钱包。").FontSize(textXs).TextColor(p.MutedForeground).Margin(4, 0, 0, 0).Wrap()
+			ui.Column(c).FillWidth().Padding(4, 12).Children(func() {
+				ui.Text(c, "尚未创建钱包。").FontSize(textXs).TextColor(p.MutedForeground).Wrap()
+			})
 		}
 		if len(u.By) == 0 {
-			cosEmptyLine(c, p, "该时段暂无用量分项数据。")
-		} else {
-			for _, row := range u.By {
-				line := fmt.Sprintf("%s · %s/%s · 调用 %d · 输入 %d · 输出 %d · 缓存读 %d/缓存写 %d · 供应商成本 %s · 平台收费 %s",
-					cosLlmEmptyOrDash(row.Model), cosLlmEmptyOrDash(row.Provider), cosLlmEmptyOrDash(row.Status),
-					row.Calls, row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheWriteTokens,
-					cosMoneyCentsText(row.ProviderCostCents), cosMoneyCentsText(row.PlatformChargeCents))
-				ui.Text(c, line).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			}
-			cosHumanTechFold(c, p, "pllm-detail-usage-raw", cosHumanJSON(u))
+			ui.Column(c).FillWidth().Padding(8, 12).Children(func() {
+				cosEmptyLine(c, p, "该时段暂无用量分项数据。")
+			})
+			return
 		}
+		cosLlmUsageByTable(c, p, cosPlatformLlmUsageViews(u.By), true)
+		ui.Column(c).FillWidth().Padding(4, 12).Children(func() {
+			cosHumanTechFold(c, p, "pllm-detail-usage-raw", cosHumanJSON(u))
+		})
 	})
 }
 
 func (a *App) cosPlatformLlmDetailLedgerCard(c *ui.Context, s *cosPanel, p *theme.Palette, st *cosPlatformLlmState, ledger []cosPlatformLlmCostLedgerRow) {
-	ui.Column(c.Key(s.key("pllm-detail-ledger"))).FillWidth().Padding(9).Margin(0, 0, 8, 0).Radius(radiusMd).
-		Border(1, p.Border.Alpha(0.85)).Background(p.Card).Children(func() {
-		ui.Text(c, "最近账本（平台视图，最多 50 条）").FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Wrap()
+	cosLlmTableShell(c, s, p, "pllm-detail-ledger", "最近账本（平台视图，最多 50 条）", fmt.Sprintf("%d 条", len(ledger)), func() {
 		if st.detailLedgerErr != "" {
-			cosErrLine(c, p, st.detailLedgerErr)
-			ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
-				if mgBtn(c.Key(s.key("pllm-detail-ledger-retry")), p, btnOpt{V: btnOutline, Sm: true, Label: "重试账本"}).Shrink(0).Clicked() {
-					st.detailLedger, st.detailLedgerLoaded, st.detailLedgerLoading, st.detailLedgerErr = nil, false, false, ""
-				}
+			ui.Column(c).FillWidth().Padding(8, 12).Children(func() {
+				cosErrLine(c, p, st.detailLedgerErr)
+				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
+					if mgBtn(c.Key(s.key("pllm-detail-ledger-retry")), p, btnOpt{V: btnOutline, Sm: true, Label: "重试账本"}).Shrink(0).Clicked() {
+						st.detailLedger, st.detailLedgerLoaded, st.detailLedgerLoading, st.detailLedgerErr = nil, false, false, ""
+					}
+				})
 			})
 			return
 		}
 		if st.detailLedgerLoading && !st.detailLedgerLoaded {
-			cosLoadingLine(c, p)
+			ui.Column(c).FillWidth().Padding(8, 12).Children(func() { cosLoadingLine(c, p) })
 			return
 		}
 		if len(ledger) == 0 {
 			if st.detailLedgerLoaded {
-				cosEmptyLine(c, p, "暂无账本记录。")
+				ui.Column(c).FillWidth().Padding(8, 12).Children(func() { cosEmptyLine(c, p, "暂无账本记录。") })
 			}
 			return
 		}
-		for i, r := range ledger {
-			keyID := strings.TrimSpace(r.AttemptID)
-			if keyID == "" {
-				keyID = "row-" + strconv.Itoa(i)
-			}
-			ui.Column(c.Key(s.key("pllm-detail-ledger-"+keyID))).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).Radius(radiusSm).
-				Border(1, p.Border.Alpha(0.8)).Background(p.Background.Alpha(0.5)).Children(func() {
-				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
-					line := cosLlmEmptyOrDash(r.Model) + " / " + cosLlmEmptyOrDash(r.Provider)
-					ui.Text(c, line).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-					g2Badge(c, cosLlmLedgerStatusLabel(r.Status), p.MutedForeground, ui.Color{}, p.Border)
-				})
-				costLine := "供应商成本 " + cosMoneyCentsText(r.ProviderCostCents) + " · 平台收费 " + cosMoneyCentsText(r.PlatformChargeCents)
-				costLine += " · 输入 " + cosLlmGatewayCountText(r.InputTokens) + " / 输出 " + cosLlmGatewayCountText(r.OutputTokens)
-				costLine += " · 缓存读 " + cosLlmGatewayCountText(r.CacheReadTokens) + " / 缓存写 " + cosLlmGatewayCountText(r.CacheWriteTokens)
-				ui.Text(c, costLine).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-				metaParts := make([]string, 0, 6)
-				if r.Alias != "" {
-					metaParts = append(metaParts, "别名 "+r.Alias)
-				}
-				if r.PriceVersion != "" {
-					metaParts = append(metaParts, "价格版本 "+r.PriceVersion)
-				}
-				if r.BillingEnabled {
-					metaParts = append(metaParts, "计费 开启")
-				} else {
-					metaParts = append(metaParts, "计费 仅记账")
-				}
-				if r.LatencyMs > 0 {
-					metaParts = append(metaParts, "耗时 "+strconv.Itoa(r.LatencyMs)+"ms")
-				}
-				if r.TTFTMs > 0 {
-					metaParts = append(metaParts, "首字 "+strconv.Itoa(r.TTFTMs)+"ms")
-				}
-				if r.TraceID != "" {
-					metaParts = append(metaParts, "追踪号 "+r.TraceID)
-				}
-				if r.CreatedAt != "" {
-					metaParts = append(metaParts, cosalertsTime(r.CreatedAt))
-				}
-				if len(metaParts) > 0 {
-					ui.Text(c, strings.Join(metaParts, " · ")).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-				}
-			})
-		}
-		cosHumanTechFold(c, p, "pllm-detail-ledger-raw", cosHumanJSON(ledger))
+		cosLlmLedgerTable(c, p, cosPlatformLlmLedgerViews(ledger), true)
+		ui.Column(c).FillWidth().Padding(4, 12).Children(func() {
+			cosHumanTechFold(c, p, "pllm-detail-ledger-raw", cosHumanJSON(ledger))
+		})
 	})
 }

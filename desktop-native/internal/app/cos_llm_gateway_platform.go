@@ -1098,50 +1098,80 @@ func (a *App) cosPlatformLlmModelsTab(c *ui.Context, s *cosPanel, p *theme.Palet
 		cosLoadingLine(c, p)
 		return
 	}
-	for _, m := range st.models {
-		m := m
-		ui.Column(c.Key(s.key("pllm-model-"+m.ID))).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).Radius(radiusSm).
-			Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
-			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
-				line := strings.TrimSpace(m.Alias)
-				if line == "" {
-					line = m.ModelID
-				}
-				if line == "" {
-					line = "未命名模型"
-				}
-				ui.Text(c, line).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				g2Badge(c, cosPlatformLlmStatusLabel(m.Status), p.MutedForeground, ui.Color{}, p.Border)
-				if mgBtn(c.Key(s.key("pllm-model-edit-"+m.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "编辑"}).Shrink(0).Clicked() {
-					st.mEditing = m.ID
-					st.mProvider, st.mModelID, st.mAlias, st.mStatus = m.Provider, m.ModelID, m.Alias, m.Status
-					st.mCostInput = cosPlatformLlmCostField(m.CostInputCentsPer1m)
-					st.mCostOutput = cosPlatformLlmCostField(m.CostOutputCentsPer1m)
-					st.mCostCacheRead = cosPlatformLlmCostField(m.CostCacheReadCentsPer1m)
-					st.mCostCacheWrite = cosPlatformLlmCostField(m.CostCacheWriteCentsPer1m)
-					st.mContextWindow = strconv.Itoa(m.ContextWindow)
-					st.confirm, st.actErr, st.note = "", "", ""
-				}
+	if len(st.models) > 0 {
+		cosLlmTableShell(c, s, p, "pllm-models-table", "现有模型", fmt.Sprintf("%d 个", len(st.models)), func() {
+			cosUsageTableHead(c, p, func() {
+				cosUsageTableH(c, p, "模型").Grow(1).MinWidth(0)
+				cosUsageTableH(c, p, "供应商").Shrink(0).Width(72)
+				cosUsageTableH(c, p, "上下文").Shrink(0).Width(72).TextAlign(ui.End)
+				cosUsageTableH(c, p, "成本（分/百万 token）").Grow(1).MinWidth(0)
+				cosUsageTableH(c, p, "版本").Shrink(0).Width(48).TextAlign(ui.End)
+				cosUsageTableH(c, p, "状态").Shrink(0).Width(56)
+				cosUsageTableH(c, p, "操作").Shrink(0).Width(52).TextAlign(ui.End)
 			})
-			meta := "供应商 " + cosLlmEmptyOrDash(m.Provider) + " · 模型 " + cosLlmEmptyOrDash(m.ModelID)
-			if m.ContextWindow > 0 {
-				meta += " · 上下文 " + cosLlmGatewayCountText(m.ContextWindow)
-			}
-			if m.Revision > 0 {
-				meta += " · 版本 r" + strconv.Itoa(m.Revision)
-			}
-			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			if cosPlatformLlmModelCostFilled(m) {
-				cost := fmt.Sprintf("成本（分/百万 token）：输入 %s · 输出 %s · 缓存读 %s · 缓存写 %s",
-					cosMoneyCentsText(int(m.CostInputCentsPer1m)), cosMoneyCentsText(int(m.CostOutputCentsPer1m)),
-					cosMoneyCentsText(int(m.CostCacheReadCentsPer1m)), cosMoneyCentsText(int(m.CostCacheWriteCentsPer1m)))
-				ui.Text(c, cost).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			} else {
-				ui.Text(c, "成本：未填（请人工填写）").FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
+			for i, m := range st.models {
+				m := m
+				cosLlmTableRow(c, p, i == len(st.models)-1, func() {
+					line := strings.TrimSpace(m.Alias)
+					if line == "" {
+						line = m.ModelID
+					}
+					if line == "" {
+						line = "未命名模型"
+					}
+					sub := ""
+					if strings.TrimSpace(m.Alias) != "" && strings.TrimSpace(m.ModelID) != "" {
+						sub = "模型 " + m.ModelID
+					}
+					cosLlmModelCell(c, p, line, sub)
+					ui.Text(c, cosLlmEmptyOrDash(m.Provider)).FontSize(textSm).TextColor(p.Foreground).
+						Shrink(0).Width(72).MaxLines(1).Ellipsis("…")
+					ctxText := "—"
+					if m.ContextWindow > 0 {
+						ctxText = cosLlmGatewayCountText(m.ContextWindow)
+					}
+					ui.Text(c, ctxText).FontSize(textSm).TextColor(p.Foreground).
+						Shrink(0).Width(72).TextAlign(ui.End).MaxLines(1)
+					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+						if cosPlatformLlmModelCostFilled(m) {
+							money := func(v int64) string { return cosMoneyCentsText(int(v)) }
+							ui.Text(c, fmt.Sprintf("输入 %s · 输出 %s", money(m.CostInputCentsPer1m), money(m.CostOutputCentsPer1m))).
+								FontSize(textSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+							ui.Text(c, fmt.Sprintf("缓存读 %s · 缓存写 %s", money(m.CostCacheReadCentsPer1m), money(m.CostCacheWriteCentsPer1m))).
+								FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+						} else {
+							ui.Text(c, "未填（请人工填写）").FontSize(textSm).TextColor(cvIndAmber(p)).MaxLines(1)
+						}
+					})
+					rev := "—"
+					if m.Revision > 0 {
+						rev = "r" + strconv.Itoa(m.Revision)
+					}
+					ui.Text(c, rev).FontSize(textSm).TextColor(p.MutedForeground).
+						Shrink(0).Width(48).TextAlign(ui.End).MaxLines(1)
+					ui.Row(c).Shrink(0).Width(56).AlignItems(ui.Center).Children(func() {
+						tone := "default"
+						if strings.EqualFold(strings.TrimSpace(m.Status), "active") {
+							tone = "green"
+						}
+						cosOrcaPill(c, p, cosPlatformLlmStatusLabel(m.Status), tone)
+					})
+					ui.Row(c).Shrink(0).Width(52).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+						if mgBtn(c.Key(s.key("pllm-model-edit-"+m.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "编辑"}).Shrink(0).Clicked() {
+							st.mEditing = m.ID
+							st.mProvider, st.mModelID, st.mAlias, st.mStatus = m.Provider, m.ModelID, m.Alias, m.Status
+							st.mCostInput = cosPlatformLlmCostField(m.CostInputCentsPer1m)
+							st.mCostOutput = cosPlatformLlmCostField(m.CostOutputCentsPer1m)
+							st.mCostCacheRead = cosPlatformLlmCostField(m.CostCacheReadCentsPer1m)
+							st.mCostCacheWrite = cosPlatformLlmCostField(m.CostCacheWriteCentsPer1m)
+							st.mContextWindow = strconv.Itoa(m.ContextWindow)
+							st.confirm, st.actErr, st.note = "", "", ""
+						}
+					})
+				})
 			}
 		})
-	}
-	if len(st.models) == 0 && st.modelsLoaded {
+	} else if st.modelsLoaded {
 		cosEmptyLine(c, p, "暂无模型。")
 	}
 	if len(st.models) > 0 {
@@ -1206,34 +1236,51 @@ func (a *App) cosPlatformLlmRoutesTab(c *ui.Context, s *cosPanel, p *theme.Palet
 		cosLoadingLine(c, p)
 		return
 	}
-	for _, r := range st.routes {
-		r := r
-		ui.Column(c.Key(s.key("pllm-route-"+r.ID))).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).Radius(radiusSm).
-			Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
-			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, cosLlmEmptyOrDash(r.Alias)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				if mgBtn(c.Key(s.key("pllm-route-edit-"+r.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "编辑"}).Shrink(0).Clicked() {
-					st.rEditing = r.ID
-					st.rAlias, st.rPurpose = r.Alias, r.Purpose
-					st.rCandidates = strings.Join(r.Candidates, ", ")
-					st.rFailoverMax = strconv.Itoa(r.FailoverMax)
-					st.confirm, st.actErr, st.note = "", "", ""
-				}
+	if len(st.routes) > 0 {
+		cosLlmTableShell(c, s, p, "pllm-routes-table", "现有路由", fmt.Sprintf("%d 条", len(st.routes)), func() {
+			cosUsageTableHead(c, p, func() {
+				cosUsageTableH(c, p, "别名").Shrink(0).Width(110)
+				cosUsageTableH(c, p, "用途").Shrink(0).Width(84)
+				cosUsageTableH(c, p, "候选（主备顺序）").Grow(1).MinWidth(0)
+				cosUsageTableH(c, p, "最大切换").Shrink(0).Width(64).TextAlign(ui.End)
+				cosUsageTableH(c, p, "版本").Shrink(0).Width(48).TextAlign(ui.End)
+				cosUsageTableH(c, p, "操作").Shrink(0).Width(52).TextAlign(ui.End)
 			})
-			meta := "候选：" + strings.Join(r.Candidates, " → ")
-			if r.Purpose != "" {
-				meta += " · 用途 " + r.Purpose
+			for i, r := range st.routes {
+				r := r
+				cosLlmTableRow(c, p, i == len(st.routes)-1, func() {
+					ui.Text(c, cosLlmEmptyOrDash(r.Alias)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+						Shrink(0).Width(110).MaxLines(1).Ellipsis("…")
+					ui.Text(c, cosLlmEmptyOrDash(r.Purpose)).FontSize(textSm).TextColor(p.Foreground).
+						Shrink(0).Width(84).MaxLines(1).Ellipsis("…")
+					cands := strings.Join(r.Candidates, " → ")
+					ui.Text(c, cosLlmEmptyOrDash(cands)).FontSize(textSm).TextColor(p.Foreground).
+						Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+					failover := "—"
+					if r.FailoverMax > 0 {
+						failover = strconv.Itoa(r.FailoverMax)
+					}
+					ui.Text(c, failover).FontSize(textSm).TextColor(p.MutedForeground).
+						Shrink(0).Width(64).TextAlign(ui.End).MaxLines(1)
+					rev := "—"
+					if r.Revision > 0 {
+						rev = "r" + strconv.Itoa(r.Revision)
+					}
+					ui.Text(c, rev).FontSize(textSm).TextColor(p.MutedForeground).
+						Shrink(0).Width(48).TextAlign(ui.End).MaxLines(1)
+					ui.Row(c).Shrink(0).Width(52).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+						if mgBtn(c.Key(s.key("pllm-route-edit-"+r.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "编辑"}).Shrink(0).Clicked() {
+							st.rEditing = r.ID
+							st.rAlias, st.rPurpose = r.Alias, r.Purpose
+							st.rCandidates = strings.Join(r.Candidates, ", ")
+							st.rFailoverMax = strconv.Itoa(r.FailoverMax)
+							st.confirm, st.actErr, st.note = "", "", ""
+						}
+					})
+				})
 			}
-			if r.FailoverMax > 0 {
-				meta += " · 最大切换 " + strconv.Itoa(r.FailoverMax)
-			}
-			if r.Revision > 0 {
-				meta += " · 版本 r" + strconv.Itoa(r.Revision)
-			}
-			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
 		})
-	}
-	if len(st.routes) == 0 && st.routesLoaded {
+	} else if st.routesLoaded {
 		cosEmptyLine(c, p, "暂无路由别名。")
 	}
 	if len(st.routes) > 0 {
@@ -1286,11 +1333,7 @@ func (a *App) cosPlatformLlmUpstreamTab(c *ui.Context, s *cosPanel, p *theme.Pal
 	if st.upstreamAdvanced {
 		advLbl = "收起高级选项"
 	}
-	advBtn := ui.ButtonBase(c.Key(s.key("pllm-upstream-advanced"))).Shrink(0).Margin(0, 0, 0, 0).Label(advLbl)
-	advBtn.Children(func() {
-		ui.Text(c, advLbl).FontSize(textXs).TextColor(p.MutedForeground)
-	})
-	if advBtn.Clicked() {
+	if mgBtn(c.Key(s.key("pllm-upstream-advanced")), p, btnOpt{V: btnGhost, Sm: true, Label: advLbl}).Shrink(0).Clicked() {
 		st.upstreamAdvanced = !st.upstreamAdvanced
 	}
 	if st.upstreamAdvanced {
@@ -1334,63 +1377,86 @@ func (a *App) cosPlatformLlmUpstreamTab(c *ui.Context, s *cosPanel, p *theme.Pal
 		cosLoadingLine(c, p)
 		return
 	}
-	for _, k := range st.upstream {
-		k := k
-		enable := strings.EqualFold(strings.TrimSpace(k.Status), "active") || strings.TrimSpace(k.Status) == ""
-		act := "upstream-patch:" + k.ID
-		ui.Column(c.Key(s.key("pllm-upstream-"+k.ID))).FillWidth().Padding(8, 10).Margin(0, 0, 5, 0).Radius(radiusSm).
-			Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
-			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, cosLlmEmptyOrDash(k.Provider)).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				g2Badge(c, cosPlatformLlmStatusLabel(k.Status), p.MutedForeground, ui.Color{}, p.Border)
-				if k.Configured {
-					g2Badge(c, "已配置", cosIndGreen(p), ui.Color{}, p.Border)
-				} else {
-					g2Badge(c, "未配置", p.MutedForeground, ui.Color{}, p.Border)
-				}
+	if len(st.upstream) > 0 {
+		cosLlmTableShell(c, s, p, "pllm-upstream-table", "上游密钥", fmt.Sprintf("%d 个", len(st.upstream)), func() {
+			cosUsageTableHead(c, p, func() {
+				cosUsageTableH(c, p, "供应商").Shrink(0).Width(110)
+				cosUsageTableH(c, p, "状态").Shrink(0).Width(160)
+				cosUsageTableH(c, p, "地址 / 区域").Grow(1).MinWidth(0)
+				cosUsageTableH(c, p, "更新时间").Shrink(0).Width(96).TextAlign(ui.End)
+				cosUsageTableH(c, p, "操作").Shrink(0).Width(56).TextAlign(ui.End)
 			})
-			meta := ""
-			if k.BaseURL != "" {
-				meta += "base_url " + k.BaseURL
-			}
-			if k.Region != "" {
-				meta += " · 区域 " + k.Region
-			}
-			if k.UpdatedAt != "" {
-				meta += " · " + cosalertsTime(k.UpdatedAt)
-			}
-			if meta != "" {
-				ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			}
-			switch {
-			case st.busy == act:
-				ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).Margin(3, 0, 0, 0)
-			case st.confirm == act:
-				verb := "停用"
-				if !enable {
-					verb = "启用"
-				}
-				confirmRow(c, s, p, "确认"+verb+"上游密钥 "+k.ID+"（"+k.Provider+"）？（写审计）",
-					s.key("pllm-u-cancel-"+k.ID), s.key("pllm-u-ok-"+k.ID), "取消", "确认"+verb, func() {
-						st.confirm = ""
-					}, func() { a.cosPlatformLlmPatchUpstream(s, k, !enable) })
-			default:
-				ui.Row(c).FillWidth().Margin(4, 0, 0, 0).Children(func() {
-					ui.Box(c).Grow(1)
-					if enable {
-						if mgBtn(c.Key(s.key("pllm-u-dis-"+k.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "停用"}).Shrink(0).Clicked() {
-							st.confirm, st.actErr, st.note = act, "", ""
+			for i, k := range st.upstream {
+				k := k
+				enable := strings.EqualFold(strings.TrimSpace(k.Status), "active") || strings.TrimSpace(k.Status) == ""
+				act := "upstream-patch:" + k.ID
+				cosLlmTableRow(c, p, i == len(st.upstream)-1 && st.confirm != act, func() {
+					ui.Text(c, cosLlmEmptyOrDash(k.Provider)).FontSize(textSm).FontWeight(600).TextColor(p.Foreground).
+						Shrink(0).Width(110).MaxLines(1).Ellipsis("…")
+					ui.Row(c).Shrink(0).Width(160).AlignItems(ui.Center).Gap(4).Children(func() {
+						tone := "default"
+						if enable {
+							tone = "green"
 						}
-					} else {
-						if mgBtn(c.Key(s.key("pllm-u-en-"+k.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "启用"}).Shrink(0).Clicked() {
-							st.confirm, st.actErr, st.note = act, "", ""
+						cosOrcaPill(c, p, cosPlatformLlmStatusLabel(k.Status), tone)
+						if k.Configured {
+							cosOrcaPill(c, p, "已配置", "green")
+						} else {
+							cosOrcaPill(c, p, "未配置", "default")
 						}
+					})
+					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+						if strings.TrimSpace(k.BaseURL) != "" {
+							ui.Text(c, "base_url "+k.BaseURL).FontSize(textXs).TextColor(p.Foreground).
+								MaxLines(1).Ellipsis("…")
+						} else if strings.TrimSpace(k.Region) == "" {
+							ui.Text(c, "—").FontSize(textSm).TextColor(p.MutedForeground).MaxLines(1)
+						}
+						if strings.TrimSpace(k.Region) != "" {
+							ui.Text(c, "区域 "+k.Region).FontSize(textXs).TextColor(p.MutedForeground).
+								MaxLines(1).Ellipsis("…")
+						}
+					})
+					updated := "—"
+					if strings.TrimSpace(k.UpdatedAt) != "" {
+						updated = cosalertsTime(k.UpdatedAt)
 					}
+					ui.Text(c, updated).FontSize(textXs).TextColor(p.MutedForeground).
+						Shrink(0).Width(96).TextAlign(ui.End).MaxLines(1).Ellipsis("…")
+					ui.Row(c).Shrink(0).Width(56).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+						if st.busy == act {
+							ui.Text(c, "处理中…").FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
+						} else if enable {
+							if mgBtn(c.Key(s.key("pllm-u-dis-"+k.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "停用"}).Shrink(0).Clicked() {
+								st.confirm, st.actErr, st.note = act, "", ""
+							}
+						} else {
+							if mgBtn(c.Key(s.key("pllm-u-en-"+k.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "启用"}).Shrink(0).Clicked() {
+								st.confirm, st.actErr, st.note = act, "", ""
+							}
+						}
+					})
 				})
+				if st.confirm == act && st.busy != act {
+					verb := "停用"
+					if !enable {
+						verb = "启用"
+					}
+					ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Padding(8, 12).
+						Background(cvIndAmber(p).Alpha(0.06)).Children(func() {
+						ui.Text(c, "确认"+verb+"上游密钥 "+k.ID+"（"+k.Provider+"）？（写审计）").
+							FontSize(textXs).TextColor(cvIndAmber(p)).Grow(1).MinWidth(0).Wrap()
+						if mgBtn(c.Key(s.key("pllm-u-cancel-"+k.ID)), p, btnOpt{V: btnGhost, Sm: true, Label: "取消"}).Shrink(0).Clicked() {
+							st.confirm = ""
+						}
+						if mgBtn(c.Key(s.key("pllm-u-ok-"+k.ID)), p, btnOpt{V: btnPrimary, Sm: true, Label: "确认" + verb}).Shrink(0).Clicked() {
+							a.cosPlatformLlmPatchUpstream(s, k, !enable)
+						}
+					})
+				}
 			}
 		})
-	}
-	if len(st.upstream) == 0 && st.upstreamLoaded {
+	} else if st.upstreamLoaded {
 		cosEmptyLine(c, p, "暂无上游密钥。")
 	}
 	if len(st.upstream) > 0 {
@@ -1412,48 +1478,62 @@ func (a *App) cosPlatformLlmTenantsTab(c *ui.Context, s *cosPanel, p *theme.Pale
 		cosLoadingLine(c, p)
 		return
 	}
-	for _, tn := range st.tenants {
-		tn := tn
-		ui.Column(c.Key(s.key("pllm-tenant-"+tn.ID))).FillWidth().Padding(8, 10).Margin(5, 0, 5, 0).Radius(radiusSm).
-			Border(1, p.Border.Alpha(0.8)).Background(p.Card).Children(func() {
-			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
-				name := strings.TrimSpace(tn.Name)
-				if name == "" {
-					name = tn.ID
-				}
-				ui.Text(c, name).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-				if tn.ID != name {
-					ui.Text(c, tn.ID).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-				}
+	if len(st.tenants) > 0 {
+		cosLlmTableShell(c, s, p, "pllm-tenants-table", "租户列表", fmt.Sprintf("共 %d 个", len(st.tenants)), func() {
+			cosUsageTableHead(c, p, func() {
+				cosUsageTableH(c, p, "租户").Grow(1).MinWidth(0)
+				cosUsageTableH(c, p, "钱包").Grow(1).MinWidth(0)
+				cosUsageTableH(c, p, "密钥").Shrink(0).Width(84)
+				cosUsageTableH(c, p, "近30天").Shrink(0).Width(120)
+				cosUsageTableH(c, p, "操作").Shrink(0).Width(120).TextAlign(ui.End)
 			})
-			meta := "密钥 " + strconv.Itoa(tn.VirtualKeys.Total) + "（启用 " + strconv.Itoa(tn.VirtualKeys.Active) + "）"
-			meta += " · 近30天调用 " + cosLlmGatewayCountText(tn.Usage30d.Calls) + " · 成本 " + cosMoneyCentsText(tn.Usage30d.ProviderCostCents)
-			if tn.PendingReconciliationLeases > 0 {
-				meta += " · 待对账 " + strconv.Itoa(tn.PendingReconciliationLeases)
+			for i, tn := range st.tenants {
+				tn := tn
+				cosLlmTableRow(c, p, i == len(st.tenants)-1, func() {
+					name := strings.TrimSpace(tn.Name)
+					if name == "" {
+						name = tn.ID
+					}
+					sub := ""
+					if tn.ID != name {
+						sub = tn.ID
+					}
+					cosLlmModelCell(c, p, name, sub)
+					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+						if tn.Wallet != nil {
+							ui.Text(c, "余额 "+cosMoneyCentsText(tn.Wallet.BalanceCents)+" · 可用 "+cosMoneyCentsText(tn.Wallet.AvailableCents)+" · 预留 "+cosMoneyCentsText(tn.Wallet.ReservedCents)).
+								FontSize(textXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+							if !tn.Wallet.BillingEnabled {
+								ui.Text(c, cosLlmGatewayBillingNote()).FontSize(textXs).TextColor(cvIndAmber(p)).MaxLines(1).Ellipsis("…")
+							} else {
+								ui.Text(c, cosPlatformLlmBillingStatusText(true, tn.Wallet.BillingMode)).FontSize(textXs).TextColor(cosIndGreen(p)).MaxLines(1).Ellipsis("…")
+							}
+						} else {
+							ui.Text(c, "尚未创建钱包。").FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
+						}
+					})
+					ui.Column(c).Shrink(0).Width(84).Children(func() {
+						ui.Text(c, fmt.Sprintf("%d 个", tn.VirtualKeys.Total)).FontSize(textSm).TextColor(p.Foreground).MaxLines(1)
+						ui.Text(c, fmt.Sprintf("启用 %d", tn.VirtualKeys.Active)).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
+					})
+					ui.Column(c).Shrink(0).Width(120).Children(func() {
+						ui.Text(c, "调用 "+cosLlmGatewayCountText(tn.Usage30d.Calls)).FontSize(textSm).TextColor(p.Foreground).MaxLines(1)
+						ui.Text(c, "成本 "+cosMoneyCentsText(tn.Usage30d.ProviderCostCents)).FontSize(textXs).TextColor(p.MutedForeground).MaxLines(1)
+						if tn.PendingReconciliationLeases > 0 {
+							ui.Text(c, "待对账 "+strconv.Itoa(tn.PendingReconciliationLeases)).FontSize(textXs).TextColor(cvIndAmber(p)).MaxLines(1)
+						}
+					})
+					ui.Row(c).Shrink(0).Width(120).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+						if mgBtn(c.Key(s.key("pllm-tenant-drill-"+tn.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "查看成本与账单"}).Shrink(0).Clicked() {
+							st.detailTenantID, st.detailTenantName = tn.ID, tn.Name
+							cosPlatformLlmDetailReset(st)
+							st.confirm, st.actErr, st.note = "", "", ""
+						}
+					})
+				})
 			}
-			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			if tn.Wallet != nil {
-				ui.Text(c, "钱包 余额 "+cosMoneyCentsText(tn.Wallet.BalanceCents)+" · 可用 "+cosMoneyCentsText(tn.Wallet.AvailableCents)+" · 预留 "+cosMoneyCentsText(tn.Wallet.ReservedCents)).
-					FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-				if !tn.Wallet.BillingEnabled {
-					ui.Text(c, cosLlmGatewayBillingNote()).FontSize(textXs).TextColor(cvIndAmber(p)).Margin(2, 0, 0, 0).Wrap()
-				} else {
-					ui.Text(c, cosPlatformLlmBillingStatusText(true, tn.Wallet.BillingMode)).FontSize(textXs).TextColor(cosIndGreen(p)).Margin(2, 0, 0, 0).Wrap()
-				}
-			} else {
-				ui.Text(c, "尚未创建钱包。").FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
-			}
-			ui.Row(c).FillWidth().Margin(5, 0, 0, 0).Children(func() {
-				ui.Box(c).Grow(1)
-				if mgBtn(c.Key(s.key("pllm-tenant-drill-"+tn.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "查看成本与账单"}).Shrink(0).Clicked() {
-					st.detailTenantID, st.detailTenantName = tn.ID, tn.Name
-					cosPlatformLlmDetailReset(st)
-					st.confirm, st.actErr, st.note = "", "", ""
-				}
-			})
 		})
-	}
-	if len(st.tenants) == 0 && st.tenantsLoaded {
+	} else if st.tenantsLoaded {
 		cosEmptyLine(c, p, "暂无租户。")
 	}
 	if len(st.tenants) > 0 {

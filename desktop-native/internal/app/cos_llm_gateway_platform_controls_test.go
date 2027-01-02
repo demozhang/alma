@@ -209,7 +209,7 @@ func TestCosPlatformLlmTenantCostViewDrillIn(t *testing.T) {
 	})
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "近30天调用 3") || !strings.Contains(texts, "成本 ¥12.34") {
+	if !strings.Contains(texts, "近30天") || !strings.Contains(texts, "调用 3") || !strings.Contains(texts, "成本 ¥12.34") {
 		t.Fatalf("tenants tab missing summary: %q", texts)
 	}
 	if err := tt.Click("查看成本与账单"); err != nil {
@@ -235,7 +235,11 @@ func TestCosPlatformLlmTenantCostViewDrillIn(t *testing.T) {
 		"平台收费 ¥5.00",
 		"钱包 余额 ¥10.00",
 		"仅记账，不向租户收费",
-		"deepseek-flash · deepseek/confirmed",
+		"deepseek-flash",
+		"已确认",
+		"输入 100 · 输出 50",
+		"缓存读 20 · 缓存写 10",
+		"计费与追踪",
 		"追踪号 TRACE-1",
 		"返回租户概览",
 		"租户计费开关（仅平台管理员）",
@@ -1062,5 +1066,87 @@ func TestCosConsoleDrillLlmGatewayReadOnlyUsesPlatformCostEndpoints(t *testing.T
 	}
 	if strings.Contains(texts, "供应商成本 ¥12.34") {
 		t.Errorf("switched tenant must not keep TEN-1 cost: %q", texts)
+	}
+}
+
+// ---- 9. 平台 LLM 模型/路由/上游/租户列表改表格（表头 + 数据行 + 不露原始状态码） ----
+
+func TestCosPlatformLlmTablesForModelsRoutesUpstreamTenants(t *testing.T) {
+	cosResetLlmStates(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/platform/llm/models":
+			fmt.Fprint(w, `{"models":[{"id":"M-1","provider":"deepseek","model_id":"deepseek-v4-pro","alias":"chat-fast","cost_input_cents_per_1m":132,"cost_output_cents_per_1m":396,"cost_cache_read_cents_per_1m":66,"cost_cache_write_cents_per_1m":132,"context_window":128000,"status":"active","revision":2}]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/platform/llm/routes":
+			fmt.Fprint(w, `{"routes":[{"id":"R-1","alias":"chat-fast","purpose":"对话","candidates":["deepseek/deepseek-v4-pro","deepseek/deepseek-flash"],"failover_max":1,"revision":2}]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/platform/llm/upstream-keys":
+			fmt.Fprint(w, `{"upstream_keys":[{"id":"UK-1","provider":"deepseek","base_url":"https://api.deepseek.com/v1","region":"cn","status":"active","configured":true,"updated_at":"2026-12-31T00:00:00Z"}]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/platform/llm/tenants":
+			fmt.Fprint(w, cosTestPlatformTenantsJSON)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	plat := llmPanel("owner", true, srv.URL, srv.Client(), "TEN-1")
+	a := &App{}
+	cases := []struct {
+		tab  string
+		want []string
+	}{
+		{"models", []string{
+			"现有模型", "1 个", "模型", "供应商", "上下文", "成本（分/百万 token）", "版本", "状态", "操作",
+			"chat-fast", "模型 deepseek-v4-pro", "deepseek", "128,000", "输入 ¥1.32 · 输出 ¥3.96",
+			"缓存读 ¥0.66 · 缓存写 ¥1.32", "r2", "启用", "编辑",
+		}},
+		{"routes", []string{
+			"现有路由", "1 条", "别名", "用途", "候选（主备顺序）", "最大切换", "版本", "操作",
+			"chat-fast", "对话", "deepseek/deepseek-v4-pro → deepseek/deepseek-flash", "r2", "编辑",
+		}},
+		{"upstream", []string{
+			"上游密钥", "1 个", "供应商", "状态", "地址 / 区域", "更新时间", "操作",
+			"deepseek", "启用", "已配置", "base_url https://api.deepseek.com/v1", "区域 cn", "停用",
+		}},
+		{"tenants", []string{
+			"租户列表", "共 1 个", "租户", "钱包", "密钥", "近30天", "操作",
+			"盛包", "余额 ¥10.00", "仅记账，不向租户收费", "1 个", "启用 1",
+			"调用 3", "成本 ¥12.34", "查看成本与账单",
+		}},
+	}
+	for _, tc := range cases {
+		cosLlmGatewaySt = nil
+		cosPlatformLlmSt = &cosPlatformLlmState{tab: tc.tab}
+		cosPlatformAdminSt = &cosPlatformAdminState{tab: "llm", loaded: true}
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).Width(1100).Height(1200).Children(func() {
+				a.cosPlatformAdminContent(c, plat, themeLightForTest())
+			})
+		}, 1120, 1220)
+		tt.Frame()
+		cosWaitFor(t, "llm "+tc.tab+" loaded", func() bool {
+			st := cosPlatformLlmSt
+			if st == nil {
+				return false
+			}
+			switch tc.tab {
+			case "models":
+				return st.modelsLoaded && !st.modelsLoading && len(st.models) == 1
+			case "routes":
+				return st.routesLoaded && !st.routesLoading && len(st.routes) == 1
+			case "upstream":
+				return st.upstreamLoaded && !st.upstreamLoading && len(st.upstream) == 1
+			default:
+				return st.tenantsLoaded && !st.tenantsLoading && len(st.tenants) == 1
+			}
+		})
+		tt.Frame()
+		texts := strings.Join(tt.Texts(), "\n")
+		for _, want := range tc.want {
+			if !strings.Contains(texts, want) {
+				t.Errorf("%s tab missing %q; texts=%q", tc.tab, want, texts)
+			}
+		}
 	}
 }

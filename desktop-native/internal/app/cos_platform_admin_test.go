@@ -409,7 +409,7 @@ func TestCosPlatformAdminGateAndNav(t *testing.T) {
 	})
 	plTT.Frame()
 	texts = strings.Join(plTT.Texts(), "\n")
-	for _, want := range []string{"系统管理", "租户管理", "平台治理（应用）", "新建租户", "盛包", "TEN-1", "进入该租户", "后端暂未提供改名/归档接口"} {
+	for _, want := range []string{"系统管理", "租户管理", "平台治理（应用）", "新建租户", "盛包", "TEN-1", "租户 ID", "创建时间", "进入该租户", "后端暂未提供改名/归档接口"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("platform render missing %q; texts=%q", want, texts)
 		}

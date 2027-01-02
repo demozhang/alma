@@ -1134,7 +1134,14 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Text(c, t.Name).FontSize(cosTextRow).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 				if t.Status != "" {
-					g2Badge(c, cosPlatformTenantStatusLabel(t.Status), p.MutedForeground, ui.Color{}, p.Border)
+					tone := "default"
+					switch strings.ToLower(strings.TrimSpace(t.Status)) {
+					case "active", "enabled":
+						tone = "green"
+					case "pending", "trial":
+						tone = "amber"
+					}
+					cosOrcaPill(c, p, cosPlatformTenantStatusLabel(t.Status), tone)
 				}
 				if mgBtn(c.Key(s.key("plat-enter-"+t.ID)), p, btnOpt{V: btnOutline, Sm: true, Label: "进入该租户"}).Shrink(0).Clicked() {
 					if cosWebMode() {
@@ -1145,11 +1152,16 @@ func (a *App) cosPlatformTenantsTab(c *ui.Context, s *cosPanel, p *theme.Palette
 					a.cosSetTenant(s, cosTenant{ID: t.ID, Name: t.Name})
 				}
 			})
-			meta := "ID：" + t.ID
-			if t.CreatedAt != "" {
-				meta += " · 创建于 " + cosalertsTime(t.CreatedAt)
-			}
-			ui.Text(c, meta).FontSize(textXs).TextColor(p.MutedForeground).Margin(2, 0, 0, 0).Wrap()
+			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(12).
+				BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.35)).Padding(6, 0, 0, 0).
+				Children(func() {
+					ui.Text(c, "租户 ID").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+					ui.Text(c, t.ID).FontSize(textSm).TextColor(p.Foreground).Shrink(0).MaxLines(1).Ellipsis("…")
+					if t.CreatedAt != "" {
+						ui.Text(c, "创建时间").FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).Margin(8, 0, 0, 0)
+						ui.Text(c, cosalertsTime(t.CreatedAt)).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+					}
+				})
 		})
 	}
 	if len(st.tenants) == 0 && st.loaded {
